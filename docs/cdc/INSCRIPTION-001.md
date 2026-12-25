@@ -47,3 +47,7 @@ Références : D-014, WEB-PUBLIC-001, INSTALL-PROFIL-001, futur cahier des charg
 ## Lien avec les groupes (D-015)
 
 Une inscription peut conduire à une affectation dans un groupe compatible, après validation des critères applicables. Ne pas confondre l'inscription à l'activité et cette affectation ; un changement de groupe ne crée pas un nouveau dossier adhérent. Le choix éventuel par l'inscrit, l'affectation automatique ou manuelle, la capacité et la gestion des transferts restent à préciser. Voir [GROUPES-001](GROUPES-001.md).
+
+## Choix du compte (D-017)
+
+L'inscription initiale propose compte individuel ou famille. Le responsable du compte famille peut inscrire plusieurs membres, régler leurs frais et consulter leurs parcours et nouvelles autorisés. Une créance ou restriction propre à un membre ne bloque jamais les autres membres de la famille. Les liens, transferts et droits doivent suivre le modèle [FAMILLE-001](FAMILLE-001.md) sans duplication de dossier ni exposition indue des informations.

@@ -50,3 +50,7 @@ Réseau facultatif d'installations autonomes, envisageable si l'adoption le just
 - coopération et événements interassociatifs.
 
 Aucune centralisation obligatoire des dossiers. Les conditions d'adhésion, le consentement, les échanges autorisés et l'architecture de connexion inter-instances seront cadrés ultérieurement. Le nom Connect est provisoire.
+
+## Parcours individuel et familial (D-017)
+
+Compte individuel pour soi ; compte famille pour plusieurs membres, paiements centralisés, informations et parcours autorisés réunis. Aucun impayé individuel ne doit affecter les autres membres. Rejoindre ou quitter une famille en conservant les dossiers et historiques, avec gestion des autorisations (voir [FAMILLE-001](cdc/FAMILLE-001.md)).

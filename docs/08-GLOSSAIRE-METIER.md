@@ -32,3 +32,8 @@ Les termes comptables et juridiques devront être précisés dans les études d�
 | Fonction statutaire | Responsabilité officielle au sein d'un organe ; distincte d'une permission informatique. |
 | Délégation | Habilitation définie, datée et limitée à des tâches ou un périmètre, dans les limites juridiques applicables. |
 | Quorum | Présence minimale exigée pour délibérer dans les conditions applicables. |
+
+| Compte individuel | Compte de gestion de son propre dossier, inscriptions et paiements uniquement. |
+| Responsable de compte famille | Utilisateur autorisé à gérer les membres rattachés et leurs paiements ; ne présume pas une autorité parentale pour tous. |
+| Rattachement familial | Lien daté et révisable entre un dossier personnel et un espace famille, avec périmètre de droits. |
+| Payeur | Personne identifiée qui règle une somme, distincte du bénéficiaire ; ne détermine pas à elle seule le débiteur juridique. |

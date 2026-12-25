@@ -29,6 +29,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 | D-016 | NASSIJ doit simplifier conjointement l'exploitation quotidienne et le fonctionnement général des associations et CSA. L'accompagnement des responsables bénévoles dans l'exercice de leurs fonctions statutaires est le point fort et un pilier de la vision produit, sur la base de l'expérience associative du porteur. | Validée ; parcours détaillés à concevoir |
 
+| D-017 | À l'inscription, proposer un compte individuel (gestion de soi uniquement) ou un compte famille (plusieurs membres, suivi des activités et nouvelles pertinentes, responsable des paiements). Les impayés d'un membre ne doivent jamais bloquer les autres membres de la famille. Permettre de rejoindre/quitter une famille, notamment lorsque la situation familiale change ou lors du passage à l'âge adulte. | Validée ; autorisations, procédures et responsabilités sur les dettes à préciser |
+
 ## Propositions à valider ou préciser
 
 - P-001 : modularité, configuration générique des profils, rôles et permissions.
@@ -47,6 +49,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 - P-011 : distinguer critères de classement, catégories de référence et groupes opérationnels ; affectations historisées et archivage des groupes ayant un historique (GROUPES-001).
 
 - P-012 : accompagnement intégré à chaque fonction, contextualisé par profil/statuts : fiches de mission, parcours guidés, échéances, modèles, preuves et passation (ADMIN-GOUV-001). Les détails et règles juridiques restent à valider.
+
+- P-013 : dossier personnel stable, compte et rattachement familial distincts ; payeur identifié et affectation individuelle des créances/paiements, liens familiaux datés et autorisations de transition contrôlées (FAMILLE-001).
 
 ## Questions ouvertes
 

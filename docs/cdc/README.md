@@ -15,6 +15,8 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 
 | [ADMIN-GOUV-001](ADMIN-GOUV-001.md) | Gouvernance et administration | Organes statutaires, mandats, fonctions, réunions et droits | Accompagnement statutaire validé (D-016), première étude juridique documentée, détails à valider |
 
+| [FAMILLE-001](FAMILLE-001.md) | Identité, adhérents et familles | Comptes individuels/famille, paiements individualisés et rattachements évolutifs | Besoin validé, autorisations et transitions à détailler |
+
 ## Méthode
 
 - Classer chaque idée dans le domaine métier approprié ; créer ou enrichir une fiche plutôt que dupliquer les informations.
