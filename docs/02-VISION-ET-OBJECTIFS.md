@@ -54,3 +54,7 @@ Aucune centralisation obligatoire des dossiers. Les conditions d'adhésion, le c
 ## Parcours individuel et familial (D-017)
 
 Compte individuel pour soi ; compte famille pour plusieurs membres, paiements centralisés, informations et parcours autorisés réunis. Aucun impayé individuel ne doit affecter les autres membres. Rejoindre ou quitter une famille en conservant les dossiers et historiques, avec gestion des autorisations (voir [FAMILLE-001](cdc/FAMILLE-001.md)).
+
+## Portail commercial et licences
+
+Le futur nassij.com sur cPanel mutualisé accueille inscription des clients, choix de la formule, paiement, délivrance/renouvellement et téléchargement des versions correspondant à l'offre. Le serveur et le logiciel autonome sont développés dans le même dépôt pour garantir leur compatibilité par contrat partagé et tests (D-021, [LICENCE-SRV-001](cdc/LICENCE-SRV-001.md)). Les systèmes et les données restent séparés. La connexion inter-associations NASSIJ Connect n'est pas ce portail.

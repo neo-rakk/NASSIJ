@@ -1,6 +1,6 @@
 # SOCLE-001 — Cartographie des moteurs fonctionnels communs
 
-Statut : proposition à arbitrer, 25 décembre 2026. Source : discussion NASSIJ et retours d'expérience connus EGCSO ERP/MIHWAR (pas un nouvel audit de leurs dépôts). Aucun code ni décision de stack.
+Statut : architecture fonctionnelle cible validée (D-020), détails et séquençage à consolider, 25 décembre 2026. Source : discussion NASSIJ et retours d'expérience connus EGCSO ERP/MIHWAR (pas un nouvel audit de leurs dépôts). Aucun code ni décision de stack.
 
 ## Objectif
 
@@ -59,4 +59,4 @@ Prévoir les invariants, frontières et dépendances des moteurs nécessaires au
 
 Identité + profil + calendrier/temps + audit → règles et catalogue → adhésion/inscription/groupes/workflows → créances/tarification/paiements → documents & communication → conformité/reporting ; exploitation et sécurité traversent l'ensemble. Ce n'est pas un ordre rigide de développement : livrer des tranches fonctionnelles verticales utilisables, avec le minimum de socle nécessaire à chacune.
 
-Ne pas fusionner artificiellement moteurs distincts, ne pas confondre automatisme et workflow de décision ; respecter contrôle statutaire. Les nouveaux éléments attendent validation, puis détailler les règles métier, textes, critères de recette, responsabilités et priorités. Aucun plan d'implémentation ou architecture infrastructure imposé.
+Ne pas fusionner artificiellement moteurs distincts, ne pas confondre automatisme et workflow de décision ; respecter contrôle statutaire. La cartographie est validée comme cible (D-020) ; détailler les règles métier, textes, critères de recette, responsabilités et priorités. Le serveur de licences dans le même dépôt est validé (D-021) ; voir LICENCE-SRV-001. Aucun plan d'implémentation ou architecture infrastructure imposé.

@@ -33,3 +33,7 @@ Hébergement cPanel/VPS à facturer selon durée effective et coûts réels, pas
 ## À arbitrer
 
 Noms commerciaux, durées et prix, nombre d'instances, transfert, accès aux versions futures, support inclus, garanties, maintenance de sécurité, activation et renouvellement, facturation, preuve d'achat, propriété intellectuelle, conditions générales de vente/usage, confidentialité, responsabilités, fin d'offre et export. Tester faisabilité réelle cPanel Node.js et VPS avant de vendre une formule hébergée.
+
+## Serveur commercial (D-021)
+
+Le portail de vente, compte client, paiement, délivrance de licence et téléchargement sera développé dans le même dépôt que l'application NASSIJ, puis déployé séparément sur le futur cPanel mutualisé nassij.com. Voir [LICENCE-SRV-001](LICENCE-SRV-001.md) : protocole commun, distribution compatible par offre et autonomie des instances. Aucun prix, moyen de paiement ni durée longue n'est définitivement fixé par cette décision.

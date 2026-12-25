@@ -35,6 +35,9 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 | D-019 | Adoption d'un moteur transversal unique de gestion des demandes et validations, avec circuits configurables selon type, profil et responsabilités, réutilisable pour les changements familiaux, groupes/sections, données d'identité, radiation, suspension, cotisations, attestations et autres cas pertinents. | Validée ; circuits et règles détaillés à définir |
 
+| D-020 | Adoption de la cartographie des moteurs transversaux SOCLE-001 comme architecture fonctionnelle cible ; définition des responsabilités avant code et réalisation progressive. | Validée ; règles et priorités détaillées à consolider |
+| D-021 | Développer le serveur de licences dans le même dépôt neo-rakk/NASSIJ que le logiciel, pour compatibilité des deux composantes. Déployer le serveur commercial sur le futur hébergement mutualisé cPanel nassij.com, afin que les clients puissent s'inscrire, payer une licence/un abonnement et télécharger la version correspondant à la formule. | Validée ; compatibilité réelle hébergement, conditions commerciales et intégrations à vérifier |
+
 ## Propositions à valider ou préciser
 
 - P-001 : modularité, configuration générique des profils, rôles et permissions.
@@ -56,7 +59,9 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 - P-013 : dossier personnel stable, compte et rattachement familial distincts ; payeur identifié et affectation individuelle des créances/paiements, liens familiaux datés et autorisations de transition contrôlées (FAMILLE-001).
 
-- P-014 : cartographie des moteurs transversaux complémentaires et priorités de conception, SOCLE-001. Les moteurs déjà validés restent acquis ; les nouveaux sont des propositions à arbitrer, pas un périmètre de développement imposé.
+- P-014 : cartographie SOCLE-001 désormais validée en cible (D-020) ; détails des responsabilités et séquençage restent à préciser.
+
+- P-015 : organisation de dépôt commun avec deux applications et contrats partagés/versionnés, licences signées vérifiables localement, politique de distribution et tests de compatibilité (LICENCE-SRV-001). Les noms de dossiers, mécanismes techniques et fournisseurs sont à confirmer.
 
 ## Questions ouvertes
 

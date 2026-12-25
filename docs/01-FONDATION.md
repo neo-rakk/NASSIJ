@@ -35,3 +35,7 @@ Si un nombre suffisant d'associations adopte NASSIJ, une connexion globale facul
 ## Phase actuelle
 
 Étudier le métier et le cadre réglementaire, consolider le cahier des charges directeur puis, seulement après validation, commencer le développement. Le présent dépôt est la référence documentaire.
+
+## Distribution et serveur de licences (D-021)
+
+Le même dépôt documente et, après autorisation de développement, hébergera le code de NASSIJ et son serveur de licences. Ce dernier sera destiné au futur hébergement mutualisé cPanel de nassij.com : création de compte client, achat ou renouvellement, règlement et téléchargement de la distribution compatible avec l'offre. Il ne remplace pas les installations autonomes et ne centralise pas leurs dossiers d'adhérents. Le futur réseau NASSIJ Connect demeure un chantier distinct. La cartographie des moteurs SOCLE-001 est validée comme cible (D-020), sans obligation de tout réaliser au même lot.

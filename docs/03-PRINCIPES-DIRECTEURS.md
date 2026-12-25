@@ -18,6 +18,9 @@
 
 11. Un moteur transversal de demandes et validations (D-019) commun aux modules concernés ; circuits configurables, permissions et historique, pas de duplication de workflows spécifiques. Aucune configuration ne doit neutraliser une validation obligatoire (notamment D-018).
 
+12. Cartographie des moteurs communs SOCLE-001 validée comme architecture fonctionnelle cible (D-020) ; conception dès le départ, réalisation progressive et proportionnée.
+13. Serveur de licences et logiciel NASSIJ réunis dans le même dépôt pour cohérence de développement, avec déploiements indépendants et compatibilité testée ; cible nassij.com sur cPanel mutualisé (D-021). Aucun accès implicite aux données métiers locales et aucune confusion avec NASSIJ Connect.
+
 ## Principes proposés pour le cahier des charges
 
 - Généricité : pas de règle d'un club particulier codée en dur. Préférer des modules activables et des paramètres adaptés aux différents profils.

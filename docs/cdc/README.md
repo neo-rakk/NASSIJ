@@ -19,7 +19,9 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 
 | [WORKFLOW-001](WORKFLOW-001.md) | Moteurs transversaux | Demandes, instruction et validations configurables | Principe validé (D-019), circuits à spécifier |
 
-| [SOCLE-001](SOCLE-001.md) | Architecture fonctionnelle | Cartographie des moteurs communs, priorités et garde-fous issus d'EGCSO ERP/MIHWAR | Proposition à arbitrer |
+| [SOCLE-001](SOCLE-001.md) | Architecture fonctionnelle | Cartographie des moteurs communs, priorités et garde-fous issus d'EGCSO ERP/MIHWAR | Cible validée (D-020), détails à consolider |
+
+| [LICENCE-SRV-001](LICENCE-SRV-001.md) | Distribution et serveur commercial | Portail nassij.com, achat, licences, téléchargements et compatibilité locale | Besoin validé (D-021), architecture détaillée à consolider |
 
 ## Méthode
 

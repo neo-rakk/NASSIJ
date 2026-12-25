@@ -54,3 +54,7 @@ Toute mutation familiale d'un dossier existant est une demande instruite, soumis
 ## Cartographie du socle commun
 
 [SOCLE-001](cdc/SOCLE-001.md) propose les frontières et priorités des moteurs transversaux nécessaires ou à anticiper, en s'appuyant sur les difficultés connues d'EGCSO ERP et MIHWAR. Le but est d'éviter la duplication, les règles en dur et les réécritures, sans construire prématurément des moteurs universels. Les nouveaux moteurs attendent validation.
+
+## Deux composantes du dépôt commun (D-021)
+
+NASSIJ autonome et serveur de licences nassij.com sont deux applications distinctes développées ensemble, déployables et administrables séparément, avec contrat de licence/distribution et versions compatibles testées. Voir [LICENCE-SRV-001](cdc/LICENCE-SRV-001.md). La cartographie des moteurs est désormais une cible validée D-020 ; elle ne dicte ni framework ni découpage technique figé.

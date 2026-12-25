@@ -8,6 +8,8 @@ NASSIJ est un projet de plateforme autonome de gestion des associations et clubs
 
 **Notre différenciation :** accompagner les bénévoles et dirigeants dans leurs fonctions statutaires autant que simplifier l'exploitation quotidienne. NASSIJ est à la fois un outil de gestion et un assistant de gouvernance associative.
 
+**Deux applications complémentaires dans ce dépôt :** NASSIJ (logiciel installé chez chaque association) et serveur commercial de licences (futur nassij.com, cPanel mutualisé). Déploiements indépendants ; contrat de compatibilité commun. NASSIJ Connect reste distinct et reporté.
+
 **État : cadrage fonctionnel — aucun développement applicatif engagé.**
 
 ## Documentation de référence

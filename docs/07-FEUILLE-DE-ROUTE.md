@@ -18,11 +18,15 @@
 
 - [x] Principe du moteur transversal de demandes et validations acté (D-019).
 
+- [x] Cartographie des moteurs SOCLE-001 validée comme cible (D-020).
+- [x] Serveur de licences dans le dépôt commun et destination cPanel mutualisé nassij.com validés (D-021).
+
 ## À faire — avant tout code
 
 - [ ] Étude des textes algériens et matrice des exigences, profils juridiques et territoriaux.
 - [ ] Construire la matrice profil → rôles, documents, sections, inscriptions, recettes et contrôles.
 - [ ] Définir licence d'utilisation, durée longue juridiquement validée, conditions de renouvellement, offres, assistance, hébergement et réversibilité.
+- [ ] Détailler le serveur commercial et de licences LICENCE-SRV-001 : portail, commandes, paiements, droits, distribution, protocole avec NASSIJ, tests de compatibilité, sécurisation des secrets et faisabilité cPanel.
 - [ ] Détailler et tester sur scénarios les parcours d'accompagnement des bénévoles et dirigeants, instructions, échéances, procédures et passation des mandats (D-016).
 - [ ] Gouvernance, statuts, organes, rôles, responsabilités et permissions : première étude des art. 25–27 loi 12-06 et de l'annexe 15-74 réalisée dans ADMIN-GOUV-001 ; vérifier consolidation, arbitrer les propositions et établir la matrice détaillée des droits et circuits.
 - [ ] Modèle organisationnel des sections et disciplines.
@@ -34,7 +38,7 @@
 - [ ] Détailler le CMS, la personnalisation du site public, les publications et le parcours de connexion (WEB-PUBLIC-001).
 - [ ] Sécurité, données, exploitation, contraintes de déploiement et compatibilité cPanel.
 - [ ] Spécifier les types de demandes, acteurs, états, règles et circuits par profil, tests de permissions, exécution et historique (WORKFLOW-001).
-- [ ] Arbitrer SOCLE-001 : cartographie, dépendances, invariants et tests multi-profils des moteurs communs ; distinguer conception dès le début, implémentation utile au premier lot et options reportées.
+- [ ] Détailler SOCLE-001 (cible validée) : dépendances, invariants et tests multi-profils ; distinguer conception initiale, besoins des lots et options reportées.
 - [ ] Prioriser les modules et dresser la liste des exigences de lancement.
 - [ ] Consolider, relire et valider le cahier des charges directeur.
 - [ ] Décider ensuite de la stratégie technique et du plan de réalisation.
