@@ -56,6 +56,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 - P-013 : dossier personnel stable, compte et rattachement familial distincts ; payeur identifié et affectation individuelle des créances/paiements, liens familiaux datés et autorisations de transition contrôlées (FAMILLE-001).
 
+- P-014 : cartographie des moteurs transversaux complémentaires et priorités de conception, SOCLE-001. Les moteurs déjà validés restent acquis ; les nouveaux sont des propositions à arbitrer, pas un périmètre de développement imposé.
+
 ## Questions ouvertes
 
 - Textes et obligations applicables selon le profil associatif.

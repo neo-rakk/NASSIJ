@@ -19,6 +19,8 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 
 | [WORKFLOW-001](WORKFLOW-001.md) | Moteurs transversaux | Demandes, instruction et validations configurables | Principe validé (D-019), circuits à spécifier |
 
+| [SOCLE-001](SOCLE-001.md) | Architecture fonctionnelle | Cartographie des moteurs communs, priorités et garde-fous issus d'EGCSO ERP/MIHWAR | Proposition à arbitrer |
+
 ## Méthode
 
 - Classer chaque idée dans le domaine métier approprié ; créer ou enrichir une fiche plutôt que dupliquer les informations.

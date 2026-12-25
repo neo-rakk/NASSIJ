@@ -34,6 +34,7 @@
 - [ ] Détailler le CMS, la personnalisation du site public, les publications et le parcours de connexion (WEB-PUBLIC-001).
 - [ ] Sécurité, données, exploitation, contraintes de déploiement et compatibilité cPanel.
 - [ ] Spécifier les types de demandes, acteurs, états, règles et circuits par profil, tests de permissions, exécution et historique (WORKFLOW-001).
+- [ ] Arbitrer SOCLE-001 : cartographie, dépendances, invariants et tests multi-profils des moteurs communs ; distinguer conception dès le début, implémentation utile au premier lot et options reportées.
 - [ ] Prioriser les modules et dresser la liste des exigences de lancement.
 - [ ] Consolider, relire et valider le cahier des charges directeur.
 - [ ] Décider ensuite de la stratégie technique et du plan de réalisation.

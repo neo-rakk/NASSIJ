@@ -50,3 +50,7 @@ Toute mutation familiale d'un dossier existant est une demande instruite, soumis
 ## Moteur transversal de demandes et validations (D-019)
 
 [WORKFLOW-001](cdc/WORKFLOW-001.md) est un socle fonctionnel partagé. Les modules gèrent les objets et leurs règles métier ; le moteur orchestre les demandes, acteurs, étapes, décisions, relances et traces. Il ne remplace pas les droits, décisions statutaires ou contrôles métier et n'autorise pas d'application avant les validations imposées.
+
+## Cartographie du socle commun
+
+[SOCLE-001](cdc/SOCLE-001.md) propose les frontières et priorités des moteurs transversaux nécessaires ou à anticiper, en s'appuyant sur les difficultés connues d'EGCSO ERP et MIHWAR. Le but est d'éviter la duplication, les règles en dur et les réécritures, sans construire prématurément des moteurs universels. Les nouveaux moteurs attendent validation.
