@@ -4,6 +4,8 @@ Le numérique au service du tissu associatif
 
 NASSIJ est un projet de plateforme autonome de gestion des associations et clubs sportifs amateurs, conçue en priorité pour le contexte algérien. Chaque structure installe sa propre instance et conserve la maîtrise de ses données, y compris lorsqu'elle comporte plusieurs sections et disciplines.
 
+**Hors périmètre :** gestion des ligues et fédérations, réservée à une plateforme distincte future. NASSIJ Connect désigne uniquement la connexion facultative des instances NASSIJ.
+
 **État : cadrage fonctionnel — aucun développement applicatif engagé.**
 
 ## Documentation de référence

@@ -14,6 +14,10 @@ Faciliter la gestion quotidienne des associations et clubs amateurs relevant du 
 
 NASSIJ n'est pas limité au sport. Il vise le tissu associatif dans sa diversité : associations culturelles, scientifiques, de jeunesse, de quartier, environnementales, caritatives, clubs sportifs amateurs, sous réserve des besoins et régimes juridiques propres à chaque catégorie.
 
+## Limite explicite du périmètre
+
+NASSIJ gère uniquement les associations et clubs sportifs amateurs. Les ligues et fédérations, y compris celles ayant juridiquement un statut associatif, sont exclues comme structures clientes à gérer. Leur gestion relèvera d'une autre plateforme future, distincte du produit NASSIJ. Le suivi éventuel d'une affiliation d'un club ne constitue pas une gestion de ligue ou de fédération.
+
 ## Modèle de départ
 
 Une installation autonome par association ou club, et non une plateforme centralisée regroupant toutes les structures. Chaque installation peut accueillir autant de sections et disciplines que nécessaire sous la même entité juridique. L'association utilise son propre hébergement, son adresse Internet, sa base de données, ses comptes et son identité.
@@ -22,7 +26,7 @@ Cibles prioritaires : VPS, serveur propre exposé sur Internet et mutualisé cPa
 
 ## Horizon
 
-Si un nombre suffisant d'associations adopte NASSIJ, une connexion globale facultative pourra relier les instances, notamment pour permettre à un parent d'utiliser un compte commun dans plusieurs structures. Cette perspective ne transforme pas la version initiale en service centralisé et ne justifie pas de développer la fédération maintenant.
+Si un nombre suffisant d'associations adopte NASSIJ, une connexion globale facultative pourra relier les instances, notamment pour permettre à un parent d'utiliser un compte commun dans plusieurs structures. Cette perspective ne transforme pas la version initiale en service centralisé et ne justifie pas de développer cette connexion maintenant.
 
 ## Phase actuelle
 

@@ -10,8 +10,8 @@ Le type de structure choisi dès l'installation détermine les documents, inscri
 
 - Portée territoriale distincte : communale, wilaya, inter-wilayas, nationale.
 - Objet statutaire : culturel, scientifique, éducatif, sportif, professionnel, social, religieux, environnemental, caritatif, humanitaire, etc. La liste de l'art. 2 loi 12-06 est non exhaustive ; plusieurs activités compatibles peuvent coexister.
-- Catégories spécifiques art. 48 : fondation, amicale, association estudiantine, association sportive. Étudier séparément les régimes particuliers (dont religieux, art. 47), unions/fédérations/confédérations (art. 3), leur éligibilité au lancement.
-- CSA unisport (une discipline) et CSA omnisports (au moins deux sections sportives), décret 15-74 art. 4 ; régime particulier loi 13-05. Ne pas confondre avec clubs professionnels, ligues et fédérations.
+- Catégories spécifiques art. 48 : fondation, amicale, association estudiantine, association sportive. Étudier les régimes particuliers (dont religieux, art. 47) pour les associations entrant dans le périmètre. Les ligues et fédérations sont explicitement exclues (D-013) ; ne pas les proposer comme profils d'installation, même si elles relèvent du droit associatif. Pour les autres regroupements, confirmer leur nature et leur éligibilité sans inclure de gestion fédérative.
+- CSA unisport (une discipline) et CSA omnisports (au moins deux sections sportives), décret 15-74 art. 4 ; régime particulier loi 13-05. Clubs professionnels, ligues et fédérations hors périmètre. La gestion des affiliations éventuelles des clubs ne transforme pas NASSIJ en gestionnaire de ligue ou fédération.
 - Ne pas déduire d'un simple intitulé de domaine une forme juridique ou une autorisation de prestation.
 
 ## Proposition fonctionnelle
@@ -28,4 +28,4 @@ Installer des profils différents depuis le même paquet ; comparer les formulai
 
 ## À décider
 
-Périmètre juridique précis V1, pièces et organes par profil, obligations financières, exceptions, procédures de modification, migration et mise à jour des règles. Aucune technologie ou implémentation choisie.
+Périmètre juridique précis V1 au sein des seuls clubs amateurs et associations éligibles, pièces et organes par profil, obligations financières, exceptions, procédures de modification, migration et mise à jour des règles. Aucune technologie ou implémentation choisie.

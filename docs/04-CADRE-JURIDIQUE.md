@@ -35,3 +35,7 @@ Le cadre juridique réel reste ouvert ; ne pas coder d'hypothèses réglementair
 - Ordonnance 03-05 du 19 juillet 2003 relative aux droits d'auteur et droits voisins, [OMPI/WIPO Lex](https://www.wipo.int/wipolex/fr/legislation/details/1194) : distinguer durée de protection du droit d'auteur (art. 54 et suivants) et durée contractuelle de licence. Art. 64 traite des termes d'une cession de droits, dont sa durée ; ne permet pas de déduire un plafond de 45/50 ans pour un simple droit d'usage logiciel. Vérifier régime contractuel, commercial et fiscal de la licence avant vente.
 
 Recherche initiale non exhaustive ; vérifier consolidation et vigueur, modifications et textes d'application, puis validation juridique professionnelle. Voir INSTALL-PROFIL-001 et COM-LICENCE-001.
+
+## Limite de l'étude NASSIJ (D-013)
+
+Les ligues et fédérations ne sont pas des profils d'installation NASSIJ. Leurs textes ne sont étudiés ici que dans la mesure où ils déterminent des obligations d'un club ou d'une association cliente (p. ex. affiliation), sans concevoir la gestion interne de l'organisme fédérateur. Une étude complète pour ces organismes appartient au futur produit distinct.

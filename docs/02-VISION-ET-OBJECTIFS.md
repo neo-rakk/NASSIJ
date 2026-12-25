@@ -12,6 +12,10 @@ Statut : objectifs de départ validés ; déclinaison fonctionnelle proposée, �
 | Adhérents | Accéder aux informations, inscriptions et justificatifs |
 | Parents et représentants légaux | Suivre les enfants, les activités, les communications et les paiements |
 
+## Limite du périmètre
+
+Associations et clubs sportifs amateurs uniquement ; gestion des ligues et fédérations exclue, réservée à une plateforme distincte future. Une éventuelle affiliation est un élément du dossier du club, non un module de gestion de l'organisme fédérateur.
+
 ## Périmètre fonctionnel pressenti
 
 - Administration : dossiers de structure, statuts, agréments, mandats, assemblées, procès-verbaux.
@@ -39,4 +43,4 @@ Réseau facultatif d'installations autonomes, envisageable si l'adoption le just
 - visibilité autorisée des inscriptions et cotisations ;
 - coopération et événements interassociatifs.
 
-Aucune centralisation obligatoire des dossiers. Les conditions d'adhésion, le consentement, les échanges autorisés et l'architecture de fédération seront cadrés ultérieurement. Le nom Connect est provisoire.
+Aucune centralisation obligatoire des dossiers. Les conditions d'adhésion, le consentement, les échanges autorisés et l'architecture de connexion inter-instances seront cadrés ultérieurement. Le nom Connect est provisoire.

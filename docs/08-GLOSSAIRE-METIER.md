@@ -20,6 +20,7 @@ Statut : définitions de travail, à confronter au droit algérien et aux usages
 | Échéance | Montant attendu à une date donnée selon une règle à définir. |
 | Encaissement | Réception d'un paiement. |
 | Recouvrement | Suivi et traitement des sommes dues, selon les procédures applicables. |
-| Fédération NASSIJ | Connexion numérique future et facultative d'instances ; ne désigne pas une fédération sportive ou juridique. |
+| NASSIJ Connect | Connexion numérique future et facultative d'instances ; sans gestion de ligue ni de fédération. |
+| Ligue / fédération | Organisme hors périmètre de NASSIJ, dont la gestion sera réservée à un produit distinct. |
 
 Les termes comptables et juridiques devront être précisés dans les études dédiées.

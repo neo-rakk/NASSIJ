@@ -6,11 +6,13 @@
 2. Autonomie d'exploitation : pas de service central obligatoire.
 3. Cibles d'hébergement : VPS, serveur exposé sur Internet, cPanel mutualisé avec Node.js.
 4. Cadre juridique algérien dès la conception ; pas d'affirmation de conformité avant l'étude et la validation.
-5. Prévoir une fédération facultative future, sans la développer au lancement.
+5. Prévoir une connexion numérique inter-instances facultative future, sans la développer au lancement.
 6. Documentation avant code ; les décisions validées sont consignées dans le dépôt.
 
 7. Sélection du profil juridique dès l'installation, avec paramétrage adapté à la structure et fondé sur les textes vérifiés ; pas de refonte ultérieure pour rendre le produit générique.
 8. Distribution commerciale sous licence téléchargeable, services d'assistance et d'hébergement différenciés ; modalités contractuelles à valider.
+
+9. Gestion exclusive des associations et clubs sportifs amateurs ; ligues et fédérations hors périmètre, destinées à un produit distinct futur (D-013).
 
 ## Principes proposés pour le cahier des charges
 

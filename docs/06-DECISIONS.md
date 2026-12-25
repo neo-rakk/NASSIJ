@@ -21,6 +21,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 | D-011 | À l'installation, sélectionner le type juridique d'association ou de club amateur selon les textes algériens ; ce profil détermine documents, inscriptions, prestations, sections et suite du paramétrage. Capitaliser sur EGCSO ERP et MIHWAR et éviter les refontes de généricité. | Validée ; matrice juridique à construire |
 | D-012 | NASSIJ sera commercialisé comme logiciel téléchargeable sous licence, avec durées d'un an renouvelable, cinq ans renouvelable et longue durée envisagée de 45 ans ou durée légalement appropriée. Assistance et hébergement selon offres. | Validée comme orientation ; durée longue et contrats à vérifier |
 
+| D-013 | NASSIJ est exclusivement destiné aux associations et clubs sportifs amateurs. Les ligues et fédérations n'entrent pas dans son périmètre, même si elles ont un statut associatif. Leur gestion fera l'objet ultérieurement d'une autre plateforme du bouquet de produits. Ce choix ne remet pas en cause NASSIJ Connect, connexion facultative inter-instances. | Validée ; précise D-002 et D-011 |
+
 ## Propositions à valider ou préciser
 
 - P-001 : modularité, configuration générique des profils, rôles et permissions.

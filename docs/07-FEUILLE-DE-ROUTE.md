@@ -12,6 +12,8 @@
 
 - [x] Cadrage initial des profils d'installation et du modèle de commercialisation, références INSTALL-PROFIL-001 et COM-LICENCE-001.
 
+- [x] Périmètre confirmé : associations et clubs amateurs uniquement ; exclusion des ligues et fédérations (D-013).
+
 ## À faire — avant tout code
 
 - [ ] Étude des textes algériens et matrice des exigences, profils juridiques et territoriaux.
@@ -27,6 +29,10 @@
 - [ ] Prioriser les modules et dresser la liste des exigences de lancement.
 - [ ] Consolider, relire et valider le cahier des charges directeur.
 - [ ] Décider ensuite de la stratégie technique et du plan de réalisation.
+
+## Hors périmètre NASSIJ
+
+- Gestion des ligues et fédérations : produit distinct futur, pas un module reporté de NASSIJ.
 
 ## Reporté
 
