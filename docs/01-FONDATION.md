@@ -14,6 +14,10 @@ Faciliter la gestion quotidienne des associations et clubs amateurs relevant du 
 
 NASSIJ n'est pas limité au sport. Il vise le tissu associatif dans sa diversité : associations culturelles, scientifiques, de jeunesse, de quartier, environnementales, caritatives, clubs sportifs amateurs, sous réserve des besoins et régimes juridiques propres à chaque catégorie.
 
+## Raison d'être distinctive : accompagnement statutaire
+
+Le porteur du projet, membre et bénévole dans plusieurs associations et CSA, identifie la gouvernance et l'exercice des responsabilités statutaires comme une difficulté majeure de terrain. NASSIJ doit simplifier conjointement la gestion quotidienne et le fonctionnement général de l'association. L'accompagnement des dirigeants et bénévoles dans leurs fonctions statutaires est un pilier fondateur et un avantage distinctif recherché, pas un module accessoire ou une option reportée. Il doit rendre compréhensibles les responsabilités, procédures, obligations, échéances et documents propres à la structure et à la fonction, sans se substituer aux décisions humaines ni à l'autorité compétente.
+
 ## Limite explicite du périmètre
 
 NASSIJ gère uniquement les associations et clubs sportifs amateurs. Les ligues et fédérations, y compris celles ayant juridiquement un statut associatif, sont exclues comme structures clientes à gérer. Leur gestion relèvera d'une autre plateforme future, distincte du produit NASSIJ. Le suivi éventuel d'une affiliation d'un club ne constitue pas une gestion de ligue ou de fédération.

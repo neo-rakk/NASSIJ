@@ -14,11 +14,14 @@
 
 - [x] Périmètre confirmé : associations et clubs amateurs uniquement ; exclusion des ligues et fédérations (D-013).
 
+- [x] Accompagnement des responsables dans leurs fonctions statutaires reconnu comme pilier stratégique, conjointement à l'exploitation (D-016).
+
 ## À faire — avant tout code
 
 - [ ] Étude des textes algériens et matrice des exigences, profils juridiques et territoriaux.
 - [ ] Construire la matrice profil → rôles, documents, sections, inscriptions, recettes et contrôles.
 - [ ] Définir licence d'utilisation, durée longue juridiquement validée, conditions de renouvellement, offres, assistance, hébergement et réversibilité.
+- [ ] Détailler et tester sur scénarios les parcours d'accompagnement des bénévoles et dirigeants, instructions, échéances, procédures et passation des mandats (D-016).
 - [ ] Gouvernance, statuts, organes, rôles, responsabilités et permissions : première étude des art. 25–27 loi 12-06 et de l'annexe 15-74 réalisée dans ADMIN-GOUV-001 ; vérifier consolidation, arbitrer les propositions et établir la matrice détaillée des droits et circuits.
 - [ ] Modèle organisationnel des sections et disciplines.
 - [ ] Groupes d'adhérents : configuration initiale, critères, affectations, évolutions de saison/niveau, archivage, planning et permissions (GROUPES-001).

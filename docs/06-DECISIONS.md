@@ -27,6 +27,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 | D-015 | Gérer les groupes d'adhérents en complément des sections, disciplines et activités, suivant des critères propres à la structure (p. ex. catégories U17/U18 en football, grade en judo ou aïkido). Les groupes sont configurables à l'installation, puis ajoutables, modifiables et supprimables en exploitation. | Validée ; règles et cycle de vie à préciser |
 
+| D-016 | NASSIJ doit simplifier conjointement l'exploitation quotidienne et le fonctionnement général des associations et CSA. L'accompagnement des responsables bénévoles dans l'exercice de leurs fonctions statutaires est le point fort et un pilier de la vision produit, sur la base de l'expérience associative du porteur. | Validée ; parcours détaillés à concevoir |
+
 ## Propositions à valider ou préciser
 
 - P-001 : modularité, configuration générique des profils, rôles et permissions.
@@ -43,6 +45,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 - P-010 : moteur transversal configurable de campagnes, dossiers et inscriptions, règles d'éligibilité et workflows distincts de l'adhésion, voir INSCRIPTION-001.
 
 - P-011 : distinguer critères de classement, catégories de référence et groupes opérationnels ; affectations historisées et archivage des groupes ayant un historique (GROUPES-001).
+
+- P-012 : accompagnement intégré à chaque fonction, contextualisé par profil/statuts : fiches de mission, parcours guidés, échéances, modèles, preuves et passation (ADMIN-GOUV-001). Les détails et règles juridiques restent à valider.
 
 ## Questions ouvertes
 

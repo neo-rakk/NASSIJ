@@ -14,6 +14,8 @@
 
 9. Gestion exclusive des associations et clubs sportifs amateurs ; ligues et fédérations hors périmètre, destinées à un produit distinct futur (D-013).
 
+10. L'accompagnement des responsables dans leurs fonctions statutaires est un pilier fondamental, au même niveau que l'exploitation quotidienne. Donner à chaque responsable une lecture accessible de ses missions, procédures et échéances applicables ; le logiciel assiste, ne remplace pas les organes légitimes ni les avis compétents (D-016).
+
 ## Principes proposés pour le cahier des charges
 
 - Généricité : pas de règle d'un club particulier codée en dur. Préférer des modules activables et des paramètres adaptés aux différents profils.

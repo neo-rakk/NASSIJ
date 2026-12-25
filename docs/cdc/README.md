@@ -13,7 +13,7 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 
 | [GROUPES-001](GROUPES-001.md) | Adhérents et organisation interne | Groupes configurables dès l'installation et pendant l'exploitation | Besoin validé, règles d'affectation à détailler |
 
-| [ADMIN-GOUV-001](ADMIN-GOUV-001.md) | Gouvernance et administration | Organes statutaires, mandats, fonctions, réunions et droits | Première étude juridique documentée, propositions à valider |
+| [ADMIN-GOUV-001](ADMIN-GOUV-001.md) | Gouvernance et administration | Organes statutaires, mandats, fonctions, réunions et droits | Accompagnement statutaire validé (D-016), première étude juridique documentée, détails à valider |
 
 ## Méthode
 

@@ -2,6 +2,11 @@
 
 Statut : objectifs de départ validés ; déclinaison fonctionnelle proposée, à préciser lors du cahier des charges.
 
+## Deux objectifs indissociables
+
+- Exploitation quotidienne : adhésions, activités, groupes, familles, communication, paiements et finances.
+- Gouvernance accompagnée : rendre les fonctions statutaires accessibles aux responsables bénévoles, aider à préparer, exécuter et tracer leurs missions, faciliter la transmission lors du renouvellement des organes. C'est la différenciation fondamentale de NASSIJ, validée par le porteur du projet sur la base de son expérience associative.
+
 ## Utilisateurs et bénéfices
 
 | Public | Objectif |

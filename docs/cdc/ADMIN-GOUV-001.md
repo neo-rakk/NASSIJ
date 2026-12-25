@@ -1,6 +1,6 @@
 # ADMIN-GOUV-001 — Gouvernance statutaire et exploitation administrative
 
-Statut : étude documentaire initiale, propositions fonctionnelles non encore validées par le porteur. Date : 25 décembre 2026. Aucun code.
+Statut : objectif d'accompagnement statutaire validé (D-016) ; étude documentaire initiale, détails des propositions fonctionnelles à valider. Date : 25 décembre 2026. Aucun code.
 
 ## Références
 
@@ -47,3 +47,11 @@ Vérifier les textes consolidés et leurs éventuelles évolutions, les statuts 
 Comparer une association générale (statuts propres), CSA unisport et CSA omnisports ; vérifier composition, mandats, sections, électorat, délégations, historique, échéances, séparation des tâches. Tester un président sortant, un responsable de section, un trésorier et un administrateur technique ; leurs accès doivent rester distincts. Les résultats de vote et pièces ne peuvent être rétroactivement réécrits sans trace. Respecter les données personnelles et établir les règles probantes avant toute implémentation.
 
 Questions ouvertes : profils spécifiques, statuts-types supplémentaires, articulation délais, titres et effectifs, niveau d'enseignement et moyens de justification, formalisme des convocations, vote électronique, modèles, signature, contrôle des comptes, responsabilités et délégations. Aucun changement de décision technique ou produit imposé par cette étude.
+
+## Accompagnement statutaire : pilier validé (D-016)
+
+Le produit doit soutenir activement les responsables, notamment les bénévoles, dans leurs missions et la continuité de l'association. L'aide ne doit pas se limiter à une bibliothèque de documents ou à des droits d'accès.
+
+Propositions à détailler : accueil par fonction et mandat avec missions en langage clair, références aux textes/statuts applicables et leur version ; liste de tâches et échéances contextualisées, rappels, assistant de procédure avec étapes et pièces, modèles préremplis contrôlables, validation par l'organe habilité, suivi de transmission et conservation de preuve. Prévoir dossier de passation à la fin d'un mandat, actions en cours, registres et historique avec accès adaptés. Indiquer clairement qui prépare, qui décide, qui signe et qui contrôle ; distinguer exigence légale vérifiée, règle statutaire et bonne pratique. NASSIJ ne rend pas de décision à la place d'un organe, ne garantit pas à lui seul la conformité et ne présume pas de validité juridique d'un vote ou d'une signature numérique.
+
+Critère produit proposé : un nouveau responsable bénévole doit pouvoir découvrir ses responsabilités et accomplir un parcours administratif guidé avec les pièces, délais et acteurs pertinents, sans devoir connaître d'avance l'ensemble des procédures. Tester auprès de profils bénévoles et plusieurs associations/CSA, y compris renouvellement d'un bureau et passation.
