@@ -22,6 +22,7 @@
 - [ ] Gouvernance, statuts, organes, rôles, responsabilités et permissions.
 - [ ] Modèle organisationnel des sections et disciplines.
 - [ ] Cycle de vie adhérents, familles, mineurs, inscriptions et autorisations.
+- [ ] Détailler campagnes et catalogue public, dossiers et pièces par profil/activité, éligibilité, validation, réinscription et éventuels paiements (INSCRIPTION-001).
 - [ ] Cotisations, paiements, recouvrement, comptabilité et contrôles.
 - [ ] Activités, présences, communication, documents et parcours utilisateurs.
 - [ ] Détailler le CMS, la personnalisation du site public, les publications et le parcours de connexion (WEB-PUBLIC-001).

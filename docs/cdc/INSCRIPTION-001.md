@@ -1,0 +1,45 @@
+# INSCRIPTION-001 — Inscriptions en ligne, adhésions et activités
+
+Statut : besoin validé (D-014), détails et critères à consolider. Source : discussion fondatrice avec le porteur du projet, 25 décembre 2026.
+
+## Exigence exprimée
+
+NASSIJ permet depuis sa landing page les nouvelles adhésions avec gestion du dossier d'inscription et les inscriptions aux activités proposées : stages, formations, passages de grade, etc. Les activités, documents et circuits possibles sont adaptés au profil d'organisation sélectionné à l'installation (INSTALL-PROFIL-001), à l'objet statutaire et aux sections et disciplines applicables. CSA et association culturelle ne disposent pas nécessairement des mêmes activités. La gestion de ligues/fédérations demeure exclue (D-013).
+
+## Modèle transversal proposé
+
+- Types de demande distincts : candidature à l'adhésion, renouvellement (à valider), inscription à une discipline, stage/formation, événement, passage de grade ou autre activité compatible.
+- Campagne ou session d'inscription paramétrable : intitulé, dates, lieu, capacité/liste d'attente si pertinente, conditions d'accès, audience, frais ou gratuité éventuelle, mode de validation, formulaires et pièces.
+- Moteur de formulaires/dossiers partagé : tronc commun d'identité et champs spécifiques ; exigences du profil non neutralisables ; pièces réutilisables seulement si valides et nécessaires, accès et durée de conservation appropriés.
+- Parcours visiteur, adhérent existant, nouveau demandeur et représentant légal ; permettre la demande pour un enfant sans multiplier les comptes ni les dossiers.
+- Distinguer création du compte, demande déposée, adhésion acceptée, et inscription à une activité ; une activité accessible à des non-membres ne confère pas automatiquement la qualité de membre.
+- Règles d'éligibilité configurables : statut d'adhérent, âge/catégorie, discipline, niveau/grade préalable, document et disponibilité lorsque pertinents. Aucune règle sportive ou administrative précise n'est déclarée vérifiée sans source.
+- Proposition de traitement : brouillon → soumis → dossier à compléter ou en examen → décision acceptée/refusée (liste d'attente éventuelle) → paiement si applicable → inscription confirmée, selon le circuit choisi ; conserver décisions, motifs et historique. Les conditions et ordre du paiement et de la validation restent à définir pour chaque type.
+- Demandeur : suivi du dossier, échanges et justificatifs. Agent habilité : file de traitement, dossier et contrôle, retour pour complément, décision et notification. Paiements liés au dossier selon le futur module finances.
+- Publication depuis le CMS : seules les offres actives et autorisées sont affichées, visibilité publique ou restreinte selon règles. Accès privé et pièces non exposés publiquement.
+
+## Exemples illustratifs, non liste réglementaire
+
+| Structure / discipline | Campagnes possibles |
+| --- | --- |
+| CSA football | Adhésions, inscription à une catégorie, stage sportif |
+| CSA judo | Adhésions, entraînements, stage, demande de passage de grade si applicable |
+| Association culturelle | Adhésions, atelier théâtre ou musique, stage artistique, formation |
+| Association scientifique | Adhésions, atelier, formation, conférence |
+
+Le passage de grade est associé aux disciplines concernées et à leurs conditions, pas à tout CSA. L'inscription à une évaluation ne signifie pas que le grade est attribué ; règles et autorités compétentes à vérifier.
+
+## Recette envisagée
+
+- Deux installations de profils distincts offrent des catalogues, formulaires et pièces adaptés sans forks du produit.
+- Nouveau demandeur dépose un dossier depuis le site public ; agent habilité peut examiner et demander un complément.
+- Un parent peut déposer une demande au nom d'un enfant ; l'adhérent existant réutilise son dossier sans duplication, selon autorisations.
+- Activité ouverte aux non-adhérents ne crée pas une adhésion automatique.
+- Une activité incompatible avec le profil ou les prérequis ne peut être publiée/validée en contournant le moteur.
+- Une offre clôturée, complète ou réservée respecte les règles paramétrées ; accès à la décision et aux justificatifs réservé aux personnes autorisées.
+
+## À préciser
+
+Formulaires et documents exacts par profil, personne habilitée à statuer par type de dossier, gestion des mineurs, dates et quotas, barèmes et paiement, remboursements, conservation, approbation de la publication, délivrance d'attestations, suivi des formations et passages de grade. Étudier les règles statutaires, sportives et de protection des données avant de figer toute obligation.
+
+Références : D-014, WEB-PUBLIC-001, INSTALL-PROFIL-001, futur cahier des charges adhérents/familles et finances.

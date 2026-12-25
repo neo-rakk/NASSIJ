@@ -29,3 +29,7 @@ Installer des profils différents depuis le même paquet ; comparer les formulai
 ## À décider
 
 Périmètre juridique précis V1 au sein des seuls clubs amateurs et associations éligibles, pièces et organes par profil, obligations financières, exceptions, procédures de modification, migration et mise à jour des règles. Aucune technologie ou implémentation choisie.
+
+## Lien avec les inscriptions en ligne (D-014)
+
+Le profil initial, puis l'objet statutaire, les sections et disciplines configurées, déterminent le catalogue de types d'adhésions et d'activités que la structure peut proposer, ainsi que les documents et contrôles applicables. Les paramètres d'une activité ne peuvent contourner une règle obligatoire. Voir [INSCRIPTION-001](INSCRIPTION-001.md). Les types illustratifs, notamment passage de grade, ne sont pas proposés uniformément à tous les CSA ou à toutes les associations.

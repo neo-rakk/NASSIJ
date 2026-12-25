@@ -23,6 +23,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 | D-013 | NASSIJ est exclusivement destiné aux associations et clubs sportifs amateurs. Les ligues et fédérations n'entrent pas dans son périmètre, même si elles ont un statut associatif. Leur gestion fera l'objet ultérieurement d'une autre plateforme du bouquet de produits. Ce choix ne remet pas en cause NASSIJ Connect, connexion facultative inter-instances. | Validée ; précise D-002 et D-011 |
 
+| D-014 | Depuis le site public, NASSIJ gère les nouvelles adhésions avec dossiers d'inscription et les inscriptions aux activités proposées (stages, formations, passages de grade, etc.), adaptées au type d'organisation sélectionné lors de l'installation. | Validée ; types, pièces, audiences et circuits à préciser |
+
 ## Propositions à valider ou préciser
 
 - P-001 : modularité, configuration générique des profils, rôles et permissions.
@@ -35,6 +37,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 - P-008 : moteur de profils réglementaires versionnés, composition de profils, transition historisée, matrice d'applicabilité (INSTALL-PROFIL-001).
 - P-009 : séparer licence d'utilisation, hébergement, installation, maintenance, mises à jour et assistance ; catalogue d'offres combinables, sans tarifs fixés (COM-LICENCE-001).
+
+- P-010 : moteur transversal configurable de campagnes, dossiers et inscriptions, règles d'éligibilité et workflows distincts de l'adhésion, voir INSCRIPTION-001.
 
 ## Questions ouvertes
 

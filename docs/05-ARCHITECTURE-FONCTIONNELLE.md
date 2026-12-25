@@ -28,3 +28,7 @@ Un club omnisports comporte football, natation et judo. Un enfant pratique footb
 ## Déploiement et fédération
 
 Chaque instance fonctionne seule, avec ses propres comptes, données, configuration et adresse. Les trois cibles d'hébergement validées devront être testées. Concevoir des frontières d'interopérabilité compatibles avec une éventuelle connexion globale, mais exclure la fédération opérationnelle du lancement.
+
+## Inscriptions transversales (D-014)
+
+Proposition : catalogue de types compatibles avec le profil, campagnes/sessions paramétrables, dossier de demande, pièces, règles d'éligibilité, statut, décisions, échéances et inscriptions résultantes. Distinguer demande d'adhésion, adhésion et inscription à une activité ; le compte utilisateur, le dossier et le statut juridique de membre ne sont pas équivalents. Voir [INSCRIPTION-001](cdc/INSCRIPTION-001.md).

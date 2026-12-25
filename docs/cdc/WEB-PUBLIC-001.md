@@ -12,6 +12,8 @@ Statut : besoin validé, détails à consolider avant réalisation.
 - Une rubrique éditoriale de type blog permet de communiquer sur l'activité de l'association ou du club avec les adhérents et les non-adhérents. Son appellation est adaptable (Actualités, Vie du club, Journal, etc.).
 - L'ensemble reste dans le modèle autonome par association, multisection et multidiscipline ; aucune connexion globale obligatoire.
 
+Le site public est également un point d'entrée des inscriptions aux adhésions et activités (D-014). Voir [INSCRIPTION-001](INSCRIPTION-001.md) pour les dossiers, parcours et règles ; la visibilité d'une activité ne vaut pas éligibilité à son inscription.
+
 ## Déclinaison proposée (à préciser)
 
 ### CMS intégré, administrable sans modification du code

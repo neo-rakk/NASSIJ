@@ -24,6 +24,7 @@ Associations et clubs sportifs amateurs uniquement ; gestion des ligues et féd�
 - Cotisations : tarifs, échéances, encaissements, relances, justificatifs et situation des débiteurs.
 - Finances : recettes, dépenses, caisse, banque, subventions, dons, budgets et bilans selon le régime applicable.
 - Sections : responsables, disciplines, catégories, équipes ou groupes, équipements, calendriers et suivi financier.
+- Inscriptions en ligne : nouvelles adhésions avec dossier et inscriptions aux stages, formations, passages de grade et autres activités proposées selon le profil de l'association ([INSCRIPTION-001](cdc/INSCRIPTION-001.md), besoin validé).
 - Activités : entraînements, cours, sorties, stages, présence et inscription ; licences et compétitions pour les profils sportifs si pertinentes.
 - Site web public : vitrine intégrée à chaque installation, totalement personnalisable, connexion des membres et actualités accessibles aux visiteurs et adhérents (exigence validée : [WEB-PUBLIC-001](cdc/WEB-PUBLIC-001.md)).
 - Communication : notifications, annonces, messagerie, convocations et échanges avec les familles.
