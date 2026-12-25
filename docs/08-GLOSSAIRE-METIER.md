@@ -9,7 +9,9 @@ Statut : définitions de travail, à confronter au droit algérien et aux usages
 | Section | Sous-ensemble organisationnel d'une association ; ne présume pas une personnalité juridique distincte. |
 | Discipline | Domaine de pratique, sportif ou autre, proposé par une structure. |
 | Activité | Offre ou action organisée ; peut avoir des séances et inscriptions. |
-| Groupe / catégorie | Regroupement opérationnel d'inscrits, par niveau, âge ou autre critère. |
+| Catégorie | Critère ou classe de référence (p. ex. U17, grade, niveau), configurable selon la discipline et les règles applicables. |
+| Groupe | Regroupement opérationnel d'adhérents, éventuellement relié à une catégorie, section, discipline ou activité ; configuration et affectations propres. |
+| Affectation à un groupe | Appartenance d'un adhérent à un groupe, distincte de son adhésion et de son inscription à l'activité. |
 | Adhérent | Personne dont le statut d'adhésion est défini par les règles applicables. |
 | Adhésion | Lien associatif, distinct d'une simple inscription à une activité. |
 | Inscription | Participation à une section, discipline ou activité suivant ses règles. |

@@ -33,3 +33,7 @@ Périmètre juridique précis V1 au sein des seuls clubs amateurs et association
 ## Lien avec les inscriptions en ligne (D-014)
 
 Le profil initial, puis l'objet statutaire, les sections et disciplines configurées, déterminent le catalogue de types d'adhésions et d'activités que la structure peut proposer, ainsi que les documents et contrôles applicables. Les paramètres d'une activité ne peuvent contourner une règle obligatoire. Voir [INSCRIPTION-001](INSCRIPTION-001.md). Les types illustratifs, notamment passage de grade, ne sont pas proposés uniformément à tous les CSA ou à toutes les associations.
+
+## Groupes d'adhérents (D-015)
+
+L'assistant initial inclut la création et personnalisation des groupes pertinents pour les disciplines et activités configurées. Proposer des modèles modifiables (p. ex. catégories d'âge ou grades), jamais un catalogue rigide. Les responsables habilités peuvent ajouter, modifier ou retirer des groupes en exploitation. Voir [GROUPES-001](GROUPES-001.md).

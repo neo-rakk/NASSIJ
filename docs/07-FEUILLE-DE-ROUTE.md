@@ -21,6 +21,7 @@
 - [ ] Définir licence d'utilisation, durée longue juridiquement validée, conditions de renouvellement, offres, assistance, hébergement et réversibilité.
 - [ ] Gouvernance, statuts, organes, rôles, responsabilités et permissions.
 - [ ] Modèle organisationnel des sections et disciplines.
+- [ ] Groupes d'adhérents : configuration initiale, critères, affectations, évolutions de saison/niveau, archivage, planning et permissions (GROUPES-001).
 - [ ] Cycle de vie adhérents, familles, mineurs, inscriptions et autorisations.
 - [ ] Détailler campagnes et catalogue public, dossiers et pièces par profil/activité, éligibilité, validation, réinscription et éventuels paiements (INSCRIPTION-001).
 - [ ] Cotisations, paiements, recouvrement, comptabilité et contrôles.

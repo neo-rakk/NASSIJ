@@ -32,3 +32,7 @@ Chaque instance fonctionne seule, avec ses propres comptes, données, configurat
 ## Inscriptions transversales (D-014)
 
 Proposition : catalogue de types compatibles avec le profil, campagnes/sessions paramétrables, dossier de demande, pièces, règles d'éligibilité, statut, décisions, échéances et inscriptions résultantes. Distinguer demande d'adhésion, adhésion et inscription à une activité ; le compte utilisateur, le dossier et le statut juridique de membre ne sont pas équivalents. Voir [INSCRIPTION-001](cdc/INSCRIPTION-001.md).
+
+## Groupes (D-015)
+
+La structure organisationnelle doit permettre des groupes d'adhérents configurables, distincts de leurs inscriptions aux activités. Le modèle proposé distingue catégorie ou critère de classement (âge, grade, niveau, etc.), groupe opérationnel (p. ex. U17 A / U17 B) et affectation datée d'un adhérent. Ne pas imposer une hiérarchie unique à tous les profils. Voir [GROUPES-001](cdc/GROUPES-001.md).

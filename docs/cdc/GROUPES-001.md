@@ -1,0 +1,46 @@
+# GROUPES-001 — Gestion dynamique des groupes d'adhérents
+
+Statut : besoin validé (D-015), spécification à consolider.
+Sources : discussion avec le porteur du projet, 25 décembre 2026 ; INSTALL-PROFIL-001 et INSCRIPTION-001.
+
+## Exigences exprimées
+
+- Gérer des groupes d'adhérents en complément des différentes activités.
+- Adapter l'organisation aux disciplines et au profil choisi à l'installation : ex. CSA football avec groupes U17/U18, CSA judo ou aïkido par grade.
+- Permettre de créer/configurer les groupes durant l'installation.
+- Permettre aux responsables habilités d'ajouter, modifier et supprimer des groupes pendant l'exploitation.
+
+## Modèle proposé
+
+- Association/club, section, discipline, activité, catégorie/critère de classement et groupe opérationnel : notions distinctes ; relations configurables selon le profil.
+- Un critère peut porter sur l'âge, le grade, le niveau, la pratique, un créneau ou une autre dimension appropriée. Plusieurs critères peuvent être combinés si nécessaire.
+- Une catégorie peut compter plusieurs groupes (ex. U17 A et U17 B). Un groupe peut réunir plusieurs grades si les règles et besoins le permettent.
+- Configuration possible : nom, code, description, section/discipline ou périmètre, catégories/conditions, période ou saison, capacité, responsable et encadrants, créneaux et statut.
+- Les modèles d'installation doivent être adaptables, non obligatoires hors exigences réglementaires validées. Les catégories et grades illustratifs ne constituent pas un règlement sportif officiel.
+- Un adhérent peut appartenir à plusieurs groupes compatibles (disciplines, ateliers ou périodes). Prévenir les doublons et conflits d'affectation selon les règles à définir.
+- Affectations manuelles ou assistées par critères à étudier ; conserver date de début, fin, motif et historique des changements. Une promotion/changement de catégorie ne modifie pas l'identité ni les anciennes présences ou inscriptions.
+- Gestion du cycle de vie : créer, renommer, reconfigurer, transférer des membres, archiver/désactiver, supprimer si aucune dépendance. Suppression d'un groupe avec historique : retrait opérationnel par archivage proposé afin de ne pas perdre les données ; modalités à valider.
+- Utilisations transversales : planning, présences, convocations, communications ciblées, encadrement, affectation lors d'inscriptions, reporting. Tarifs ou cotisations par groupe seulement si configurés et justifiés, sans doublonner les paiements.
+
+## Exemples illustratifs
+
+| Structure/discipline | Critère de regroupement | Groupes possibles |
+| --- | --- | --- |
+| CSA football | Catégorie d'âge/saison | U17 A, U17 B, U18 |
+| CSA judo/aïkido | Grade, niveau, âge ou créneau selon besoin | Débutants, groupe grades intermédiaires, avancés |
+| Association culturelle | Niveau et activité | Théâtre débutants, théâtre avancés, musique groupe A |
+| Association scientifique | Atelier ou progression | Robotique initiation, robotique avancée |
+
+Aucune catégorie, tranche d'âge, nomenclature de grade ni progression réglementaire exacte n'est fixée par ces exemples.
+
+## Recette proposée
+
+- Créer les groupes initiaux dans un assistant d'installation pour deux profils distincts.
+- Ajouter et modifier un groupe après mise en service sans changement de code ni perte historique.
+- Affecter un adhérent à deux groupes compatibles, puis le transférer ; ne pas dupliquer son dossier et conserver les présences passées.
+- Retirer un groupe utilisé sans effacer ses inscriptions, présences ou paiements historiques.
+- Filtrer et adresser une communication/planning aux personnes autorisées du groupe concerné.
+
+## Questions ouvertes
+
+Règles de catégories d'âge et de saisons selon disciplines et sources, grades et organismes compétents, groupes transversaux, cumul/exclusivité, affectation automatique ou manuelle, liste d'attente, capacité, transferts/répartition, permissions, gestion de modifications rétroactives. Aucun code avant cadrage.

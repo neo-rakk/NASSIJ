@@ -43,3 +43,7 @@ Le passage de grade est associé aux disciplines concernées et à leurs conditi
 Formulaires et documents exacts par profil, personne habilitée à statuer par type de dossier, gestion des mineurs, dates et quotas, barèmes et paiement, remboursements, conservation, approbation de la publication, délivrance d'attestations, suivi des formations et passages de grade. Étudier les règles statutaires, sportives et de protection des données avant de figer toute obligation.
 
 Références : D-014, WEB-PUBLIC-001, INSTALL-PROFIL-001, futur cahier des charges adhérents/familles et finances.
+
+## Lien avec les groupes (D-015)
+
+Une inscription peut conduire à une affectation dans un groupe compatible, après validation des critères applicables. Ne pas confondre l'inscription à l'activité et cette affectation ; un changement de groupe ne crée pas un nouveau dossier adhérent. Le choix éventuel par l'inscrit, l'affectation automatique ou manuelle, la capacité et la gestion des transferts restent à préciser. Voir [GROUPES-001](GROUPES-001.md).

@@ -25,6 +25,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 | D-014 | Depuis le site public, NASSIJ gère les nouvelles adhésions avec dossiers d'inscription et les inscriptions aux activités proposées (stages, formations, passages de grade, etc.), adaptées au type d'organisation sélectionné lors de l'installation. | Validée ; types, pièces, audiences et circuits à préciser |
 
+| D-015 | Gérer les groupes d'adhérents en complément des sections, disciplines et activités, suivant des critères propres à la structure (p. ex. catégories U17/U18 en football, grade en judo ou aïkido). Les groupes sont configurables à l'installation, puis ajoutables, modifiables et supprimables en exploitation. | Validée ; règles et cycle de vie à préciser |
+
 ## Propositions à valider ou préciser
 
 - P-001 : modularité, configuration générique des profils, rôles et permissions.
@@ -39,6 +41,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 - P-009 : séparer licence d'utilisation, hébergement, installation, maintenance, mises à jour et assistance ; catalogue d'offres combinables, sans tarifs fixés (COM-LICENCE-001).
 
 - P-010 : moteur transversal configurable de campagnes, dossiers et inscriptions, règles d'éligibilité et workflows distincts de l'adhésion, voir INSCRIPTION-001.
+
+- P-011 : distinguer critères de classement, catégories de référence et groupes opérationnels ; affectations historisées et archivage des groupes ayant un historique (GROUPES-001).
 
 ## Questions ouvertes
 

@@ -11,6 +11,8 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 
 | [INSCRIPTION-001](INSCRIPTION-001.md) | Adhésions, activités et inscriptions | Inscriptions depuis la vitrine, dossiers configurables et offres compatibles avec le profil | Besoin validé, détails à consolider |
 
+| [GROUPES-001](GROUPES-001.md) | Adhérents et organisation interne | Groupes configurables dès l'installation et pendant l'exploitation | Besoin validé, règles d'affectation à détailler |
+
 ## Méthode
 
 - Classer chaque idée dans le domaine métier approprié ; créer ou enrichir une fiche plutôt que dupliquer les informations.
