@@ -117,3 +117,8 @@ Branche `lot-0/socle`, base `f917421970edc244fd24e639e487425f3f4acccb`. Plan d'e
 Sur Node.js 22.24.0, MariaDB 11.4.14 et Chromium, les cinq tests unitaires/contrats et les huit résultats de la suite d'intégration sont réussis. Le parcours Chromium traverse l'assistant, la connexion et le journal sur une fenêtre mobile. La vérification axe ciblée et le contrôle clavier passent. Le parcours navigateur a révélé une association de libellé de sélection imprécise et un en-tête de politique de provenance qui empêchait un formulaire local valide. Ces deux points sont corrigés et couverts par le parcours.
 
 La sauvegarde logique associative a été restaurée dans une base distincte avec récupération des six profils, des deux versions de migration et d'une référence juridique fictive, puis réexécution idempotente des migrations. Les deux paquets compilés démarrent indépendamment. L'audit npm local rapporte zéro vulnérabilité connue et le scan Gitleaks de la modification ne signale aucun secret.
+
+### Références de livraison et état GitHub
+
+- [PR #1](https://github.com/neo-rakk/NASSIJ/pull/1), base `main`. Code qualifié localement au commit [a13a59f](https://github.com/neo-rakk/NASSIJ/commit/a13a59f8fd1358497c3b4143d34004d56e03d2a5).
+- N0-07 — [GitHub Actions](https://github.com/neo-rakk/NASSIJ/actions/runs/51854728545) affiche deux échecs avant allocation de runner. L'annotation GitHub indique un problème de paiement récent ou de plafond de dépenses. Aucune étape des deux jobs n'a été exécutée. Une exécution distante réussie reste requise pour G1 après résolution du blocage du compte. Le résultat local et le contrôle GitGuardian de la PR sont des preuves distinctes.
