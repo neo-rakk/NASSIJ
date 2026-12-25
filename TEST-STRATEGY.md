@@ -1,0 +1,91 @@
+# Stratégie de tests, CI et recette — NASSIJ
+
+Version 1.0 préparatoire. Les contrôles décrits sont à implémenter après autorisation ; aucun workflow CI applicatif ni résultat de recette n'existe encore. Sources : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [architecture](ARCHITECTURE.md), [RBAC](docs/cdc/RBAC-001.md), [règles](docs/cdc/REGLES-001.md), [déploiement](docs/cdc/DEPLOIEMENT-001.md).
+
+## 1. Responsabilité et preuves
+
+Une exigence porte un ID stable (fiche/section ou ID précis), source/condition d'applicabilité, module, test et résultat. Chaque PR de développement indique exigences couvertes, changements, risques, tests exécutés (commande/CI/lien), régression et limites. Un test ne peut prouver une interprétation légale non validée ; vérifier le texte et statut par professionnel, puis tester le comportement. Maintenir dans ROADMAP une preuve par lot. Les données réelles, secrets ou pièces mineurs sont interdits dans fixtures/CI.
+
+## 2. Pyramide et niveaux
+
+| Niveau | Portée | Fréquence |
+| --- | --- | --- |
+| Statique | format, lint, typecheck, imports/dependances, secrets, dépendances vulnérables, liens docs, code inutilisé | PR |
+| Unitaire | règles déterministes : état, éligibilité, prix, calculs exacts, droits, date/versions | PR |
+| Intégration DB réelle | migrations, contraintes, transactions, permissions, écritures équilibrées, idempotence, concurrence, outbox | PR |
+| Contrats | API, formats licence, signatures, compatibilité versions et artefacts ; pas de couplage base | PR |
+| Parcours E2E | UI + API + DB, profils, workflows, finance, public/privé, offre/paiement licence | PR selon lots, complet release |
+| Exploitation | installation propre, migration, sauvegarde/restauration et export, panne, mise à jour, cPanel/VPS | candidats release ; tests réels sur cibles |
+| Sécurité et accessibilité | ASVS v5 niveau 2 cible, tests permissions négatifs, fichiers privés, sessions/MFA, FR/AR RTL et WCAG 2.2 AA cible | PR ciblée + revue release |
+| Charge/robustesse | transactions concurrentes, files, limites, accès, mémoire, CPU, quotas ; mesures reproductibles | candidat release et régression ciblée |
+
+Pas de seuil magique de couverture globale. Couverture utile par module, branches métier critiques et régressions, couverture diff et audit du code inutilisé. Un taux élevé ne suffit pas ; pas de tests fictifs, TODO masqués ou désactivation silencieuse. Outils de test et versions choisis au lot 0 selon stack et cPanel. Simulations explicitement étiquetées ; confirmation réelle seule pour intégration fournisseur et recette d'hébergement.
+
+## 3. Profils de recette indépendants (fictifs)
+
+| Jeu | Profil | Parcours distinctif |
+| --- | --- | --- |
+| P1 Culture | Association communale culturelle | atelier, adhésion, statuts propres, publication |
+| P2 Social | Association de wilaya sociale | subvention affectée, bénévoles, droits spécifiques statutaires |
+| P3 Football | CSA unisport | groupes U17/U18, sessions, saison, adhésion et présence |
+| P4 Judo | CSA unisport | groupes par niveau/grade, demande d'évaluation, attribution distincte |
+| P5 Omnisports | CSA omnisports | disciplines/sections, budgets analytiques, accès limités et consolidation |
+
+Tester aussi portées inter-wilayas/nationale, profils non qualifiés refusés, transition légale de profil, plusieurs saisons et exercices, petit bureau avec cumuls licites, mandat sortant, non-adhérent, famille et majeur. Pas de référence à un club réel ni de statut inventé présenté comme règle officielle. Les scénarios légalement hypothétiques sont identifiés et ne deviennent pas valeurs de production.
+
+## 4. Registre des scénarios minimaux
+
+| ID | Exigence / scénario | Attendu |
+| --- | --- | --- |
+| T01 | INSTALL/JURIDIQUE — cinq profils, territoire, pièces, objet, modules | interface et API cohérentes, profil non qualifié non activé, règles versionnées et historique |
+| T02 | RBAC — acteur autorisé/interdit, accès section/groupe, IDOR | refus côté serveur même en modifiant ID/body/URL, aucun champ sensible exposé |
+| T03 | RBAC/ADMIN — mandat, délégation, fin mandat et sessions | droits ajoutés/retirés dans périmètre, passation conserve auteur historique |
+| T04 | ADMIN — AG, électorat, quorum, décision collective, PV et échéances | règle applicable, pas de remplacement par admin, preuve de transmission distincte du clic |
+| T05 | FAMILLE — individuel et famille de trois, un impayé | seul membre/opération concerné selon règle, autres accès et paiement intact |
+| T06 | FAMILLE/WORKFLOW — transfert soumis/refusé/approuvé, demande concurrente, majorité | aucune mutation sans décision habilitée, droits revus, identité/dettes historiques conservées |
+| T07 | FAMILLE — représenter mineur, accès contesté/fin d'autorité | minimisation et protection immédiate justifiée, aucun nouvel accès illégitime |
+| T08 | GROUPES — pluralité groupes, transferts, archive, changement saison | pas de doublon ou perte d'historique, capacité/éligibilité |
+| T09 | INSCRIPTION/CMS — dépôt public pour soi/enfant, dossier incomplet, non-adhérent | statut correct, aucune adhésion automatique, pièces privées, campagne non autorisée invisible/inaccessible |
+| T10 | INSCRIPTION — deux demandes pour dernière place, liste attente/annulation | transaction, pas de surréservation ni double engagement |
+| T11 | FINANCE — créances positives, paiement partiel/groupé, doublon | allocation exacte par personne, solde réconcilié et idempotence |
+| T12 | FINANCE — crédit/débit, période clôturée et correction | rejet déséquilibre, aucune réécriture de passé, correction traçable |
+| T13 | FINANCE — fonds affectés, dépenses/autorisation, espèces sans preuve | rejet de contournement, séparation des tâches, justificatif et rapprochement |
+| T14 | FINANCE — tarif/règle fiscale versionnés, non qualifiée, changement période | anciens engagements intacts, aucun taux implicite, contrôle concerné bloqué |
+| T15 | Documents/CMS — numéros concurrents, audiences, média mineur, accès pièces | unicité, version, confidentialité, publication par habilitation, preuve requise |
+| T16 | Workflow — complément, changement décideur, refus, exécution échouée/reprise | état décision distinct d'effet, exécution unique et revalidation |
+| T17 | Licence — paiement navigateur seul, webhook répété/altéré, délivrance | aucune émission non confirmée, une émission après confirmation fiable |
+| T18 | Licence — signature falsifiée, incompatibilité, rotation clé, transfert | rejet contrôlé, paquet authentifié, conservation des données, pas de clé privée locale |
+| T19 | Licence — panne centrale, renouvellement et expiration | instance licence valide continue, pas d'effacement, archives/export selon contrat |
+| T20 | Sécurité — injection, CSRF, sessions, brute force, upload malveillant, fuite secret | refus et audit minimisé, correctif bloquant selon gravité |
+| T21 | Exploitation — création vierge, migration N-1, retour et restauration | conservation relations/montants/pièces, preuve export et intégrité |
+| T22 | UI — FR/AR RTL, clavier, contraste, mobile | fonctions clés accessibles, traduction cohérente, rapport WCAG |
+| T23 | Reporting — consolidé et par section à date historique | total réconcilié sans double compte, accès autorisé |
+| T24 | Distribution — CI build les deux paquets, versionnés, compatibilité | build reproductible, vérification et tests de contrat, aucun secret ou donnée métier dans artefact |
+
+Tests H01–H12 du [contrat de déploiement](docs/cdc/DEPLOIEMENT-001.md) restent exigés, y compris tests sur cPanel réel et VPS. Catalogue évolutif avec ID conservé et lien vers contrôles juridiques J01–J14. Cas limites : doublons, refus, erreurs externes, entrelacement des transactions, changement d'état pendant instruction, date/heure, arrondis, perte de connexion, retour de sauvegarde.
+
+## 5. Contrôles GitHub Actions à créer après autorisation
+
+Noms de jobs indicatifs, à enregistrer en contrôles requis après disponibilité des workflows et permission de configurer le dépôt.
+
+1. docs-and-policy : validation Markdown/liens, références exigences/roadmap, format, détection secrets et inspection de la liste des fichiers.
+2. quality : lockfile reproductible, lint, types, imports/dépendances et rapport code inutilisé ; vérifier usages dynamiques avant suppression.
+3. unit : tests métier déterministes.
+4. integration-db : instance MySQL/MariaDB de référence réelle en CI, migration depuis vide et version antérieure, transactions/concurrence/permissions.
+5. contracts : vérification schémas communs et licences/signatures, compatibilité des deux applications et artefacts.
+6. e2e : parcours des profils affectés ; matrice complète avant release.
+7. security : scan secrets et dépendances, contrôles d'accès critiques et tests de sécurité, blocage pour vulnérabilité critique exploitable/non corrigée selon politique documentée ; aucune dérogation implicite.
+8. build-package : deux builds propres, manifestes/hash/signatures selon procédure, aucun secret ; test démarrage des artefacts en environnement CI.
+9. release-qualification : tests complets et rapports réels H01–H12, sauvegarde/restauration, charge, accessibilité et preuve de conformité (revue compétente). Déploiement uniquement avec autorisation et environnements/secrets spécifiques.
+
+Les jobs applicatifs apparaissent progressivement avec leur périmètre ; une CI documentaire seule ne vaut pas test applicatif. Pas de secret long terme en code, pas de production appelée par test ; clés de test distinctes de production. Un job non exécuté est "non exécuté" et non "vert".
+
+## 6. Portes de validation
+
+- G0 : qualification de stack et preuves préflight, ADR, CI de base, modèle et jeux fictifs, autorisation de code et exigences juridiques qualifiées pour le lot.
+- G1 : PR intégrable = tests du périmètre et non-régression exécutés, CI verte, revue, trace et pas de défaut critique ouvert.
+- G2 : lot utilisable = scénario vertical complet, tests permissions et invariants, migration et docs/roadmap, limites explicites.
+- G3 : candidate V1 = matrice complète, sécurité, restauration, export, performance mesurée et qualification cPanel/VPS ; anomalies restantes classées et non masquées.
+- G4 : commercialisation = G3 + vérification juridique, comptable, fiscale, contrats et pièces réels, statut vendeur, domaine/hébergeur, paiement, SLAs et prix réels ; ne pas déclarer conformité universelle. Preuves à conserver et réévaluation à chaque changement de réglementation ou de cible technique.
+
+Le statut de chaque contrôle est à documenter dans ROADMAP : non lancé, en cours, bloqué, réussi avec preuve, échec, reporté justifié. Voir [AGENTS](AGENTS.md) pour DoD.

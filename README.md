@@ -8,7 +8,7 @@ NASSIJ est un projet de plateforme autonome de gestion des associations et clubs
 
 **Notre différenciation :** accompagner les bénévoles et dirigeants dans leurs fonctions statutaires autant que simplifier l'exploitation quotidienne. NASSIJ est à la fois un outil de gestion et un assistant de gouvernance associative.
 
-**Deux applications complémentaires dans ce dépôt :** NASSIJ (logiciel installé chez chaque association) et serveur commercial de licences (futur nassij.com, cPanel mutualisé). Déploiements indépendants ; contrat de compatibilité commun. NASSIJ Connect reste distinct et reporté.
+**Deux applications complémentaires dans ce dépôt :** NASSIJ (logiciel installé chez chaque association) et serveur commercial de licences (futur portail commercial cPanel conforme à D-023 ; nassij.com comme vitrine envisagée). Déploiements indépendants ; contrat de compatibilité commun. NASSIJ Connect reste distinct et reporté.
 
 **État : cadrage fonctionnel — aucun développement applicatif engagé.**
 
@@ -22,6 +22,15 @@ NASSIJ est un projet de plateforme autonome de gestion des associations et clubs
 - [Registre des décisions](docs/06-DECISIONS.md) — décisions actées et questions ouvertes.
 - [Feuille de route](docs/07-FEUILLE-DE-ROUTE.md) — avancement du cadrage.
 - [Glossaire métier](docs/08-GLOSSAIRE-METIER.md) — vocabulaire de travail.
+
+## Préparation du développement (aucun code autorisé ici)
+
+- [AGENTS.md](AGENTS.md) — règles permanentes de travail de Codex et des autres agents.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — architecture technique et frontières des deux applications.
+- [DATA-MODEL.md](DATA-MODEL.md) — modèle conceptuel, relations et invariants.
+- [TEST-STRATEGY.md](TEST-STRATEGY.md) — stratégie CI, cas de recette et portes de validation.
+- [ROADMAP.md](ROADMAP.md) — réalisation par lots et suivi des preuves.
+- [CDC directeur V1](docs/cdc/CDC-DIRECTEUR.md) — référence fonctionnelle.
 
 ## Cahiers des charges par domaine
 

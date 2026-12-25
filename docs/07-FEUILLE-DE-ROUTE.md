@@ -77,3 +77,7 @@ Mettre à jour les statuts au fil des décisions ; expliquer les changements et 
 | CDC directeur | CDC-DIRECTEUR v1.0 de cadrage rédigé | Revue cohérence, preuves réglementaires, critères détaillés et autorisation code |
 
 Ne plus relancer des arbitrages de métier couverts par la Règle 0. Les cases historiques de travaux restent ouvertes uniquement pour leurs preuves et détails explicités ci-dessus. Aucune preuve externe ou test n'a été exécuté fictivement et aucun développement n'a commencé.
+
+## Préparation Codex Cloud
+
+Les cinq documents racine ont été rédigés : [AGENTS](../AGENTS.md), [ARCHITECTURE](../ARCHITECTURE.md), [DATA-MODEL](../DATA-MODEL.md), [TEST-STRATEGY](../TEST-STRATEGY.md), [ROADMAP](../ROADMAP.md). La ROADMAP suit les lots de réalisation, preuves, anomalies et reports ; ce document conserve le cadrage. Les tests applicatifs et preuves externes restent non exécutés. Attendre autorisation explicite du passage au code.

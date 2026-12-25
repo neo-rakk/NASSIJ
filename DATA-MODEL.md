@@ -1,0 +1,122 @@
+# Modèle conceptuel des données — NASSIJ
+
+Version 1.0 de préparation, sans schéma SQL ni migrations. Références : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [architecture](ARCHITECTURE.md), [glossaire](docs/08-GLOSSAIRE-METIER.md), [SOCLE-001](docs/cdc/SOCLE-001.md). Les noms ci-dessous sont des noms conceptuels, pas des noms de tables imposés. Les champs légaux exacts, données sensibles, bases de traitement et durées de conservation doivent être qualifiés avant migration.
+
+## 1. Deux domaines de persistance totalement séparés
+
+Base A : une instance associative, ses adhérents, ses responsables, activités, finance et contenu. Elle comporte une seule entité juridique titulaire, identifiant d'instance stable, éventuels établissements/lieux internes et sections. Base B : clients du portail, offres, contrats, commandes, licences et artefacts. Aucune clé étrangère inter-bases ni réplication de dossiers d'adhérents. Les identifiants opaques d'installation et licence sont des références contractuelles, pas des identifiants de personnes.
+
+## 2. Carte des agrégats principaux
+
+```mermaid
+erDiagram
+    ORGANISATION ||--o{ SECTION : contient
+    ORGANISATION ||--o{ ADHESION : accepte
+    PERSONNE ||--o{ ADHESION : devient_membre
+    PERSONNE ||--o{ MANDAT : exerce
+    PERSONNE ||--o{ LIEN_FAMILIAL : est_liee
+    FAMILLE ||--o{ LIEN_FAMILIAL : regroupe
+    SECTION ||--o{ DISCIPLINE : organise
+    DISCIPLINE ||--o{ ACTIVITE : propose
+    ACTIVITE ||--o{ GROUPE : organise
+    GROUPE ||--o{ AFFECTATION : accueille
+    PERSONNE ||--o{ AFFECTATION : participe
+    ACTIVITE ||--o{ CAMPAGNE : ouvre
+    CAMPAGNE ||--o{ INSCRIPTION : recoit
+    PERSONNE ||--o{ INSCRIPTION : beneficiaire
+    PERSONNE ||--o{ CREANCE : beneficiaire
+    CREANCE ||--o{ ALLOCATION : est_reglee_par
+    PAIEMENT ||--o{ ALLOCATION : ventile
+    ECRITURE ||--|{ LIGNE_ECRITURE : contient
+    COMPTE_COMPTABLE ||--o{ LIGNE_ECRITURE : impute
+    DEMANDE ||--o{ DECISION : fait_objet
+```
+
+Schéma volontairement synthétique. Il illustre le cas d'une activité organisée par une section/discipline ; une association peut proposer une activité licite directement au niveau de l'organisation, sans section/discipline obligatoire. Le modèle détaillé ci-dessous fait foi sur alternatives et cardinalités optionnelles.
+
+## 3. Référentiels et installation
+
+| Entité | Données conceptuelles / relations |
+| --- | --- |
+| Organisation | identité légale, objet statutaire, portée territoriale, siège, références d'enregistrement/agrément, état d'installation et identité visuelle ; une par instance |
+| ProfilReglementaire / VersionProfil | nature juridique, champ territorial/spécifique, versions, dates d'effet, règles applicables, restrictions et modèles |
+| SourceJuridique / RegleVersion | référence et article, version, dates d'effet, statut de vérification, champ, type (obligation/statut/standard/configuration), contrôle et preuve attendue |
+| StatutOrganisation / Version | version datée des statuts/règlements licites, document et décisions associées, paramètres de gouvernance |
+| Configuration / Capacite | valeurs par instance, capacité/module autorisé par profil, version et auteur ; une formule commerciale ne rend pas une obligation facultative |
+| Saisons / Exercices | dates d'ouverture/clôture et états distincts ; périodes explicitement rattachées, pas de confusion entre année sportive, comptable et mandat |
+| Installation | identifiant opaque stable, version logiciel et schéma, état qualification, droits locaux signés et historique technique minimal |
+
+Transition de profil ou statut : demande/acte compétent, contrôle de validité, date d'effet, conserver ancien référentiel et contexte des opérations. Ne pas recréer de base ni convertir un statut particulier non vérifié vers un profil arbitraire.
+
+## 4. Identité, accès et gouvernance
+
+| Entité | Données conceptuelles / relations |
+| --- | --- |
+| Personne | identifiant opaque permanent, identité et coordonnées strictement nécessaires ; séparée de l'adhésion et du compte. Peut exister sans compte, notamment enfant. |
+| CompteUtilisateur / Session | compte nominatif lié à une personne, authentification et état ; pas de compte partagé familial ni de secret brut ; sessions révocables |
+| Role / Permission | action atomique et ressource, critères d'état et périmètre ; attribution explicite et refus par défaut |
+| Organe / Fonction / Mandat | organe statutaire, fonction, titulaire, mode d'élection/désignation, dates, preuve, vacance/intérim |
+| Delegation / AttributionAcces | mandant, titulaire, habilitations, dates/limites, fondement et périmètre ; ni rôle ni licence n'étend la compétence statutaire |
+| MembreOrgane / ListeElectorale | composition historique, qualité de membre et droit de vote selon statut, version arrêtée, voix consultative/délibérative |
+| Reunion / Convocation / Presence | organe, type, date, agenda, convoqués, présence, quorum selon règle, preuves |
+| Vote / Resolution | choix, agrégat, confidentialité selon mode légal, décision collective ; aucune reconstitution nominative indue d'un scrutin secret |
+| ProcesVerbal / Formalite / Passation | document versionné, décision, destinataire, échéance sourcée, preuve de transmission, tâches et responsabilité |
+
+Autorisation = personne + compte valide + action + ressource + mandat/délégation + périmètre + états + règle applicable. Administrateur technique séparé. Ne pas déduire un droit de vote de l'inscription ou du seul paiement. Révoquer l'accès lié à la fin du mandat, conserver preuve des actes passés.
+
+## 5. Adhérents, familles et représentation
+
+| Entité | Données conceptuelles / relations |
+| --- | --- |
+| Adhésion | personne, catégorie statutaire, candidature/décision, période d'effet, état, historique ; renouveler sans recréer personne |
+| Famille | espace administratif de regroupement, pas une personne juridique ni débiteur collectif |
+| LienFamilial | famille, personne, type, dates d'effet, demande/décision et statut |
+| AutorisationRepresentation | personne représentée et représentant, fondement/consentement si applicable, preuve minimale, portée et période ; indépendante de la qualité de payeur |
+| AutorisationAcces / ResponsabilitePaiement | bénéficiaire, personne autorisée, actions/périmètre, dates et preuve ; distinction accès, mandat de paiement et débiteur légal |
+| MutationFamiliale | référence de demande et décision, ancienne/nouvelle relation, effet, preuve et revalidation avant application |
+
+Compte famille est une expérience d'accès pour un ou plusieurs responsables nominatifs habilités, non un mot de passe commun. Refus ou retrait d'autorité limite immédiatement l'accès concerné selon règles de protection, même si mutation en attente. Toute mutation effective exige validation humaine habilitée. Un majeur peut gérer son propre compte, sans transfert de dette ou droit automatique. Impayé d'un bénéficiaire n'affecte ni ses frères/sœurs ni les autres activités sans règle applicable. Les données d'une ancienne famille ne sont pas exposées après perte de droits ; preuves de paiement légitimement accessibles préservées.
+
+## 6. Activités et inscription
+
+- Section (périmètre opérationnel et analytique) ; Discipline (sport/objet compatible) ; Activite (type de prestation licite, organisateur, règles). Une activité peut être directement rattachée à l'organisation ou à un périmètre autorisé. Les sections statutaires ne se confondent pas avec groupes/catégories. CSA omnisports exige au moins deux sections sportives, unisport une discipline selon profil vérifié.
+- Groupe : activité/périmètre, saison, critères d'âge ou grade/niveau, capacité, état et version. CategorieReference/Grade/Niveau sont distincts du groupe opérationnel. Affectation lie personne et groupe et peut être issue d'une inscription ; dates, motif, choix, historique ; vérifier capacité et compatibilité. Archiver groupes utilisés, ne pas effacer l'historique.
+- Campagne : activité ou type d'adhésion, fenêtre de dépôt, éligibilité, capacité, formulaire et tarif versionnés, audience et publication. FormulaireVersion / Champ / ExigencePiece : champs légitimes et règles ; pièces privées liées uniquement si nécessaires.
+- Inscription/Dossier : campagne, demandeur habilité, bénéficiaire, statut, pièces, décision, éventuelle créance et réservation. Type adhésion distinct d'inscription à une activité ; non-adhérent admissible ne devient pas automatiquement membre. Un dossier soumis conserve ses versions. Paiement et validation ne sont pas confondus. Réservation/capacité contrôlée transactionnellement, liste d'attente et annulation historisées.
+- SessionActivite : calendrier, lieu, groupe/encadrant, capacité et annulations/report. Presence, Progression, Evaluation, GradeAttribue : faits et résultats séparés ; demande de passage de grade n'attribue pas automatiquement le grade.
+
+## 7. Demandes, documents et communications
+
+DefinitionWorkflow / Version : type, états, étapes, conditions, responsables autorisés et version. Demande : auteur, bénéficiaire, cible métier typée, version workflow, soumission. TacheInstruction, Decision : acteur habilité, mandat, date, motif, preuve, version. ExecutionDemande : état indépendant, idempotency key, résultat et référence métier, erreur et reprise. Contrôle métier refait à l'exécution. Les décisions collectives restent dans Gouvernance et sont référencées comme preuve, jamais remplacées.
+
+ModeleDocumentVersion, DocumentEmis, PieceJustificative : données source/version, référence/numéro, langue, empreinte, accès, stockage privé, dates, statut, règle de conservation, lien à document signé si nécessaire. Séquences transactionnelles et portée légale vérifiée. Pas de réutilisation d'une pièce si non valide ou injustifiée. Médias publics séparés des pièces sensibles.
+
+Page, Bloc, Theme, Article, PublicationVersion : brouillon, auteur/réviseur, état publication et date/audience. Audience explicite par périmètre, aucune URL ne donne accès à un document privé. Notification/ModeleNotification, Outbox/Tache : événements source, destinataire autorisé, statut/reprise ; pas de contenu sensible inutile. Formalites et échances reliées à l'obligation source versionnée.
+
+## 8. Finance et comptabilité
+
+| Entité | Relations / contrôle |
+| --- | --- |
+| TarifVersion / RegleTaxeVersion | activité/cotisation, période, montant, qualification fiscale, source, conditions, barème ; ne pas revaloriser les créances passées |
+| Engagement / Créance | bénéficiaire, débiteur légal, objet exact, échéance, montant et ventilation initiale figée, fiscalité et statut |
+| Paiement | payeur, mode autorisé, date, montant, confirmation, identifiant fournisseur ou rapprochement ; distinct du reçu |
+| Allocation | paiement → créance, montant exact ; plusieurs paiements par créance et plusieurs créances par paiement ; solde dérivé ; surplus en attente traité explicitement |
+| Avoir / Remboursement | référence à l'opération, montant, motif, décision et paiement inverse ; pas de suppression de dette/historique |
+| CompteComptable / Journal / Exercice | plan SCF versionné après qualification, compte, journal, nature et période d'ouverture |
+| Ecriture / LigneEcriture | en-tête source, exercice, date, statut ; lignes compte, débit/crédit, devise et analytique ; au moins deux lignes, total débit = crédit ; correction par contrepassation/référence |
+| Budget / Enveloppe / EngagementDepense | exercice, section/activité, fonds/objet, prévu, engagé et réalisé ; autorisations selon compétences |
+| Don / Subvention / Financement | origine, convention, autorisation, affectation, preuve et conditions ; registre des fonds affectés et rapprochement |
+| CompteFinancier / AutorisationEspeces / Rapprochement | compte bancaire/financier conformément au régime applicable, autorisation espèces si concernée, relevés/lignes rapprochement, caisse opérationnelle si permise |
+| JustificatifFinancier / ControleCloture | reçu/facture selon qualification, références, approbations, preuves de signature et statut ; clôture, contrôles et historique |
+
+Argent : DZD, stockage en unités mineures entières ou décimal exact à échelle explicitée ; aucun float, règle d'arrondi documentée par opération et fiscalité. Toute allocation validée respecte montant disponible et solde de créance ; transaction + verrou/contrainte anti-concurrence ; surplus ne devient pas automatiquement cotisation. Ne pas numéroter un document depuis l'UI. Toute écriture validée équilibrée et non effaçable dans l'application ; périodes fermées contrôlées. Créances et paiements, caisse et compte bancaire, budget et comptabilité ne sont pas fusionnés. Analytique par section/activité/fonds, consolidation par entité sans double compte. Les règles fiscales non qualifiées bloquent la finalisation de l'opération concernée ; ne pas choisir un taux depuis un autre projet.
+
+## 9. Base commerciale indépendante
+
+ClientOrganisation, ContactHabilite, CompteClient et PreuveRepresentation ; OffreVersion, PrixVersion, Service, ContratVersion et AcceptationContractuelle ; Commande/LigneCommande, PaiementCommercial/Confirmation, Facture/Recu ; Licence/EmissionVersion/AutorisationInstallation, clé et statut, ValiditeUsage, période distincte d'hébergement/maintenance/support, Transfert/Renouvellement ; Release/Artefact/Compatibilite/Empreinte/Signature, AutorisationTelechargement ; TicketSupport et AccesSupport temporaire autorisé ; journal d'audit commercial. Paiement confirmé une fois, une émission idempotente par événement qualifié, pas de licence longue activée avant validation juridique, pas de clé privée en paquet. Contrats, commandes et licence versionnés ne réécrivent pas les achats passés. Aucun lien avec Personne/Adhesion/Famille de la base A.
+
+## 10. Invariants transversaux et migration
+
+Identifiants opaques stables (format à qualifier au lot 0), FK locales, unicité et contraintes explicites (pas de NIN comme clé primaire ni obligatoire universel), validation d'état par domaine, idempotence des mutations, journaux d'audit datés et minimisés, horodatage UTC + date civile/zone applicable pour échéances. Intervalle de validité et version historique explicites, contrôle de chevauchement selon type. Référentiel de règles immuable pour décisions passées. Séparer état courant, preuve et projection. Pièces et données sensibles avec contrôles d'accès côté serveur, rétention par finalité et obligation, effacement/rectification respectant conservation légale ; pas de suppression logique universelle qui contourne les droits.
+ 
+Avant la première migration : diagrammes détaillés avec cardinalités, contraintes, index, stratégie ID/argent/temps, références aux exigences et tests. Vérifier les transactions transversales et l'intégrité sur DB de référence. Chaque migration testée sur base vierge et version précédente, restauration et rapport d'intégrité ; données fictives seulement. Les futurs identifiants Connect seront un mapping consenti, pas une synchronisation V1.
