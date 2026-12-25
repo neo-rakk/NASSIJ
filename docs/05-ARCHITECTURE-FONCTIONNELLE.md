@@ -36,3 +36,7 @@ Proposition : catalogue de types compatibles avec le profil, campagnes/sessions 
 ## Groupes (D-015)
 
 La structure organisationnelle doit permettre des groupes d'adhérents configurables, distincts de leurs inscriptions aux activités. Le modèle proposé distingue catégorie ou critère de classement (âge, grade, niveau, etc.), groupe opérationnel (p. ex. U17 A / U17 B) et affectation datée d'un adhérent. Ne pas imposer une hiérarchie unique à tous les profils. Voir [GROUPES-001](cdc/GROUPES-001.md).
+
+## Gouvernance et exploitation
+
+Voir [ADMIN-GOUV-001](cdc/ADMIN-GOUV-001.md) : proposition de séparation entre personne, qualité de membre, organe, mandat, fonction statutaire, poste opérationnel, délégation et permission applicative. L'administration technique n'accorde pas de pouvoir légal. Historiser les mandats et les changements, séparer décisions collectives et actes d'exécution, appliquer les droits selon la fonction et le périmètre.

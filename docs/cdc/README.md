@@ -13,6 +13,8 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 
 | [GROUPES-001](GROUPES-001.md) | Adhérents et organisation interne | Groupes configurables dès l'installation et pendant l'exploitation | Besoin validé, règles d'affectation à détailler |
 
+| [ADMIN-GOUV-001](ADMIN-GOUV-001.md) | Gouvernance et administration | Organes statutaires, mandats, fonctions, réunions et droits | Première étude juridique documentée, propositions à valider |
+
 ## Méthode
 
 - Classer chaque idée dans le domaine métier approprié ; créer ou enrichir une fiche plutôt que dupliquer les informations.

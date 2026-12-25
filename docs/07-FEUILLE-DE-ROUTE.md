@@ -19,7 +19,7 @@
 - [ ] Étude des textes algériens et matrice des exigences, profils juridiques et territoriaux.
 - [ ] Construire la matrice profil → rôles, documents, sections, inscriptions, recettes et contrôles.
 - [ ] Définir licence d'utilisation, durée longue juridiquement validée, conditions de renouvellement, offres, assistance, hébergement et réversibilité.
-- [ ] Gouvernance, statuts, organes, rôles, responsabilités et permissions.
+- [ ] Gouvernance, statuts, organes, rôles, responsabilités et permissions : première étude des art. 25–27 loi 12-06 et de l'annexe 15-74 réalisée dans ADMIN-GOUV-001 ; vérifier consolidation, arbitrer les propositions et établir la matrice détaillée des droits et circuits.
 - [ ] Modèle organisationnel des sections et disciplines.
 - [ ] Groupes d'adhérents : configuration initiale, critères, affectations, évolutions de saison/niveau, archivage, planning et permissions (GROUPES-001).
 - [ ] Cycle de vie adhérents, familles, mineurs, inscriptions et autorisations.

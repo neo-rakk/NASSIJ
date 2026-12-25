@@ -26,3 +26,9 @@ Statut : définitions de travail, à confronter au droit algérien et aux usages
 | Ligue / fédération | Organisme hors périmètre de NASSIJ, dont la gestion sera réservée à un produit distinct. |
 
 Les termes comptables et juridiques devront être précisés dans les études dédiées.
+
+| Organe statutaire | Instance définie par les textes et statuts (assemblée générale, instance exécutive, etc.). |
+| Mandat | Période d'exercice d'une fonction ou qualité élective, assortie d'un acte justificatif. |
+| Fonction statutaire | Responsabilité officielle au sein d'un organe ; distincte d'une permission informatique. |
+| Délégation | Habilitation définie, datée et limitée à des tâches ou un périmètre, dans les limites juridiques applicables. |
+| Quorum | Présence minimale exigée pour délibérer dans les conditions applicables. |

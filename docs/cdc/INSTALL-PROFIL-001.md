@@ -37,3 +37,7 @@ Le profil initial, puis l'objet statutaire, les sections et disciplines configur
 ## Groupes d'adhérents (D-015)
 
 L'assistant initial inclut la création et personnalisation des groupes pertinents pour les disciplines et activités configurées. Proposer des modèles modifiables (p. ex. catégories d'âge ou grades), jamais un catalogue rigide. Les responsables habilités peuvent ajouter, modifier ou retirer des groupes en exploitation. Voir [GROUPES-001](GROUPES-001.md).
+
+## Gouvernance initiale
+
+Voir [ADMIN-GOUV-001](ADMIN-GOUV-001.md). L'assistant recueille et configure les organes, mandats, fonctions et pièces, selon statuts approuvés pour les associations et statut-type pour les CSA. Distinguer titulaire initial d'un mandat et administrateur technique de l'installation ; ne jamais déduire l'exercice légal d'une fonction de l'activation du logiciel.

@@ -39,3 +39,9 @@ Recherche initiale non exhaustive ; vérifier consolidation et vigueur, modifica
 ## Limite de l'étude NASSIJ (D-013)
 
 Les ligues et fédérations ne sont pas des profils d'installation NASSIJ. Leurs textes ne sont étudiés ici que dans la mesure où ils déterminent des obligations d'un club ou d'une association cliente (p. ex. affiliation), sans concevoir la gestion interne de l'organisme fédérateur. Une étude complète pour ces organismes appartient au futur produit distinct.
+
+## Étude ciblée : gouvernance (25 décembre 2026)
+
+- Loi 12-06 : art. 4, 6, 12, 18–19, 25–27. Les deux instances et les paramètres statutaires sont distingués des conditions spécifiques CSA. Notifications des changements et transmission des documents après AG : art. 18–19. [JO n°2](https://www.joradp.dz/FTP/JO-FRANCAIS/2012/F2012002.pdf).
+- Statut-type annexé au décret 15-74 : art. 13–36, 39–48 et art. 4 (déclaration des changements). [JO n°11, pages 22–29](https://www.joradp.dz/FTP/JO-FRANCAIS/2015/F2015011.pdf). Attention à distinguer articles du décret et de l'annexe ; notes (9)–(11) et (14) relatives aux omnisports. Décret 16-241 du 21 septembre 2016, [JO n°55 p.4–5](https://www.joradp.dz/FTP/JO-FRANCAIS/2016/F2016055.pdf), modifie les art. 6 et 10 du décret, non les articles de gouvernance de l'annexe.
+- Voir [ADMIN-GOUV-001](cdc/ADMIN-GOUV-001.md) pour la matrice de travail et les implications. La recherche de modifications ultérieures n'est pas une garantie de consolidation exhaustive ; validation du droit en vigueur et des statuts propres à la structure avant gel des contrôles. Les différences de délai, notamment 15 jours CSA (annexe art.4) et 30 jours loi 12-06 (art.18–19), doivent être traitées par obligation et destinataire, et non par un délai global interchangeable.
