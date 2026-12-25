@@ -7,7 +7,8 @@
 - [x] Modèle d'installation : autonome par structure, multisection, VPS/serveur/cPanel Node.js.
 - [x] Horizon : connexion globale facultative, reportée.
 - [x] Création du dépôt de référence et autorisation de documenter les fondations.
-- [x] Première version des documents fondateurs (le présent lot).
+- [x] Première version des documents fondateurs.
+- [x] Ouverture du registre fonctionnel par domaine : site public et publications (WEB-PUBLIC-001).
 
 ## À faire — avant tout code
 
@@ -17,6 +18,7 @@
 - [ ] Cycle de vie adhérents, familles, mineurs, inscriptions et autorisations.
 - [ ] Cotisations, paiements, recouvrement, comptabilité et contrôles.
 - [ ] Activités, présences, communication, documents et parcours utilisateurs.
+- [ ] Détailler le CMS, la personnalisation du site public, les publications et le parcours de connexion (WEB-PUBLIC-001).
 - [ ] Sécurité, données, exploitation, contraintes de déploiement et compatibilité cPanel.
 - [ ] Prioriser les modules et dresser la liste des exigences de lancement.
 - [ ] Consolider, relire et valider le cahier des charges directeur.

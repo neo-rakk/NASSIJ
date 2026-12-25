@@ -17,4 +17,8 @@ NASSIJ est un projet de plateforme autonome de gestion des associations et clubs
 - [Feuille de route](docs/07-FEUILLE-DE-ROUTE.md) — avancement du cadrage.
 - [Glossaire métier](docs/08-GLOSSAIRE-METIER.md) — vocabulaire de travail.
 
+## Cahiers des charges par domaine
+
+Les idées et besoins exprimés au fil des discussions sont classés dans [l'index des exigences](docs/cdc/README.md).
+
 La fondation et le registre des décisions priment sur les propositions de travail. Les choix techniques et les règles juridiques détaillées restent à étudier. Aucun code avant consolidation du cahier des charges directeur.

@@ -14,6 +14,10 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 | D-006 | Anticiper une connexion globale facultative si l'adoption le justifie, dont le compte parent inter-associations ; pas de développement de cette connexion maintenant. | Validée comme horizon |
 | D-007 | Aucun code à ce stade ; dépôt GitHub neo-rakk/NASSIJ consacré à la documentation fondatrice avec autorisation du porteur. | Validée |
 
+| D-008 | Chaque installation comprend un site public personnalisable à la charte de la structure et un accès à la connexion pour les membres et adhérents. | Validée |
+| D-009 | Le site permet de publier des contenus et actualités à destination des adhérents et du public non adhérent ; intitulé éditorial adaptable. | Validée |
+| D-010 | Autorisation permanente de mettre à jour la documentation NASSIJ au fil des discussions, sans autorisation individuelle pour chaque idée. Cette autorisation n'inclut aucun développement applicatif. | Validée |
+
 ## Propositions à valider ou préciser
 
 - P-001 : modularité, configuration générique des profils, rôles et permissions.
@@ -21,7 +25,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 - P-003 : modules métier et périmètre V1, gestion des sections et consolidation financière.
 - P-004 : aucun service externe payant obligatoire, français/arabe, expérience mobile et intégrations locales.
 - P-005 : nom de travail NASSIJ Connect pour la connexion future ; conditions d'activation et modèle d'identité.
-- P-006 : nomenclature et méthode documentaire adoptées pour ce dépôt.
+- P-006 : nomenclature et méthode documentaire : classement par domaine et identifiants stables, mise à jour autorisée (D-010).
+- P-007 : étendue du CMS, workflow éditorial, audiences privées et droits de publication à préciser (voir WEB-PUBLIC-001).
 
 ## Questions ouvertes
 

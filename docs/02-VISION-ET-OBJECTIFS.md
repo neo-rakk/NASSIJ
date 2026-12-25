@@ -21,10 +21,11 @@ Statut : objectifs de départ validés ; déclinaison fonctionnelle proposée, �
 - Finances : recettes, dépenses, caisse, banque, subventions, dons, budgets et bilans selon le régime applicable.
 - Sections : responsables, disciplines, catégories, équipes ou groupes, équipements, calendriers et suivi financier.
 - Activités : entraînements, cours, sorties, stages, présence et inscription ; licences et compétitions pour les profils sportifs si pertinentes.
+- Site web public : vitrine intégrée à chaque installation, totalement personnalisable, connexion des membres et actualités accessibles aux visiteurs et adhérents (exigence validée : [WEB-PUBLIC-001](cdc/WEB-PUBLIC-001.md)).
 - Communication : notifications, annonces, messagerie, convocations et échanges avec les familles.
 - Documents : archives, échéances, correspondances et certificats.
 
-Ces modules constituent des pistes, pas un périmètre V1 contractuel. Les prestations, règles, acteurs et priorités devront être définis avant réalisation.
+À l'exception des besoins explicitement actés au registre des décisions, ces modules constituent des pistes, pas un périmètre V1 contractuel. Les prestations, règles, acteurs et priorités devront être définis avant réalisation.
 
 ## Adaptation à l'Algérie
 
