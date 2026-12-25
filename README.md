@@ -1,2 +1,20 @@
-# NASSIJ
+# NASSIJ — نسيج
+
 Le numérique au service du tissu associatif
+
+NASSIJ est un projet de plateforme autonome de gestion des associations et clubs sportifs amateurs, conçue en priorité pour le contexte algérien. Chaque structure installe sa propre instance et conserve la maîtrise de ses données, y compris lorsqu'elle comporte plusieurs sections et disciplines.
+
+**État : cadrage fonctionnel — aucun développement applicatif engagé.**
+
+## Documentation de référence
+
+- [Fondation](docs/01-FONDATION.md) — raison d'être et périmètre initial.
+- [Vision et objectifs](docs/02-VISION-ET-OBJECTIFS.md) — utilisateurs, services et évolution fédérée.
+- [Principes directeurs](docs/03-PRINCIPES-DIRECTEURS.md) — contraintes de conception.
+- [Cadre juridique](docs/04-CADRE-JURIDIQUE.md) — programme d'étude, non encore validé.
+- [Architecture fonctionnelle](docs/05-ARCHITECTURE-FONCTIONNELLE.md) — propositions à approfondir.
+- [Registre des décisions](docs/06-DECISIONS.md) — décisions actées et questions ouvertes.
+- [Feuille de route](docs/07-FEUILLE-DE-ROUTE.md) — avancement du cadrage.
+- [Glossaire métier](docs/08-GLOSSAIRE-METIER.md) — vocabulaire de travail.
+
+La fondation et le registre des décisions priment sur les propositions de travail. Les choix techniques et les règles juridiques détaillées restent à étudier. Aucun code avant consolidation du cahier des charges directeur.

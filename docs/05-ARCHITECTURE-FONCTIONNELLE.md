@@ -1,0 +1,30 @@
+# Architecture fonctionnelle — esquisse
+
+Statut : proposition de travail, non spécification finale. Aucun choix de framework, moteur de base, fournisseur d'hébergement ni architecture technique définitive.
+
+## Organisation
+
+Une instance = une entité juridique, comprenant une administration commune et plusieurs sections possibles. Une section peut comporter des disciplines, catégories, équipes ou groupes. La hiérarchie exacte et les cas d'une association à activité unique restent à préciser.
+
+Chaque section pourrait disposer de responsables, encadrants, tarifs, planning, équipements et suivi budgétaire. Les services transversaux (adhérents, familles, finances, documents, communication) demeurent cohérents à l'échelle de l'association.
+
+## Modèle métier proposé
+
+- Association → sections → disciplines/activités → groupes ou catégories (structure à valider).
+- Dossier adhérent unique dans l'instance → une ou plusieurs inscriptions.
+- Compte famille/représentant → un ou plusieurs enfants ; un enfant peut avoir plusieurs représentants, avec des permissions définies.
+- Adhésion à l'association et inscription à une activité : notions distinctes, même lorsqu'une règle locale les associe.
+- Cotisation associative, frais de pratique, échéance, paiement, affectation du paiement et justificatif : notions à distinguer, afin d'éviter le double comptage.
+- Vue section et vue consolidée : filtrer les opérations sans créer de doublon financier.
+
+## Espaces proposés
+
+Administration, encadrement, adhérents, familles. Une personne peut avoir plusieurs rôles ; le modèle d'accès reste à définir, y compris les responsabilités et délégations.
+
+## Exemple fictif (sans valeur tarifaire)
+
+Un club omnisports comporte football, natation et judo. Un enfant pratique football et natation : un seul dossier adhérent, deux inscriptions. Son parent peut suivre les échéances et celles de ses autres enfants dans le même compte, sans doublonner leurs dossiers.
+
+## Déploiement et fédération
+
+Chaque instance fonctionne seule, avec ses propres comptes, données, configuration et adresse. Les trois cibles d'hébergement validées devront être testées. Concevoir des frontières d'interopérabilité compatibles avec une éventuelle connexion globale, mais exclure la fédération opérationnelle du lancement.

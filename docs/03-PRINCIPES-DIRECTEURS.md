@@ -1,0 +1,25 @@
+# Principes directeurs
+
+## Contraintes validées
+
+1. Une installation par entité associative ou club ; plusieurs sections et disciplines dans cette installation.
+2. Autonomie d'exploitation : pas de service central obligatoire.
+3. Cibles d'hébergement : VPS, serveur exposé sur Internet, cPanel mutualisé avec Node.js.
+4. Cadre juridique algérien dès la conception ; pas d'affirmation de conformité avant l'étude et la validation.
+5. Prévoir une fédération facultative future, sans la développer au lancement.
+6. Documentation avant code ; les décisions validées sont consignées dans le dépôt.
+
+## Principes proposés pour le cahier des charges
+
+- Généricité : pas de règle d'un club particulier codée en dur. Préférer des modules activables et des paramètres adaptés aux différents profils.
+- Rôles, permissions et périmètres d'accès explicites ; séparation des tâches lorsque nécessaire.
+- Protection des données, notamment des mineurs ; confidentialité des dossiers, contrôle des accès et traçabilité proportionnée.
+- Exploitation accessible à une petite association : mise en place documentée, sauvegardes et restauration, mises à jour maîtrisées, compatibilité avec des ressources modestes.
+- Pas de service externe payant obligatoire ; les intégrations optionnelles devront rester remplaçables.
+- Multilingue français/arabe et mise en page adaptée ; autres langues à étudier.
+- Interface simple, accessible sur mobile ; cohérence des données et historique des opérations.
+- Interopérabilité future, sans complexité prématurée et sans synchronisation d'informations sensibles par défaut.
+
+## Règle de gouvernance documentaire
+
+Une décision validée est inscrite dans le registre avec date et statut. Une proposition, une hypothèse ou un exemple ne constitue pas une décision. Toute modification de la fondation est explicite et tracée. La faisabilité technique (notamment mutualisé Node.js) devra être démontrée avant engagements de réalisation.

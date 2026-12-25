@@ -1,0 +1,29 @@
+# Fondation de NASSIJ
+
+Date de référence : 25 décembre 2026. Statut : fondation initiale validée par le porteur du projet dans la discussion de cadrage.
+
+## Identité
+
+- Nom : **NASSIJ — نسيج** (tissu).
+- Signature : Le numérique au service du tissu associatif.
+- Dépôt de référence : https://github.com/neo-rakk/NASSIJ
+
+## raison d'être
+
+Faciliter la gestion quotidienne des associations et clubs amateurs relevant du cadre algérien : administration, adhérents, communication, familles et enfants, paiements, cotisations, recouvrement et suivi des activités. L'outil doit être accessible aux petites structures et aux responsables bénévoles.
+
+NASSIJ n'est pas limité au sport. Il vise le tissu associatif dans sa diversité : associations culturelles, scientifiques, de jeunesse, de quartier, environnementales, caritatives, clubs sportifs amateurs, sous réserve des besoins et régimes juridiques propres à chaque catégorie.
+
+## Modèle de départ
+
+Une installation autonome par association ou club, et non une plateforme centralisée regroupant toutes les structures. Chaque installation peut accueillir autant de sections et disciplines que nécessaire sous la même entité juridique. L'association utilise son propre hébergement, son adresse Internet, sa base de données, ses comptes et son identité.
+
+Cibles prioritaires : VPS, serveur propre exposé sur Internet et mutualisé cPanel prenant en charge Node.js. La compatibilité avec ce dernier doit être anticipée dès la conception, puis vérifiée concrètement.
+
+## Horizon
+
+Si un nombre suffisant d'associations adopte NASSIJ, une connexion globale facultative pourra relier les instances, notamment pour permettre à un parent d'utiliser un compte commun dans plusieurs structures. Cette perspective ne transforme pas la version initiale en service centralisé et ne justifie pas de développer la fédération maintenant.
+
+## Phase actuelle
+
+Étudier le métier et le cadre réglementaire, consolider le cahier des charges directeur puis, seulement après validation, commencer le développement. Le présent dépôt est la référence documentaire.

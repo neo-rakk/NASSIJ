@@ -1,0 +1,31 @@
+# Feuille de route de cadrage
+
+## Terminé (fondation)
+
+- [x] Nom : NASSIJ.
+- [x] Objectif : gestion des associations et clubs amateurs dans le contexte algérien.
+- [x] Modèle d'installation : autonome par structure, multisection, VPS/serveur/cPanel Node.js.
+- [x] Horizon : connexion globale facultative, reportée.
+- [x] Création du dépôt de référence et autorisation de documenter les fondations.
+- [x] Première version des documents fondateurs (le présent lot).
+
+## À faire — avant tout code
+
+- [ ] Étude des textes algériens et matrice des exigences.
+- [ ] Gouvernance, statuts, organes, rôles, responsabilités et permissions.
+- [ ] Modèle organisationnel des sections et disciplines.
+- [ ] Cycle de vie adhérents, familles, mineurs, inscriptions et autorisations.
+- [ ] Cotisations, paiements, recouvrement, comptabilité et contrôles.
+- [ ] Activités, présences, communication, documents et parcours utilisateurs.
+- [ ] Sécurité, données, exploitation, contraintes de déploiement et compatibilité cPanel.
+- [ ] Prioriser les modules et dresser la liste des exigences de lancement.
+- [ ] Consolider, relire et valider le cahier des charges directeur.
+- [ ] Décider ensuite de la stratégie technique et du plan de réalisation.
+
+## Reporté
+
+- Réseau global facultatif (nom de travail NASSIJ Connect).
+- Annuaire inter-associations, identité fédérée et compte transversal.
+- Développement applicatif, choix techniques détaillés et intégrations réelles tant que le cadrage n'est pas consolidé.
+
+Mettre à jour les statuts au fil des décisions ; expliquer les changements et les blocages. Aucune tâche proposée n'est considérée comme réalisée sans preuve.

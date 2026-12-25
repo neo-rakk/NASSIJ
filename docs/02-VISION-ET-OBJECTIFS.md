@@ -1,0 +1,41 @@
+# Vision et objectifs
+
+Statut : objectifs de départ validés ; déclinaison fonctionnelle proposée, à préciser lors du cahier des charges.
+
+## Utilisateurs et bénéfices
+
+| Public | Objectif |
+| --- | --- |
+| Bureau et administration | Centraliser dossiers, gouvernance, inscriptions et documents |
+| Trésorerie | Suivre cotisations, échéances, paiements, impayés et recouvrement |
+| Responsables de sections et encadrement | Organiser disciplines, groupes, activités et présences |
+| Adhérents | Accéder aux informations, inscriptions et justificatifs |
+| Parents et représentants légaux | Suivre les enfants, les activités, les communications et les paiements |
+
+## Périmètre fonctionnel pressenti
+
+- Administration : dossiers de structure, statuts, agréments, mandats, assemblées, procès-verbaux.
+- Adhérents : dossier individuel, cycle d'adhésion, renouvellements, carte et historique.
+- Familles : plusieurs enfants dans un compte parent, autorisations et gestion des représentants légaux.
+- Cotisations : tarifs, échéances, encaissements, relances, justificatifs et situation des débiteurs.
+- Finances : recettes, dépenses, caisse, banque, subventions, dons, budgets et bilans selon le régime applicable.
+- Sections : responsables, disciplines, catégories, équipes ou groupes, équipements, calendriers et suivi financier.
+- Activités : entraînements, cours, sorties, stages, présence et inscription ; licences et compétitions pour les profils sportifs si pertinentes.
+- Communication : notifications, annonces, messagerie, convocations et échanges avec les familles.
+- Documents : archives, échéances, correspondances et certificats.
+
+Ces modules constituent des pistes, pas un périmètre V1 contractuel. Les prestations, règles, acteurs et priorités devront être définis avant réalisation.
+
+## Adaptation à l'Algérie
+
+Le cadre juridique applicable est une exigence de départ. Le français et l'arabe, le dinar algérien, la territorialité (wilaya, daïra, commune), les moyens de paiement locaux et une expérience mobile simple sont des axes de conception. Les intégrations CIB/Edahabia et autres moyens restent à vérifier ; aucun prestataire n'est retenu.
+
+## Évolution future : nom de travail « NASSIJ Connect »
+
+Réseau facultatif d'installations autonomes, envisageable si l'adoption le justifie :
+- identité commune et compte parent inter-associations ;
+- annuaire et découverte d'activités ;
+- visibilité autorisée des inscriptions et cotisations ;
+- coopération et événements interassociatifs.
+
+Aucune centralisation obligatoire des dossiers. Les conditions d'adhésion, le consentement, les échanges autorisés et l'architecture de fédération seront cadrés ultérieurement. Le nom Connect est provisoire.
