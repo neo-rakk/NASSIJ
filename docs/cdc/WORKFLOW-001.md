@@ -46,3 +46,7 @@ Matrice types/acteurs/règles par profil, formulaires, délais, recours et notif
 ## Application de D-022
 
 Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.
+
+## Premier circuit opérationnel
+
+Le moteur v1 distingue la soumission, le complément, la décision et l’application. Il est utilisé pour les mutations familiales, avec revalidation des droits et du lien à la prise d’effet. Les autres usages restent dans leur lot de réalisation. Voir [le lot 1](../architecture/lot-1-identite.md).

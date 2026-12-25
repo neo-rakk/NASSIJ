@@ -1,6 +1,6 @@
 # Feuille de route de réalisation — NASSIJ V1
 
-Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la réalisation, tandis que [docs/07-FEUILLE-DE-ROUTE.md](docs/07-FEUILLE-DE-ROUTE.md) conserve le cadrage et les preuves externes. Date initiale : 25 décembre 2026. **L’ordre de mission n°001 ouvre le lot 0 uniquement.** Ne pas confondre document rédigé avec implémentation, test réussi ou mise en production.
+Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la réalisation, tandis que [docs/07-FEUILLE-DE-ROUTE.md](docs/07-FEUILLE-DE-ROUTE.md) conserve le cadrage et les preuves externes. Date initiale : 25 décembre 2026. **Le mandat de clôture valide le lot 0 et autorise la réalisation du lot 1.** Ne pas confondre document rédigé avec implémentation, test réussi ou mise en production.
 
 ## 1. Tableau de pilotage
 
@@ -8,8 +8,8 @@ Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la 
 | --- | --- | --- | --- | --- |
 | P0 | Cadrage, CDC, Règle 0, socle fonctionnel | — | Documenté | docs/06-DECISIONS.md, CDC-DIRECTEUR, JURIDIQUE-001, RBAC-001, FINANCE-001 |
 | P1 | Préparation Codex : instructions, architecture, modèle conceptuel, tests, roadmap | P0 | Documenté | AGENTS, ARCHITECTURE, DATA-MODEL, TEST-STRATEGY, ROADMAP |
-| 0 | Socle et qualification technique | Autorisation code, P1, qualification des règles du lot | Terminé avec preuve (recette technique) | INSTALL-PROFIL, SOCLE, DEPLOIEMENT ; G0, T01, T21, T24 |
-| 1 | Identité, accès, adhérents/familles | 0 | Non lancé | RBAC, FAMILLE, WORKFLOW, SECURITE ; T02–T07 |
+| 0 | Socle et qualification technique | Autorisation code, P1, qualification des règles du lot | Terminé et audité (recette technique) | INSTALL-PROFIL, SOCLE, DEPLOIEMENT ; G0, T01, T21, T24 |
+| 1 | Identité, accès, adhérents/familles | 0 | Réalisé, en recette et en revue | RBAC, FAMILLE, WORKFLOW, SECURITE ; T02–T07 |
 | 2 | Gouvernance et accompagnement statutaire | 0,1 | Non lancé | ADMIN-GOUV, WORKFLOW, JURIDIQUE ; T03–T04,T16 |
 | 3 | Organisation, groupes, activités et inscriptions | 0,1, socle workflow | Non lancé | GROUPES, INSCRIPTION ; T08–T10 |
 | 4 | Finance, comptabilité et recouvrement | 0,1,3, règles financières qualifiées | Non lancé | FINANCE, RBAC ; T05,T11–T14,T23 |
@@ -138,3 +138,22 @@ Base auditée `d7c98fd`. Périmètre de la [PR #1](https://github.com/neo-rakk/N
 Les éventuelles pièces jointes métiers, la restauration des fichiers privés, l’activation commerciale réelle, la rotation d’une ancre réelle et la qualification juridique exigent leurs preuves propres. La revue indépendante et l’autorisation de fusion sont des jalons distincts de la CI.
 
 La recette locale sur Node 22.24.0, MariaDB 11.4 et Chromium a validé huit tests unitaires et de contrat et neuf résultats d'intégration. Les migrations historiques sont identiques à la base d'audit. Une restauration logique a confirmé la récupération des trois entrées de migration, d'un historique de licence fictif et d'un point de contrôle de publication, suivie d'une réexécution idempotente.
+
+
+## 9. Clôture du lot 0 et lot 1
+
+La conclusion favorable de l’audit indépendant du commit `cc61d34` a été transmise par le porteur. La [PR #1](https://github.com/neo-rakk/NASSIJ/pull/1) a été fusionnée par son autorisation. Le tag [lot-0](https://github.com/neo-rakk/NASSIJ/tree/lot-0) désigne `19788b77adf7d9d4e1a6996f0975f6c122df2229`, avec la [CI de fusion](https://github.com/neo-rakk/NASSIJ/actions/runs/51864026076) réussie. Les anomalies N0 restent tracées aux sections précédentes. La clôture est une validation de réalisation et de recette. Les portes G3 et G4 restent distinctes.
+
+Le [lot 1](docs/architecture/lot-1-recette.md) est suivi dans [l’issue #2](https://github.com/neo-rakk/NASSIJ/issues/2). Son découpage 1A à 1D lie l’identité nominative, les habilitations, la mutation familiale et les contrôles de continuité.
+
+| Vigilance ou anomalie | Origine et traitement | Critère de validation |
+| --- | --- | --- |
+| N1-01 — Contexte réglementaire obsolète entre processus | Audit du lot 0. Garde transactionnelle partagée par édition des publications et écritures métier, vérification de licence et de version de profil. Une requalification explicite est requise si la version applicable a changé | Le processus conservant une ancienne publication ne peut écrire après l’avancement du point de contrôle. Les retraits de droits restent possibles indépendamment de la licence |
+| N1-02 — Archives lors d’une publication absente ou illisible | Audit du lot 0. Reprise locale séparée du démarrage HTTP, contrôlant installation, compte nominatif, MFA, mandat d’archives et référence d’incident | L’archive de secours s’écrit hors de l’application, en mode privé, avec journal. Aucune écriture métier ou export de secrets |
+| N1-03 — Incertitudes sur représentation et compétence | E01/E03, accès aux textes officiels refusé dans l’environnement. Les titulaires et preuves restent à qualifier dans l’organisation, sans déduction liée au titre ni au payeur | Recette fictive avec preuves distinctes. Qualification juridique et ANPDP préalable pour un usage réel |
+| N1-04 — Rejeu et révocation | Un code TOTP ne peut servir deux fois. Les mutations, révocations et récupérations affectant les droits retirent les sessions pertinentes. Les permissions datées sont recalculées côté serveur | Test du rejeu, des délégations, des conflits d’intérêts et de la révocation |
+| N1-05 — Qualification avant production | Ancres de production, profils réels, cPanel/VPS H01–H12, audit ASVS et WCAG complets, restauration complète des fichiers privés et des données | Preuves externes requises. Les recettes logicielles ne lèvent aucune de ces réserves |
+
+| N1-06 — Unicité de liaison sur MariaDB | La première définition de colonne calculée dépendait du remplissage des champs CHAR. La migration 004 normalise le résultat de la colonne indexée | Migration neuve et reprise depuis 003 sur MariaDB validées |
+
+La recette sur Node 22.24.0 et MariaDB 11.4 couvre dix tests unitaires et de contrat, ainsi que neuf scénarios d’intégration rapportés dans dix résultats avec la suite parente. Les scénarios comprennent la récupération après perte du facteur, le conflit d’intérêts, le transfert concurrent, la conservation des comptes, sessions et historique après migration, les cinq profils fictifs, les deux applications autonomes et les parcours Chromium. Le nouvel audit indépendant reste une porte à franchir sur la PR du lot 1.

@@ -28,3 +28,7 @@ Les membres votants sont déterminés par les statuts et la liste arrêtée ; le
 - Administrateur technique peut installer, sauvegarder et maintenir selon mandat ; accès aux données métier exceptionnel, temporaire, autorisé, tracé et minimisé ; distinguer accès système de permission d'application.
 - Mandat expiré/intérim : recalcul des droits et révocation des sessions selon risque. Historique de l'auteur/mandat au moment de l'acte.
 - Recette : tests positifs/négatifs par rôle, profil, section, groupe, famille et état ; membre non habilité, administrateur technique, trésorier qui demande et approuve seul, membre de commission, CAC, mandat sortant, accès croisé, concurrence et preuve de décision collective.
+
+## Implémentation du lot 1
+
+Les habilitations atomiques et datées sont exécutées côté serveur. Les mandats sont provisionnés à partir d’une preuve organisationnelle et les délégations restent bornées par leur mandat source. Les permissions couvrent le périmètre identité et famille. La matrice des pouvoirs collectifs et le périmètre section/groupe restent liés aux lots correspondants. Voir [le lot 1](../architecture/lot-1-identite.md).

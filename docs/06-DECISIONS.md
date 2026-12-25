@@ -94,3 +94,7 @@ Ordre de mission n°001, sur la base `f917421`. Le lot 0 adopte les choix décri
 ## D-027 — Consolidation du lot 0
 
 Le mandat n°002 distingue [socle, exigences réglementaires, métier et options commerciales](architecture/ADR-002-classification.md). Il retient une [confiance éditeur hors ligne](architecture/ADR-003-confiance-licences.md), un [cycle de vie préservant les données](architecture/ADR-004-cycle-licences.md) et une [publication signée des profils](architecture/ADR-005-publication-profils.md). Le statut public du dépôt relève du porteur. Les sources et leur historique sont consultables. Cette visibilité ne vaut pas octroi d'une licence open source. Les ancres privées, secrets, preuves nominatives et données de production doivent rester hors des commits, PR, journaux, fixtures et artefacts publics. Aucune publication commerciale n’est habilitée par ce mandat.
+
+## D-028 — Clôture du lot 0 et ouverture du lot 1
+
+Le porteur a accepté le nouvel audit indépendant de `cc61d34` et autorisé la fusion. Le tag [lot-0](https://github.com/neo-rakk/NASSIJ/tree/lot-0) désigne le socle intégré. L'[issue du lot 1](https://github.com/neo-rakk/NASSIJ/issues/2) organise l'identité, les habilitations et la famille. Le [contrat de réalisation du lot 1](architecture/lot-1-identite.md) précise les décisions techniques. Les critères de mise en production restent séparés de la réalisation du code.

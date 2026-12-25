@@ -23,6 +23,8 @@ import { signLicenceV2 } from '../../packages/contracts/src/licence-v2.ts';
 import { licenceTrust } from '../../apps/nassij/src/licensing.ts';
 import { regulatoryPublication } from '../../apps/nassij/src/regulatory.ts';
 import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
+import { identityScenarios } from './identity.test-support.ts';
+import { operatePeople } from '../../apps/nassij/src/identity/people.ts';
 import { baseInstallation, scenarios } from '../scenarios.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -138,7 +140,24 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
     // Simulate interruption after the first DDL statement but before it was journaled.
     const consolidation = await (await import('node:fs/promises')).readFile(new URL('003-consolidation.sql', nassijMigrations), 'utf8');
     await appDb.pool.query(consolidation.split(';')[0]!);
+    await copyFile(new URL('003-consolidation.sql', nassijMigrations), new URL('003-consolidation.sql', target));
+    await migrate(appDb.pool, 'nassij', target);
+    const legacyAccount = randomUUID();
+    await appDb.pool.execute(
+      `INSERT INTO account (id,installation_id,display_name,email,password_hash,role)
+       VALUES (?,?,'Maintenance fictive','maintenance@example.invalid','synthetic-password-hash','technical-admin')`,
+      [legacyAccount, priorInstallation],
+    );
+    await appDb.pool.execute("INSERT INTO session VALUES (?,?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)",
+      [Buffer.alloc(32, 7), legacyAccount]);
+    const identity = await (await import('node:fs/promises')).readFile(new URL('004-identity.sql', nassijMigrations), 'utf8');
+    await appDb.pool.query(identity.split(';')[0]!);
     await migrate(appDb.pool, 'nassij', nassijMigrations);
+    const [retained] = await appDb.pool.execute<(RowDataPacket & { role: string; password_hash: string })[]>(
+      'SELECT a.role,a.password_hash FROM account a JOIN session s ON a.id=s.account_id WHERE a.id=?', [legacyAccount],
+    );
+    assert.equal(retained[0]?.role, 'technical-admin');
+    assert.equal(retained[0]?.password_hash, 'synthetic-password-hash');
     const [backfilled] = await appDb.pool.execute<(RowDataPacket & { id: string })[]>(
       'SELECT id FROM licence_history WHERE installation_id=?', [priorInstallation],
     );
@@ -146,7 +165,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
     await Promise.all([migrate(appDb.pool, 'nassij', nassijMigrations), migrate(appDb.pool, 'nassij', nassijMigrations)]);
     const [record] = await appDb.pool.query<RowDataPacket[]>("SELECT code FROM regulatory_profile WHERE code='prior-record'");
     assert.equal(record.length, 1);
-    for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql']) {
+    for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql', '004-identity.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -271,6 +290,9 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
     assert.equal(historical.evidence, proof);
     assert.ok(historical.publisher_snapshot);
     await assert.rejects(createAssociationApp(appDb.pool, config, paths), /EDITOR_RELEASE_ROLLBACK/);
+    await assert.rejects(operatePeople(appDb.pool, config,
+      { action: 'person.create', name: 'Fictif ancien processus', reference: 'RECETTE' },
+      { channel: 'local', evidence: 'RECETTE' }), /REGULATORY_CONTEXT_STALE/);
 
     await appDb.pool.execute('DELETE FROM login_attempt');
     for (let index = 1; index <= 8; index++) {
@@ -336,6 +358,14 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
       assert.equal(state[0]?.profile_version, 2);
       assert.equal(state[0]?.legal_name, scenario.legalName);
       assert.equal(state[0]?.object_category, data.purpose);
+      const isolatedPerson = await operatePeople(appDb.pool, config,
+        { action: 'person.create', name: 'Dossier fictif de contrôle', reference: 'RECETTE' },
+        { channel: 'local', evidence: 'RECETTE' });
+      assert.ok('id' in isolatedPerson && typeof isolatedPerson.id === 'string');
+      const isolatedMembership = await operatePeople(appDb.pool, config,
+        { action: 'membership.admit', personId: isolatedPerson.id, reference: 'RECETTE' },
+        { channel: 'local', evidence: 'RECETTE' });
+      assert.ok('id' in isolatedMembership);
       assert.equal((await app.inject('/private/audit')).statusCode, 401);
       assert.equal((await app.inject('/private/theme.css')).statusCode, 401);
       assert.equal((await app.inject('/private/statutes')).statusCode, 404);
@@ -355,6 +385,27 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
       assert.equal((await install(data, jsonHeaders)).statusCode, 409);
     });
   }
+
+  await t.test('Lot 1 — identité, MFA, mandats, famille, export et secours local', async (sub) => {
+    const appDb = await provision(sub, 'identity');
+    await migrate(appDb.pool, 'nassij', nassijMigrations);
+    await seedRecetteProfiles(appDb.pool, 'recette');
+    const id = randomUUID();
+    const now = Math.floor(Date.now() / 1000);
+    const licence = await signLicenceV2({
+      version: 2, installationId: id, sub: id, jti: randomUUID(), environment: 'recette',
+      iss: 'urn:nassij:licences:recette', aud: 'nassij-installation', iat: now, nbf: now, exp: now + 3600, options: [],
+    }, privateKey, keyId);
+    const config = { mode: 'recette' as const, origin: 'http://127.0.0.1:' + await freePort(), installationId: id, setupSecret: secret(),
+      keys, privateStorage: storage, identityKey: randomBytes(32) };
+    const app = await createAssociationApp(appDb.pool, config, { appRoot: root, migrations: nassijMigrations });
+    sub.after(() => app.close());
+    const setup = await app.inject({ method: 'POST', url: '/api/v1/installation',
+      headers: { origin: config.origin, 'x-nassij-setup': config.setupSecret }, payload: { ...baseInstallation, licence } });
+    assert.equal(setup.statusCode, 201, setup.body);
+    assert.equal((await app.inject({ method: 'POST', url: '/login', headers: { origin: config.origin }, payload: loginBody })).statusCode, 401);
+    await identityScenarios(app, appDb.pool, config, appDb.config, root);
+  });
 
   await t.test('processus compilés autonomes, arrêt du serveur de licences', async (sub) => {
     const appDb = await provision(sub, 'smoke');
