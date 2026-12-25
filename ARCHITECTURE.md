@@ -1,6 +1,6 @@
 # Architecture technique de référence — NASSIJ
 
-Version 1.0 de préparation. Aucun code créé. Applique [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [SOCLE-001](docs/cdc/SOCLE-001.md), [DEPLOIEMENT-001](docs/cdc/DEPLOIEMENT-001.md), [LICENCE-SRV-001](docs/cdc/LICENCE-SRV-001.md) et [Règle 0](docs/03-PRINCIPES-DIRECTEURS.md). Les choix dépendant d'un essai réel restent conditionnels ; aucune compatibilité n'est encore certifiée.
+Référence 1.0 de préparation. Le lot 0 applique les [choix techniques](docs/architecture/ADR-001-pile.md) et les [procédures de recette](docs/architecture/lot-0-exploitation.md). Applique [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [SOCLE-001](docs/cdc/SOCLE-001.md), [DEPLOIEMENT-001](docs/cdc/DEPLOIEMENT-001.md), [LICENCE-SRV-001](docs/cdc/LICENCE-SRV-001.md) et [Règle 0](docs/03-PRINCIPES-DIRECTEURS.md). Les choix dépendant d'un essai réel restent conditionnels ; aucune compatibilité n'est encore certifiée.
 
 ## 1. Frontières système
 
@@ -41,7 +41,7 @@ Une instance = une entité juridique, plusieurs sections. Pas de SaaS multitenan
 
 Le framework, l'ORM éventuel et versions exactes ne sont pas fixés arbitrairement. Lot 0 : documenter un ADR par choix, comparant cPanel sans root, maintenance, sécurité, portabilité, tests, build, dépendances et coût ; préférer la solution la moins complexe qui prouve les critères. Pas de Redis, Docker, WebSocket, worker permanent, Supabase/Vercel ou API SaaS requis. Docker peut servir en CI/VPS si utile, jamais à rendre cPanel incompatible. Ne pas imposer à l'hébergeur la compilation lourde : utiliser un artefact construit dans CI si nécessaire.
 
-## 3. Arborescence cible (à créer seulement après autorisation)
+## 3. Arborescence cible
 
 | Chemin | Responsabilité |
 | --- | --- |

@@ -1,0 +1,230 @@
+import { capabilitySchema } from '../../../packages/contracts/src/licence-v1.ts';
+import { purposes, territories } from './profile.ts';
+import type { listProfiles } from './profile.ts';
+
+type Language = 'fr' | 'ar';
+type Text = readonly [string, string];
+export const language = (query: unknown): Language =>
+  typeof query === 'object' && query !== null && 'lang' in query && query.lang === 'ar' ? 'ar' : 'fr';
+const t = (lang: Language, text: Text) => text[lang === 'fr' ? 0 : 1];
+
+const labels: Record<string, Text> = {
+  'association-commune': ['Association communale', 'جمعية بلدية'],
+  'association-wilaya': ['Association de wilaya', 'جمعية ولائية'],
+  'association-inter-wilayas': ['Association inter-wilayas', 'جمعية ما بين الولايات'],
+  'association-nationale': ['Association nationale', 'جمعية وطنية'],
+  'csa-unisport': ['CSA unisport', 'ناد رياضي هاوٍ أحادي الرياضة'],
+  'csa-omnisports': ['CSA omnisports', 'ناد رياضي هاوٍ متعدد الرياضات'],
+  commune: ['Commune', 'بلدية'],
+  wilaya: ['Wilaya', 'ولاية'],
+  'inter-wilayas': ['Inter-wilayas', 'ما بين الولايات'],
+  national: ['Nationale', 'وطني'],
+  culture: ['Culture', 'ثقافي'],
+  social: ['Social', 'اجتماعي'],
+  sport: ['Sport', 'رياضي'],
+  other: ['Autre', 'أخرى'],
+  'technical-audit': ['Journal technique', 'السجل التقني'],
+  periods: ['Saisons et exercices', 'المواسم والسنوات المالية'],
+  season: ['Saison', 'الموسم'],
+  'fiscal-year': ['Exercice', 'السنة المالية'],
+  'installation.completed': ['Installation terminée', 'اكتمل التثبيت'],
+  'session.created': ['Connexion réussie', 'تسجيل دخول ناجح'],
+  'session.revoked': ['Session fermée', 'تم إنهاء الجلسة'],
+  'session.denied': ['Connexion refusée', 'رُفض تسجيل الدخول'],
+};
+function displayLabel(lang: Language, value: string) {
+  const label = labels[value];
+  return esc(label ? t(lang, label) : value);
+}
+
+const errors: Record<string, Text> = {
+  SETUP_ACCESS_DENIED: ['Vérifiez le secret d’installation.', 'تحقق من سر التثبيت.'],
+  INVALID_INSTALLATION: ['Vérifiez les champs et les dates du formulaire.', 'تحقق من الحقول والتواريخ.'],
+  ALREADY_INSTALLED: ['L’instance est déjà installée.', 'تم تثبيت النسخة من قبل.'],
+  LICENCE_INVALID: ['La licence est invalide, expirée ou destinée à une autre installation.', 'الرخصة غير صالحة أو منتهية أو تخص نسخة أخرى.'],
+  PROFILE_UNQUALIFIED: ['Ce profil ne dispose pas d’une qualification utilisable.', 'هذا الملف غير مؤهل للاستخدام.'],
+  PROFILE_INCONSISTENT: ['Vérifiez la portée, l’objet, les références et les disciplines.', 'تحقق من النطاق والغرض والمراجع والتخصصات.'],
+  CAPABILITY_UNAVAILABLE: ['Une fonction demandée est indisponible pour ce profil ou cette licence.', 'إحدى الوظائف المطلوبة غير متاحة لهذا الملف أو لهذه الرخصة.'],
+  LOGIN_DENIED: ['Adresse ou mot de passe incorrect.', 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'],
+  SESSION_REQUIRED: ['Connectez-vous pour continuer.', 'سجل الدخول للمتابعة.'],
+  ORIGIN_DENIED: ['Rechargez la page depuis l’adresse configurée.', 'أعد تحميل الصفحة من العنوان المعتمد.'],
+};
+
+function esc(value: string) {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+}
+
+function page(lang: Language, title: Text, content: string, recette: boolean, route = '/', theme = false) {
+  const heading = t(lang, title);
+  return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${heading} · NASSIJ</title><link rel="stylesheet" href="/base.css">${theme ? '<link rel="stylesheet" href="/private/theme.css">' : ''}</head>
+<body><header class="bar"><a class="brand" href="/?lang=${lang}"><span class="mark" aria-hidden="true">ن</span> NASSIJ</a>
+<nav aria-label="${t(lang, ['Langue', 'اللغة'])}"><a href="${route}?lang=fr" lang="fr">Français</a><a href="${route}?lang=ar" lang="ar">العربية</a></nav></header>
+<main id="main"><h1>${heading}</h1>${recette ? '<p class="notice">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${content}</main></body></html>`;
+}
+
+function notice(lang: Language, code?: string) {
+  if (!code) return '';
+  return '<p class="error" role="alert">' + t(lang, errors[code] ?? ['Action indisponible.', 'الإجراء غير متاح.']) + '</p>';
+}
+
+const field = (lang: Language, name: string, label: Text, attrs = 'required') =>
+  `<label>${t(lang, label)}<input name="${name}" ${attrs}></label>`;
+const options = (lang: Language, values: string[]) =>
+  values.map((value) => `<option value="${esc(value)}">${displayLabel(lang, value)}</option>`).join('');
+const group = (lang: Language, title: Text, content: string) =>
+  `<fieldset><legend>${t(lang, title)}</legend><div class="grid">${content}</div></fieldset>`;
+
+export function setupPage(
+  lang: Language, profiles: Awaited<ReturnType<typeof listProfiles>>,
+  id: string, recette: boolean, code?: string,
+) {
+  const profileOptions = profiles.map((p) =>
+    `<option value="${esc(p.code)}" ${p.available ? '' : 'disabled'}>${displayLabel(lang, p.code)}
+${p.available ? '' : ' · ' + t(lang, ['Qualification en attente', 'التأهيل قيد الانتظار'])}</option>`).join('');
+  const body = notice(lang, code) + `<p>${t(lang, ['Base, migrations et espace privé vérifiés.', 'تم التحقق من قاعدة البيانات والترحيلات والمساحة الخاصة.'])}</p>
+<p>${t(lang, ['Identifiant d’installation', 'معرّف التثبيت'])} <code dir="ltr">${esc(id)}</code></p>
+<form id="setup-wizard" action="/setup?lang=${lang}" method="post">` +
+  group(lang, ['Droits d’usage', 'حقوق الاستخدام'],
+    field(lang, 'setupSecret', ['Secret d’installation', 'سر التثبيت'], 'type="password" required maxlength="256" autocomplete="off"') +
+    `<label>${t(lang, ['Licence signée', 'الرخصة الموقعة'])}<textarea name="licence" required maxlength="6000" dir="ltr"></textarea></label>`) +
+  group(lang, ['Profil et identité', 'الملف والهوية'],
+    `<div class="field"><label for="profile">${t(lang, ['Profil réglementaire', 'الملف التنظيمي'])}</label><select id="profile" name="profile" required><option value=""></option>${profileOptions}</select></div>
+<div class="field"><label for="territory">${t(lang, ['Portée', 'النطاق'])}</label><select id="territory" name="territory">${options(lang, territories.options)}</select></div>
+<div class="field"><label for="purpose">${t(lang, ['Domaine', 'المجال'])}</label><select id="purpose" name="purpose">${options(lang, purposes.options)}</select></div>` +
+    field(lang, 'statutoryObject', ['Objet statutaire', 'الغرض النظامي'], 'required maxlength="300"') +
+    field(lang, 'legalName', ['Dénomination', 'التسمية'], 'required maxlength="160"') +
+    field(lang, 'seat', ['Siège', 'المقر'], 'required maxlength="240"') +
+    field(lang, 'registration', ['Référence d’enregistrement', 'مرجع التسجيل'], 'required maxlength="100"') +
+    field(lang, 'approval', ['Référence d’agrément si applicable', 'مرجع الاعتماد عند الاقتضاء'], 'maxlength="100"') +
+    field(lang, 'statutes', ['Référence des statuts', 'مرجع القانون الأساسي'], 'required maxlength="100"') +
+    field(lang, 'statutesDate', ['Date d’effet des statuts', 'تاريخ سريان القانون الأساسي'], 'type="date" required') +
+    `<label>${t(lang, ['Disciplines, une par ligne si applicable', 'التخصصات، واحد في كل سطر عند الاقتضاء'])}<textarea name="disciplines" maxlength="2430"></textarea></label>`) +
+  group(lang, ['Fonctions et apparence', 'الوظائف والمظهر'],
+    capabilitySchema.options.map((capability) => `<label class="check"><input type="checkbox" name="${capability}" value="yes"> ${displayLabel(lang, capability)}</label>`).join('') +
+    field(lang, 'seasonStart', ['Début de saison', 'بداية الموسم'], 'type="date"') +
+    field(lang, 'seasonEnd', ['Fin de saison', 'نهاية الموسم'], 'type="date"') +
+    field(lang, 'fiscalStart', ['Début d’exercice', 'بداية السنة المالية'], 'type="date"') +
+    field(lang, 'fiscalEnd', ['Fin d’exercice', 'نهاية السنة المالية'], 'type="date"') +
+    field(lang, 'accent', ['Couleur d’accent', 'اللون المميز'], 'type="color" value="#14645c"')) +
+  group(lang, ['Administrateur technique', 'المسؤول التقني'],
+    field(lang, 'administrator', ['Nom', 'الاسم'], 'required maxlength="120" autocomplete="name"') +
+    field(lang, 'email', ['Adresse électronique', 'البريد الإلكتروني'], 'required type="email" maxlength="254" autocomplete="username"') +
+    field(lang, 'password', ['Mot de passe (15 caractères minimum)', 'كلمة المرور (15 حرفًا على الأقل)'],
+      'required type="password" minlength="15" maxlength="128" autocomplete="new-password"')) +
+  `<div id="setup-confirm"><p>${t(lang, ['La finalisation vérifie la cohérence du profil, des références et des droits d’usage.', 'عند الإنهاء يتم التحقق من توافق الملف والمراجع وحقوق الاستخدام.'])}</p>
+<button>${t(lang, ['Vérifier et finaliser', 'التحقق والإنهاء'])}</button></div></form><script defer src="/wizard.js"></script>`;
+  return page(lang, ['Installer NASSIJ', 'تثبيت نسيج'], body, recette);
+}
+
+export function loginPage(lang: Language, recette: boolean, code?: string) {
+  const body = notice(lang, code) + `<form class="panel" action="/login?lang=${lang}" method="post">
+${field(lang, 'email', ['Adresse électronique', 'البريد الإلكتروني'], 'type="email" required autocomplete="username"')}
+${field(lang, 'password', ['Mot de passe', 'كلمة المرور'], 'type="password" required autocomplete="current-password"')}
+<button>${t(lang, ['Se connecter', 'تسجيل الدخول'])}</button></form>`;
+  return page(lang, ['Connexion technique', 'تسجيل الدخول التقني'], body, recette);
+}
+
+export function consolePage(
+  lang: Language, recette: boolean, periods: { kind: string; starts_on: string; ends_on: string }[],
+  showPeriods: boolean, audit: boolean, validLicence: boolean,
+) {
+  const periodList = periods.map((item) => `<li>${displayLabel(lang, item.kind)} <bdi>${esc(item.starts_on)} – ${esc(item.ends_on)}</bdi></li>`).join('');
+  const body = (validLicence ? '' : notice(lang, 'LICENCE_INVALID')) +
+    `<p>${t(lang, ['Installation terminée.', 'اكتمل التثبيت.'])}</p>` +
+    (showPeriods ? `<h2>${displayLabel(lang, 'periods')}</h2>` +
+      (periodList ? `<ul>${periodList}</ul>` : '<p>' + t(lang, ['Aucune période enregistrée.', 'لا توجد فترات مسجلة.']) + '</p>') : '') +
+    (audit ? `<p><a href="/private/audit?lang=${lang}">${displayLabel(lang, 'technical-audit')}</a></p>` : '') +
+    `<form action="/logout?lang=${lang}" method="post"><button>${t(lang, ['Se déconnecter', 'تسجيل الخروج'])}</button></form>`;
+  return page(lang, ['Console technique', 'لوحة التحكم التقنية'], body, recette, '/private', true);
+}
+
+export function auditPage(lang: Language, recette: boolean, events: { action: string; occurred_at: string }[]) {
+  const entries = events.map((event) => `<li><bdi>${esc(event.occurred_at)} UTC</bdi> · ${displayLabel(lang, event.action)}</li>`).join('');
+  return page(lang, labels['technical-audit']!, `<p><a href="/private?lang=${lang}">${t(lang, ['Console technique', 'لوحة التحكم التقنية'])}</a></p><ol>${entries}</ol>`,
+    recette, '/private/audit', true);
+}
+
+export const css = `
+:root{font:100%/1.55 system-ui,sans-serif;color:#192b29;background:#f5f7f6;--accent:#14645c}
+*{box-sizing:border-box}body{margin:0}a{color:#075950;text-underline-offset:.23em}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;
+padding:1rem max(5vw,1rem);background:#fff;border-block-end:3px solid var(--accent)}
+.brand{display:inline-flex;align-items:center;gap:.6rem;font-weight:750;text-decoration:none;letter-spacing:.04em}
+.mark{display:grid;place-items:center;border-radius:.4rem;background:#14645c;color:white;width:2rem;height:2rem}
+nav{display:flex;gap:1rem}main{max-width:58rem;margin-inline:auto;padding:2rem max(4vw,1rem) 4rem}
+h1{font-size:clamp(1.8rem,4vw,2.7rem);line-height:1.15;margin-block:0 1rem}h2{font-size:1.25rem}
+fieldset,.panel{border:1px solid #a8b7b2;border-radius:.65rem;background:#fff;margin:0 0 1.25rem;padding:1.1rem;min-width:0}
+legend{font-weight:750;padding-inline:.5rem}form{margin-block-start:1.25rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem}
+label:not(.check),.field{display:grid;gap:.35rem;font-weight:600}.panel label{margin-block-end:1rem}
+input,select,textarea,button{font:inherit}input:not([type=checkbox]),select,textarea{width:100%;border:1px solid #697f79;
+border-radius:.35rem;padding:.5rem;color:inherit;background:#fff;min-height:2.75rem}
+textarea{min-height:5rem;resize:vertical}.check{display:flex;gap:.5rem;align-items:center;min-height:2.75rem}
+button{padding:.6rem 1rem;border:1px solid #124840;border-radius:.4rem;background:#14645c;color:#fff;font-weight:700;cursor:pointer}
+:focus-visible{outline:3px solid #1d5fba;outline-offset:3px}
+.wizard-nav{display:flex;gap:.75rem;margin-block:1rem}.wizard-nav button:first-child{background:#fff;color:#075950}
+.notice,.error{padding:.6rem .8rem;border-inline-start:4px solid;background:#fef3d6;color:#493706}
+.error{background:#ffebeb;color:#6b2121}code{overflow-wrap:anywhere}
+`;
+
+
+export const wizardScript = `
+const form = document.querySelector('#setup-wizard');
+if (form) {
+  const stages = [...form.querySelectorAll('fieldset'), form.querySelector('#setup-confirm')];
+  const navigation = document.createElement('div');
+  navigation.className = 'wizard-nav';
+  const previous = document.createElement('button');
+  const next = document.createElement('button');
+  const arabic = document.documentElement.lang === 'ar';
+  previous.type = next.type = 'button';
+  previous.textContent = arabic ? 'السابق' : 'Précédent';
+  next.textContent = arabic ? 'التالي' : 'Suivant';
+  navigation.append(previous, next);
+  form.append(navigation);
+  let position = 0;
+
+  function showStage(focus) {
+    stages.forEach((stage, index) => { stage.hidden = index !== position; });
+    previous.hidden = position === 0;
+    next.hidden = position === stages.length - 1;
+    if (focus) {
+      const heading = stages[position].querySelector('legend, p');
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+  }
+
+  previous.addEventListener('click', () => {
+    position -= 1;
+    showStage(true);
+  });
+  function advance() {
+    const invalid = [...stages[position].querySelectorAll('input,select,textarea')]
+      .find((control) => !control.checkValidity());
+    if (invalid) {
+      invalid.reportValidity();
+      return;
+    }
+    position += 1;
+    showStage(true);
+  }
+  next.addEventListener('click', advance);
+  form.addEventListener('submit', (event) => {
+    if (position < stages.length - 1) {
+      event.preventDefault();
+      advance();
+    }
+  });
+  form.addEventListener('invalid', (event) => {
+    const stage = stages.findIndex((section) => section.contains(event.target));
+    if (stage !== -1 && stage !== position) {
+      position = stage;
+      showStage(false);
+    }
+  }, true);
+  showStage(false);
+}
+`;

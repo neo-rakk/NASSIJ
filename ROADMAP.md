@@ -1,6 +1,6 @@
 # Feuille de route de réalisation — NASSIJ V1
 
-Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la réalisation, tandis que [docs/07-FEUILLE-DE-ROUTE.md](docs/07-FEUILLE-DE-ROUTE.md) conserve le cadrage et les preuves externes. Date initiale : 25 décembre 2026. **Aucun lot de code autorisé ou lancé à ce stade.** Ne pas confondre document rédigé avec implémentation, test réussi ou mise en production.
+Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la réalisation, tandis que [docs/07-FEUILLE-DE-ROUTE.md](docs/07-FEUILLE-DE-ROUTE.md) conserve le cadrage et les preuves externes. Date initiale : 25 décembre 2026. **L’ordre de mission n°001 ouvre le lot 0 uniquement.** Ne pas confondre document rédigé avec implémentation, test réussi ou mise en production.
 
 ## 1. Tableau de pilotage
 
@@ -8,7 +8,7 @@ Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la 
 | --- | --- | --- | --- | --- |
 | P0 | Cadrage, CDC, Règle 0, socle fonctionnel | — | Documenté | docs/06-DECISIONS.md, CDC-DIRECTEUR, JURIDIQUE-001, RBAC-001, FINANCE-001 |
 | P1 | Préparation Codex : instructions, architecture, modèle conceptuel, tests, roadmap | P0 | Documenté | AGENTS, ARCHITECTURE, DATA-MODEL, TEST-STRATEGY, ROADMAP |
-| 0 | Socle et qualification technique | Autorisation code, P1, qualification des règles du lot | Non lancé | INSTALL-PROFIL, SOCLE, DEPLOIEMENT ; G0, T01, T21, T24 |
+| 0 | Socle et qualification technique | Autorisation code, P1, qualification des règles du lot | En cours | INSTALL-PROFIL, SOCLE, DEPLOIEMENT ; G0, T01, T21, T24 |
 | 1 | Identité, accès, adhérents/familles | 0 | Non lancé | RBAC, FAMILLE, WORKFLOW, SECURITE ; T02–T07 |
 | 2 | Gouvernance et accompagnement statutaire | 0,1 | Non lancé | ADMIN-GOUV, WORKFLOW, JURIDIQUE ; T03–T04,T16 |
 | 3 | Organisation, groupes, activités et inscriptions | 0,1, socle workflow | Non lancé | GROUPES, INSCRIPTION ; T08–T10 |
@@ -85,4 +85,35 @@ NASSIJ Connect : identité fédérée et réseau facultatif plus tard, sans cent
 
 ## 6. Premier mandat à donner à Codex
 
-Après autorisation explicite : commencer seulement le lot 0, lire AGENTS et CDC directeur, qualifier la stack et l'état réglementaire de ce qui sera implémenté, documenter ADR et tests, créer la base des deux applications et une tranche d'installation minimale testée, sans anticiper les lots suivants ni déployer de production. Rapport et preuve au registre ; intégrer sous CI verte et autorisation de fusion appropriée. Le dépôt reste actuellement documentaire.
+Après autorisation explicite : commencer seulement le lot 0, lire AGENTS et CDC directeur, qualifier la stack et l'état réglementaire de ce qui sera implémenté, documenter ADR et tests, créer la base des deux applications et une tranche d'installation minimale testée, sans anticiper les lots suivants ni déployer de production. Rapport et preuve au registre ; intégrer sous CI verte et autorisation de fusion appropriée. Le mandat n°001 a été reçu, la branche `lot-0/socle` part de `f917421`.
+
+## 7. Suivi du mandat n°001
+
+Branche `lot-0/socle`, base `f917421970edc244fd24e639e487425f3f4acccb`. Plan d'exécution : qualifier l’outillage, verrouiller le modèle et les contrats, tester une tranche d'installation, étendre la recette aux cinq organisations, puis soumettre la branche à la CI.
+
+| Tâche | Prévu et réalisé | Découverte, correction ou reste | Contrôle |
+| --- | --- | --- | --- |
+| 0.1 | Node 22, TypeScript, npm verrouillé, Fastify, mysql2 et MariaDB 11.4 | La machine fournit Node 24 par défaut, la recette cible utilise Node 22. cPanel demeure E04 | ADR-001, installations npm reproductibles |
+| 0.2 | Deux paquets, configurations, comptes SQL, domaines et processus | L'identité de base est vérifiée avant toute écriture dans les tables du domaine | Démarrage des deux paquets et refus d'une base étrangère |
+| 0.3 | Identité, statuts, capacités, périodes, administrateur et audit | Verrou singleton contre l'installation concurrente et empreintes contre les migrations modifiées | T21 et concurrence de finalisation |
+| 0.4 | Catalogue, versions, sources, preuves et règles applicables | Les profils en attente ou à versions ambiguës sont bloqués. L'applicabilité juridique de production reste E01 | T01, tests des cinq organisations fictives |
+| 0.5 | Assistant, licence locale, cohérence et finalisation atomique | Configuration SQL hors navigateur. L'émission en recette est dédiée et distincte | Formulaire réel, API, déconnexion du serveur d'émission |
+| 0.6 | Authentification, sessions, origine, audit, erreurs et espace privé | Le compte d'installation n'a que l'accès technique. MFA, qualification des traitements et audit ASVS restent ouverts | T02/T20, refus HTTP et cloisonnement |
+| 0.7 | Écrans FR/AR, RTL, responsive et amorce de personnalisation | Contrôles automatisés ciblés, évaluation WCAG et audit utilisateur à compléter | T22, clavier et axe dans le parcours |
+| 0.8 | Service de licences et contrat v1 signé, clé publique locale | Émission commerciale, paiement, portail et politique de renouvellement reportés au lot 6 | T18/T19 et test hors ligne |
+| 0.9 | Workflow documentation, liens, sécurité, qualité, builds et recette | Les exécutions distantes et leurs résultats sont consignés après ouverture de la PR | [Workflow Lot 0](.github/workflows/lot-0.yml) |
+
+### Registre d'anomalies et vérifications ouvertes
+
+- N0-01 — Le test sur sources TypeScript utilisait une syntaxe non effaçable par Node. Correction apportée et vérification de cette contrainte ajoutée au typecheck.
+- N0-02 — Les deux bases ne peuvent partager les objets SQL. Vérification de domaine, délimitation des accès SQL et migration répétée vérifiées dans la recette.
+- N0-03 — La démo ne prouve aucun régime de production. Les règles référencées en attente et les licences fictives restent isolées jusqu'aux preuves E01–E03.
+- N0-04 — H01–H12 sur cPanel/VPS, conformité ASVS/WCAG complète et politique de restauration des fichiers privés restent ouvertes. L’essai local ne qualifie pas l’hébergeur.
+- N0-05 — La session technique est limitée au lot 0. L'enrôlement MFA, la récupération nominative et la révocation liée aux mandats relèvent de la tranche identité du lot 1.
+- N0-06 — Le lot 0 met en place les points d'entrée des deux paquets. La signature des distributions commerciales et la chaîne de publication relèvent des lots 6 et 7.
+
+### Preuves locales disponibles
+
+Sur Node.js 22.24.0, MariaDB 11.4.14 et Chromium, les cinq tests unitaires/contrats et les huit résultats de la suite d'intégration sont réussis. Le parcours Chromium traverse l'assistant, la connexion et le journal sur une fenêtre mobile. La vérification axe ciblée et le contrôle clavier passent. Le parcours navigateur a révélé une association de libellé de sélection imprécise et un en-tête de politique de provenance qui empêchait un formulaire local valide. Ces deux points sont corrigés et couverts par le parcours.
+
+La sauvegarde logique associative a été restaurée dans une base distincte avec récupération des six profils, des deux versions de migration et d'une référence juridique fictive, puis réexécution idempotente des migrations. Les deux paquets compilés démarrent indépendamment. L'audit npm local rapporte zéro vulnérabilité connue et le scan Gitleaks de la modification ne signale aucun secret.

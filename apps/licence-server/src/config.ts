@@ -1,0 +1,25 @@
+import { importPKCS8 } from 'jose';
+import { z } from 'zod';
+import { databaseConfig } from '../../../packages/shared/src/database.ts';
+import { readMode } from '../../../packages/shared/src/runtime.ts';
+
+export function licenceDatabase() {
+  const e = process.env;
+  return databaseConfig.parse({
+    host: e.LICENCE_DB_HOST ?? '127.0.0.1',
+    port: e.LICENCE_DB_PORT ?? 3306,
+    database: e.LICENCE_DB_NAME,
+    user: e.LICENCE_DB_USER,
+    password: e.LICENCE_DB_PASSWORD,
+  });
+}
+
+export async function licenceConfig() {
+  const e = process.env;
+  const mode = readMode(e.LICENCE_MODE);
+  if (mode === 'production') return { mode } as const;
+  const keyId = z.string().regex(/^recette-[A-Za-z0-9_-]{1,45}$/).parse(e.LICENCE_RECETTE_KEY_ID);
+  const privateKey = await importPKCS8(z.string().min(1).parse(e.LICENCE_RECETTE_PRIVATE_KEY), 'EdDSA');
+  const issueSecret = z.string().min(32).max(256).parse(e.LICENCE_RECETTE_ISSUE_SECRET);
+  return { mode, keyId, privateKey, issueSecret } as const;
+}

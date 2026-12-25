@@ -86,3 +86,7 @@ Application de D-022 à six travaux : référentiel JURIDIQUE-001, matrice RBAC-
 ## D-025 — Préparation du développement Codex Cloud
 
 Le porteur a approuvé la rédaction des cinq documents préparatoires (AGENTS, ARCHITECTURE, DATA-MODEL, TEST-STRATEGY, ROADMAP). Architecture, modèle conceptuel, contrat de déploiement et critères de recette sont des bases documentaires ; choix précis framework/ORM et versions à qualifier au lot 0. TypeScript est une orientation technique proposée et documentée, non une contrainte juridique. Phase de cadrage maintenue : aucune autorisation de code ni de déploiement donnée par cette préparation. Les preuves externes de D-024 restent ouvertes. Voir [ROADMAP](../ROADMAP.md).
+
+## D-026 — Qualification et réalisation du lot 0
+
+Ordre de mission n°001, sur la base `f917421`. Le lot 0 adopte les choix décrits dans [ADR-001](architecture/ADR-001-pile.md). Les preuves juridiques E01–E03 et les validations d’hébergement et de vente restent ouvertes. Les profils fictifs et l’émission de recette sont isolés des modes réels. Le lot 1 et les suivants restent soumis à un nouveau mandat.

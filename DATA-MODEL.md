@@ -1,6 +1,6 @@
 # Modèle conceptuel des données — NASSIJ
 
-Version 1.0 de préparation, sans schéma SQL ni migrations. Références : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [architecture](ARCHITECTURE.md), [glossaire](docs/08-GLOSSAIRE-METIER.md), [SOCLE-001](docs/cdc/SOCLE-001.md). Les noms ci-dessous sont des noms conceptuels, pas des noms de tables imposés. Les champs légaux exacts, données sensibles, bases de traitement et durées de conservation doivent être qualifiés avant migration.
+Version conceptuelle 1.0. Le [modèle physique du lot 0](docs/architecture/lot-0-modele.md) et les migrations initiales couvrent la partie installation et licence. Références : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [architecture](ARCHITECTURE.md), [glossaire](docs/08-GLOSSAIRE-METIER.md), [SOCLE-001](docs/cdc/SOCLE-001.md). Les noms ci-dessous sont des noms conceptuels, pas des noms de tables imposés. Les champs légaux exacts, données sensibles, bases de traitement et durées de conservation doivent être qualifiés avant migration.
 
 ## 1. Deux domaines de persistance totalement séparés
 
