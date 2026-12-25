@@ -36,3 +36,7 @@ Formules exactes, tarifs, contrats et durée longue, modes de règlement, modali
 ## Défauts retenus D-022/D-023
 
 Dépôt commun, deux applications et contrats versionnés, deux bases/secrets indépendants ; licences signées asymétriquement (vérification locale), paquets authentifiés et vérifiés, identifiants opaques ; aucune collecte de données adhérents. Paiement confirmé côté serveur par prestataire autorisé ou rapprochement manuel documenté avant délivrance idempotente. Panne centrale sans interruption des opérations autorisées par licence locale valide. À expiration : alertes, période de grâce contractuelle, puis lecture et export disponibles ; aucune suppression. Pas de durée de grâce chiffrée sans contrat. Test de renouvellement, migration et panne ; preuve de compatibilité mutualisé avant commercialisation. Pas de dépendance payante obligatoire.
+
+## Mise à jour D-024
+
+Le contrat technique de compatibilité et les essais sont définis dans [DEPLOIEMENT-001](DEPLOIEMENT-001.md).

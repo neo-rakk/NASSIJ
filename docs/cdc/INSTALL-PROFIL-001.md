@@ -45,3 +45,7 @@ Voir [ADMIN-GOUV-001](ADMIN-GOUV-001.md). L'assistant recueille et configure les
 ## Application de D-022
 
 Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.
+
+## Mise à jour D-024
+
+Voir JURIDIQUE-001 pour la matrice de constitution et de qualification.

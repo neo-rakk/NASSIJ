@@ -41,3 +41,7 @@ Le portail de vente, compte client, paiement, délivrance de licence et téléch
 ## Arbitrage Règle 0
 
 Les six composantes et le catalogue ci-dessus sont retenus, sans tarifs ni SLA inventés. Une licence couvre une entité et une instance de production (instance de test non productive autorisée), transfert contrôlé lors d'une migration ; droit d'accès et d'export des données conservé en fin de contrat, sans destruction ni prise en otage. Version et maintenance de sécurité contractuellement définies ; licence 45 ans non commercialisable avant validation juridique. Portail : si loi 18-05 applicable, .com.dz et hébergement en Algérie ; nassij.com vitrine, nassij.com.dz candidat non réservé. Vérifier qualité juridique du vendeur, fiscalité, CGV, rétractation/remboursement applicables, prestataire de paiement, prix réels et capacité de support avant vente.
+
+## Mise à jour D-024
+
+Les clauses de base sont rédigées dans [COMMERCIAL-002](COMMERCIAL-002.md), sans constitution de contrat opposable.

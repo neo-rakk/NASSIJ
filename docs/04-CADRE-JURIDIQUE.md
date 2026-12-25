@@ -55,3 +55,7 @@ Les ligues et fédérations ne sont pas des profils d'installation NASSIJ. Leurs
 - [Loi 26-02 du 17 février 2026](https://www.joradp.dz/FTP/jo-francais/2026/F2026014.pdf) sur services de confiance/identification électroniques, notamment art.7 : portée de la signature qualifiée ; distinguer validation interne, signature et preuve de transmission. Vérifier textes d'application et prestataires habilités.
 - Référentiels techniques volontaires : [OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/) v5 cible niveau 2, [WCAG 2.2](https://www.w3.org/TR/WCAG22/) cible AA. Ni certification ni obligation algérienne générale présumée.
 - Voir REGLES-001, FINANCE-001 et SECURITE-001 pour les conséquences, contrôles et travaux de preuve. Les modalités particulières, délais, taux et seuils ne sont pas codables sans référence consolidée.
+
+## Mise à jour D-024
+
+Le référentiel opérationnel est désormais [JURIDIQUE-001](cdc/JURIDIQUE-001.md), avec matrice source → contrôle → preuve. La recherche n'est pas exhaustive.

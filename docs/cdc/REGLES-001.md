@@ -40,3 +40,7 @@ Date : 25 décembre 2026. Statut : base fonctionnelle retenue par application de
 ## Critères de gel et preuve
 
 Matrice Règle → référence officielle/version → profil et statut → exigence → configuration autorisée → acteur → validation → test → preuve. Classer : obligation vérifiée, règle statutaire, standard, configuration, incertitude à lever. Aucune activation d'une règle juridique incertaine ni promesse de conformité d'un profil non validé. Validation compétente et revue documentaire avant le développement des contrôles concernés, recette avant livraison. Tarifs, contraintes commerciales, infrastructure et formalités réelles ne peuvent être déduits de standards. Voir feuille de route.
+
+## Mise à jour D-024
+
+Le [CDC-DIRECTEUR](CDC-DIRECTEUR.md) consolide l'ensemble. D-024 fixe les six spécifications de base et laisse les preuves externes distinctes.

@@ -22,3 +22,23 @@ Statut : base fonctionnelle retenue D-022. Sources et limites : [cadre juridique
 ## Recette minimale
 
 Paiement groupé de trois membres dont un en retard ; paiement partiel et doublon webhook ; remboursement ; changement familial avec dette ; autorisation espèces manquante ; subvention fléchée ; opération non équilibrée refusée ; exercice clôturé ; accès trésorier/section/CAC et absence d'auto-validation ; export bilan, pièces et historique même après changement de mandat. Traçabilité du reçu à la créance, au paiement et à l'écriture.
+
+## Plan comptable de référence et fiscalité — spécification fixée
+
+Base SCF de l'[arrêté du 26 juillet 2008, JO 2009 n°19, annexe 1](https://joradp.dz/FTP/jo-francais/2009/F2009019.pdf), classes 1 à 7 : fonds et capitaux, immobilisations, stocks/encours, tiers, comptes financiers, charges, produits. Le plan initial est versionné et complété par sous-comptes associatifs validés (cotisations, dons, subventions, activités, fonds affectés, créances, fournisseurs, banque/caisse autorisée). Ne pas inventer les numéros des sous-comptes locaux ni supposer que toutes les rubriques commerciales sont appropriées. Le professionnel habilité valide l'affectation initiale des rubriques au plan légal applicable ; pas de tenue de caisse simplifiée substituée à la partie double. Les données comptables sont en DZD et montants exacts.
+
+Journaux : banque, caisse autorisée, achats, recettes/produits, opérations diverses, à-nouveaux. État de situation/bilan, compte de résultat, flux et notes/annexes suivant référentiel applicable ; grand livre, balance, budget, rapprochement, registre de subventions, créances et contrôles. Les modèles officiels et nomenclature complète sont importés avec version après revue ; clôture par exercice approuvé et corrections par écritures inverses.
+
+Matrice fiscale à appliquer, pas de régime « association = exonérée » : [DGI codes 2026](https://www.mfdgi.gov.dz/fr/a-propos/actu-fr/codes-fiscaux-fr), [DGI TVA](https://www.mfdgi.gov.dz/fr/professionnels/services-pro/regime-reel/la-taxe-sur-la-valeur-ajoutee).
+| Opération | Traitement dans NASSIJ |
+| --- | --- |
+| Cotisation statutaire | Créance individualisée si exigible, recette dédiée ; qualification fiscale selon nature et contrepartie |
+| Stage, formation, activité payante, vente | Qualifier licéité et régime par opération, fait générateur, facture/reçu, impôt/TVA éventuels |
+| Don sans contrepartie | Registre origine, affectation, autorisation si applicable ; qualification fiscale documentée |
+| Sponsoring avec contrepartie | Séparer du don ; examiner régime fiscal de la contrepartie et contrat |
+| Subvention | Convention, destination, conditions, traitement comptable et fiscal selon nature |
+| Encaissement en espèces | Autorisation applicable, timbre selon code, exonération/assujettissement documenté ; pas de barème hérité MIHWAR |
+| Salarié/indemnité/prestataire | Identifier nature, autorisation, obligations sociales, déclarations et retenues applicables |
+| Achat/licence NASSIJ | Facture, régime fiscal vendeur et de l'association distincts, déduction éventuelle selon droit |
+
+Le moteur de taxe comporte nature, statut (hors champ/exonéré/imposable/non qualifié), référence texte/article, période de validité, assiette, taux/barème si applicable, condition, preuve et fait générateur. Aucun calcul en production pour une opération fiscalement non qualifiée ; soumettre au responsable compétent. La DGI publie les codes et précise les catégories de TVA ; le taux normal 19 % et réduit 9 % ne s'appliquent qu'aux opérations légalement qualifiées, ne sont pas des taux par défaut des associations. Pas d'anticipation d'une loi de finances non publiée. À la livraison : revue du plan détaillé, tables et déclarations effectives par comptable/CAC compétent et textes alors en vigueur. Cette vérification est une condition de livraison, pas une décision produit à demander au porteur.

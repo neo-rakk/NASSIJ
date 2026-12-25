@@ -33,3 +33,12 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 - Séparer exigences exprimées, propositions, contraintes, questions ouvertes et critères de recette.
 - Reporter les décisions structurantes dans le registre des décisions et les travaux restant à faire dans la feuille de route.
 - Relier les exigences au cahier des charges directeur avant le passage au code. La documentation seule ne vaut pas autorisation de développement.
+
+## Documents directeurs D-024
+
+- [CDC-DIRECTEUR](CDC-DIRECTEUR.md) — référence de cadrage V1 et lots.
+- [JURIDIQUE-001](JURIDIQUE-001.md) — matrice réglementaire de conception.
+- [RBAC-001](RBAC-001.md) — matrice des fonctions et permissions.
+- [COMMERCIAL-002](COMMERCIAL-002.md) — clauses contractuelles de base.
+- [DEPLOIEMENT-001](DEPLOIEMENT-001.md) — contraintes cPanel/VPS et recette.
+- [FINANCE-001](FINANCE-001.md) — plan comptable SCF de référence et moteur fiscal.

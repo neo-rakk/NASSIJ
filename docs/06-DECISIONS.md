@@ -78,3 +78,7 @@ Voir REGLES-001 pour les défauts de conception retenus ; les travaux de preuve,
 - Licence, modèle économique, disponibilité de marque/domaine et modalités de connexion globale.
 
 Les exemples antérieurs illustrent des besoins et ne fixent aucune règle ni aucun montant réel.
+
+## D-024 — Arrêt des spécifications de base (25 décembre 2026)
+
+Application de D-022 à six travaux : référentiel JURIDIQUE-001, matrice RBAC-001, plan SCF et moteur fiscal FINANCE-001, clauses COMMERCIAL-002, qualification DEPLOIEMENT-001, CDC-DIRECTEUR. Décisions de conception retenues, aucune demande d'arbitrage métier supplémentaire ; plan, rôles et clauses sont des bases à contrôler sur statut et droit réels. Les attestations externes, textes consolidés, tarifs/SLA, formalités, tests d'un hébergeur et recette ne sont pas considérés accomplis. Aucun code.

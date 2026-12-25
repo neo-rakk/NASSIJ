@@ -1,0 +1,35 @@
+# NASSIJ — Cahier des charges directeur (version 1.0 de cadrage)
+
+25 décembre 2026. Référence de conception documentaire. Aucune autorisation de développer. La Règle 0 D-022 prime. Les exigences sont arrêtées comme base de réalisation ; les contrôles juridiques, fiscaux, techniques et contractuels nécessitant des preuves externes ne sont pas certifiés. Distinguer le gel du besoin et la recette de son implémentation.
+
+## Objet et limites
+Plateforme autonome pour une seule association ou CSA algérien, multisections, disciplines et groupes. Aide à la gestion quotidienne et aux missions statutaires. Vitrine publique personnalisable et espaces individuels, famille, opérationnels et administratifs. Vente, distribution, assistance et licences via serveur indépendant dans le même dépôt. Exclusion ligues, fédérations, clubs professionnels. NASSIJ Connect facultatif reporté ; identifiants et contrats préparés, aucune fédération d'identité centrale obligatoire.
+
+## Exigences de V1 et preuves
+| Lot | Exigences et référence | Recette minimale |
+| --- | --- | --- |
+| 0 | Socle, contrats et profil : SOCLE-001, INSTALL-PROFIL-001, JURIDIQUE-001, DEPLOIEMENT-001 | Installation multi-profils, isolation, diagnostic prérequis, règles versionnées |
+| 1 | Identité et accès : RBAC-001, FAMILLE-001, SECURITE-001 | Comptes nominatifs, permissions négatives, fin mandat, transfert famille et dette individuelle |
+| 2 | Gouvernance : ADMIN-GOUV-001, WORKFLOW-001 | AG/exécutif, quorum et PV selon profil, échéances, délégations, validation et passation |
+| 3 | Sections, groupes, activités et inscriptions : GROUPES-001, INSCRIPTION-001 | Parcours football/culture/judo/omnisports, liste d'attente, renouvellement, changement historisé |
+| 4 | Finance : FINANCE-001 | Partie double, budget, cotisations, paiements partiels, affectation subvention, rapprochement, clôture et audit |
+| 5 | Communication : WEB-PUBLIC-001 | CMS, charte, publication par audience, inscription, FR/AR RTL, accès mobile et consentements médias |
+| 6 | Commerce : COM-LICENCE-001, COMMERCIAL-002, LICENCE-SRV-001 | Achat confirmé, licence signée, téléchargement, renouvellement, migration, expiration avec export, panne centrale |
+| 7 | Industrialisation et recette : SECURITE-001, DEPLOIEMENT-001 | Sauvegarde/restauration, migrations, cPanel et VPS, charge, sécurité, accessibilité, documentation et preuve |
+ 
+Dépendances : lots 0 et 1 avant moteurs spécialisés, moteur workflow avant actes sensibles, identité/inscription avant finance, contrat licence et infrastructure dès socle ; serveur licence développé en parallèle logique avec les contrats partagés lorsque le code est autorisé. Aucun lot ne doit contourner les obligations juridiques même en démo ; données de recette fictives, cas juridiques clairement identifiés.
+
+## Invariants
+- Données locales, aucune dépendance au portail central pour opérations autorisées par licence valide, pas de serveur externe payant supplémentaire obligatoire. Deux applications indépendantes ; mêmes contrats et un référentiel de versions.
+- Configuration plutôt que forks : aucun cas particulier EGCSO ou MIHWAR codé en dur. Les moteurs transversaux sont réutilisés, aucun module incompatible avec le profil ne s'active. La licence commerciale n'ôte pas les contrôles réglementaires.
+- Identité, adhésion, inscription, personne, représentant, payeur, créance, mandat et groupe distincts ; pas de perte d'historique.
+- Données privées protégées, autorisations vérifiables et journalisation, sauvegarde/restauration, export et accès archives.
+- Interface FR/AR RTL et mobile, cible WCAG 2.2 AA, OWASP ASVS niveau 2 ; tests CI unitaires, intégration, end-to-end, contrats, permissions et sécurité. Ni certification automatique ni fausse garantie.
+
+## Hors V1
+Connexion globale facultative NASSIJ Connect, annuaire central et synchronisation inter-instances, application mobile native non obligatoire, gestion ligues/fédérations produit futur séparé. Prestataires externes facultatifs et interchangeables, signature qualifiée intégrée si requise et service habilité.
+
+## Conditions de passage au code et à la vente
+- Cahier de conception adopté sous D-022, matrices détaillées des exigences versionnées et référentiels juridiques qualifiés pour les profils développés ; arbitrages externes suivis séparément. Autorisation du porteur de démarrer le code toujours requise.
+- Recette sur environnement cPanel et VPS autorisé, données de test, rapport H01–H12. Ne déclarer aucun support réel avant résultats. Détails de pile à figer selon preuve.
+- Avant mise en vente : validation juridique et comptable (textes consolidés, plan, taxes, contrats et données), statut vendeur, domaine et hébergement conformes, moyens de règlement, coûts et tarifs/SLA, conditions de support, contrôle sécurité et recette fonctionnelle. Sans preuves, aucune promesse de conformité exhaustive ni de compatibilité universelle.

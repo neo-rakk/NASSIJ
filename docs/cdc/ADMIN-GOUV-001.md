@@ -67,3 +67,7 @@ Les demandes adressées aux responsables statutaires sont orchestrées par [WORK
 ## Application de D-022
 
 Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.
+
+## Mise à jour D-024
+
+La matrice de permissions de base est désormais [RBAC-001](RBAC-001.md).

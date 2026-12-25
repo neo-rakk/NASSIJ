@@ -64,3 +64,16 @@ Mettre à jour les statuts au fil des décisions ; expliquer les changements et 
 3. Démonstration de faisabilité cPanel (app et serveur licence), VPS et sauvegarde/restauration ; pas de dépendance obligatoire à une plateforme propriétaire payante supplémentaire.
 4. Validation juridique/comptable/commerciale et des conditions réelles du prestataire, de l'hébergement, du domaine et des contrats avant vente. Tarifs, délais de support et coûts réels non fixés.
 5. Plan de réalisation et autorisation explicite du passage au code. Aucun développement engagé.
+
+## Consolidation D-024 — six travaux
+
+| Travail | Spécification | Preuve restante |
+| --- | --- | --- |
+| Référentiel juridique | JURIDIQUE-001, base des profils et contrôles fixée | Consolidation exhaustive et qualification des profils/régimes, revue compétente |
+| Rôles/permissions | RBAC-001 rédigée, défauts fixés | Matrice atomique finale et tests selon statuts/profil |
+| Comptabilité/fiscalité | FINANCE-001 SCF et moteur fiscal fixés | Sous-comptes, modèles, qualification par opération, textes à date et validation CAC/comptable |
+| Contrats | COMMERCIAL-002 clauses directrices rédigées | Vendeur, tarifs réels, SLA, domaine, fiscalité, CGV et annexes validées avant vente |
+| cPanel | DEPLOIEMENT-001 architecture cible, grille H01–H12 fixées | Hébergeur réel autorisé, mesure et recette après autorisation code |
+| CDC directeur | CDC-DIRECTEUR v1.0 de cadrage rédigé | Revue cohérence, preuves réglementaires, critères détaillés et autorisation code |
+
+Ne plus relancer des arbitrages de métier couverts par la Règle 0. Les cases historiques de travaux restent ouvertes uniquement pour leurs preuves et détails explicités ci-dessus. Aucune preuve externe ou test n'a été exécuté fictivement et aucun développement n'a commencé.
