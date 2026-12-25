@@ -8,7 +8,7 @@ Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la 
 | --- | --- | --- | --- | --- |
 | P0 | Cadrage, CDC, Règle 0, socle fonctionnel | — | Documenté | docs/06-DECISIONS.md, CDC-DIRECTEUR, JURIDIQUE-001, RBAC-001, FINANCE-001 |
 | P1 | Préparation Codex : instructions, architecture, modèle conceptuel, tests, roadmap | P0 | Documenté | AGENTS, ARCHITECTURE, DATA-MODEL, TEST-STRATEGY, ROADMAP |
-| 0 | Socle et qualification technique | Autorisation code, P1, qualification des règles du lot | En cours | INSTALL-PROFIL, SOCLE, DEPLOIEMENT ; G0, T01, T21, T24 |
+| 0 | Socle et qualification technique | Autorisation code, P1, qualification des règles du lot | Terminé avec preuve (recette technique) | INSTALL-PROFIL, SOCLE, DEPLOIEMENT ; G0, T01, T21, T24 |
 | 1 | Identité, accès, adhérents/familles | 0 | Non lancé | RBAC, FAMILLE, WORKFLOW, SECURITE ; T02–T07 |
 | 2 | Gouvernance et accompagnement statutaire | 0,1 | Non lancé | ADMIN-GOUV, WORKFLOW, JURIDIQUE ; T03–T04,T16 |
 | 3 | Organisation, groupes, activités et inscriptions | 0,1, socle workflow | Non lancé | GROUPES, INSCRIPTION ; T08–T10 |
@@ -101,7 +101,7 @@ Branche `lot-0/socle`, base `f917421970edc244fd24e639e487425f3f4acccb`. Plan d'e
 | 0.6 | Authentification, sessions, origine, audit, erreurs et espace privé | Le compte d'installation n'a que l'accès technique. MFA, qualification des traitements et audit ASVS restent ouverts | T02/T20, refus HTTP et cloisonnement |
 | 0.7 | Écrans FR/AR, RTL, responsive et amorce de personnalisation | Contrôles automatisés ciblés, évaluation WCAG et audit utilisateur à compléter | T22, clavier et axe dans le parcours |
 | 0.8 | Service de licences et contrat v1 signé, clé publique locale | Émission commerciale, paiement, portail et politique de renouvellement reportés au lot 6 | T18/T19 et test hors ligne |
-| 0.9 | Workflow documentation, liens, sécurité, qualité, builds et recette | Les exécutions distantes et leurs résultats sont consignés après ouverture de la PR | [Workflow Lot 0](.github/workflows/lot-0.yml) |
+| 0.9 | Workflow documentation, liens, sécurité, qualité, builds et recette | Deux jobs réussis après passage du dépôt en public | [Workflow Lot 0](.github/workflows/lot-0.yml) |
 
 ### Registre d'anomalies et vérifications ouvertes
 
@@ -121,4 +121,4 @@ La sauvegarde logique associative a été restaurée dans une base distincte ave
 ### Références de livraison et état GitHub
 
 - [PR #1](https://github.com/neo-rakk/NASSIJ/pull/1), base `main`. Code qualifié localement au commit [a13a59f](https://github.com/neo-rakk/NASSIJ/commit/a13a59f8fd1358497c3b4143d34004d56e03d2a5).
-- N0-07 — [GitHub Actions](https://github.com/neo-rakk/NASSIJ/actions/runs/51854728545) affiche deux échecs avant allocation de runner. L'annotation GitHub indique un problème de paiement récent ou de plafond de dépenses. Aucune étape des deux jobs n'a été exécutée. Une exécution distante réussie reste requise pour G1 après résolution du blocage du compte. Le résultat local et le contrôle GitGuardian de la PR sont des preuves distinctes.
+- N0-07 — Résolu pour le lot 0. [La première exécution](https://github.com/neo-rakk/NASSIJ/actions/runs/51854728545) avait échoué avant allocation des runners avec une annotation de facturation GitHub. Après passage du dépôt en public, [la relance](https://github.com/neo-rakk/NASSIJ/actions/runs/51854844909) a exécuté et validé les deux jobs sur le commit `943025c`. La revue et l’autorisation de fusion restent requises.
