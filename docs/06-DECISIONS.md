@@ -18,6 +18,9 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 | D-009 | Le site permet de publier des contenus et actualités à destination des adhérents et du public non adhérent ; intitulé éditorial adaptable. | Validée |
 | D-010 | Autorisation permanente de mettre à jour la documentation NASSIJ au fil des discussions, sans autorisation individuelle pour chaque idée. Cette autorisation n'inclut aucun développement applicatif. | Validée |
 
+| D-011 | À l'installation, sélectionner le type juridique d'association ou de club amateur selon les textes algériens ; ce profil détermine documents, inscriptions, prestations, sections et suite du paramétrage. Capitaliser sur EGCSO ERP et MIHWAR et éviter les refontes de généricité. | Validée ; matrice juridique à construire |
+| D-012 | NASSIJ sera commercialisé comme logiciel téléchargeable sous licence, avec durées d'un an renouvelable, cinq ans renouvelable et longue durée envisagée de 45 ans ou durée légalement appropriée. Assistance et hébergement selon offres. | Validée comme orientation ; durée longue et contrats à vérifier |
+
 ## Propositions à valider ou préciser
 
 - P-001 : modularité, configuration générique des profils, rôles et permissions.
@@ -27,6 +30,9 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 - P-005 : nom de travail NASSIJ Connect pour la connexion future ; conditions d'activation et modèle d'identité.
 - P-006 : nomenclature et méthode documentaire : classement par domaine et identifiants stables, mise à jour autorisée (D-010).
 - P-007 : étendue du CMS, workflow éditorial, audiences privées et droits de publication à préciser (voir WEB-PUBLIC-001).
+
+- P-008 : moteur de profils réglementaires versionnés, composition de profils, transition historisée, matrice d'applicabilité (INSTALL-PROFIL-001).
+- P-009 : séparer licence d'utilisation, hébergement, installation, maintenance, mises à jour et assistance ; catalogue d'offres combinables, sans tarifs fixés (COM-LICENCE-001).
 
 ## Questions ouvertes
 

@@ -1,0 +1,31 @@
+# INSTALL-PROFIL-001 — Profil réglementaire et assistant d'installation
+
+Statut : besoin validé (D-011), étude et spécification détaillées à mener. Références juridiques préliminaires : ../04-CADRE-JURIDIQUE.md.
+
+## Objectif
+
+Le type de structure choisi dès l'installation détermine les documents, inscriptions, prestations, sections et contrôles appropriés. Retenir les enseignements EGCSO ERP et MIHWAR : socle générique dès le départ, aucune règle d'un établissement particulier codée en dur, jeux de tests multi-profils, pas de fichiers ou modules inutilisés par duplication.
+
+## Classification à modéliser (préliminaire)
+
+- Portée territoriale distincte : communale, wilaya, inter-wilayas, nationale.
+- Objet statutaire : culturel, scientifique, éducatif, sportif, professionnel, social, religieux, environnemental, caritatif, humanitaire, etc. La liste de l'art. 2 loi 12-06 est non exhaustive ; plusieurs activités compatibles peuvent coexister.
+- Catégories spécifiques art. 48 : fondation, amicale, association estudiantine, association sportive. Étudier séparément les régimes particuliers (dont religieux, art. 47), unions/fédérations/confédérations (art. 3), leur éligibilité au lancement.
+- CSA unisport (une discipline) et CSA omnisports (au moins deux sections sportives), décret 15-74 art. 4 ; régime particulier loi 13-05. Ne pas confondre avec clubs professionnels, ligues et fédérations.
+- Ne pas déduire d'un simple intitulé de domaine une forme juridique ou une autorisation de prestation.
+
+## Proposition fonctionnelle
+
+Assistant : licence → nature et qualification juridique → portée selon compatibilité → identité administrative et références → organes/sections/disciplines → finances et activités → identité visuelle → compte administrateur → contrôle de cohérence.
+
+Moteur de profils réglementaires versionnés associé à des textes/articles, dates d'effet, règles d'applicabilité, caractère obligatoire/optionnel/interdit, modèles de documents et justification. Matrice : profil + objet + territoire + statuts → champs/justificatifs, organes, rôles, documents, inscriptions, sections, catégories de ressources, prestations et contrôles. Autoriser les paramètres propres à l'association dans les limites applicables. Distinguer obligations juridiques et préférences internes. L'éligibilité exacte des profils est à valider.
+
+Prévoir transitions autorisées (p. ex. unisport vers omnisports après démarches requises), historisation, contrôle, migration de données sans perte, version de règles applicable à chaque période. Éviter de recréer une base lors d'un changement de profil.
+
+## Recette proposée
+
+Installer des profils différents depuis le même paquet ; comparer les formulaires, documents, rôles, menus, contraintes de sections et recettes ; vérifier qu'un profil n'affecte pas un autre ; tester règles modifiées et historiques sans perte. Les cas réglementaires et données sensibles doivent être contrôlés par tests après validation des textes.
+
+## À décider
+
+Périmètre juridique précis V1, pièces et organes par profil, obligations financières, exceptions, procédures de modification, migration et mise à jour des règles. Aucune technologie ou implémentation choisie.

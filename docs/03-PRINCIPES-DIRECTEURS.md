@@ -9,6 +9,9 @@
 5. Prévoir une fédération facultative future, sans la développer au lancement.
 6. Documentation avant code ; les décisions validées sont consignées dans le dépôt.
 
+7. Sélection du profil juridique dès l'installation, avec paramétrage adapté à la structure et fondé sur les textes vérifiés ; pas de refonte ultérieure pour rendre le produit générique.
+8. Distribution commerciale sous licence téléchargeable, services d'assistance et d'hébergement différenciés ; modalités contractuelles à valider.
+
 ## Principes proposés pour le cahier des charges
 
 - Généricité : pas de règle d'un club particulier codée en dur. Préférer des modules activables et des paramètres adaptés aux différents profils.

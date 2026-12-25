@@ -26,3 +26,12 @@ Recenser les obligations applicables aux associations algériennes et clubs spor
 5. Soumettre les points sensibles à validation compétente avant le développement.
 
 Le cadre juridique réel reste ouvert ; ne pas coder d'hypothèses réglementaires.
+
+## Première recherche documentaire (25 décembre 2026)
+
+- Loi 12-06 du 12 janvier 2012, JO n°2 : [texte du Journal officiel](https://www.joradp.dz/FTP/JO-FRANCAIS/2012/F2012002.pdf). Articles 2–3 : objet associatif et regroupements ; art. 48 : fondations, amicales, associations estudiantines et sportives à caractère spécifique ; art. 29–31 : ressources et affectation. Les domaines d'activité ne constituent pas tous des formes juridiques distinctes. [Ministère de l'Intérieur : création d'association](https://interieur.gov.dz/2023/12/12/procedure-de-creation-dassociation/) : portées communale, wilaya, inter-wilayas et nationale.
+- Loi 13-05 du 23 juillet 2013, JO n°39, art. 75–77 : [texte officiel](https://www.joradp.dz/FTP/jo-francais/2013/F2013039.pdf). CSA à but non lucratif, régime spécifique ; distinguer ligues, fédérations et clubs professionnels.
+- Décret exécutif 15-74 du 16 février 2015, JO n°11, art. 2–4 : [texte officiel](https://www.joradp.dz/FTP/jo-francais/2015/F2015011.pdf). CSA unisport : une discipline ; CSA omnisports : au moins deux sections sportives. Étudier le statut-type annexé et les éventuelles modifications.
+- Ordonnance 03-05 du 19 juillet 2003 relative aux droits d'auteur et droits voisins, [OMPI/WIPO Lex](https://www.wipo.int/wipolex/fr/legislation/details/1194) : distinguer durée de protection du droit d'auteur (art. 54 et suivants) et durée contractuelle de licence. Art. 64 traite des termes d'une cession de droits, dont sa durée ; ne permet pas de déduire un plafond de 45/50 ans pour un simple droit d'usage logiciel. Vérifier régime contractuel, commercial et fiscal de la licence avant vente.
+
+Recherche initiale non exhaustive ; vérifier consolidation et vigueur, modifications et textes d'application, puis validation juridique professionnelle. Voir INSTALL-PROFIL-001 et COM-LICENCE-001.

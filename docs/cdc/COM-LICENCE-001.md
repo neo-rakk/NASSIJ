@@ -1,0 +1,35 @@
+# COM-LICENCE-001 — Commercialisation, licences et assistance
+
+Statut : orientation validée (D-012), catalogue ci-dessous proposé ; prix, SLA et conditions juridiques non validés.
+
+## Besoin
+
+Le client achète un droit d'utilisation de NASSIJ, reçoit un lien de téléchargement et sa licence. Durées souhaitées : 1 an renouvelable, 5 ans renouvelable, 45 ans ou durée longue juridiquement autorisée. Formules avec ou sans hébergement, mise en service et assistance. Préserver l'autonomie par installation.
+
+## Recommandation de structure commerciale
+
+Dissocier six composantes : droit d'usage, mise en service, infrastructure, mises à jour, maintenance et assistance. Ne pas confondre une licence longue avec des décennies d'hébergement ou de support inclus.
+
+| Offre de travail | Composition |
+| --- | --- |
+| NASSIJ Autonome | Paquet et licence, documentation ; hébergement acheté et administré par le client. |
+| NASSIJ Installation | Licence + déploiement/configuration initiale sur infrastructure du client ; suivi ultérieur en option. |
+| NASSIJ Mutualisé | Licence + hébergement mutualisé compatible Node.js + mise en service, renouvellement de l'hébergement distinct. |
+| NASSIJ VPS | Licence + VPS + mise en service, renouvellement infrastructure distinct. |
+| NASSIJ Sérénité | Offre installée avec hébergement et maintenance/assistance gérés selon contrat. |
+| NASSIJ Assistance | Contrat d'assistance seul pour une installation déjà licenciée. |
+| Services ponctuels | Migration, formation, installation, restauration, audit, personnalisation autorisée, sur devis. |
+
+Trois niveaux proposés : documentation et traitement des anomalies (essentiel), assistance à distance et aide fonctionnelle (standard), priorité contractuelle et maintenance/supervision convenues (premium). Définir canaux, horaires, quota, délai de prise en charge et exclusions. Pas de promesse 24/7 par défaut.
+
+## Licence et cycle de vie
+
+Proposer 1 an et 5 ans renouvelables ; offre 45 ans (ou durée juridiquement appropriée) à valider après étude du droit applicable. L'ordonnance 03-05 ne permet pas de déduire un maximum de 45 ou 50 ans de licence de la seule durée de protection des droits patrimoniaux (art. 54 et suivants) ; art. 64 vise le contrat de cession de droits. Contrat d'autorisation d'usage à distinguer de la cession de propriété intellectuelle ; faire examiner conditions commerciales/fiscales et durée par juriste compétent.
+
+Propositions : licence liée à l'entité juridique et à une instance de production, transfert lors de migration autorisée, instance de test et sauvegardes à définir. Administration des droits sans serveur central obligatoire ; fonctionnement raisonnable hors ligne en cas de panne du service de vente. Téléchargement authentifié et paquet vérifié. Avant expiration : notifications et renouvellement sans perte. En fin de licence, principe à confirmer : accès aux données et export préservés, période de grâce / mode lecture seule ; ne pas désactiver brutalement l'accès aux dossiers et justificatifs. Définir modalités des mises à jour de sécurité et versions maintenues.
+
+Hébergement cPanel/VPS à facturer selon durée effective et coûts réels, pas 45 ans par défaut. Préciser titularité du domaine, responsabilité sauvegardes, accès admin, conditions de résiliation et réversibilité des données. Aucune collecte des dossiers adhérents dans le système de licences par défaut.
+
+## À arbitrer
+
+Noms commerciaux, durées et prix, nombre d'instances, transfert, accès aux versions futures, support inclus, garanties, maintenance de sécurité, activation et renouvellement, facturation, preuve d'achat, propriété intellectuelle, conditions générales de vente/usage, confidentialité, responsabilités, fin d'offre et export. Tester faisabilité réelle cPanel Node.js et VPS avant de vendre une formule hébergée.

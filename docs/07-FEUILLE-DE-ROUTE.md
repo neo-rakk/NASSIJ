@@ -10,9 +10,13 @@
 - [x] Première version des documents fondateurs.
 - [x] Ouverture du registre fonctionnel par domaine : site public et publications (WEB-PUBLIC-001).
 
+- [x] Cadrage initial des profils d'installation et du modèle de commercialisation, références INSTALL-PROFIL-001 et COM-LICENCE-001.
+
 ## À faire — avant tout code
 
-- [ ] Étude des textes algériens et matrice des exigences.
+- [ ] Étude des textes algériens et matrice des exigences, profils juridiques et territoriaux.
+- [ ] Construire la matrice profil → rôles, documents, sections, inscriptions, recettes et contrôles.
+- [ ] Définir licence d'utilisation, durée longue juridiquement validée, conditions de renouvellement, offres, assistance, hébergement et réversibilité.
 - [ ] Gouvernance, statuts, organes, rôles, responsabilités et permissions.
 - [ ] Modèle organisationnel des sections et disciplines.
 - [ ] Cycle de vie adhérents, familles, mineurs, inscriptions et autorisations.

@@ -6,6 +6,9 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 | --- | --- | --- | --- |
 | [WEB-PUBLIC-001](WEB-PUBLIC-001.md) | Site public et communication | Vitrine personnalisable, connexion et publications | Besoin validé, spécification à consolider |
 
+| [INSTALL-PROFIL-001](INSTALL-PROFIL-001.md) | Installation et réglementation | Choix du profil juridique et configuration adaptative | Besoin validé, étude juridique à consolider |
+| [COM-LICENCE-001](COM-LICENCE-001.md) | Commercialisation | Téléchargement, licences et services d'hébergement/assistance | Besoin validé, offres et contrats à arbitrer |
+
 ## Méthode
 
 - Classer chaque idée dans le domaine métier approprié ; créer ou enrichir une fiche plutôt que dupliquer les informations.
