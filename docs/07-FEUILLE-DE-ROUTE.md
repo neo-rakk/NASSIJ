@@ -25,7 +25,7 @@
 - [ ] Gouvernance, statuts, organes, rôles, responsabilités et permissions : première étude des art. 25–27 loi 12-06 et de l'annexe 15-74 réalisée dans ADMIN-GOUV-001 ; vérifier consolidation, arbitrer les propositions et établir la matrice détaillée des droits et circuits.
 - [ ] Modèle organisationnel des sections et disciplines.
 - [ ] Groupes d'adhérents : configuration initiale, critères, affectations, évolutions de saison/niveau, archivage, planning et permissions (GROUPES-001).
-- [ ] Cycle de vie adhérents, familles, mineurs, inscriptions et autorisations ; choix du type de compte, responsable des paiements, autonomie financière par membre et transfert/rattachement familial (FAMILLE-001).
+- [ ] Cycle de vie adhérents, familles, mineurs, inscriptions et autorisations ; choix du type de compte, responsable des paiements, autonomie financière par membre et transfert/rattachement familial avec demande et validation par responsable habilité obligatoire (FAMILLE-001, D-018).
 - [ ] Détailler campagnes et catalogue public, dossiers et pièces par profil/activité, éligibilité, validation, réinscription et éventuels paiements (INSCRIPTION-001).
 - [ ] Cotisations, paiements, recouvrement, comptabilité et contrôles.
 - [ ] Activités, présences, communication, documents et parcours utilisateurs.

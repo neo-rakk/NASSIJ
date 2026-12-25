@@ -51,3 +51,5 @@ Une inscription peut conduire à une affectation dans un groupe compatible, apr�
 ## Choix du compte (D-017)
 
 L'inscription initiale propose compte individuel ou famille. Le responsable du compte famille peut inscrire plusieurs membres, régler leurs frais et consulter leurs parcours et nouvelles autorisés. Une créance ou restriction propre à un membre ne bloque jamais les autres membres de la famille. Les liens, transferts et droits doivent suivre le modèle [FAMILLE-001](FAMILLE-001.md) sans duplication de dossier ni exposition indue des informations.
+
+Les mutations du rattachement familial et du type de compte associées à un dossier existant suivent la demande et validation humaine obligatoire D-018 ; une invitation ou une action d'inscription ne peut contourner cette validation. Voir FAMILLE-001.

@@ -1,6 +1,6 @@
 # FAMILLE-001 — Comptes individuels, comptes famille et évolution des rattachements
 
-Statut : besoin validé (D-017), règles détaillées et autorisations à consolider. Date : 25 décembre 2026. Liens : INSCRIPTION-001, GROUPES-001, futur module financier et cadre juridique.
+Statut : besoin validé (D-017, D-018), règles détaillées et autorisations à consolider. Date : 25 décembre 2026. Liens : INSCRIPTION-001, GROUPES-001, futur module financier et cadre juridique.
 
 ## Exigences exprimées
 
@@ -26,20 +26,27 @@ Le compte famille propose une synthèse et un accès par personne : activités, 
 
 ## Rejoindre/quitter une famille
 
+**Exigence validée D-018 :** tous les changements de rattachement familial sont soumis à une demande et à une décision d'un responsable habilité (par exemple SG, selon profil et statuts). Ni une invitation acceptée ni une demande du membre ne déclenchent directement la mutation. La décision administrative de NASSIJ ne se substitue pas à une décision relative à l'autorité parentale, à la garde ou à tout autre droit légal ; le responsable vérifie les habilitations et preuves pertinentes, sans trancher un conflit juridique.
+
 Propositions de parcours :
 1. Demande ou invitation de rattachement, accord de la personne concernée si habilitée et contrôle d'autorité en cas de mineur.
-2. A la prise d'effet, modifier les liens et les droits, pas le dossier adhérent ; éviter doubles dossiers et double facturation.
+2. Déposer la demande pour instruction, vérifier identité et droits/consentements applicables puis obtenir la validation explicite d'un responsable habilité. Si refus ou complément, aucun transfert n'est exécuté. A la prise d'effet autorisée, modifier les liens et droits, pas le dossier adhérent ; éviter doubles dossiers et double facturation.
 3. Passage à l'âge adulte : proposer création/activation de son compte individuel, avec historique et obligations propres, ou maintien volontaire du rattachement à définir. Aucun transfert automatique de responsabilités.
 4. Séparation/divorce : possibilité de modifier les responsables ou de rattacher à un autre compte famille, y compris plusieurs représentants autorisés lorsque justifié ; ni divorce ni demande unilatérale ne suffisent à déduire l'autorité légale. Traiter les conflits de droits par un responsable habilité et justificatifs nécessaires, selon règles vérifiées.
 5. Fin du lien : retirer les accès non justifiés sans effacer les dossiers, opérations historiques, obligations ou preuves. Préserver accès légitime aux propres documents et preuves de paiements ; ne pas divulguer les autres données de l'ancienne famille.
 
 Historiser dates d'effet, initiateur, acceptation/décision, motif proportionné et droits, sans conserver inutilement des données familiales sensibles. Les opérations d'inscription, convocations et paiements en cours doivent rester cohérentes lors d'un changement.
 
+## Circuit d'approbation des mutations (D-018)
+
+Brouillon → soumise → en examen → complément éventuel → validée ou refusée → changement appliqué à la date autorisée. Les statuts sont proposés ; l'approbation humaine est obligatoire. L'usager peut demander et suivre l'état de sa demande, pas l'approuver lui-même. Le responsable habilité dispose d'une file de demandes, du périmètre et des justificatifs nécessaires, peut demander un complément, motiver une décision et consigner sa date d'effet. L'identité du décideur, l'ancien et le nouveau lien, les autorisations, le statut et les notifications appropriées sont historisés ; pas de transfert avant la décision. Prévoir contrôle de concurrence, vérification de la situation à la date d'application et traitement d'un risque ou retrait de consentement sans attendre une mutation (protection et restriction provisoire des accès à cadrer). La procédure ne permet pas de prolonger un accès devenu illégitime ni de présumer la compétence du club pour les conflits de garde. Les délais, recours, délégations et critères restent à consolider.
+
 ## Recette proposée
 
 - Un compte famille inscrit trois personnes ; une reste en impayé, les deux autres peuvent continuer leurs activités et paiements sans blocage indu.
 - Un paiement groupé est réparti par bénéficiaire et opération ; un paiement partiel conserve le solde individuel exact.
-- Un membre habilité bascule en compte individuel ou rejoint une famille autorisée ; identité, inscriptions, grades, paiements et historique sont préservés, sans doublon.
+- Un membre habilité demande à basculer en compte individuel ou rejoindre une famille autorisée ; aucun lien ne change avant validation du responsable habilité ; identité, inscriptions, grades, paiements et historique préservés sans doublon après application autorisée.
+- Une demande refusée, incomplète ou non validée ne transfère ni dossier, ni droits, ni dettes. Un demandeur ne peut pas se valider lui-même. Tester la revue d'un accès contesté et les futures mesures de protection.
 - Une modification du responsable d'un mineur ne donne pas automatiquement accès à toutes ses données ou à celles d'autres membres ; tests de retrait des droits et contrôle des conflits.
 - Un compte individuel ne peut consulter ou modifier le dossier d'autrui sans rattachement et droit autorisés.
 

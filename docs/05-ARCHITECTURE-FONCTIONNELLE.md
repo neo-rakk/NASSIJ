@@ -44,3 +44,5 @@ Voir [ADMIN-GOUV-001](cdc/ADMIN-GOUV-001.md) : proposition de séparation entre 
 ## Identité et famille (D-017)
 
 Voir [FAMILLE-001](cdc/FAMILLE-001.md). Compte individuel ou famille à l'entrée, dossier stable par personne, liens évolutifs et autorisés entre compte et membres. Le payeur et le bénéficiaire sont distincts, créances et restrictions demeurent individualisées ; aucun blocage familial par propagation. Le regroupement familial peut évoluer sans effacer inscriptions, paiements ou parcours ni conférer automatiquement un droit légal de représentation.
+
+Toute mutation familiale d'un dossier existant est une demande instruite, soumise à une décision explicite d'un responsable habilité, puis appliquée de manière historisée (D-018). Pas de mutation directe déclenchée par l'usager ; gérer séparément les mesures de protection des accès lorsque les autorisations ne sont plus valides.

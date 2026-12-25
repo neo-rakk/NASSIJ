@@ -31,6 +31,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 | D-017 | À l'inscription, proposer un compte individuel (gestion de soi uniquement) ou un compte famille (plusieurs membres, suivi des activités et nouvelles pertinentes, responsable des paiements). Les impayés d'un membre ne doivent jamais bloquer les autres membres de la famille. Permettre de rejoindre/quitter une famille, notamment lorsque la situation familiale change ou lors du passage à l'âge adulte. | Validée ; autorisations, procédures et responsabilités sur les dettes à préciser |
 
+| D-018 | Tout changement de rattachement familial (rejoindre/quitter/transférer, modifier le responsable ou passer d'un compte famille à un compte individuel) passe par une demande préalable. Le dernier mot opérationnel revient à un responsable habilité de l'association/CSA, par exemple le secrétaire général. Aucun changement par simple action autonome de l'usager. | Validée ; fonction compétente selon profil/statuts, preuves et délais à préciser |
+
 ## Propositions à valider ou préciser
 
 - P-001 : modularité, configuration générique des profils, rôles et permissions.
