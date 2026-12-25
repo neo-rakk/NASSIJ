@@ -45,3 +45,7 @@ Connexion depuis le site public ; orientation vers les espaces autorisés selon 
 - Priorisation détaillée du périmètre V1 ; aucune technologie CMS choisie à ce stade.
 
 Références : D-008, D-009, D-010 du registre des décisions.
+
+## Application de D-022
+
+Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.

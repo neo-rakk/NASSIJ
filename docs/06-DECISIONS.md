@@ -38,7 +38,12 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 | D-020 | Adoption de la cartographie des moteurs transversaux SOCLE-001 comme architecture fonctionnelle cible ; définition des responsabilités avant code et réalisation progressive. | Validée ; règles et priorités détaillées à consolider |
 | D-021 | Développer le serveur de licences dans le même dépôt neo-rakk/NASSIJ que le logiciel, pour compatibilité des deux composantes. Déployer le serveur commercial sur le futur hébergement mutualisé cPanel nassij.com, afin que les clients puissent s'inscrire, payer une licence/un abonnement et télécharger la version correspondant à la formule. | Validée ; compatibilité réelle hébergement, conditions commerciales et intégrations à vérifier |
 
-## Propositions à valider ou préciser
+| D-022 | Règle 0 : législation algérienne applicable en premier, statuts licites dans la marge laissée par la loi, puis standards métier et paramètres locaux. Le porteur délègue les arbitrages fonctionnels selon cette hiérarchie ; REGLES-001 fixe la base, sans inventer d'obligation. | Validée explicitement ; preuves et recettes à produire |
+| D-023 | Application de D-022 au portail commercial : si régime de la loi 18-05 applicable, domaine transactionnel .com.dz hébergé en Algérie et formalités afférentes ; nassij.com vitrine envisagée, nassij.com.dz candidat non réservé. Précise D-021 sans changer l'objectif cPanel ni le dépôt commun. | Contrainte juridique identifiée ; qualification vendeur, domaine et hébergeur à vérifier |
+
+## Propositions historiques — arbitrées en principe par D-022
+
+Voir REGLES-001 pour les défauts de conception retenus ; les travaux de preuve, détails et conditions externes restent ouverts. Les anciennes mentions « à valider » ne signifient plus un besoin d'arbitrage métier au cas par cas.
 
 - P-001 : modularité, configuration générique des profils, rôles et permissions.
 - P-002 : dossier adhérent unique, adhésions et inscriptions distinctes, modèle des familles et représentants.
@@ -63,7 +68,7 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 - P-015 : organisation de dépôt commun avec deux applications et contrats partagés/versionnés, licences signées vérifiables localement, politique de distribution et tests de compatibilité (LICENCE-SRV-001). Les noms de dossiers, mécanismes techniques et fournisseurs sont à confirmer.
 
-## Questions ouvertes
+## Questions historiques — détails et preuves à produire
 
 - Textes et obligations applicables selon le profil associatif.
 - Structure de gouvernance et niveau d'autonomie budgétaire des sections.

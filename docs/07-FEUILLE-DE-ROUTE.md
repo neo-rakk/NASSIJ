@@ -21,6 +21,8 @@
 - [x] Cartographie des moteurs SOCLE-001 validée comme cible (D-020).
 - [x] Serveur de licences dans le dépôt commun et destination cPanel mutualisé nassij.com validés (D-021).
 
+- [x] Règle 0 (D-022), arbitrages métier de base dans REGLES-001, FINANCE-001 et SECURITE-001 ; contrainte commerce électronique D-023 documentée. Les choix fonctionnels sont actés par application de la règle ; la spécification, vérification externe et recette restent à accomplir.
+
 ## À faire — avant tout code
 
 - [ ] Étude des textes algériens et matrice des exigences, profils juridiques et territoriaux.
@@ -28,7 +30,7 @@
 - [ ] Définir licence d'utilisation, durée longue juridiquement validée, conditions de renouvellement, offres, assistance, hébergement et réversibilité.
 - [ ] Détailler le serveur commercial et de licences LICENCE-SRV-001 : portail, commandes, paiements, droits, distribution, protocole avec NASSIJ, tests de compatibilité, sécurisation des secrets et faisabilité cPanel.
 - [ ] Détailler et tester sur scénarios les parcours d'accompagnement des bénévoles et dirigeants, instructions, échéances, procédures et passation des mandats (D-016).
-- [ ] Gouvernance, statuts, organes, rôles, responsabilités et permissions : première étude des art. 25–27 loi 12-06 et de l'annexe 15-74 réalisée dans ADMIN-GOUV-001 ; vérifier consolidation, arbitrer les propositions et établir la matrice détaillée des droits et circuits.
+- [ ] Gouvernance, statuts, organes, rôles, responsabilités et permissions : première étude des art. 25–27 loi 12-06 et de l'annexe 15-74 réalisée dans ADMIN-GOUV-001 ; vérifier consolidation, appliquer les défauts de REGLES-001 et établir la matrice détaillée des droits et circuits.
 - [ ] Modèle organisationnel des sections et disciplines.
 - [ ] Groupes d'adhérents : configuration initiale, critères, affectations, évolutions de saison/niveau, archivage, planning et permissions (GROUPES-001).
 - [ ] Cycle de vie adhérents, familles, mineurs, inscriptions et autorisations ; choix du type de compte, responsable des paiements, autonomie financière par membre et transfert/rattachement familial avec demande et validation par responsable habilité obligatoire (FAMILLE-001, D-018).
@@ -54,3 +56,11 @@
 - Développement applicatif, choix techniques détaillés et intégrations réelles tant que le cadrage n'est pas consolidé.
 
 Mettre à jour les statuts au fil des décisions ; expliquer les changements et les blocages. Aucune tâche proposée n'est considérée comme réalisée sans preuve.
+
+## Jalons de sortie du cadrage (D-022)
+
+1. Matrice légale versionnée par profil et statut, textes consolidés, exigences, exceptions, pièces/délais et validation compétente ; cas non qualifiés non activables.
+2. Cahier des charges directeur consolidé : FINANCE-001, SECURITE-001, REGLES-001, fiches existantes et matrice de permissions ; scénarios multi-profils, tests d'invariants, périmètre V1.
+3. Démonstration de faisabilité cPanel (app et serveur licence), VPS et sauvegarde/restauration ; pas de dépendance obligatoire à une plateforme propriétaire payante supplémentaire.
+4. Validation juridique/comptable/commerciale et des conditions réelles du prestataire, de l'hébergement, du domaine et des contrats avant vente. Tarifs, délais de support et coûts réels non fixés.
+5. Plan de réalisation et autorisation explicite du passage au code. Aucun développement engagé.

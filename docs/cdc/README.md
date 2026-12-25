@@ -21,7 +21,11 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 
 | [SOCLE-001](SOCLE-001.md) | Architecture fonctionnelle | Cartographie des moteurs communs, priorités et garde-fous issus d'EGCSO ERP/MIHWAR | Cible validée (D-020), détails à consolider |
 
-| [LICENCE-SRV-001](LICENCE-SRV-001.md) | Distribution et serveur commercial | Portail nassij.com, achat, licences, téléchargements et compatibilité locale | Besoin validé (D-021), architecture détaillée à consolider |
+| [LICENCE-SRV-001](LICENCE-SRV-001.md) | Distribution et serveur commercial | Portail commercial conforme à D-023, achat, licences, téléchargements et compatibilité locale | Besoin validé (D-021), architecture détaillée à consolider |
+
+| [REGLES-001](REGLES-001.md) | Règle 0 et arbitrages | Réponses de base aux questions métier, périmètre et preuves | Base retenue D-022, détails à spécifier |
+| [FINANCE-001](FINANCE-001.md) | Finance associative | Comptabilité, recouvrement, contrôles et subventions | Base retenue D-022, validation comptable/juridique à produire |
+| [SECURITE-001](SECURITE-001.md) | Données, sécurité, exploitation | Mineurs, intégrité, accès, hébergement et recette | Base retenue D-022, conformité à démontrer |
 
 ## Méthode
 

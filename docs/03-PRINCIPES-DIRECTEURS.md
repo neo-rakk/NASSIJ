@@ -1,5 +1,11 @@
 # Principes directeurs
 
+## Règle 0 — priorité juridique (D-022)
+
+**Législation algérienne applicable en vigueur > statuts et règlements licites de l'organisation > normes et standards métier > configuration locale.** Aucune option, formule commerciale ou permission ne peut neutraliser une obligation impérative. Lorsque le droit laisse un choix aux statuts, respecter celui de la structure. Lorsque ni le droit ni les statuts ne tranchent, appliquer les standards reconnus et les défauts fonctionnels documentés dans [REGLES-001](cdc/REGLES-001.md).
+
+Chaque règle réglementaire a une référence, un champ, une version/date d'effet, des contrôles et des preuves ; une incertitude juridique ne devient pas une règle inventée. La conformité est une exigence de conception et de recette, non une certification acquise. Les propositions de fond sont désormais tranchées par cette hiérarchie sans arbitrage systématique du porteur.
+
 ## Contraintes validées
 
 1. Une installation par entité associative ou club ; plusieurs sections et disciplines dans cette installation.
@@ -19,9 +25,9 @@
 11. Un moteur transversal de demandes et validations (D-019) commun aux modules concernés ; circuits configurables, permissions et historique, pas de duplication de workflows spécifiques. Aucune configuration ne doit neutraliser une validation obligatoire (notamment D-018).
 
 12. Cartographie des moteurs communs SOCLE-001 validée comme architecture fonctionnelle cible (D-020) ; conception dès le départ, réalisation progressive et proportionnée.
-13. Serveur de licences et logiciel NASSIJ réunis dans le même dépôt pour cohérence de développement, avec déploiements indépendants et compatibilité testée ; cible nassij.com sur cPanel mutualisé (D-021). Aucun accès implicite aux données métiers locales et aucune confusion avec NASSIJ Connect.
+13. Serveur de licences et logiciel NASSIJ réunis dans le même dépôt pour cohérence de développement, avec déploiements indépendants et compatibilité testée ; cible cPanel mutualisé ; portail transactionnel conforme au cadre algérien (D-021/D-023). Aucun accès implicite aux données métiers locales et aucune confusion avec NASSIJ Connect.
 
-## Principes proposés pour le cahier des charges
+## Standards de conception retenus (D-022)
 
 - Généricité : pas de règle d'un club particulier codée en dur. Préférer des modules activables et des paramètres adaptés aux différents profils.
 - Rôles, permissions et périmètres d'accès explicites ; séparation des tâches lorsque nécessaire.

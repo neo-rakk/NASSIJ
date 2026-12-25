@@ -4,13 +4,13 @@ Statut : besoin et dépôt commun validés (D-021), architecture et contrats à 
 
 ## Exigence
 
-Le dépôt neo-rakk/NASSIJ contiendra le logiciel NASSIJ installable chez le client et le serveur de licences. Le serveur sera déployé sur le futur hébergement mutualisé cPanel Node.js du domaine nassij.com. Les organisations clientes pourront créer un compte, choisir et payer leur abonnement/licence, puis télécharger la version/distribution correspondant à la formule choisie. Le dépôt commun vise la compatibilité durable lors de la réalisation et des mises à jour.
+Le dépôt neo-rakk/NASSIJ contiendra le logiciel NASSIJ installable chez le client et le serveur de licences. Le serveur sera déployé sur le futur hébergement mutualisé cPanel Node.js conforme à D-023 (.com.dz et hébergement en Algérie si loi 18-05 applicable). Les organisations clientes pourront créer un compte, choisir et payer leur abonnement/licence, puis télécharger la version/distribution correspondant à la formule choisie. Le dépôt commun vise la compatibilité durable lors de la réalisation et des mises à jour.
 
 Le serveur commercial n'est pas NASSIJ Connect. Le périmètre métier NASSIJ reste associations et CSA (D-013) ; autres interlocuteurs éventuels du portail (représentants, prestataires, prospects) ne deviennent pas des profils métier supplémentaires.
 
 ## Composantes et responsabilités proposées
 
-- Portail public nassij.com : présentation, catalogue d'offres, documentation, inscription du client, choix et commande.
+- Portail public commercial conforme à D-023 : présentation, catalogue d'offres, documentation, inscription du client, choix et commande.
 - Compte client : identité de la structure titulaire, contacts habilités, contrats, commandes, reçus/factures, licences, renouvellements, téléchargements, demandes d'assistance.
 - Back-office NASSIJ : gestion commerciale, tarifs et offres versionnés, paiements et rapprochement, délivrance/renouvellement/transfert/révocation selon contrat, versions et publications, assistance, audit.
 - Registre des licences : identifiant, titulaire, période et droits autorisés, formule, compatibilité de paquet, statut, installations autorisées, historique. Distinguer durée du droit d'usage, maintenance/mises à jour, assistance et hébergement. Une infrastructure payée pour une période ne découle pas automatiquement de la durée de licence.
@@ -32,3 +32,7 @@ Un dépôt commun, deux applications autonomes et un contrat partagé versionné
 ## À décider
 
 Formules exactes, tarifs, contrats et durée longue, modes de règlement, modalités de mise en service incluse, gestion des versions et mises à jour, politiques hors ligne/expiration et export, transferts d'installation, nombre d'instances, assistance, sécurité, responsabilités, structure technique définitive et déploiement réel. Aucun engagement de domaine, achat ou hébergement exécuté.
+
+## Défauts retenus D-022/D-023
+
+Dépôt commun, deux applications et contrats versionnés, deux bases/secrets indépendants ; licences signées asymétriquement (vérification locale), paquets authentifiés et vérifiés, identifiants opaques ; aucune collecte de données adhérents. Paiement confirmé côté serveur par prestataire autorisé ou rapprochement manuel documenté avant délivrance idempotente. Panne centrale sans interruption des opérations autorisées par licence locale valide. À expiration : alertes, période de grâce contractuelle, puis lecture et export disponibles ; aucune suppression. Pas de durée de grâce chiffrée sans contrat. Test de renouvellement, migration et panne ; preuve de compatibilité mutualisé avant commercialisation. Pas de dépendance payante obligatoire.

@@ -39,3 +39,7 @@ Si un nombre suffisant d'associations adopte NASSIJ, une connexion globale facul
 ## Distribution et serveur de licences (D-021)
 
 Le même dépôt documente et, après autorisation de développement, hébergera le code de NASSIJ et son serveur de licences. Ce dernier sera destiné au futur hébergement mutualisé cPanel de nassij.com : création de compte client, achat ou renouvellement, règlement et téléchargement de la distribution compatible avec l'offre. Il ne remplace pas les installations autonomes et ne centralise pas leurs dossiers d'adhérents. Le futur réseau NASSIJ Connect demeure un chantier distinct. La cartographie des moteurs SOCLE-001 est validée comme cible (D-020), sans obligation de tout réaliser au même lot.
+
+## Règle 0 (25 décembre 2026)
+
+La loi algérienne en vigueur est la source première du fonctionnement ; les statuts licites de chaque structure puis les standards métier et paramètres autorisés complètent les silences du droit. D-022 et [REGLES-001](cdc/REGLES-001.md) sont la référence pour trancher les questions fonctionnelles. La disponibilité des preuves de conformité reste une condition de livraison, pas une affirmation anticipée.

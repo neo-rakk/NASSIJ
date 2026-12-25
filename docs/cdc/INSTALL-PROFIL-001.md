@@ -41,3 +41,7 @@ L'assistant initial inclut la création et personnalisation des groupes pertinen
 ## Gouvernance initiale
 
 Voir [ADMIN-GOUV-001](ADMIN-GOUV-001.md). L'assistant recueille et configure les organes, mandats, fonctions et pièces, selon statuts approuvés pour les associations et statut-type pour les CSA. Distinguer titulaire initial d'un mandat et administrateur technique de l'installation ; ne jamais déduire l'exercice légal d'une fonction de l'activation du logiciel.
+
+## Application de D-022
+
+Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.

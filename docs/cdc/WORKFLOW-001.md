@@ -42,3 +42,7 @@ Tester plusieurs profils et types : mutation familiale ; transfert de groupe ; d
 ## À préciser
 
 Matrice types/acteurs/règles par profil, formulaires, délais, recours et notifications, délégations et incompatibilités, droits sur pièces, motifs, modèles documents, étapes multiples, automatiques autorisées ou interdites, traitement des erreurs, sécurité et tests d'acceptation. Aucun framework ni moteur technique choisi.
+
+## Application de D-022
+
+Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.

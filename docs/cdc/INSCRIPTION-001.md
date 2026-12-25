@@ -55,3 +55,7 @@ L'inscription initiale propose compte individuel ou famille. Le responsable du c
 Les mutations du rattachement familial et du type de compte associées à un dossier existant suivent la demande et validation humaine obligatoire D-018 ; une invitation ou une action d'inscription ne peut contourner cette validation. Voir FAMILLE-001.
 
 Le socle de demandes, instruction et validations [WORKFLOW-001](WORKFLOW-001.md) est validé (D-019). Le type d'inscription garde ses propres règles d'éligibilité, de dossier, de paiement et de confirmation ; ne pas imposer un circuit manuel à tous les types sans nécessité.
+
+## Application de D-022
+
+Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.

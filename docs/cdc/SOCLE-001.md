@@ -60,3 +60,7 @@ Prévoir les invariants, frontières et dépendances des moteurs nécessaires au
 Identité + profil + calendrier/temps + audit → règles et catalogue → adhésion/inscription/groupes/workflows → créances/tarification/paiements → documents & communication → conformité/reporting ; exploitation et sécurité traversent l'ensemble. Ce n'est pas un ordre rigide de développement : livrer des tranches fonctionnelles verticales utilisables, avec le minimum de socle nécessaire à chacune.
 
 Ne pas fusionner artificiellement moteurs distincts, ne pas confondre automatisme et workflow de décision ; respecter contrôle statutaire. La cartographie est validée comme cible (D-020) ; détailler les règles métier, textes, critères de recette, responsabilités et priorités. Le serveur de licences dans le même dépôt est validé (D-021) ; voir LICENCE-SRV-001. Aucun plan d'implémentation ou architecture infrastructure imposé.
+
+## Application de D-022
+
+Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.

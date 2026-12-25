@@ -44,3 +44,7 @@ Aucune catégorie, tranche d'âge, nomenclature de grade ni progression régleme
 ## Questions ouvertes
 
 Règles de catégories d'âge et de saisons selon disciplines et sources, grades et organismes compétents, groupes transversaux, cumul/exclusivité, affectation automatique ou manuelle, liste d'attente, capacité, transferts/répartition, permissions, gestion de modifications rétroactives. Aucun code avant cadrage.
+
+## Application de D-022
+
+Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.

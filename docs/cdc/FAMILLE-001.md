@@ -57,3 +57,7 @@ Intitulés de comptes, mode d'invitation et approbation, statut du responsable n
 ## Réutilisation du moteur transversal (D-019)
 
 Le circuit de mutation familiale utilise [WORKFLOW-001](WORKFLOW-001.md). L'approbation administrative obligatoire D-018 demeure non contournable ; le domaine famille contrôle les droits, la mutation et ses conséquences.
+
+## Application de D-022
+
+Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.

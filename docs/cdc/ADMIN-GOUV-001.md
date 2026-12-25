@@ -63,3 +63,7 @@ Un responsable habilité de l'association/CSA, par exemple le secrétaire géné
 ## Moteur transversal D-019
 
 Les demandes adressées aux responsables statutaires sont orchestrées par [WORKFLOW-001](WORKFLOW-001.md), selon les compétences et délégations applicables. Ne pas assimiler une validation individuelle à une décision statutaire collective ou à une signature juridiquement valide.
+
+## Application de D-022
+
+Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.
