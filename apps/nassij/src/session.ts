@@ -1,5 +1,5 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
-import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
@@ -40,11 +40,26 @@ export function sessionCookie(secure: boolean, token?: string) {
 
 type Account = RowDataPacket & { id: string; password_hash: string; role: string; enabled: number };
 
-export async function login(pool: Pool, body: unknown, previous?: string) {
+export async function login(pool: Pool, body: unknown, attemptSecret: string, previous?: string) {
   const parsed = credentials.safeParse(body);
   if (!parsed.success) throw new RequestError(401, 'LOGIN_DENIED');
+  const email = parsed.data.email.toLowerCase();
+  const bucket = Math.floor(Date.now() / 60_000);
+  const fingerprint = createHmac('sha256', attemptSecret).update('nassij-login-attempt:').update(email).digest();
+  const attempts = await transaction(pool, async (db) => {
+    await db.execute(
+      `INSERT INTO login_attempt VALUES (?,?,1)
+       ON DUPLICATE KEY UPDATE attempts=LEAST(attempts+1,9)`, [fingerprint, bucket],
+    );
+    const [rows] = await db.execute<(RowDataPacket & { attempts: number })[]>(
+      'SELECT SUM(attempts) AS attempts FROM login_attempt WHERE account_digest=? AND bucket>=?', [fingerprint, bucket - 1],
+    );
+    return Number(rows[0]?.attempts ?? 9);
+  });
+  await pool.execute('DELETE FROM login_attempt WHERE bucket < ?', [bucket - 1]);
+  if (attempts > 8) throw new RequestError(429, 'RATE_LIMITED');
   const [accounts] = await pool.execute<Account[]>(
-    'SELECT id, password_hash, role, enabled FROM account WHERE email=?', [parsed.data.email.toLowerCase()],
+    'SELECT id, password_hash, role, enabled FROM account WHERE email=?', [email],
   );
   const account = accounts[0];
   const valid = await checkPassword(parsed.data.password, account?.password_hash);
@@ -65,7 +80,7 @@ export async function login(pool: Pool, body: unknown, previous?: string) {
   return token;
 }
 
-export async function requireTechnicalAdmin(pool: Pool, token?: string) {
+export async function requireTechnicalAdmin(pool: Pool | PoolConnection, token?: string) {
   if (!token) throw new RequestError(401, 'SESSION_REQUIRED');
   const [accounts] = await pool.execute<(RowDataPacket & { id: string; role: string })[]>(
     `SELECT a.id,a.role FROM session s JOIN account a ON a.id=s.account_id
@@ -81,7 +96,8 @@ export async function logout(pool: Pool, token: string | undefined) {
   if (!token) throw new RequestError(401, 'SESSION_REQUIRED');
   const accountId = await requireTechnicalAdmin(pool, token);
   await transaction(pool, async (db) => {
-    await db.execute('DELETE FROM session WHERE digest=?', [digest(token)]);
+    const [deleted] = await db.execute<ResultSetHeader>('DELETE FROM session WHERE digest=?', [digest(token)]);
+    if (deleted.affectedRows !== 1) throw new RequestError(401, 'SESSION_REQUIRED');
     await db.execute('INSERT INTO audit_event (account_id, action) VALUES (?,?)', [accountId, 'session.revoked']);
   });
 }

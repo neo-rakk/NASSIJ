@@ -48,6 +48,8 @@ Schéma volontairement synthétique. Il illustre le cas d'une activité organis�
 
 Transition de profil ou statut : demande/acte compétent, contrôle de validité, date d'effet, conserver ancien référentiel et contexte des opérations. Ne pas recréer de base ni convertir un statut particulier non vérifié vers un profil arbitraire.
 
+La migration 003 ajoute `association_environment` (mode de la base dès sa première utilisation), `publisher_checkpoint` (séquence et empreinte par domaine de publication), `regulatory_snapshot` (version publiée et preuves immuables), `licence_history` (activation, renouvellement ou transfert entrant) et `login_attempt` (compteurs temporaires pseudonymisés). Elle rattache les licences déjà installées à leur historique sans réécrire les migrations précédentes. Les lignes historiques `capability_activation` restent conservées pour la reprise des données. Elles ne décident plus de l’accès au socle. L’export versionné sélectionne explicitement les champs de données et exclut les secrets d’authentification.
+
 ## 4. Identité, accès et gouvernance
 
 | Entité | Données conceptuelles / relations |

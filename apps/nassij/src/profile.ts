@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { capabilitySchema, environmentSchema } from '../../../packages/contracts/src/licence-v1.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 
-export const territories = z.enum(['commune', 'wilaya', 'inter-wilayas', 'national']);
-export const purposes = z.enum(['culture', 'social', 'sport', 'other']);
+import { purposes, territories } from './regulatory.ts';
+import type { RegulatoryPublication } from './regulatory.ts';
+export { purposes, territories };
 const reference = z.string().trim().min(1).max(100);
 const period = z.strictObject({
   start: z.iso.date(),
@@ -28,7 +29,7 @@ export const installationInput = z.strictObject({
   fiscalYear: period.optional(),
   accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#14645c'),
   capabilities: z.array(capabilitySchema).max(capabilitySchema.options.length)
-    .refine((items) => new Set(items).size === items.length),
+    .refine((items) => new Set(items).size === items.length).default([]),
   administrator: z.string().trim().min(1).max(120),
   email: z.email().max(254).transform((email) => email.toLowerCase()),
   password: z.string().min(15).max(128),
@@ -57,17 +58,49 @@ export function civilToday(instant = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(instant);
 }
 
-export async function listProfiles(pool: Pool | PoolConnection, today: string, mode: z.infer<typeof environmentSchema>) {
+type FeatureRule = RegulatoryPublication['profiles'][number]['rules'][number];
+type Profile = {
+  code: string;
+  version: number;
+  nature: ProfileRow['nature'];
+  territory: ProfileRow['territory'];
+  available: boolean;
+  policy: z.infer<typeof policySchema>;
+  rules?: FeatureRule[];
+};
+
+export async function listProfiles(
+  pool: Pool | PoolConnection, today: string, mode: z.infer<typeof environmentSchema>, publication?: RegulatoryPublication,
+): Promise<Profile[]> {
+  if (mode === 'production') {
+    const [catalogue] = await pool.query<(RowDataPacket & Pick<ProfileRow, 'code' | 'nature' | 'territory'>)[]>(
+      'SELECT code, nature, territory FROM regulatory_profile ORDER BY code',
+    );
+    const active = new Map(publication?.profiles.filter((item) =>
+      item.from <= today && (!item.until || today < item.until)).map((item) => [item.code, item]));
+    return catalogue.map((row) => {
+      const approved = active.get(row.code);
+      return {
+        ...row, version: approved?.version ?? 0, available: approved !== undefined &&
+          approved.nature === row.nature && approved.territory === row.territory,
+        policy: approved ? {
+          capabilities: [], documents: approved.documents, purposes: approved.purposes,
+          minDisciplines: approved.minDisciplines, maxDisciplines: approved.maxDisciplines,
+        } : { capabilities: [], documents: [] },
+        rules: approved?.rules,
+      };
+    });
+  }
   const [rows] = await pool.execute<ProfileRow[]>(
     `SELECT p.code, p.nature, p.territory, v.version, v.qualification, v.policy,
        (SELECT COUNT(*) FROM profile_rule r WHERE r.profile_code=p.code AND r.profile_version=v.version) AS rule_count,
        (SELECT COUNT(*) FROM profile_rule r WHERE r.profile_code=p.code AND r.profile_version=v.version
-        AND r.verification <> ?) AS incomplete_rules
+        AND r.verification <> 'fixture') AS incomplete_rules
      FROM regulatory_profile p JOIN profile_version v ON v.profile_code=p.code
      WHERE v.effective_from <= ? AND (v.effective_until IS NULL OR v.effective_until > ?)
-       AND v.qualification <> ?
+       AND v.qualification <> 'qualified'
      ORDER BY p.code, v.version DESC`,
-    [mode === 'recette' ? 'fixture' : 'verified', today, today, mode === 'production' ? 'fixture' : 'qualified'],
+    [today, today],
   );
   const candidates = new Map<string, { row: ProfileRow; ambiguous: boolean }>();
   for (const row of rows) {
@@ -75,23 +108,17 @@ export async function listProfiles(pool: Pool | PoolConnection, today: string, m
     if (!candidate) candidates.set(row.code, { row, ambiguous: false });
     else if (row.qualification !== 'pending') candidate.ambiguous = true;
   }
-  const expected = mode === 'recette' ? 'fixture' : 'qualified';
   return [...candidates.values()].map(({ row, ambiguous }) => ({
     code: row.code,
     version: row.version,
     nature: row.nature,
     territory: row.territory,
-    available: !ambiguous && row.qualification === expected && row.rule_count > 0 && Number(row.incomplete_rules) === 0,
+    available: !ambiguous && row.qualification === 'fixture' && row.rule_count > 0 && Number(row.incomplete_rules) === 0,
     policy: policySchema.parse(typeof row.policy === 'string' ? JSON.parse(row.policy) : row.policy),
   }));
 }
 
-export function validatePolicy(
-  profile: Awaited<ReturnType<typeof listProfiles>>[number],
-  input: z.infer<typeof installationInput>,
-  rights: readonly z.infer<typeof capabilitySchema>[],
-  today: string,
-) {
+export function validatePolicy(profile: Profile, input: z.infer<typeof installationInput>, today: string) {
   if (!profile.available) throw new RequestError(422, 'PROFILE_UNQUALIFIED');
   if ((profile.territory !== null && input.territory !== profile.territory) ||
     input.statutesDate > today ||
@@ -101,8 +128,15 @@ export function validatePolicy(
     profile.policy.documents.some((document) => !input[document])) {
     throw new RequestError(422, 'PROFILE_INCONSISTENT');
   }
-  if ((input.season || input.fiscalYear) && !input.capabilities.includes('periods') ||
-    input.capabilities.some((value) => !profile.policy.capabilities.includes(value) || !rights.includes(value))) {
-    throw new RequestError(422, 'CAPABILITY_UNAVAILABLE');
+  const rules = new Map(profile.rules?.map((rule) => [rule.feature, rule.effect]));
+  const seasonRule = rules.get('seasons') ?? (profile.policy.capabilities.includes('periods') ? 'optional' : 'forbidden');
+  const fiscalRule = rules.get('fiscal-periods') ?? 'optional';
+  const disciplineRule = rules.get('disciplines') ?? 'optional';
+  for (const [effect, present] of [
+    [seasonRule, Boolean(input.season)], [fiscalRule, Boolean(input.fiscalYear)],
+    [disciplineRule, input.disciplines.length > 0],
+  ] as const) {
+    if (effect === 'forbidden' && present) throw new RequestError(422, 'PROFILE_FEATURE_FORBIDDEN');
+    if (effect === 'required' && !present) throw new RequestError(422, 'PROFILE_FEATURE_REQUIRED');
   }
 }

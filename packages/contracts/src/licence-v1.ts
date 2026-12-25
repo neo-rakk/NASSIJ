@@ -1,4 +1,4 @@
-import { SignJWT, jwtVerify } from 'jose';
+import { SignJWT, compactVerify } from 'jose';
 import type { JWTVerifyGetKey } from 'jose';
 import { z } from 'zod';
 
@@ -37,25 +37,31 @@ export async function signLicence(input: z.infer<typeof licencePayload>, key: Cr
   return new SignJWT(claims).setProtectedHeader({ alg: 'EdDSA', kid: keyId, typ: tokenType }).sign(key);
 }
 
-export async function verifyLicence(
-  token: string, installationId: string, environment: Environment,
-  keys: ReadonlyMap<string, CryptoKey>, currentDate = new Date(),
+export async function readLicenceV1(
+  token: string, installationId: string, environment: Environment, keys: ReadonlyMap<string, CryptoKey>,
 ) {
   const selectKey: JWTVerifyGetKey = (header) => {
     const keyId = keyIdSchema.parse(header.kid);
     const key = keys.get(keyId);
-    if (!keyId.startsWith(environment + '-') || !key) throw new Error('UNKNOWN_LICENCE_KEY');
+    if (header.typ !== tokenType || !keyId.startsWith(environment + '-') || !key) throw new Error('UNKNOWN_LICENCE_KEY');
     return key;
   };
-  const { payload } = await jwtVerify(token, selectKey, {
-    algorithms: ['EdDSA'], typ: tokenType, issuer: issuer(environment),
-    audience: 'nassij-installation', subject: installationId, currentDate,
-    requiredClaims: ['exp', 'nbf', 'iat', 'jti'],
-  });
-  const claims = licencePayload.parse(payload);
+  const { payload, protectedHeader } = await compactVerify(token, selectKey, { algorithms: ['EdDSA'] });
+  const claims = licencePayload.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload)));
   if (claims.environment !== environment || claims.installationId !== installationId ||
+    claims.iss !== issuer(environment) || claims.sub !== installationId ||
     claims.exp <= claims.nbf || claims.nbf < claims.iat) {
     throw new Error('INVALID_LICENCE_CLAIMS');
   }
+  return { claims, kid: keyIdSchema.parse(protectedHeader.kid) };
+}
+
+export async function verifyLicence(
+  token: string, installationId: string, environment: Environment,
+  keys: ReadonlyMap<string, CryptoKey>, currentDate = new Date(),
+) {
+  const { claims } = await readLicenceV1(token, installationId, environment, keys);
+  const now = Math.floor(currentDate.getTime() / 1000);
+  if (!Number.isFinite(now) || now < claims.nbf || now >= claims.exp) throw new Error('LICENCE_OUTSIDE_VALIDITY');
   return claims;
 }

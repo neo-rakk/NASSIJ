@@ -4,9 +4,11 @@ import { openDatabase } from '../../../packages/shared/src/database.ts';
 import { createAssociationApp } from './app.ts';
 import { associationConfig, associationDatabase } from './config.ts';
 
-const pool = openDatabase(associationDatabase());
+let pool: ReturnType<typeof openDatabase> | undefined;
 try {
-  const app = await createAssociationApp(pool, await associationConfig(), {
+  const database = openDatabase(associationDatabase());
+  pool = database;
+  const app = await createAssociationApp(database, await associationConfig(), {
     appRoot: fileURLToPath(new URL('../', import.meta.url)),
     migrations: new URL('../migrations/', import.meta.url),
   });
@@ -14,10 +16,10 @@ try {
   await app.listen({ host: process.env.NASSIJ_HOST ?? '127.0.0.1', port });
   console.info('NASSIJ prêt sur le port ' + port);
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(signal, () => void app.close().finally(() => pool.end()));
+    process.once(signal, () => void app.close().finally(() => database.end()).catch(() => { process.exitCode = 1; }));
   }
 } catch (error) {
-  await pool.end();
+  await pool?.end().catch(() => undefined);
   const message = error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : 'CHECK_CONFIG_AND_DATABASE';
   console.error('NASSIJ : ' + message);
   process.exitCode = 1;

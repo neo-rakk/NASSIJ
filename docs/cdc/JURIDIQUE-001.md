@@ -35,3 +35,7 @@ CSA : [loi 13-05 art.75–77](https://www.joradp.dz/FTP/jo-francais/2013/F201303
 | J14 | Codes fiscaux DGI, lois de finances | Impôt/taxe par personne et opération, période, fait générateur et exemption documentée | Qualification fiscale et référence/version ; aucun montant inventé |
 
 Liens et références complémentaires : [cadre juridique](../04-CADRE-JURIDIQUE.md), [ADMIN-GOUV-001](ADMIN-GOUV-001.md), [FINANCE-001](FINANCE-001.md), [DGI codes fiscaux 2026](https://www.mfdgi.gov.dz/fr/a-propos/actu-fr/codes-fiscaux-fr). L'exhaustivité des textes consolidés, régimes particuliers, règles sportives, fiscalité, données personnelles, formalités et interprétations ne peut être déclarée sans revue compétente. Les textes de projet (p. ex. PLF) ne deviennent pas des règles en vigueur. Revue à la livraison et veille réglementaire versionnée.
+
+## Consolidation du lot 0
+
+Le référentiel réel est distribué uniquement après validation et signature éditeur. Le classement obligation, interdiction ou faculté et les dates d’effet incluent les références et preuves révisées. Une installation conserve le contexte de la version appliquée. Les données de recette n'établissent aucune qualification juridique réelle. Voir [publication](../architecture/ADR-005-publication-profils.md).

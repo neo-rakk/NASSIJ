@@ -19,6 +19,9 @@ import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
 import { civilToday, listProfiles } from '../../apps/nassij/src/profile.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 import { verifyLicence } from '../../packages/contracts/src/licence-v1.ts';
+import { signLicenceV2 } from '../../packages/contracts/src/licence-v2.ts';
+import { licenceTrust } from '../../apps/nassij/src/licensing.ts';
+import { regulatoryPublication } from '../../apps/nassij/src/regulatory.ts';
 import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
 import { baseInstallation, scenarios } from '../scenarios.ts';
 
@@ -124,11 +127,28 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
     await copyFile(new URL(first, nassijMigrations), new URL(first, target));
     await migrate(appDb.pool, 'nassij', target);
     await appDb.pool.execute("INSERT INTO regulatory_profile VALUES ('prior-record','association','commune')");
+    await copyFile(new URL('002-profile-catalogue.sql', nassijMigrations), new URL('002-profile-catalogue.sql', target));
+    await migrate(appDb.pool, 'nassij', target);
+    const priorInstallation = randomUUID();
+    const priorLicence = randomUUID();
+    await appDb.pool.execute(
+      "INSERT INTO installation (singleton,id,mode,licence_id,licence_token) VALUES (1,?,'recette',?,'legacy-recipe')",
+      [priorInstallation, priorLicence],
+    );
+    // Simulate interruption after the first DDL statement but before it was journaled.
+    const consolidation = await (await import('node:fs/promises')).readFile(new URL('003-consolidation.sql', nassijMigrations), 'utf8');
+    await appDb.pool.query(consolidation.split(';')[0]!);
     await migrate(appDb.pool, 'nassij', nassijMigrations);
+    const [backfilled] = await appDb.pool.execute<(RowDataPacket & { id: string })[]>(
+      'SELECT id FROM licence_history WHERE installation_id=?', [priorInstallation],
+    );
+    assert.equal(backfilled[0]?.id, priorLicence);
     await Promise.all([migrate(appDb.pool, 'nassij', nassijMigrations), migrate(appDb.pool, 'nassij', nassijMigrations)]);
     const [record] = await appDb.pool.query<RowDataPacket[]>("SELECT code FROM regulatory_profile WHERE code='prior-record'");
     assert.equal(record.length, 1);
-    await copyFile(new URL('002-profile-catalogue.sql', nassijMigrations), new URL('002-profile-catalogue.sql', target));
+    for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql']) {
+      await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
+    }
     await writeFile(new URL(first, target), 'SELECT 1;');
     await assert.rejects(migrate(appDb.pool, 'nassij', target), /MIGRATION_CHANGED/);
     await assert.rejects(migrate(appDb.pool, 'licence', licenceMigrations), /DATABASE_REALM_MISMATCH/);
@@ -151,6 +171,119 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
     );
     assert.equal((await listProfiles(appDb.pool, civilToday(), 'recette'))
       .find((profile) => profile.code === 'association-commune')?.available, false);
+  });
+
+  await t.test('N0-08–N0-11 — service v2, catalogue éditeur, socle, export et transitions', async (sub) => {
+    const appDb = await provision(sub, 'consolid');
+    const [timeZone] = await appDb.pool.query<(RowDataPacket & { zone: string })[]>('SELECT @@session.time_zone AS zone');
+    assert.equal(timeZone[0]?.zone, '+00:00');
+    await migrate(appDb.pool, 'nassij', nassijMigrations);
+    const productionKey = await generateKeyPair('EdDSA', { extractable: true });
+    const id = randomUUID();
+    const kid = 'production-synthetic';
+    const now = Math.floor(Date.now() / 1000);
+    const licenceId = randomUUID();
+    const setupSecret = secret();
+    const baseConfig = { mode: 'production' as const, origin: 'https://test.example.invalid',
+      installationId: id, setupSecret, keys: new Map(), privateStorage: storage, proxyPeers: new Set(['127.0.0.1']) };
+    const common = { version: 1, iat: now, iss: 'urn:nassij:editeur' };
+    const trust = await licenceTrust({ ...common, sequence: 1, aud: 'nassij-licence-trust-v1',
+      keys: [{ id: kid, spki: await exportSPKI(productionKey.publicKey), firstIssue: now - 86400 }],
+      revokedKeys: [], revokedLicences: [], transferredLicences: [] });
+    const proof = 'https://example.invalid/fictif';
+    const profile = { code: 'association-commune', version: 7, from: '2020-01-01', until: null,
+      nature: 'association', territory: 'commune', evidence: proof, documents: ['statutes'], purposes: ['culture'],
+      minDisciplines: 0, maxDisciplines: 0, rules: [
+        { feature: 'fiscal-periods', effect: 'required', source: 'fixture-law', article: 'Test 1', proof },
+        { feature: 'seasons', effect: 'forbidden', source: 'fixture-law', article: 'Test 2', proof },
+      ] };
+    const packageData = { ...common, sequence: 1, aud: 'nassij-regulatory-v1',
+      sources: [{ code: 'fixture-law', citation: 'Texte fictif de test', url: proof }], profiles: [profile] };
+    const paths = { appRoot: root, migrations: nassijMigrations };
+    const startApp = async (configuration: Parameters<typeof createAssociationApp>[1]) => {
+      const app = await createAssociationApp(appDb.pool, configuration, paths);
+      sub.after(() => app.close());
+      return app;
+    };
+    const headers = { origin: baseConfig.origin, 'x-nassij-setup': setupSecret };
+    const makeToken = (jti: string, options: ('hosting' | 'support')[] = [], exp = now + 3600,
+      change?: { previousLicenceId: string; previousInstallationId: string; kind: 'renewal' | 'transfer' }) =>
+      signLicenceV2({ version: 2, environment: 'production', iss: 'urn:nassij:licences:production',
+        aud: 'nassij-installation', installationId: id, sub: id, jti,
+        iat: now - 60, nbf: now - 60, exp, options, change }, productionKey.privateKey, kid);
+    const valid = await makeToken(licenceId);
+    // An unsigned SQL qualification has no effect even with a valid installation licence.
+    await appDb.pool.execute("UPDATE profile_version SET qualification='qualified', evidence='fictif' WHERE version=1");
+    await appDb.pool.execute("UPDATE profile_rule SET verification='verified' WHERE profile_version=1");
+    const unapproved = await startApp({ ...baseConfig, trust });
+    await assert.rejects(seedRecetteProfiles(appDb.pool, 'recette'), /INSTALLATION_MODE_MISMATCH/);
+    await assert.rejects(createAssociationApp(appDb.pool, { ...baseConfig, mode: 'recette' }, paths), /INSTALLATION_MODE_MISMATCH/);
+    const requestInstall = (app: typeof unapproved, payload: object) =>
+      app.inject({ method: 'POST', url: '/api/v1/installation', headers, payload });
+    const input = { ...baseInstallation, licence: valid, season: undefined, capabilities: [] };
+    assert.equal((await requestInstall(unapproved, input)).json().error, 'PROFILE_UNQUALIFIED');
+
+    const config = { ...baseConfig, trust, publication: regulatoryPublication(packageData) };
+    const app = await startApp(config);
+    assert.equal((await requestInstall(app, { ...input, fiscalYear: undefined })).json().error, 'PROFILE_FEATURE_REQUIRED');
+    assert.equal((await requestInstall(app, {
+      ...input, licence: await makeToken(randomUUID(), ['hosting', 'support']), season: baseInstallation.season,
+    })).json().error, 'PROFILE_FEATURE_FORBIDDEN');
+    assert.equal((await requestInstall(app, input)).statusCode, 201);
+    const session = await app.inject({ method: 'POST', url: '/login', headers: { origin: baseConfig.origin }, payload: loginBody });
+    const cookie = String(session.headers['set-cookie']).split(';')[0];
+    assert.match(cookie ?? '', /^__Host-nassij=/);
+    const auth = { origin: baseConfig.origin, cookie };
+    const exportRequest = (service: typeof app, authHeaders: { origin: string; cookie?: string } = auth) =>
+      service.inject({ method: 'POST', url: '/private/export', headers: authHeaders });
+    assert.equal((await exportRequest(app, { origin: auth.origin })).statusCode, 401);
+    assert.equal((await exportRequest(app, { ...auth, origin: 'https://other.example.invalid' })).statusCode, 403);
+    const initial = await exportRequest(app);
+    assert.equal(initial.statusCode, 200, initial.body);
+    assert.equal(initial.json().periods[0].kind, 'fiscal-year');
+    assert.equal(initial.json().context[0].version, 7);
+    assert.equal(initial.body.includes(valid), false);
+    assert.equal(initial.body.includes(loginBody.password), false);
+    assert.equal((await app.inject({ url: '/private/audit', headers: auth })).statusCode, 200);
+
+    const expired = await makeToken(licenceId, [], now - 1);
+    await appDb.pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [expired]);
+    assert.match((await app.inject({ url: '/private', headers: auth })).body, /Licence expirée/);
+    assert.equal((await exportRequest(app)).statusCode, 200);
+    await appDb.pool.execute("UPDATE installation SET licence_token='invalide' WHERE singleton=1");
+    assert.match((await app.inject({ url: '/private', headers: auth })).body, /Licence invalide/);
+    assert.equal((await exportRequest(app)).statusCode, 200);
+    const renewed = await makeToken(randomUUID(), [], now + 7200,
+      { kind: 'renewal', previousInstallationId: id, previousLicenceId: licenceId });
+    const renew = () => app.inject({ method: 'POST', url: '/private/licence', headers: auth, payload: { licence: renewed } });
+    assert.doesNotMatch(String((await renew()).headers.location), /licenceError/);
+    assert.match(String((await renew()).headers.location), /LICENCE_RENEWAL_CONFLICT/);
+    const updated = (await exportRequest(app)).json();
+    assert.equal(updated.licences.filter((entry: { action: string }) => entry.action === 'renewed').length, 1);
+
+    const rewrite = regulatoryPublication({ ...packageData, sequence: 2,
+      profiles: [{ ...profile, evidence: 'https://example.invalid/rewritten' }] });
+    await assert.rejects(createAssociationApp(appDb.pool, { ...config, publication: rewrite }, paths), /PROFILE_VERSION_IMMUTABLE/);
+    const retired = regulatoryPublication({ ...packageData, sequence: 2, profiles: [] });
+    const retiredApp = await startApp({ ...config, publication: retired });
+    const historical = (await exportRequest(retiredApp)).json().context[0];
+    assert.equal(historical.version, 7);
+    assert.equal(historical.evidence, proof);
+    assert.ok(historical.publisher_snapshot);
+    await assert.rejects(createAssociationApp(appDb.pool, config, paths), /EDITOR_RELEASE_ROLLBACK/);
+
+    await appDb.pool.execute('DELETE FROM login_attempt');
+    for (let index = 1; index <= 8; index++) {
+      const denied = await retiredApp.inject({ method: 'POST', url: '/login',
+        headers: { origin: baseConfig.origin, 'x-forwarded-for': '192.0.2.' + index },
+        payload: { ...loginBody, password: 'mauvaise valeur' } });
+      assert.equal(denied.statusCode, 401);
+    }
+    const limited = await retiredApp.inject({ method: 'POST', url: '/login',
+      headers: { origin: baseConfig.origin, 'x-forwarded-for': '192.0.2.99' }, payload: loginBody });
+    assert.equal(limited.statusCode, 429);
+    assert.equal((await retiredApp.inject({ method: 'POST', url: '/logout', headers: auth })).statusCode, 303);
+    assert.equal((await exportRequest(retiredApp)).statusCode, 401);
   });
 
   for (const [index, scenario] of scenarios.entries()) {
@@ -266,9 +399,9 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
       LICENCE_MODE: 'recette', LICENCE_RECETTE_KEY_ID: keyId,
       LICENCE_RECETTE_PRIVATE_KEY: privatePem, LICENCE_RECETTE_ISSUE_SECRET: issueSecret,
     }, licencePort);
-    const response = await fetch('http://127.0.0.1:' + licencePort + licencePath, {
+    const response = await fetch('http://127.0.0.1:' + licencePort + '/api/v2/recette/licences', {
       method: 'POST', headers: { authorization: 'Bearer ' + issueSecret, 'content-type': 'application/json' },
-      body: JSON.stringify({ version: 1, installationId: id, capabilities: baseInstallation.capabilities }),
+      body: JSON.stringify({ version: 2, installationId: id, options: [] }),
     });
     assert.equal(response.status, 201);
     const grant = await response.json() as { token: string };
@@ -311,8 +444,8 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
       ['Référence des statuts', baseInstallation.statutes], ['Date d’effet des statuts', baseInstallation.statutesDate],
     ] as const) await page.getByLabel(label, { exact: true }).fill(value);
     await next.click();
-    await page.getByLabel('Journal technique').check();
-    await page.getByLabel('Saisons et exercices').check();
+    await page.getByLabel('Début d’exercice').fill('2026-01-01');
+    await page.getByLabel('Fin d’exercice').fill('2026-12-31');
     await next.click();
     await page.getByLabel('Nom', { exact: true }).fill(baseInstallation.administrator);
     await page.getByLabel('Adresse électronique').fill(loginBody.email);

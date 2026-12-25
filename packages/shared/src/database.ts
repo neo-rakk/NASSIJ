@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
-import { createPool } from 'mysql2/promise';
+import { createPool } from 'mysql2';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 
@@ -13,7 +13,7 @@ export const databaseConfig = z.object({
 });
 
 export function openDatabase(config: z.infer<typeof databaseConfig>) {
-  return createPool({
+  const pool = createPool({
     ...config,
     charset: 'utf8mb4',
     timezone: 'Z',
@@ -22,6 +22,12 @@ export function openDatabase(config: z.infer<typeof databaseConfig>) {
     queueLimit: 24,
     connectTimeout: 5000,
   });
+  pool.on('connection', (connection) => {
+    connection.query("SET SESSION time_zone = '+00:00'", (error) => {
+      if (error) connection.destroy();
+    });
+  });
+  return pool.promise();
 }
 
 export async function transaction<T>(

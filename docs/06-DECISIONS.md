@@ -90,3 +90,7 @@ Le porteur a approuvé la rédaction des cinq documents préparatoires (AGENTS, 
 ## D-026 — Qualification et réalisation du lot 0
 
 Ordre de mission n°001, sur la base `f917421`. Le lot 0 adopte les choix décrits dans [ADR-001](architecture/ADR-001-pile.md). Les preuves juridiques E01–E03 et les validations d’hébergement et de vente restent ouvertes. Les profils fictifs et l’émission de recette sont isolés des modes réels. Le lot 1 et les suivants restent soumis à un nouveau mandat.
+
+## D-027 — Consolidation du lot 0
+
+Le mandat n°002 distingue [socle, exigences réglementaires, métier et options commerciales](architecture/ADR-002-classification.md). Il retient une [confiance éditeur hors ligne](architecture/ADR-003-confiance-licences.md), un [cycle de vie préservant les données](architecture/ADR-004-cycle-licences.md) et une [publication signée des profils](architecture/ADR-005-publication-profils.md). Le statut public du dépôt relève du porteur. Les sources et leur historique sont consultables. Cette visibilité ne vaut pas octroi d'une licence open source. Les ancres privées, secrets, preuves nominatives et données de production doivent rester hors des commits, PR, journaux, fixtures et artefacts publics. Aucune publication commerciale n’est habilitée par ce mandat.

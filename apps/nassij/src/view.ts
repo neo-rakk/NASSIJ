@@ -1,4 +1,3 @@
-import { capabilitySchema } from '../../../packages/contracts/src/licence-v1.ts';
 import { purposes, territories } from './profile.ts';
 import type { listProfiles } from './profile.ts';
 
@@ -30,6 +29,8 @@ const labels: Record<string, Text> = {
   'installation.completed': ['Installation terminée', 'اكتمل التثبيت'],
   'session.created': ['Connexion réussie', 'تسجيل دخول ناجح'],
   'session.revoked': ['Session fermée', 'تم إنهاء الجلسة'],
+  'licence.renewed': ['Licence renouvelée', 'تم تجديد الرخصة'],
+  'export.created': ['Export créé', 'تم إنشاء التصدير'],
   'session.denied': ['Connexion refusée', 'رُفض تسجيل الدخول'],
 };
 function displayLabel(lang: Language, value: string) {
@@ -44,6 +45,10 @@ const errors: Record<string, Text> = {
   LICENCE_INVALID: ['La licence est invalide, expirée ou destinée à une autre installation.', 'الرخصة غير صالحة أو منتهية أو تخص نسخة أخرى.'],
   PROFILE_UNQUALIFIED: ['Ce profil ne dispose pas d’une qualification utilisable.', 'هذا الملف غير مؤهل للاستخدام.'],
   PROFILE_INCONSISTENT: ['Vérifiez la portée, l’objet, les références et les disciplines.', 'تحقق من النطاق والغرض والمراجع والتخصصات.'],
+  PROFILE_FEATURE_FORBIDDEN: ['Le profil interdit une fonction demandée.', 'الملف يمنع إحدى الوظائف المطلوبة.'],
+  PROFILE_FEATURE_REQUIRED: ['Une fonction obligatoire du profil doit être renseignée.', 'يجب استكمال وظيفة إلزامية للملف.'],
+  LICENCE_RENEWAL_CONFLICT: ['Ce renouvellement ne correspond pas à la licence enregistrée.', 'هذا التجديد لا يطابق الرخصة المسجلة.'],
+  RATE_LIMITED: ['Réessayez dans une minute.', 'أعد المحاولة بعد دقيقة.'],
   CAPABILITY_UNAVAILABLE: ['Une fonction demandée est indisponible pour ce profil ou cette licence.', 'إحدى الوظائف المطلوبة غير متاحة لهذا الملف أو لهذه الرخصة.'],
   LOGIN_DENIED: ['Adresse ou mot de passe incorrect.', 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'],
   SESSION_REQUIRED: ['Connectez-vous pour continuer.', 'سجل الدخول للمتابعة.'],
@@ -103,7 +108,6 @@ ${p.available ? '' : ' · ' + t(lang, ['Qualification en attente', 'التأهي
     field(lang, 'statutesDate', ['Date d’effet des statuts', 'تاريخ سريان القانون الأساسي'], 'type="date" required') +
     `<label>${t(lang, ['Disciplines, une par ligne si applicable', 'التخصصات، واحد في كل سطر عند الاقتضاء'])}<textarea name="disciplines" maxlength="2430"></textarea></label>`) +
   group(lang, ['Fonctions et apparence', 'الوظائف والمظهر'],
-    capabilitySchema.options.map((capability) => `<label class="check"><input type="checkbox" name="${capability}" value="yes"> ${displayLabel(lang, capability)}</label>`).join('') +
     field(lang, 'seasonStart', ['Début de saison', 'بداية الموسم'], 'type="date"') +
     field(lang, 'seasonEnd', ['Fin de saison', 'نهاية الموسم'], 'type="date"') +
     field(lang, 'fiscalStart', ['Début d’exercice', 'بداية السنة المالية'], 'type="date"') +
@@ -127,17 +131,33 @@ ${field(lang, 'password', ['Mot de passe', 'كلمة المرور'], 'type="pass
   return page(lang, ['Connexion technique', 'تسجيل الدخول التقني'], body, recette);
 }
 
+const licenceStates: Record<string, Text> = {
+  unactivated: ['Licence non activée', 'الرخصة غير مفعلة'],
+  valid: ['Licence valide', 'الرخصة سارية'],
+  expiring: ['La licence arrive à expiration.', 'الرخصة قاربت على الانتهاء.'],
+  grace: ['Licence en période de grâce.', 'الرخصة في فترة السماح.'],
+  expired: ['Licence expirée. Les données restent consultables et exportables.', 'انتهت الرخصة. تبقى البيانات متاحة للعرض والتصدير.'],
+  revoked: ['Licence révoquée.', 'تم إلغاء الرخصة.'],
+  transferred: ['Licence transférée.', 'تم نقل الرخصة.'],
+  invalid: ['Licence invalide.', 'الرخصة غير صالحة.'],
+};
+
 export function consolePage(
   lang: Language, recette: boolean, periods: { kind: string; starts_on: string; ends_on: string }[],
-  showPeriods: boolean, audit: boolean, validLicence: boolean,
+  state: string, error?: string,
 ) {
   const periodList = periods.map((item) => `<li>${displayLabel(lang, item.kind)} <bdi>${esc(item.starts_on)} – ${esc(item.ends_on)}</bdi></li>`).join('');
-  const body = (validLicence ? '' : notice(lang, 'LICENCE_INVALID')) +
-    `<p>${t(lang, ['Installation terminée.', 'اكتمل التثبيت.'])}</p>` +
-    (showPeriods ? `<h2>${displayLabel(lang, 'periods')}</h2>` +
-      (periodList ? `<ul>${periodList}</ul>` : '<p>' + t(lang, ['Aucune période enregistrée.', 'لا توجد فترات مسجلة.']) + '</p>') : '') +
-    (audit ? `<p><a href="/private/audit?lang=${lang}">${displayLabel(lang, 'technical-audit')}</a></p>` : '') +
-    `<form action="/logout?lang=${lang}" method="post"><button>${t(lang, ['Se déconnecter', 'تسجيل الخروج'])}</button></form>`;
+  const body = notice(lang, error) +
+    `<p role="status">${t(lang, licenceStates[state] ?? licenceStates.invalid!)}</p>
+    <h2>${displayLabel(lang, 'periods')}</h2>` +
+    (periodList ? `<ul>${periodList}</ul>` : '<p>' + t(lang, ['Aucune période enregistrée.', 'لا توجد فترات مسجلة.']) + '</p>') +
+    `<p><a href="/private/audit?lang=${lang}">${displayLabel(lang, 'technical-audit')}</a></p>
+    <form action="/private/export?lang=${lang}" method="post"><button>${t(lang, ['Exporter les données', 'تصدير البيانات'])}</button></form>
+    <details><summary>${t(lang, ['Renouveler la licence', 'تجديد الرخصة'])}</summary>
+    <form action="/private/licence?lang=${lang}" method="post">
+    <label>${t(lang, ['Licence de renouvellement', 'رخصة التجديد'])}<textarea name="licence" required maxlength="6000" dir="ltr"></textarea></label>
+    <button>${t(lang, ['Appliquer le renouvellement', 'تطبيق التجديد'])}</button></form></details>
+    <form action="/logout?lang=${lang}" method="post"><button>${t(lang, ['Se déconnecter', 'تسجيل الخروج'])}</button></form>`;
   return page(lang, ['Console technique', 'لوحة التحكم التقنية'], body, recette, '/private', true);
 }
 

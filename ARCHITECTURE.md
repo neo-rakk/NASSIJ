@@ -85,6 +85,12 @@ Dépendances : profil/identité/temps/audit en fondation ; workflow utilise iden
 - API licence : formats versionnés, identifiant opaque d'instance, titulaire et droits contractuels, date d'émission/validité et compatibilité ; choix de signature asymétrique et format éprouvé par ADR, identifiant de clé et rotation, vérification locale avec clé publique seulement. Contrat de compatibilité anciens/nouveaux clients, refus licences falsifiées et paquets non vérifiés. Pas de clé privée embarquée, ni de secret client déduit d'un identifiant.
 - Poste paiement : webhook signé ou preuve de rapprochement, vérification montant/devise/commande, unicité transaction fournisseur, journal, idempotence ; ne pas prendre le retour navigateur pour preuve. Les montants métier et commerciaux restent dans bases distinctes.
 
+### Consolidation du lot 0
+
+Le socle obligatoire, les exigences par profil, les fonctions métier et les options commerciales suivent des autorités distinctes. Le contrat v2 porte les options commerciales. L’application applique les obligations et interdictions du profil publié sur la base de ses preuves vérifiées. L’export autorisé et son audit restent accessibles en fin de validité. Le renouvellement est atomique et conserve l’ancienne référence.
+
+Voir la [classification](docs/architecture/ADR-002-classification.md), la [confiance des licences](docs/architecture/ADR-003-confiance-licences.md), leur [cycle de vie](docs/architecture/ADR-004-cycle-licences.md) et la [publication des profils](docs/architecture/ADR-005-publication-profils.md).
+
 ## 6. Exploitation et qualité
 
 Cible : un processus applicatif par instance, DB transactionnelle, fichiers privés et cron, TLS, secrets hors dépôt. Déploiement atomique ou versionné avec préflight, migration contrôlée et sauvegarde ; distinguer remplacement de code et restauration des données. Ne pas exposer répertoires uploads ni logs. Chiffrement des sauvegardes, politique de rétention et restauration périodique ; objectifs RPO/RTO contractualisés après mesures, pas inventés. Journal de sécurité protégé, minimisé, accès habilité ; erreurs structurées corrélées, surveillance de quotas et tâches échouées.

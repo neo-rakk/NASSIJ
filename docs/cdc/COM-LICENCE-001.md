@@ -45,3 +45,7 @@ Les six composantes et le catalogue ci-dessus sont retenus, sans tarifs ni SLA i
 ## Mise à jour D-024
 
 Les clauses de base sont rédigées dans [COMMERCIAL-002](COMMERCIAL-002.md), sans constitution de contrat opposable.
+
+## Consolidation du lot 0
+
+Les services différenciés du contrat sont séparés du socle, des obligations de profil et des choix internes. La disponibilité d'un service commercial ne modifie aucun contrôle légal. Voir [classification](../architecture/ADR-002-classification.md).

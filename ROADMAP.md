@@ -122,3 +122,19 @@ La sauvegarde logique associative a été restaurée dans une base distincte ave
 
 - [PR #1](https://github.com/neo-rakk/NASSIJ/pull/1), base `main`. Code qualifié localement au commit [a13a59f](https://github.com/neo-rakk/NASSIJ/commit/a13a59f8fd1358497c3b4143d34004d56e03d2a5).
 - N0-07 — Résolu pour le lot 0. [La première exécution](https://github.com/neo-rakk/NASSIJ/actions/runs/51854728545) avait échoué avant allocation des runners avec une annotation de facturation GitHub. Après passage du dépôt en public, [la relance](https://github.com/neo-rakk/NASSIJ/actions/runs/51854844909) a exécuté et validé les deux jobs sur le commit `943025c`. La revue et l’autorisation de fusion restent requises.
+
+## 8. Consolidation du lot 0 — mandat n°002
+
+Base auditée `d7c98fd`. Périmètre de la [PR #1](https://github.com/neo-rakk/NASSIJ/pull/1). Le mandat consolide la distribution et la recette du lot 0. La qualification réglementaire réelle, la qualification d’hébergement et les lots suivants restent des portes distinctes.
+
+| Anomalie ou risque | Origine | Correction et preuve | État |
+| --- | --- | --- | --- |
+| N0-08 — Socle dépendant de la licence | Audit du mandat n°002 | Le contrat v2 réserve les options aux services commerciaux. Une licence v2 sans option permet audit, exercices applicables et export. Un profil interdit une saison même sous licence comprenant des services. Primitives de classification et recette MariaDB | Corrigé |
+| N0-09 — Clés locales et cycle incomplet | Audit du mandat n°002 | Ancres de production livrées par version éditeur, documents vérifiés et séquences protégées. Rotation, dates, révocation et transfert testés avec clés éphémères. Renouvellement transactionnel et export testé après expiration ou invalidité | Corrigé dans le socle. Les véritables ancres et procédures éditeur restent à qualifier |
+| N0-10 — Qualification modifiable en base | Audit du mandat n°002 | Publication signée, contrôle des intervalles, sources et contradictions, stockage immuable des contextes. Refus d’une qualification SQL seule, d’une réécriture et d’un retour de version. Retrait préservant l’export historique | Corrigé dans le socle. Aucune qualification réelle revendiquée |
+| N0-11 — Limitation et exploitation | Revue ciblée | Limitation persistante par identifiant pseudonymisé, proxy de confiance explicite, révocation des sessions, stockage et erreurs minimisés. Recette des deux paquets et reprise de migration 003 depuis les migrations historiques | Corrigé pour le périmètre testé. H01–H12 réel et audit complet restent ouverts |
+| N0-12 — Visibilité publique | Décision du porteur avant le mandat n°002 | Précautions consignées dans D-027. Contrôles de secrets et séparation des clés de recette et de production | Documenté. Politique de distribution sous contrôle du porteur |
+
+Les éventuelles pièces jointes métiers, la restauration des fichiers privés, l’activation commerciale réelle, la rotation d’une ancre réelle et la qualification juridique exigent leurs preuves propres. La revue indépendante et l’autorisation de fusion sont des jalons distincts de la CI.
+
+La recette locale sur Node 22.24.0, MariaDB 11.4 et Chromium a validé huit tests unitaires et de contrat et neuf résultats d'intégration. Les migrations historiques sont identiques à la base d'audit. Une restauration logique a confirmé la récupération des trois entrées de migration, d'un historique de licence fictif et d'un point de contrôle de publication, suivie d'une réexécution idempotente.

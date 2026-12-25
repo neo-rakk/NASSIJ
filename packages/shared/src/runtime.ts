@@ -64,8 +64,11 @@ export class RequestError extends Error {
   }
 }
 
-export async function createHttpApp() {
-  const app = Fastify({ bodyLimit: 24 * 1024, requestTimeout: 15_000 });
+export async function createHttpApp(proxyPeers?: ReadonlySet<string>) {
+  const app = Fastify({
+    bodyLimit: 24 * 1024, requestTimeout: 15_000,
+    trustProxy: (address, hop) => hop === 0 && Boolean(proxyPeers?.has(address) || proxyPeers?.has(address.replace(/^::ffff:/, ''))),
+  });
   await app.register(formbody);
   await app.register(rateLimit, { global: false, skipOnError: false });
   app.addHook('onRequest', async (_request, reply) => {
