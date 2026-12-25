@@ -59,3 +59,7 @@ Critère produit proposé : un nouveau responsable bénévole doit pouvoir déco
 ## Validation des mutations familiales (D-018)
 
 Un responsable habilité de l'association/CSA, par exemple le secrétaire général selon profil et statuts, reçoit et tranche opérationnellement les demandes de rattachement, séparation, transfert ou changement de responsable/compte. Aucun changement familial lancé par un usager ne s'applique sans validation. L'autorité compétente pour la garde ou représentation légale ne se confond pas avec le responsable associatif : examiner les autorisations et preuves nécessaires, protéger les accès contestés, saisir/renvoyer aux personnes ou autorités compétentes en cas de litige. Voir [FAMILLE-001](FAMILLE-001.md) ; procédure et permissions à préciser.
+
+## Moteur transversal D-019
+
+Les demandes adressées aux responsables statutaires sont orchestrées par [WORKFLOW-001](WORKFLOW-001.md), selon les compétences et délégations applicables. Ne pas assimiler une validation individuelle à une décision statutaire collective ou à une signature juridiquement valide.

@@ -17,6 +17,8 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 
 | [FAMILLE-001](FAMILLE-001.md) | Identité, adhérents et familles | Comptes individuels/famille, paiements individualisés et rattachements évolutifs | Besoin validé, autorisations et transitions à détailler |
 
+| [WORKFLOW-001](WORKFLOW-001.md) | Moteurs transversaux | Demandes, instruction et validations configurables | Principe validé (D-019), circuits à spécifier |
+
 ## Méthode
 
 - Classer chaque idée dans le domaine métier approprié ; créer ou enrichir une fiche plutôt que dupliquer les informations.

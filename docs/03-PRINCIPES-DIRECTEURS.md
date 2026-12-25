@@ -16,6 +16,8 @@
 
 10. L'accompagnement des responsables dans leurs fonctions statutaires est un pilier fondamental, au même niveau que l'exploitation quotidienne. Donner à chaque responsable une lecture accessible de ses missions, procédures et échéances applicables ; le logiciel assiste, ne remplace pas les organes légitimes ni les avis compétents (D-016).
 
+11. Un moteur transversal de demandes et validations (D-019) commun aux modules concernés ; circuits configurables, permissions et historique, pas de duplication de workflows spécifiques. Aucune configuration ne doit neutraliser une validation obligatoire (notamment D-018).
+
 ## Principes proposés pour le cahier des charges
 
 - Généricité : pas de règle d'un club particulier codée en dur. Préférer des modules activables et des paramètres adaptés aux différents profils.

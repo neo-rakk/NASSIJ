@@ -33,6 +33,8 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 | D-018 | Tout changement de rattachement familial (rejoindre/quitter/transférer, modifier le responsable ou passer d'un compte famille à un compte individuel) passe par une demande préalable. Le dernier mot opérationnel revient à un responsable habilité de l'association/CSA, par exemple le secrétaire général. Aucun changement par simple action autonome de l'usager. | Validée ; fonction compétente selon profil/statuts, preuves et délais à préciser |
 
+| D-019 | Adoption d'un moteur transversal unique de gestion des demandes et validations, avec circuits configurables selon type, profil et responsabilités, réutilisable pour les changements familiaux, groupes/sections, données d'identité, radiation, suspension, cotisations, attestations et autres cas pertinents. | Validée ; circuits et règles détaillés à définir |
+
 ## Propositions à valider ou préciser
 
 - P-001 : modularité, configuration générique des profils, rôles et permissions.

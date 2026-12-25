@@ -53,3 +53,7 @@ Brouillon → soumise → en examen → complément éventuel → validée ou re
 ## À préciser
 
 Intitulés de comptes, mode d'invitation et approbation, statut du responsable non adhérent, cumul de liens, règles pour représentants de mineurs et majorité, consentements et preuves, visibilité adulte, responsabilité juridique des créances, droits sur justificatifs historiques, pièces et conservation. Étudier droit applicable et vérifier les situations particulières avant implémentation. Aucune règle de garde, majorité ou dette n'est déduite du seul changement de compte.
+
+## Réutilisation du moteur transversal (D-019)
+
+Le circuit de mutation familiale utilise [WORKFLOW-001](WORKFLOW-001.md). L'approbation administrative obligatoire D-018 demeure non contournable ; le domaine famille contrôle les droits, la mutation et ses conséquences.
