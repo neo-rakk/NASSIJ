@@ -26,3 +26,7 @@ Spécification de compatibilité fixée, essais réels non effectués : aucun co
 | H12 sécurité | Permissions négatives, TLS, protection fichiers, journalisation et tests ASVS |
  
 Qualifier cPanel et VPS avant commercialisation, ne vendre que les configurations testées. L'hébergeur cPanel à sélectionner plus tard doit fournir les capacités requises et les justificatifs de localisation. La recette doit être réalisée sur environnement réel autorisé, avec application ou paquet de qualification après autorisation du passage au code.
+
+## Consolidation du lot 0
+
+Le plan [H01–H12](../architecture/qualification-hebergement.md) distingue les preuves locales et CI des essais encore requis sur cPanel/VPS réel.

@@ -16,3 +16,7 @@ Statut : base retenue D-022. Loi 18-07 modifiée 25-11, et loi 26-02 services de
 ## Recette et preuves
 
 Registre des traitements et finalités, matrice des accès et durées, formalités et contrats applicables, tests ASVS et accessibilité, tests d'isolement familial/sections, vérification accès après mandat, sauvegarde restaurée, export complet, migration sans perte, panne centrale, incident et retour à une version compatible. Qualifier contraintes du serveur et les procédures réelles avant promesse contractuelle.
+
+## Consolidation du lot 0
+
+Le lot 0 ajoute un compteur persistant par identifiant de compte normalisé en plus de la limitation HTTP, une configuration explicite des adresses de proxy approuvées et un export technique journalisé. L'enrôlement MFA, le recouvrement des accès et les mandats relèvent du lot 1. Voir [qualification](../architecture/qualification-hebergement.md).

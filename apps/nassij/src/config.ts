@@ -1,0 +1,60 @@
+import { importSPKI } from 'jose';
+import { z } from 'zod';
+import { databaseConfig } from '../../../packages/shared/src/database.ts';
+import { isIP } from 'node:net';
+import { licenceTrust } from './licensing.ts';
+import { regulatoryPublication } from './regulatory.ts';
+import { readEditorFile } from './publisher.ts';
+import { readMode, readOrigin } from '../../../packages/shared/src/runtime.ts';
+
+export function associationDatabase() {
+  const e = process.env;
+  return databaseConfig.parse({
+    host: e.NASSIJ_DB_HOST ?? '127.0.0.1',
+    port: e.NASSIJ_DB_PORT ?? 3306,
+    database: e.NASSIJ_DB_NAME,
+    user: e.NASSIJ_DB_USER,
+    password: e.NASSIJ_DB_PASSWORD,
+  });
+}
+
+export type AssociationConfig = {
+  mode: 'production' | 'recette';
+  origin: string;
+  installationId: string;
+  setupSecret: string;
+  privateStorage: string;
+  keys: ReadonlyMap<string, CryptoKey>;
+  trust?: Awaited<ReturnType<typeof licenceTrust>>;
+  publication?: ReturnType<typeof regulatoryPublication>;
+  proxyPeers?: ReadonlySet<string>;
+};
+
+export async function associationConfig(e = process.env): Promise<AssociationConfig> {
+  const mode = readMode(e.NASSIJ_MODE);
+  const config: AssociationConfig = {
+    mode,
+    origin: readOrigin(e.NASSIJ_PUBLIC_ORIGIN, mode),
+    installationId: z.uuid().parse(e.NASSIJ_INSTALLATION_ID),
+    setupSecret: z.string().min(32).max(256).parse(e.NASSIJ_SETUP_SECRET),
+    privateStorage: z.string().min(1).parse(e.NASSIJ_PRIVATE_STORAGE),
+    keys: new Map(),
+    proxyPeers: new Set((e.NASSIJ_TRUSTED_PROXY_IPS ?? '').split(',').map((ip) => ip.trim()).filter(Boolean)
+      .map((ip) => z.string().refine((candidate) => isIP(candidate) !== 0).parse(ip))),
+  };
+  if (mode === 'production') {
+    if (e.NASSIJ_LICENCE_PUBLIC_KEYS !== undefined) throw new Error('LOCAL_LICENCE_KEYS_FORBIDDEN');
+    if (e.NASSIJ_TRUST_FILE) config.trust = await licenceTrust(await readEditorFile(e.NASSIJ_TRUST_FILE, 'nassij-licence-trust-v1'));
+    if (e.NASSIJ_REGULATORY_FILE) {
+      config.publication = regulatoryPublication(await readEditorFile(e.NASSIJ_REGULATORY_FILE, 'nassij-regulatory-v1'));
+    }
+    return config;
+  }
+  if (e.NASSIJ_TRUST_FILE || e.NASSIJ_REGULATORY_FILE) throw new Error('EDITOR_FILES_FORBIDDEN_IN_RECETTE');
+  const keys = z.record(z.string().regex(/^recette-[A-Za-z0-9_-]{1,45}$/), z.string())
+    .parse(JSON.parse(e.NASSIJ_LICENCE_PUBLIC_KEYS ?? '{}'));
+  if (!Object.keys(keys).length) throw new Error('NO_VALID_LICENCE_KEYS');
+  config.keys = new Map(await Promise.all(Object.entries(keys).map(async ([id, pem]) =>
+    [id, await importSPKI(pem, 'EdDSA')] as const)));
+  return config;
+}

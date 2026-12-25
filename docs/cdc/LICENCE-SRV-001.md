@@ -40,3 +40,7 @@ Dépôt commun, deux applications et contrats versionnés, deux bases/secrets in
 ## Mise à jour D-024
 
 Le contrat technique de compatibilité et les essais sont définis dans [DEPLOIEMENT-001](DEPLOIEMENT-001.md).
+
+## Consolidation du lot 0
+
+Le contrat v2 transporte les options commerciales. Les licences et informations locales de révocation ou transfert se vérifient hors ligne à partir d’un document signé. La lecture et l’export du socle restent accessibles aux acteurs habilités après expiration ou révocation. Voir [confiance](../architecture/ADR-003-confiance-licences.md) et [cycle de vie](../architecture/ADR-004-cycle-licences.md).

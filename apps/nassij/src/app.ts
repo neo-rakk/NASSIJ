@@ -1,0 +1,168 @@
+import type { FastifyRequest } from 'fastify';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { z } from 'zod';
+import { transaction } from '../../../packages/shared/src/database.ts';
+import { assessLicence } from './licensing.ts';
+import { publisherCheckpoint } from './publisher.ts';
+import { publishProfiles } from './regulatory.ts';
+import { exportRecords, renewLicence } from './records.ts';
+import { requireMigrations } from '../../../packages/shared/src/database.ts';
+import { createHttpApp, RequestError, verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
+import type { AssociationConfig } from './config.ts';
+import { civilToday, listProfiles } from './profile.ts';
+import { bindInstallationMode, installed, setup } from './setup.ts';
+import { login, logout, readSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
+import { auditPage, consolePage, css, language, loginPage, setupPage, wizardScript } from './view.ts';
+
+type Config = AssociationConfig;
+const formSchema = z.record(z.string(), z.string());
+
+function installationForm(body: unknown) {
+  const parsed = formSchema.safeParse(body);
+  if (!parsed.success) throw new RequestError(422, 'INVALID_INSTALLATION');
+  const {
+    setupSecret, disciplines, approval, seasonStart, seasonEnd, fiscalStart, fiscalEnd,
+    'technical-audit': audit, periods, ...fields
+  } = parsed.data;
+  return {
+    setupSecret,
+    input: {
+      ...fields,
+      approval: approval?.trim() || undefined,
+      disciplines: (disciplines ?? '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
+      season: seasonStart || seasonEnd ? { start: seasonStart, end: seasonEnd } : undefined,
+      fiscalYear: fiscalStart || fiscalEnd ? { start: fiscalStart, end: fiscalEnd } : undefined,
+      capabilities: [audit === 'yes' ? 'technical-audit' : '', periods === 'yes' ? 'periods' : ''].filter(Boolean),
+    },
+  };
+}
+
+type Period = RowDataPacket & { kind: string; starts_on: string; ends_on: string };
+type Audit = RowDataPacket & { action: string; occurred_at: string };
+
+export async function createAssociationApp(pool: Pool, config: Config, options: { appRoot: string; migrations: URL }) {
+  await requireMigrations(pool, 'nassij', options.migrations);
+  await verifyPrivateStorage(config.privateStorage, options.appRoot);
+  const state = await installed(pool);
+  if (state && (state.mode !== config.mode || state.id !== config.installationId)) {
+    throw new Error('INSTALLATION_CONFIGURATION_MISMATCH');
+  }
+
+  await transaction(pool, async (db) => {
+    await bindInstallationMode(db, config.mode);
+    if (config.mode === 'production') {
+      await publisherCheckpoint(db, 'nassij-licence-trust-v1', config.trust, true);
+      await publisherCheckpoint(db, 'nassij-regulatory-v1', config.publication, true);
+      await publishProfiles(db, config.publication);
+    }
+  });
+  const app = await createHttpApp(config.proxyPeers);
+  const recette = config.mode === 'recette';
+  const secure = config.origin.startsWith('https:');
+  if (secure) app.addHook('onRequest', async (_request, reply) => {
+    reply.header('strict-transport-security', 'max-age=31536000');
+  });
+  const token = (request: FastifyRequest) => readSession(request.headers.cookie, secure);
+  const langPath = (path: string, request: FastifyRequest) => path + '?lang=' + language(request.query);
+  const requireOrigin = async (request: FastifyRequest) => {
+    if (request.headers.origin !== config.origin) throw new RequestError(403, 'ORIGIN_DENIED');
+  };
+  const rateLimit = { max: 8, timeWindow: '1 minute' };
+  const profiles = () => listProfiles(pool, civilToday(), config.mode, config.publication);
+
+  app.get('/health', async () => {
+    await pool.query('SELECT singleton FROM installation_guard WHERE singleton=1');
+    return { status: 'ready', application: 'nassij' };
+  });
+  app.get('/wizard.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(wizardScript));
+  app.get('/base.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(css));
+  app.get('/', async (request, reply) => {
+    const lang = language(request.query);
+    if (await installed(pool)) {
+      if (token(request)) return reply.redirect(langPath('/private', request));
+      return reply.type('text/html; charset=utf-8').send(loginPage(lang, recette));
+    }
+    return reply.type('text/html; charset=utf-8').send(setupPage(lang, await profiles(), config.installationId, recette));
+  });
+
+  app.post('/api/v1/installation', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
+    const secret = request.headers['x-nassij-setup'];
+    await setup(pool, config, typeof secret === 'string' ? secret : undefined, request.body);
+    return reply.code(201).send({ installed: true });
+  });
+
+  app.post('/setup', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
+    try {
+      const { setupSecret, input } = installationForm(request.body);
+      await setup(pool, config, setupSecret, input);
+      return reply.redirect(langPath('/', request), 303);
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      return reply.code(error.status).type('text/html; charset=utf-8').send(
+        setupPage(language(request.query), await profiles(), config.installationId, recette, error.code),
+      );
+    }
+  });
+
+  app.post('/login', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
+    try {
+      const newToken = await login(pool, request.body, config.setupSecret, token(request));
+      return reply.header('set-cookie', sessionCookie(secure, newToken)).redirect(langPath('/private', request), 303);
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      return reply.code(error.status).type('text/html; charset=utf-8').send(loginPage(language(request.query), recette, error.code));
+    }
+  });
+
+  app.post('/logout', { preHandler: requireOrigin }, async (request, reply) => {
+    await logout(pool, token(request));
+    return reply.header('set-cookie', sessionCookie(secure)).redirect(langPath('/', request), 303);
+  });
+
+  app.get('/private', async (request, reply) => {
+    try {
+      await requireTechnicalAdmin(pool, token(request));
+    } catch (error) {
+      if (!(error instanceof RequestError) || error.status !== 401) throw error;
+      return reply.header('set-cookie', sessionCookie(secure)).redirect(langPath('/', request), 303);
+    }
+    const activation = await installed(pool);
+    const licence = await assessLicence(activation?.licence_token, config);
+    const [periods] = await pool.query<Period[]>(
+      'SELECT kind, starts_on, ends_on FROM organisation_period ORDER BY starts_on, kind',
+    );
+    return reply.type('text/html; charset=utf-8').send(
+      consolePage(language(request.query), recette, periods, licence.state,
+        z.object({ licenceError: z.enum(['LICENCE_INVALID', 'LICENCE_RENEWAL_CONFLICT']) }).safeParse(request.query).data?.licenceError),
+    );
+  });
+
+  app.post('/private/licence', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
+    try {
+      await renewLicence(pool, config, token(request), request.body);
+      return reply.redirect(langPath('/private', request), 303);
+    } catch (error) {
+      if (!(error instanceof RequestError) || error.status === 401 || error.status === 403) throw error;
+      return reply.redirect(langPath('/private', request) + '&licenceError=' + error.code, 303);
+    }
+  });
+
+  app.post('/private/export', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
+    const data = await exportRecords(pool, token(request));
+    return reply.header('content-disposition', 'attachment; filename="nassij-export-v1.json"').send(data);
+  });
+
+  app.get('/private/audit', async (request, reply) => {
+    await requireTechnicalAdmin(pool, token(request));
+    const [events] = await pool.query<Audit[]>('SELECT action,occurred_at FROM audit_event ORDER BY id DESC LIMIT 100');
+    return reply.type('text/html; charset=utf-8').send(auditPage(language(request.query), recette, events));
+  });
+
+  app.get('/private/theme.css', async (request, reply) => {
+    await requireTechnicalAdmin(pool, token(request));
+    const [rows] = await pool.query<(RowDataPacket & { accent: string })[]>('SELECT accent FROM organisation_configuration');
+    const accent = rows[0]?.accent ?? '';
+    return reply.type('text/css; charset=utf-8').send(/^#[\da-f]{6}$/i.test(accent) ? ':root{--accent:' + accent + '}' : '');
+  });
+  return app;
+}

@@ -1,0 +1,87 @@
+name: Lot 0
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Documentation, sécurité, types et contrats
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Markdown et références internes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pandoc
+          npm run docs:check
+      - name: Analyse du dépôt et des nouveaux commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" dir --redact --no-banner /repo
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+            docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" git --redact --no-banner --log-opts="$BASE_SHA..$HEAD_SHA" /repo
+          else
+            docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" git --redact --no-banner /repo
+          fi
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run unused
+      - run: npm run audit:deps
+      - run: npm test
+
+  integration:
+    name: MariaDB, migrations, navigateurs et démarrages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MARIADB_IMAGE: mariadb@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Dépendances des deux paquets autonomes
+        run: |
+          npm ci --omit=dev --prefix dist/releases/nassij
+          npm ci --omit=dev --prefix dist/releases/licence-server
+      - name: Tests sur une base isolée et Chromium
+        run: |
+          export NASSIJ_TEST_DB_PASSWORD="$(openssl rand -hex 32)"
+          printf '::add-mask::%s\n' "$NASSIJ_TEST_DB_PASSWORD"
+          export NASSIJ_TEST_DB_PORT=33306
+          export NASSIJ_TEST_CHROME="$(command -v google-chrome || command -v chromium)"
+          export MARIADB_ROOT_PASSWORD="$NASSIJ_TEST_DB_PASSWORD"
+          trap 'docker rm -f nassij-ci-db >/dev/null 2>&1 || true' EXIT
+          docker run -d --name nassij-ci-db -p "127.0.0.1:$NASSIJ_TEST_DB_PORT:3306" \
+            -e MARIADB_ROOT_PASSWORD "$MARIADB_IMAGE"
+          for attempt in {1..60}; do
+            if docker exec nassij-ci-db healthcheck.sh --connect --innodb_initialized; then
+              npm run test:db
+              exit
+            fi
+            sleep 1
+          done
+          echo 'MariaDB did not become ready.'
+          exit 1

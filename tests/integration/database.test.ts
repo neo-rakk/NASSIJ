@@ -1,0 +1,477 @@
+import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
+import { chromium } from 'playwright-core';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import { exportPKCS8, exportSPKI, generateKeyPair } from 'jose';
+import type { RowDataPacket } from 'mysql2/promise';
+import { createConnection } from 'mysql2/promise';
+import { test } from 'node:test';
+import { createAssociationApp } from '../../apps/nassij/src/app.ts';
+import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
+import { civilToday, listProfiles } from '../../apps/nassij/src/profile.ts';
+import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
+import { verifyLicence } from '../../packages/contracts/src/licence-v1.ts';
+import { signLicenceV2 } from '../../packages/contracts/src/licence-v2.ts';
+import { licenceTrust } from '../../apps/nassij/src/licensing.ts';
+import { regulatoryPublication } from '../../apps/nassij/src/regulatory.ts';
+import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
+import { baseInstallation, scenarios } from '../scenarios.ts';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const nassijMigrations = new URL('../../apps/nassij/migrations/', import.meta.url);
+const licenceMigrations = new URL('../../apps/licence-server/migrations/', import.meta.url);
+const origin = 'http://127.0.0.1:3000';
+const secret = () => randomBytes(24).toString('hex');
+const keyId = 'recette-integration';
+const loginBody = { email: baseInstallation.email, password: baseInstallation.password };
+
+async function freePort() {
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const address = probe.address();
+  probe.close();
+  await once(probe, 'close');
+  if (!address || typeof address === 'string') throw new Error('Test port unavailable');
+  return address.port;
+}
+
+test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }, async (t) => {
+  const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
+  const port = Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306);
+  const password = process.env.NASSIJ_TEST_DB_PASSWORD;
+  assert.ok(password, 'NASSIJ_TEST_DB_PASSWORD is required for the dedicated test server');
+  const admin = await createConnection({ host, port, user: process.env.NASSIJ_TEST_DB_USER ?? 'root', password });
+  const cleanup: Array<() => Promise<void>> = [];
+  t.after(async () => {
+    try {
+      for (const release of cleanup) await release();
+    } finally {
+      await admin.end();
+    }
+  });
+  const suffix = randomBytes(5).toString('hex');
+  const storage = await mkdtemp(join(tmpdir(), 'nassij-db-test-'));
+  t.after(() => rm(storage, { recursive: true, force: true }));
+
+  async function provision(testContext: typeof t, label: string) {
+    const database = 'nassij_' + suffix + '_' + label;
+    const user = 'ci_' + suffix + '_' + label;
+    const accountPassword = secret();
+    const account = "'" + user + "'@'%'";
+    await admin.query('CREATE DATABASE `' + database + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    const config = { host, port, database, user, password: accountPassword };
+    const pool = openDatabase(config);
+    const release = async () => {
+      await pool.end();
+      await admin.query('DROP DATABASE IF EXISTS `' + database + '`');
+      await admin.query('DROP USER IF EXISTS ' + account);
+    };
+    if (testContext === t) cleanup.push(release);
+    else testContext.after(release);
+    await admin.query('CREATE USER ' + account + ' IDENTIFIED BY ?', [accountPassword]);
+    await admin.query('GRANT ALL ON `' + database + '`.* TO ' + account);
+    return { pool, config };
+  }
+
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA', { extractable: true });
+  const keys = new Map([[keyId, publicKey]]);
+  const issueSecret = secret();
+  const commercial = await provision(t, 'lic');
+  await migrate(commercial.pool, 'licence', licenceMigrations);
+  await migrate(commercial.pool, 'licence', licenceMigrations);
+  const issuer = await createLicenceApp(commercial.pool, { mode: 'recette', keyId, privateKey, issueSecret }, licenceMigrations);
+  t.after(() => issuer.close());
+  const health = await issuer.inject('/health');
+  assert.deepEqual(health.json(), { status: 'ready', application: 'licence-server' });
+  await assert.rejects(createLicenceApp(commercial.pool, { mode: 'production' }, licenceMigrations),
+    /LICENCE_ENVIRONMENT_MISMATCH/);
+  const productionDb = await provision(t, 'prod');
+  await migrate(productionDb.pool, 'licence', licenceMigrations);
+  const productionIssuer = await createLicenceApp(productionDb.pool, { mode: 'production' }, licenceMigrations);
+  t.after(() => productionIssuer.close());
+  const licencePath = '/api/v1/recette/licences';
+  assert.equal((await productionIssuer.inject({ method: 'POST', url: licencePath, payload: {} })).statusCode, 404);
+  assert.equal((await issuer.inject({ method: 'POST', url: licencePath, payload: {} })).statusCode, 403);
+  assert.equal((await issuer.inject({
+    method: 'POST', url: licencePath, headers: { authorization: 'Bearer ' + issueSecret },
+    payload: { version: 1, installationId: randomUUID(), capabilities: [], member: 'private' },
+  })).statusCode, 422);
+
+  async function issue(id: string) {
+    const response = await issuer.inject({
+      method: 'POST', url: licencePath, headers: { authorization: 'Bearer ' + issueSecret },
+      payload: { version: 1, installationId: id, capabilities: baseInstallation.capabilities },
+    });
+    assert.equal(response.statusCode, 201, response.body);
+    const { token, environment, version } = response.json<{ token: string; environment: string; version: number }>();
+    assert.equal(version, 1);
+    assert.equal(environment, 'recette');
+    assert.equal((await verifyLicence(token, id, 'recette', keys)).installationId, id);
+    return token;
+  }
+
+  await t.test('migration N-1, réexécution, empreinte et refus de base étrangère', async (sub) => {
+    const appDb = await provision(sub, 'upgrade');
+    const baseline = join(storage, 'baseline');
+    await mkdir(baseline);
+    const first = '001-foundations.sql';
+    const target = pathToFileURL(baseline + '/');
+    await copyFile(new URL(first, nassijMigrations), new URL(first, target));
+    await migrate(appDb.pool, 'nassij', target);
+    await appDb.pool.execute("INSERT INTO regulatory_profile VALUES ('prior-record','association','commune')");
+    await copyFile(new URL('002-profile-catalogue.sql', nassijMigrations), new URL('002-profile-catalogue.sql', target));
+    await migrate(appDb.pool, 'nassij', target);
+    const priorInstallation = randomUUID();
+    const priorLicence = randomUUID();
+    await appDb.pool.execute(
+      "INSERT INTO installation (singleton,id,mode,licence_id,licence_token) VALUES (1,?,'recette',?,'legacy-recipe')",
+      [priorInstallation, priorLicence],
+    );
+    // Simulate interruption after the first DDL statement but before it was journaled.
+    const consolidation = await (await import('node:fs/promises')).readFile(new URL('003-consolidation.sql', nassijMigrations), 'utf8');
+    await appDb.pool.query(consolidation.split(';')[0]!);
+    await migrate(appDb.pool, 'nassij', nassijMigrations);
+    const [backfilled] = await appDb.pool.execute<(RowDataPacket & { id: string })[]>(
+      'SELECT id FROM licence_history WHERE installation_id=?', [priorInstallation],
+    );
+    assert.equal(backfilled[0]?.id, priorLicence);
+    await Promise.all([migrate(appDb.pool, 'nassij', nassijMigrations), migrate(appDb.pool, 'nassij', nassijMigrations)]);
+    const [record] = await appDb.pool.query<RowDataPacket[]>("SELECT code FROM regulatory_profile WHERE code='prior-record'");
+    assert.equal(record.length, 1);
+    for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql']) {
+      await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
+    }
+    await writeFile(new URL(first, target), 'SELECT 1;');
+    await assert.rejects(migrate(appDb.pool, 'nassij', target), /MIGRATION_CHANGED/);
+    await assert.rejects(migrate(appDb.pool, 'licence', licenceMigrations), /DATABASE_REALM_MISMATCH/);
+    await assert.rejects(migrate(commercial.pool, 'nassij', nassijMigrations), /DATABASE_REALM_MISMATCH/);
+    await assert.rejects(commercial.pool.query('SELECT * FROM `' + appDb.config.database + '`.organisation'), {
+      code: 'ER_TABLEACCESS_DENIED_ERROR',
+    });
+    await assert.rejects(appDb.pool.query('SELECT * FROM `' + commercial.config.database + '`.licence_issuance'), {
+      code: 'ER_TABLEACCESS_DENIED_ERROR',
+    });
+    await assert.rejects(seedRecetteProfiles(appDb.pool, 'production'), /RECETTE_REQUIRED/);
+    await seedRecetteProfiles(appDb.pool, 'recette');
+    const available = await listProfiles(appDb.pool, civilToday(), 'recette');
+    const pending = await listProfiles(appDb.pool, civilToday(), 'production');
+    assert.equal(available.filter((profile) => profile.available).length, 6);
+    assert.equal(pending.some((profile) => profile.available), false);
+    await appDb.pool.execute(
+      `INSERT INTO profile_version SELECT profile_code, 3, effective_from, effective_until, qualification, evidence, policy
+       FROM profile_version WHERE profile_code='association-commune' AND version=2`,
+    );
+    assert.equal((await listProfiles(appDb.pool, civilToday(), 'recette'))
+      .find((profile) => profile.code === 'association-commune')?.available, false);
+  });
+
+  await t.test('N0-08–N0-11 — service v2, catalogue éditeur, socle, export et transitions', async (sub) => {
+    const appDb = await provision(sub, 'consolid');
+    const [timeZone] = await appDb.pool.query<(RowDataPacket & { zone: string })[]>('SELECT @@session.time_zone AS zone');
+    assert.equal(timeZone[0]?.zone, '+00:00');
+    await migrate(appDb.pool, 'nassij', nassijMigrations);
+    const productionKey = await generateKeyPair('EdDSA', { extractable: true });
+    const id = randomUUID();
+    const kid = 'production-synthetic';
+    const now = Math.floor(Date.now() / 1000);
+    const licenceId = randomUUID();
+    const setupSecret = secret();
+    const baseConfig = { mode: 'production' as const, origin: 'https://test.example.invalid',
+      installationId: id, setupSecret, keys: new Map(), privateStorage: storage, proxyPeers: new Set(['127.0.0.1']) };
+    const common = { version: 1, iat: now, iss: 'urn:nassij:editeur' };
+    const trust = await licenceTrust({ ...common, sequence: 1, aud: 'nassij-licence-trust-v1',
+      keys: [{ id: kid, spki: await exportSPKI(productionKey.publicKey), firstIssue: now - 86400 }],
+      revokedKeys: [], revokedLicences: [], transferredLicences: [] });
+    const proof = 'https://example.invalid/fictif';
+    const profile = { code: 'association-commune', version: 7, from: '2020-01-01', until: null,
+      nature: 'association', territory: 'commune', evidence: proof, documents: ['statutes'], purposes: ['culture'],
+      minDisciplines: 0, maxDisciplines: 0, rules: [
+        { feature: 'fiscal-periods', effect: 'required', source: 'fixture-law', article: 'Test 1', proof },
+        { feature: 'seasons', effect: 'forbidden', source: 'fixture-law', article: 'Test 2', proof },
+      ] };
+    const packageData = { ...common, sequence: 1, aud: 'nassij-regulatory-v1',
+      sources: [{ code: 'fixture-law', citation: 'Texte fictif de test', url: proof }], profiles: [profile] };
+    const paths = { appRoot: root, migrations: nassijMigrations };
+    const startApp = async (configuration: Parameters<typeof createAssociationApp>[1]) => {
+      const app = await createAssociationApp(appDb.pool, configuration, paths);
+      sub.after(() => app.close());
+      return app;
+    };
+    const headers = { origin: baseConfig.origin, 'x-nassij-setup': setupSecret };
+    const makeToken = (jti: string, options: ('hosting' | 'support')[] = [], exp = now + 3600,
+      change?: { previousLicenceId: string; previousInstallationId: string; kind: 'renewal' | 'transfer' }) =>
+      signLicenceV2({ version: 2, environment: 'production', iss: 'urn:nassij:licences:production',
+        aud: 'nassij-installation', installationId: id, sub: id, jti,
+        iat: now - 60, nbf: now - 60, exp, options, change }, productionKey.privateKey, kid);
+    const valid = await makeToken(licenceId);
+    // An unsigned SQL qualification has no effect even with a valid installation licence.
+    await appDb.pool.execute("UPDATE profile_version SET qualification='qualified', evidence='fictif' WHERE version=1");
+    await appDb.pool.execute("UPDATE profile_rule SET verification='verified' WHERE profile_version=1");
+    const unapproved = await startApp({ ...baseConfig, trust });
+    await assert.rejects(seedRecetteProfiles(appDb.pool, 'recette'), /INSTALLATION_MODE_MISMATCH/);
+    await assert.rejects(createAssociationApp(appDb.pool, { ...baseConfig, mode: 'recette' }, paths), /INSTALLATION_MODE_MISMATCH/);
+    const requestInstall = (app: typeof unapproved, payload: object) =>
+      app.inject({ method: 'POST', url: '/api/v1/installation', headers, payload });
+    const input = { ...baseInstallation, licence: valid, season: undefined, capabilities: [] };
+    assert.equal((await requestInstall(unapproved, input)).json().error, 'PROFILE_UNQUALIFIED');
+
+    const config = { ...baseConfig, trust, publication: regulatoryPublication(packageData) };
+    const app = await startApp(config);
+    assert.equal((await requestInstall(app, { ...input, fiscalYear: undefined })).json().error, 'PROFILE_FEATURE_REQUIRED');
+    assert.equal((await requestInstall(app, {
+      ...input, licence: await makeToken(randomUUID(), ['hosting', 'support']), season: baseInstallation.season,
+    })).json().error, 'PROFILE_FEATURE_FORBIDDEN');
+    assert.equal((await requestInstall(app, input)).statusCode, 201);
+    const session = await app.inject({ method: 'POST', url: '/login', headers: { origin: baseConfig.origin }, payload: loginBody });
+    const cookie = String(session.headers['set-cookie']).split(';')[0];
+    assert.match(cookie ?? '', /^__Host-nassij=/);
+    const auth = { origin: baseConfig.origin, cookie };
+    const exportRequest = (service: typeof app, authHeaders: { origin: string; cookie?: string } = auth) =>
+      service.inject({ method: 'POST', url: '/private/export', headers: authHeaders });
+    assert.equal((await exportRequest(app, { origin: auth.origin })).statusCode, 401);
+    assert.equal((await exportRequest(app, { ...auth, origin: 'https://other.example.invalid' })).statusCode, 403);
+    const initial = await exportRequest(app);
+    assert.equal(initial.statusCode, 200, initial.body);
+    assert.equal(initial.json().periods[0].kind, 'fiscal-year');
+    assert.equal(initial.json().context[0].version, 7);
+    assert.equal(initial.body.includes(valid), false);
+    assert.equal(initial.body.includes(loginBody.password), false);
+    assert.equal((await app.inject({ url: '/private/audit', headers: auth })).statusCode, 200);
+
+    const expired = await makeToken(licenceId, [], now - 1);
+    await appDb.pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [expired]);
+    assert.match((await app.inject({ url: '/private', headers: auth })).body, /Licence expirée/);
+    assert.equal((await exportRequest(app)).statusCode, 200);
+    await appDb.pool.execute("UPDATE installation SET licence_token='invalide' WHERE singleton=1");
+    assert.match((await app.inject({ url: '/private', headers: auth })).body, /Licence invalide/);
+    assert.equal((await exportRequest(app)).statusCode, 200);
+    const renewed = await makeToken(randomUUID(), [], now + 7200,
+      { kind: 'renewal', previousInstallationId: id, previousLicenceId: licenceId });
+    const renew = () => app.inject({ method: 'POST', url: '/private/licence', headers: auth, payload: { licence: renewed } });
+    assert.doesNotMatch(String((await renew()).headers.location), /licenceError/);
+    assert.match(String((await renew()).headers.location), /LICENCE_RENEWAL_CONFLICT/);
+    const updated = (await exportRequest(app)).json();
+    assert.equal(updated.licences.filter((entry: { action: string }) => entry.action === 'renewed').length, 1);
+
+    const rewrite = regulatoryPublication({ ...packageData, sequence: 2,
+      profiles: [{ ...profile, evidence: 'https://example.invalid/rewritten' }] });
+    await assert.rejects(createAssociationApp(appDb.pool, { ...config, publication: rewrite }, paths), /PROFILE_VERSION_IMMUTABLE/);
+    const retired = regulatoryPublication({ ...packageData, sequence: 2, profiles: [] });
+    const retiredApp = await startApp({ ...config, publication: retired });
+    const historical = (await exportRequest(retiredApp)).json().context[0];
+    assert.equal(historical.version, 7);
+    assert.equal(historical.evidence, proof);
+    assert.ok(historical.publisher_snapshot);
+    await assert.rejects(createAssociationApp(appDb.pool, config, paths), /EDITOR_RELEASE_ROLLBACK/);
+
+    await appDb.pool.execute('DELETE FROM login_attempt');
+    for (let index = 1; index <= 8; index++) {
+      const denied = await retiredApp.inject({ method: 'POST', url: '/login',
+        headers: { origin: baseConfig.origin, 'x-forwarded-for': '192.0.2.' + index },
+        payload: { ...loginBody, password: 'mauvaise valeur' } });
+      assert.equal(denied.statusCode, 401);
+    }
+    const limited = await retiredApp.inject({ method: 'POST', url: '/login',
+      headers: { origin: baseConfig.origin, 'x-forwarded-for': '192.0.2.99' }, payload: loginBody });
+    assert.equal(limited.statusCode, 429);
+    assert.equal((await retiredApp.inject({ method: 'POST', url: '/logout', headers: auth })).statusCode, 303);
+    assert.equal((await exportRequest(retiredApp)).statusCode, 401);
+  });
+
+  for (const [index, scenario] of scenarios.entries()) {
+    await t.test('installation et contrôle d’accès — ' + scenario.legalName, async (sub) => {
+      const appDb = await provision(sub, 'profil' + index);
+      await migrate(appDb.pool, 'nassij', nassijMigrations);
+      await seedRecetteProfiles(appDb.pool, 'recette');
+      const id = randomUUID();
+      const setupSecret = secret();
+      const token = await issue(id);
+      const config = { mode: 'recette' as const, origin, installationId: id, setupSecret, keys, privateStorage: storage };
+      const app = await createAssociationApp(appDb.pool, config, { appRoot: root, migrations: nassijMigrations });
+      sub.after(() => app.close());
+      const arabic = await app.inject('/?lang=ar');
+      assert.equal(arabic.statusCode, 200);
+      assert.match(arabic.body, /lang="ar" dir="rtl"/);
+      const headers = { origin, 'x-nassij-setup': setupSecret };
+      const data = { ...baseInstallation, ...scenario, licence: token };
+      const install = (payload: unknown, requestHeaders = headers) =>
+        app.inject({ method: 'POST', url: '/api/v1/installation', headers: requestHeaders, payload: JSON.stringify(payload) });
+      const jsonHeaders = { ...headers, 'content-type': 'application/json' };
+
+      if (index === 0) {
+        assert.equal((await install(data, { ...jsonHeaders, origin: 'https://other.example.invalid' })).statusCode, 403);
+        assert.equal((await install(data, { ...jsonHeaders, 'x-nassij-setup': 'incorrect' })).statusCode, 403);
+        assert.equal((await install({ ...data, territory: 'national' }, jsonHeaders)).json().error, 'PROFILE_INCONSISTENT');
+        assert.equal((await install({ ...data, licence: await issue(randomUUID()) }, jsonHeaders)).json().error, 'LICENCE_INVALID');
+        const payload = new URLSearchParams({
+          setupSecret, licence: token, profile: data.profile, territory: data.territory, purpose: data.purpose,
+          statutoryObject: data.statutoryObject, legalName: data.legalName, seat: data.seat, registration: data.registration,
+          statutes: data.statutes, statutesDate: data.statutesDate, administrator: data.administrator, email: data.email,
+          password: data.password, disciplines: '', accent: data.accent, 'technical-audit': 'yes', periods: 'yes',
+          seasonStart: data.season.start, seasonEnd: data.season.end, fiscalStart: data.fiscalYear.start, fiscalEnd: data.fiscalYear.end,
+        });
+        const response = await app.inject({ method: 'POST', url: '/setup?lang=ar',
+          headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, payload: payload.toString() });
+        assert.equal(response.statusCode, 303, response.body);
+      } else if (index === 1) {
+        const results = await Promise.all([install(data, jsonHeaders), install(data, jsonHeaders)]);
+        assert.deepEqual(results.map((result) => result.statusCode).sort(), [201, 409]);
+      } else {
+        const response = await install(data, jsonHeaders);
+        assert.equal(response.statusCode, 201, response.body);
+      }
+
+      const [state] = await appDb.pool.query<(RowDataPacket & { profile_version: number; legal_name: string; object_category: string })[]>(
+        'SELECT o.profile_version, o.object_category, a.legal_name FROM organisation o JOIN administrative_identity a ON a.organisation_id=o.id',
+      );
+      assert.equal(state.length, 1);
+      assert.equal(state[0]?.profile_version, 2);
+      assert.equal(state[0]?.legal_name, scenario.legalName);
+      assert.equal(state[0]?.object_category, data.purpose);
+      assert.equal((await app.inject('/private/audit')).statusCode, 401);
+      assert.equal((await app.inject('/private/theme.css')).statusCode, 401);
+      assert.equal((await app.inject('/private/statutes')).statusCode, 404);
+      assert.equal((await app.inject({ method: 'POST', url: '/login', payload: loginBody })).statusCode, 403);
+      assert.equal((await app.inject({ method: 'POST', url: '/login', headers: { origin },
+        payload: { ...loginBody, password: 'wrong' } })).statusCode, 401);
+      const ordered = await app.inject({ method: 'POST', url: '/login', headers: { origin }, payload: loginBody });
+      assert.equal(ordered.statusCode, 303, ordered.body);
+      const cookie = String(ordered.headers['set-cookie']).split(';')[0];
+      assert.ok(cookie);
+      const consolePage = await app.inject({ url: '/private?lang=ar', headers: { cookie } });
+      assert.match(consolePage.body, /2026-09-01/);
+      assert.doesNotMatch(consolePage.body, /RECETTE-STATUTS/);
+      assert.equal((await app.inject({ url: '/private/audit', headers: { cookie } })).statusCode, 200);
+      assert.equal((await app.inject({ method: 'POST', url: '/logout', headers: { origin, cookie } })).statusCode, 303);
+      assert.equal((await app.inject({ url: '/private/audit', headers: { cookie } })).statusCode, 401);
+      assert.equal((await install(data, jsonHeaders)).statusCode, 409);
+    });
+  }
+
+  await t.test('processus compilés autonomes, arrêt du serveur de licences', async (sub) => {
+    const appDb = await provision(sub, 'smoke');
+    await migrate(appDb.pool, 'nassij', nassijMigrations);
+    await seedRecetteProfiles(appDb.pool, 'recette');
+    const appPort = await freePort();
+    const licencePort = await freePort();
+    const id = randomUUID();
+    const publicPem = await exportSPKI(publicKey);
+    const privatePem = await exportPKCS8(privateKey);
+    const childEnv = (prefix: string, connection: typeof appDb.config) => ({
+      [prefix + '_DB_HOST']: connection.host, [prefix + '_DB_PORT']: String(connection.port),
+      [prefix + '_DB_NAME']: connection.database, [prefix + '_DB_USER']: connection.user,
+      [prefix + '_DB_PASSWORD']: connection.password,
+    });
+    async function start(entry: string, env: NodeJS.ProcessEnv, httpPort: number) {
+      const child = spawn(process.execPath, [entry], { cwd: root, env: { ...env, PORT: String(httpPort) } });
+      const closed = once(child, 'close');
+      sub.after(async () => {
+        child.kill();
+        await closed;
+      });
+      let stderr = '';
+      child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+      child.stdout.resume();
+      for (let attempt = 0; attempt < 50; attempt++) {
+        if (child.exitCode !== null) throw new Error('Build process exited: ' + stderr);
+        try {
+          const ready = await fetch('http://127.0.0.1:' + httpPort + '/health', { signal: AbortSignal.timeout(200) });
+          if (ready.ok) return child;
+        } catch {
+          // A process is ready only after its health route answers.
+        }
+        await delay(100);
+      }
+      throw new Error('Build process not ready: ' + stderr);
+    }
+    const setupSecret = secret();
+    const childOrigin = 'http://127.0.0.1:' + appPort;
+    const commercialChild = await start('dist/releases/licence-server/apps/licence-server/src/main.js', {
+      ...childEnv('LICENCE', commercial.config),
+      LICENCE_MODE: 'recette', LICENCE_RECETTE_KEY_ID: keyId,
+      LICENCE_RECETTE_PRIVATE_KEY: privatePem, LICENCE_RECETTE_ISSUE_SECRET: issueSecret,
+    }, licencePort);
+    const response = await fetch('http://127.0.0.1:' + licencePort + '/api/v2/recette/licences', {
+      method: 'POST', headers: { authorization: 'Bearer ' + issueSecret, 'content-type': 'application/json' },
+      body: JSON.stringify({ version: 2, installationId: id, options: [] }),
+    });
+    assert.equal(response.status, 201);
+    const grant = await response.json() as { token: string };
+    const stopped = once(commercialChild, 'close');
+    commercialChild.kill();
+    await stopped;
+    await start('dist/releases/nassij/apps/nassij/src/main.js', {
+      ...childEnv('NASSIJ', appDb.config), NASSIJ_MODE: 'recette', NASSIJ_PUBLIC_ORIGIN: childOrigin,
+      NASSIJ_INSTALLATION_ID: id, NASSIJ_SETUP_SECRET: setupSecret, NASSIJ_PRIVATE_STORAGE: storage,
+      NASSIJ_LICENCE_PUBLIC_KEYS: JSON.stringify({ [keyId]: publicPem }),
+    }, appPort);
+    const executablePath = process.env.NASSIJ_TEST_CHROME;
+    assert.ok(executablePath, 'NASSIJ_TEST_CHROME est nécessaire pour le parcours navigateur');
+    const browser = await chromium.launch({ executablePath, headless: true });
+    sub.after(() => browser.close());
+    const browserContext = await browser.newContext({ viewport: { width: 375, height: 780 } });
+    const page = await browserContext.newPage();
+    page.setDefaultTimeout(8000);
+    await page.goto(childOrigin + '/?lang=ar');
+    assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByRole('link', { name: 'Français' }).click();
+    const axe = async () => {
+      const report = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+      assert.deepEqual(report.violations.map((entry) => entry.id), []);
+    };
+    await axe();
+    await page.getByLabel('Secret d’installation').fill(setupSecret);
+    await page.getByLabel('Licence signée').fill(grant.token);
+    const next = page.getByRole('button', { name: 'Suivant' });
+    await next.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Profil et identité');
+    await page.getByLabel('Profil réglementaire').selectOption(baseInstallation.profile);
+    await page.getByLabel('Portée', { exact: true }).selectOption(baseInstallation.territory);
+    await page.getByLabel('Domaine').selectOption(baseInstallation.purpose);
+    for (const [label, value] of [
+      ['Objet statutaire', baseInstallation.statutoryObject], ['Dénomination', baseInstallation.legalName],
+      ['Siège', baseInstallation.seat], ['Référence d’enregistrement', baseInstallation.registration],
+      ['Référence des statuts', baseInstallation.statutes], ['Date d’effet des statuts', baseInstallation.statutesDate],
+    ] as const) await page.getByLabel(label, { exact: true }).fill(value);
+    await next.click();
+    await page.getByLabel('Début d’exercice').fill('2026-01-01');
+    await page.getByLabel('Fin d’exercice').fill('2026-12-31');
+    await next.click();
+    await page.getByLabel('Nom', { exact: true }).fill(baseInstallation.administrator);
+    await page.getByLabel('Adresse électronique').fill(loginBody.email);
+    await page.getByLabel('Mot de passe (15 caractères minimum)').fill(loginBody.password);
+    await next.click();
+    const [setupResult] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === '/setup' &&
+        response.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Vérifier et finaliser' }).click(),
+    ]);
+    assert.equal(setupResult.status(), 303,
+      setupResult.status() === 403 ? 'Le navigateur a reçu un refus d’origine pour le formulaire.' : undefined);
+    await page.getByRole('heading', { name: 'Connexion technique' }).waitFor();
+    await page.getByLabel('Adresse électronique').fill(loginBody.email);
+    await page.getByLabel('Mot de passe').fill(loginBody.password);
+    await page.getByRole('button', { name: 'Se connecter' }).click();
+    await page.getByRole('heading', { name: 'Console technique' }).waitFor();
+    await axe();
+    await page.getByRole('link', { name: 'Journal technique' }).click();
+    await page.getByRole('heading', { name: 'Journal technique' }).waitFor();
+    assert.match(await page.locator('main').innerText(), /Installation terminée/);
+    const privateFixture = 'private-recette.txt';
+    await writeFile(join(storage, privateFixture), 'confidentiel fictif', { mode: 0o600 });
+    assert.equal((await fetch(childOrigin + '/' + privateFixture)).status, 404);
+  });
+
+  const [emissions] = await commercial.pool.query<(RowDataPacket & { total: number })[]>('SELECT COUNT(*) AS total FROM licence_issuance');
+  assert.equal(Number(emissions[0]?.total), 7);
+});

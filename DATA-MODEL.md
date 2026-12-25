@@ -1,6 +1,6 @@
 # Modèle conceptuel des données — NASSIJ
 
-Version 1.0 de préparation, sans schéma SQL ni migrations. Références : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [architecture](ARCHITECTURE.md), [glossaire](docs/08-GLOSSAIRE-METIER.md), [SOCLE-001](docs/cdc/SOCLE-001.md). Les noms ci-dessous sont des noms conceptuels, pas des noms de tables imposés. Les champs légaux exacts, données sensibles, bases de traitement et durées de conservation doivent être qualifiés avant migration.
+Version conceptuelle 1.0. Le [modèle physique du lot 0](docs/architecture/lot-0-modele.md) et les migrations initiales couvrent la partie installation et licence. Références : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [architecture](ARCHITECTURE.md), [glossaire](docs/08-GLOSSAIRE-METIER.md), [SOCLE-001](docs/cdc/SOCLE-001.md). Les noms ci-dessous sont des noms conceptuels, pas des noms de tables imposés. Les champs légaux exacts, données sensibles, bases de traitement et durées de conservation doivent être qualifiés avant migration.
 
 ## 1. Deux domaines de persistance totalement séparés
 
@@ -47,6 +47,8 @@ Schéma volontairement synthétique. Il illustre le cas d'une activité organis�
 | Installation | identifiant opaque stable, version logiciel et schéma, état qualification, droits locaux signés et historique technique minimal |
 
 Transition de profil ou statut : demande/acte compétent, contrôle de validité, date d'effet, conserver ancien référentiel et contexte des opérations. Ne pas recréer de base ni convertir un statut particulier non vérifié vers un profil arbitraire.
+
+La migration 003 ajoute `association_environment` (mode de la base dès sa première utilisation), `publisher_checkpoint` (séquence et empreinte par domaine de publication), `regulatory_snapshot` (version publiée et preuves immuables), `licence_history` (activation, renouvellement ou transfert entrant) et `login_attempt` (compteurs temporaires pseudonymisés). Elle rattache les licences déjà installées à leur historique sans réécrire les migrations précédentes. Les lignes historiques `capability_activation` restent conservées pour la reprise des données. Elles ne décident plus de l’accès au socle. L’export versionné sélectionne explicitement les champs de données et exclut les secrets d’authentification.
 
 ## 4. Identité, accès et gouvernance
 

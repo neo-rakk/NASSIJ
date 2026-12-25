@@ -1,6 +1,6 @@
 # Architecture technique de référence — NASSIJ
 
-Version 1.0 de préparation. Aucun code créé. Applique [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [SOCLE-001](docs/cdc/SOCLE-001.md), [DEPLOIEMENT-001](docs/cdc/DEPLOIEMENT-001.md), [LICENCE-SRV-001](docs/cdc/LICENCE-SRV-001.md) et [Règle 0](docs/03-PRINCIPES-DIRECTEURS.md). Les choix dépendant d'un essai réel restent conditionnels ; aucune compatibilité n'est encore certifiée.
+Référence 1.0 de préparation. Le lot 0 applique les [choix techniques](docs/architecture/ADR-001-pile.md) et les [procédures de recette](docs/architecture/lot-0-exploitation.md). Applique [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [SOCLE-001](docs/cdc/SOCLE-001.md), [DEPLOIEMENT-001](docs/cdc/DEPLOIEMENT-001.md), [LICENCE-SRV-001](docs/cdc/LICENCE-SRV-001.md) et [Règle 0](docs/03-PRINCIPES-DIRECTEURS.md). Les choix dépendant d'un essai réel restent conditionnels ; aucune compatibilité n'est encore certifiée.
 
 ## 1. Frontières système
 
@@ -41,7 +41,7 @@ Une instance = une entité juridique, plusieurs sections. Pas de SaaS multitenan
 
 Le framework, l'ORM éventuel et versions exactes ne sont pas fixés arbitrairement. Lot 0 : documenter un ADR par choix, comparant cPanel sans root, maintenance, sécurité, portabilité, tests, build, dépendances et coût ; préférer la solution la moins complexe qui prouve les critères. Pas de Redis, Docker, WebSocket, worker permanent, Supabase/Vercel ou API SaaS requis. Docker peut servir en CI/VPS si utile, jamais à rendre cPanel incompatible. Ne pas imposer à l'hébergeur la compilation lourde : utiliser un artefact construit dans CI si nécessaire.
 
-## 3. Arborescence cible (à créer seulement après autorisation)
+## 3. Arborescence cible
 
 | Chemin | Responsabilité |
 | --- | --- |
@@ -84,6 +84,12 @@ Dépendances : profil/identité/temps/audit en fondation ; workflow utilise iden
 - Intégration fiable : événements durables/outbox pour tâches non transactionnelles (mail, documents, relances), consommateurs idempotents et reprises limitées ; jamais attester une action externe avant preuve. File locale DB/cron, aucun broker externe imposé.
 - API licence : formats versionnés, identifiant opaque d'instance, titulaire et droits contractuels, date d'émission/validité et compatibilité ; choix de signature asymétrique et format éprouvé par ADR, identifiant de clé et rotation, vérification locale avec clé publique seulement. Contrat de compatibilité anciens/nouveaux clients, refus licences falsifiées et paquets non vérifiés. Pas de clé privée embarquée, ni de secret client déduit d'un identifiant.
 - Poste paiement : webhook signé ou preuve de rapprochement, vérification montant/devise/commande, unicité transaction fournisseur, journal, idempotence ; ne pas prendre le retour navigateur pour preuve. Les montants métier et commerciaux restent dans bases distinctes.
+
+### Consolidation du lot 0
+
+Le socle obligatoire, les exigences par profil, les fonctions métier et les options commerciales suivent des autorités distinctes. Le contrat v2 porte les options commerciales. L’application applique les obligations et interdictions du profil publié sur la base de ses preuves vérifiées. L’export autorisé et son audit restent accessibles en fin de validité. Le renouvellement est atomique et conserve l’ancienne référence.
+
+Voir la [classification](docs/architecture/ADR-002-classification.md), la [confiance des licences](docs/architecture/ADR-003-confiance-licences.md), leur [cycle de vie](docs/architecture/ADR-004-cycle-licences.md) et la [publication des profils](docs/architecture/ADR-005-publication-profils.md).
 
 ## 6. Exploitation et qualité
 

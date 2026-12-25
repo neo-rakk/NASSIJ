@@ -1,6 +1,6 @@
 # Stratégie de tests, CI et recette — NASSIJ
 
-Version 1.0 préparatoire. Les contrôles décrits sont à implémenter après autorisation ; aucun workflow CI applicatif ni résultat de recette n'existe encore. Sources : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [architecture](ARCHITECTURE.md), [RBAC](docs/cdc/RBAC-001.md), [règles](docs/cdc/REGLES-001.md), [déploiement](docs/cdc/DEPLOIEMENT-001.md).
+Stratégie de référence. Le [workflow du lot 0](.github/workflows/lot-0.yml) applique le périmètre disponible. Les résultats et les portes restent suivis dans [ROADMAP](ROADMAP.md). Sources : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md), [architecture](ARCHITECTURE.md), [RBAC](docs/cdc/RBAC-001.md), [règles](docs/cdc/REGLES-001.md), [déploiement](docs/cdc/DEPLOIEMENT-001.md).
 
 ## 1. Responsabilité et preuves
 
@@ -64,7 +64,13 @@ Tester aussi portées inter-wilayas/nationale, profils non qualifiés refusés, 
 
 Tests H01–H12 du [contrat de déploiement](docs/cdc/DEPLOIEMENT-001.md) restent exigés, y compris tests sur cPanel réel et VPS. Catalogue évolutif avec ID conservé et lien vers contrôles juridiques J01–J14. Cas limites : doublons, refus, erreurs externes, entrelacement des transactions, changement d'état pendant instruction, date/heure, arrondis, perte de connexion, retour de sauvegarde.
 
-## 5. Contrôles GitHub Actions à créer après autorisation
+### Non-régression du mandat n°002
+
+Les tests unitaires couvrent les quatre classes de fonctionnalités, le refus d'une option réglementaire dans le contrat commercial, la vérification de la signature et des ancres, les fenêtres de rotation, les transitions de licence et les conflits de référentiels. La recette MariaDB exerce une activation v2 sans option, un exercice obligatoire et une saison interdite, le refus d'une qualification SQL seule, les lectures et exports après expiration ou invalidation, le renouvellement, le retrait de profil et l'historique conservé. Elle vérifie également une limitation persistante de connexion et la reprise après interruption d'une nouvelle migration. Les cinq installations fictives, les contrats v1 et v2, les deux paquets autonomes et le parcours navigateur restent couverts.
+
+Les clés et publications utilisées ici sont synthétiques. La [qualification sur hébergement](docs/architecture/qualification-hebergement.md) distingue les tests déjà réalisés et les essais réels.
+
+## 5. Contrôles GitHub Actions
 
 Noms de jobs indicatifs, à enregistrer en contrôles requis après disponibilité des workflows et permission de configurer le dépôt.
 

@@ -49,3 +49,7 @@ Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fic
 ## Mise à jour D-024
 
 Voir JURIDIQUE-001 pour la matrice de constitution et de qualification.
+
+## Consolidation du lot 0
+
+L’assistant contrôle séparément la validité de la licence, la version réglementaire et la cohérence de la configuration légitime. Le journal, les exercices applicables et l’export autorisé relèvent du socle et des profils. Voir [classification](../architecture/ADR-002-classification.md).
