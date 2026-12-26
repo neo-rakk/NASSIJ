@@ -24,3 +24,9 @@ Le lot 0 ajoute un compteur persistant par identifiant de compte normalisé en p
 ## Implémentation du lot 1
 
 L’identité nominative, la vérification TOTP avec anti-rejeu, la récupération avec preuve et l’export d’archives soumis à mandat sont documentés dans la procédure du lot 1. Les audits complets et la restauration sur infrastructure réelle restent des portes de qualification. Voir [le lot 1](../architecture/lot-1-identite.md).
+
+## Localisation exclusive en Algérie (décision du porteur 26/12/2026)
+
+La politique de produit et de contrat NASSIJ interdit l'exploitation sur infrastructure étrangère. Le périmètre comprend bases, fichiers, documents médicaux, journaux, backups, répliques, analyses et services traitant des données personnelles, ainsi que support et messagerie transactionnelle lorsque ces services manipulent des données utilisateurs. Pas de service tiers externe traitant ces données sans respecter la politique ; préférer services locaux et désactiver les flux non nécessaires (télémétrie, CDN/proxy avec traitement, IA externe, diagnostic). Examiner les éventuels flux sortants, sous-traitants et accès de support ; un accès depuis l'étranger ne doit pas être assimilé sans examen à un hébergement à l'étranger. Prévoir export et réversibilité licites, sans transfert étranger implicite. Voir [conditions de commercialisation](COMMERCIAL-002.md) et [H13](DEPLOIEMENT-001.md).
+
+Cette politique réduit les risques liés aux transferts internationaux visés notamment à l'art.44 de la [loi 18-07](https://www.joradp.dz/FTP/JO-FRANCAIS/2018/F2018034.pdf), modifiée par la loi 25-11. Elle ne dispense pas de qualifier le droit applicable, les traitements, formalités ANPDP, représentants des mineurs, minimisation, sécurité, accès, droits, conservation, DPO, registre et incidents. Aucun engagement de conformité exhaustive fondé seulement sur la localisation.

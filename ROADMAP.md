@@ -217,3 +217,7 @@ Différés, avec leur motif :
 - Notifications sortantes (courriel, SMS) : lot communication. La transmission est ici prouvée par sa référence.
 
 Restent ouverts avant tout usage réel : les réserves N1-05, la qualification juridique des référentiels (statut-type CSA, loi 12-06), la valeur des procurations et du vote prépondérant pour chaque profil, et la signature électronique.
+
+## Audit de synchronisation — 26 décembre 2026
+
+[Rapport d'audit](docs/architecture/lot-2-audit-synchronisation.md) : N2-13 confirmé sur relecture ciblée et CI du commit 224d159 ; N2-14 futur conforme en recette ; N2-15 bloquant (mandats différés déjà commencés non vérifiés) et QJ-01 (citation art.4, pas art.13) à corriger avant fusion de la PR #5. Nouveau référentiel main f832223 synchronisé, aucune modification de code. Matrice des éditions EDITIONS-001 et ACTIVATION-001 à intégrer dans l'évolution versionnée du contrat et les recettes des lots concernés ; centre de configuration CFG-01–13 à développer dans la tranche préalable/concomitante au lot 3. Pas de démarrage lot 3 ni production sans décision et preuves requises.

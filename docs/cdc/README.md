@@ -7,7 +7,7 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 | [WEB-PUBLIC-001](WEB-PUBLIC-001.md) | Site public et communication | Vitrine personnalisable, connexion et publications | Besoin validé, spécification à consolider |
 
 | [INSTALL-PROFIL-001](INSTALL-PROFIL-001.md) | Installation et réglementation | Choix du profil juridique et configuration adaptative | Besoin validé, étude juridique à consolider |
-| [COM-LICENCE-001](COM-LICENCE-001.md) | Commercialisation | Téléchargement, licences et services d'hébergement/assistance | Besoin validé, offres et contrats à arbitrer |
+| [COM-LICENCE-001](COM-LICENCE-001.md) | Commercialisation | Téléchargement, trois offres logiciel seul, politique de versions | Catalogue validé ; contrat à qualifier |
 
 | [INSCRIPTION-001](INSCRIPTION-001.md) | Adhésions, activités et inscriptions | Inscriptions depuis la vitrine, dossiers configurables et offres compatibles avec le profil | Besoin validé, détails à consolider |
 
@@ -27,6 +27,9 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 | [FINANCE-001](FINANCE-001.md) | Finance associative | Comptabilité, recouvrement, contrôles et subventions | Base retenue D-022, validation comptable/juridique à produire |
 | [SECURITE-001](SECURITE-001.md) | Données, sécurité, exploitation | Mineurs, intégrité, accès, hébergement et recette | Base retenue D-022, conformité à démontrer |
 
+| [EDITIONS-001](EDITIONS-001.md) | Éditions | Matrice des 52 exigences Essentiel/Pro | Validée, recette à réaliser |
+| [ACTIVATION-001](ACTIVATION-001.md) | Activation et mobilité | Domaine/instance uniques, titre d'achat, baux et libération sécurisée | Validée, adaptation du contrat et recette à réaliser |
+
 ## Méthode
 
 - Classer chaque idée dans le domaine métier approprié ; créer ou enrichir une fiche plutôt que dupliquer les informations.
@@ -42,3 +45,11 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 - [COMMERCIAL-002](COMMERCIAL-002.md) — clauses contractuelles de base.
 - [DEPLOIEMENT-001](DEPLOIEMENT-001.md) — contraintes cPanel/VPS et recette.
 - [FINANCE-001](FINANCE-001.md) — plan comptable SCF de référence et moteur fiscal.
+
+## Qualification réglementaire — mandat du 26 décembre 2026
+
+- [JURIDIQUE-002](JURIDIQUE-002.md) — matrice de qualification par domaine et références officielles 2025–2026.
+- [CONFIG-REGLES-001](CONFIG-REGLES-001.md) — spécification du centre de configuration, règles verrouillées, règles locales, preuve et veille.
+- [JURIDIQUE-SUIVI](JURIDIQUE-SUIVI.md) — registre des écarts et portes de qualification à traiter par lot.
+
+Ces compléments sont proposés sur une branche documentaire indépendante et ne constituent ni un gel exhaustif du droit ni une autorisation de production.
