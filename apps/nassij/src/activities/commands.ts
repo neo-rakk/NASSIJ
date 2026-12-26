@@ -366,6 +366,10 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
   if (ageOn(application.birth_date, civilToday()) < civilMajority && !application.representation_verified_at) {
     throw new RequestError(409, 'REPRESENTATION_UNVERIFIED');
   }
+  // A file filed from an account designates its person: the decision cannot attach it to another one.
+  if (application.person_id && command.personId !== application.person_id) {
+    throw new RequestError(409, 'APPLICANT_DESIGNATED');
+  }
   let person = command.personId;
   const identifier = await applicantNumber(operation, application.id);
   if (identifier) {

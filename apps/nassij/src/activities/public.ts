@@ -10,11 +10,12 @@ import { quotaBytes } from '../configuration/settings.ts';
 import { maxFileBytes, maxFiles, maxPerHousehold, maxPerOffer } from './limits.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
+import { individualActor } from '../identity/access.ts';
 import { ageOn, civilMajority } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
 import { assertAge, documentList, fieldList, json, seatsTaken } from './rules.ts';
 import { activePolicy, assertSeen, eraseNumber, hasGround, recordGround } from '../identity/nin.ts';
-import { representationChangedSince } from '../identity/representation.ts';
+import { authorisedFamilyMembers, representationChangedSince } from '../identity/representation.ts';
 import { normaliseNin, requireKeys, seal } from '../identity/nin-vault.ts';
 
 export type Upload = { code: string; data: Buffer };
@@ -115,25 +116,64 @@ async function addDocuments(db: PoolConnection, config: AssociationConfig, appli
   }
 }
 
-export async function submitApplication(
-  pool: Pool, config: AssociationConfig, offerId: string, form: Record<string, string>, uploads: readonly Upload[],
-) {
+// The same facts are checked whether they were typed on the public form or read from the records of an account.
+function checkApplicant(form: Record<string, string | undefined>) {
   const person = applicant.safeParse({ name: form.name, birthDate: form.birthDate,
     representativeName: form.representativeName || undefined, representativeRelation: form.representativeRelation || undefined });
-  const household = form.household ? undefined : contact.safeParse({ email: form.email, phone: form.phone || undefined });
-  if (!person.success || household && !household.success || form.consent !== 'yes' || !z.uuid().safeParse(offerId).success) {
+  if (!person.success) throw new RequestError(422, 'INVALID_INPUT');
+  const today = civilToday();
+  const { birthDate } = person.data;
+  if (birthDate > today || ageOn(birthDate, today) > 120) throw new RequestError(422, 'INVALID_INPUT');
+  const minor = ageOn(birthDate, today) < civilMajority;
+  if (minor && !(person.data.representativeName && person.data.representativeRelation)) {
+    throw new RequestError(422, 'REPRESENTATIVE_REQUIRED');
+  }
+  return { ...person.data, minor };
+}
+
+// A signed-in account files for itself or for someone it represents today. Name and date of birth come from the
+// records, so the file designates an existing person and no duplicate can be typed into being.
+async function accountApplicant(db: PoolConnection, session: string | undefined, personId: string,
+  form: Record<string, string>) {
+  const actor = await individualActor(db, session);
+  const own = personId === actor.personId;
+  if (!own && !(await authorisedFamilyMembers(db, actor.personId)).some((item) => item.id === personId && item.canRepresent)) {
+    throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  }
+  const [rows] = await db.execute<(RowDataPacket & { name: string; birth_date: string | null; email: string; actor: string })[]>(
+    `SELECT p.name,c.birth_date,a.email,self.name AS actor FROM identity_person p
+     JOIN account a ON a.id=? JOIN identity_person self ON self.id=?
+     LEFT JOIN person_civil c ON c.person_id=p.id WHERE p.id=?`, [actor.accountId, actor.personId, personId]);
+  const found = rows[0]!;
+  const birthDate = found.birth_date ?? form.birthDate;
+  // A minor does not act alone, on their own account either.
+  if (own && birthDate && ageOn(birthDate, civilToday()) < civilMajority) {
+    throw new RequestError(422, 'REPRESENTATIVE_REQUIRED');
+  }
+  const minor = Boolean(birthDate) && ageOn(birthDate!, civilToday()) < civilMajority;
+  return {
+    actor, email: found.email,
+    person: checkApplicant({ name: found.name, birthDate,
+      ...(minor ? { representativeName: found.actor, representativeRelation: form.representativeRelation } : {}) }),
+  };
+}
+
+export async function submitApplication(
+  pool: Pool, config: AssociationConfig, offerId: string, form: Record<string, string>, uploads: readonly Upload[],
+  account?: { session: string | undefined },
+) {
+  const typed = account ? undefined : checkApplicant(form);
+  const household = account || form.household ? undefined
+    : contact.safeParse({ email: form.email, phone: form.phone || undefined });
+  const personId = account ? z.uuid().safeParse(form.personId).data : undefined;
+  if (household && !household.success || account && !personId || form.consent !== 'yes' || !z.uuid().safeParse(offerId).success) {
     throw new RequestError(422, 'INVALID_INPUT');
   }
   const today = civilToday();
-  const { birthDate, name } = person.data;
-  if (birthDate > today || ageOn(birthDate, today) > 120) throw new RequestError(422, 'INVALID_INPUT');
-  if (ageOn(birthDate, today) < civilMajority && !(person.data.representativeName && person.data.representativeRelation)) {
-    throw new RequestError(422, 'REPRESENTATIVE_REQUIRED');
-  }
-  // The applicant's number and the representative's are two different facts about two different people.
+  // An account records identification numbers from its own space, under its own consent.
   const identifiers = {
-    applicant: form.nin ? normaliseNin(form.nin) : undefined,
-    representative: form.representativeNin && person.data.representativeName
+    applicant: !account && form.nin ? normaliseNin(form.nin) : undefined,
+    representative: typed && form.representativeNin && typed.representativeName
       ? normaliseNin(form.representativeNin) : undefined,
     consent: form.ninConsent === 'yes', version: Number(form.ninPolicyVersion),
   };
@@ -144,6 +184,9 @@ export async function submitApplication(
   return transaction(pool, async (db) => {
     const context = await requireMutationContext(db, config);
     const offer = await requireOpenOffer(db, context, offerId);
+    const own = account ? await accountApplicant(db, account.session, personId!, form) : undefined;
+    const person = typed ?? own!.person;
+    const { birthDate, name } = person;
     assertAge(birthDate, today, offer.min_age, offer.max_age, 'OFFER_AGE_MISMATCH');
     const answers: Record<string, string> = {};
     for (const item of fieldList.parse(json(offer.fields))) {
@@ -161,9 +204,14 @@ export async function submitApplication(
     if (pieces.some((piece) => piece.required && !uploads.some((upload) => upload.code === piece.code))) {
       throw new RequestError(422, 'DOCUMENT_MISSING');
     }
-    let code = form.household;
+    let code = account ? '' : form.household ?? '';
     let householdId: string;
-    if (code) householdId = (await requireHousehold(db, code)).id;
+    if (own) {
+      // One household per account, under its identifier. Its code is never shown: the session is what opens it.
+      householdId = own.actor.accountId;
+      await db.execute('INSERT IGNORE INTO registration_household (id,token_digest,email) VALUES (?,?,?)',
+        [householdId, randomBytes(32), own.email]);
+    } else if (code) householdId = (await requireHousehold(db, code)).id;
     else {
       householdId = randomUUID();
       code = randomBytes(16).toString('base64url');
@@ -171,8 +219,10 @@ export async function submitApplication(
         [householdId, digest(code), household!.data!.email, household!.data!.phone ?? null]);
     }
     const [volume] = await db.execute<(RowDataPacket & { household: number; offer: number })[]>(
-      `SELECT (SELECT COUNT(*) FROM registration_application WHERE household_id=?) AS household,
-         (SELECT COUNT(*) FROM registration_application WHERE offer_id=?) AS offer`, [householdId, offer.id]);
+      // An account keeps its household for good, so its limit runs over one year rather than for ever.
+      `SELECT (SELECT COUNT(*) FROM registration_application WHERE household_id=?
+           AND (?=0 OR submitted_at>UTC_TIMESTAMP(3)-INTERVAL 1 YEAR)) AS household,
+         (SELECT COUNT(*) FROM registration_application WHERE offer_id=?) AS offer`, [householdId, own ? 1 : 0, offer.id]);
     if (Number(volume[0]!.household) >= maxPerHousehold || Number(volume[0]!.offer) >= maxPerOffer) {
       throw new RequestError(409, 'APPLICATION_LIMIT');
     }
@@ -180,18 +230,24 @@ export async function submitApplication(
       `SELECT id FROM registration_application WHERE offer_id=? AND household_id=? AND applicant_name=? AND birth_date=?
        AND state NOT IN ('rejected','withdrawn')`, [offer.id, householdId, name, birthDate]);
     if (twin.length) throw new RequestError(409, 'ALREADY_REGISTERED');
+    if (personId) {
+      const [known] = await db.execute<RowDataPacket[]>(
+        "SELECT id FROM registration_application WHERE offer_id=? AND person_id=? AND state NOT IN ('rejected','withdrawn')",
+        [offer.id, personId]);
+      if (known.length) throw new RequestError(409, 'ALREADY_REGISTERED');
+    }
     const state = offer.capacity !== null && await seatsTaken(db, offer.id) >= offer.capacity ? 'waitlisted' : 'submitted';
     const application = randomUUID();
     await db.execute(
       `INSERT INTO registration_application (id,offer_id,household_id,state,applicant_name,birth_date,representative_name,
-         representative_relation,answers) VALUES (?,?,?,?,?,?,?,?,?)`,
-      [application, offer.id, householdId, state, name, birthDate, person.data.representativeName ?? null,
-        person.data.representativeRelation ?? null, JSON.stringify(answers)]);
+         representative_relation,answers,person_id) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      [application, offer.id, householdId, state, name, birthDate, person.representativeName ?? null,
+        person.representativeRelation ?? null, JSON.stringify(answers), personId ?? null]);
     await addDocuments(db, config, application, pieces, uploads);
     await storeIdentifiers(db, config, context.organisationId, application, identifiers,
-      ageOn(birthDate, today) < civilMajority ? person.data.representativeName : undefined);
+      person.minor ? person.representativeName : undefined);
     await db.execute('INSERT INTO registration_event (application_id,state) VALUES (?,?)', [application, state]);
-    await journalIdentity(db, context, { action: 'application.submit', subject: application });
+    await journalIdentity(db, context, { actor: own?.actor.accountId, action: 'application.submit', subject: application });
     return { token: code, state };
   });
 }
@@ -311,22 +367,46 @@ export async function followHousehold(pool: Pool, token: string): Promise<Follow
   });
 }
 
+// Whoever acts on a file proves it by the household code, or by a session that represents the person today.
+export type Holder = string | { session: string | undefined };
+async function heldFile(db: PoolConnection, holder: Holder, applicationId: string) {
+  const select = `SELECT a.id,a.state,a.person_id,o.documents FROM registration_application a
+    JOIN activity_offer o ON o.id=a.offer_id WHERE a.id=?`;
+  type Held = RowDataPacket & { id: string; state: string; person_id: string | null; documents: unknown };
+  if (typeof holder === 'string') {
+    const household = await requireHousehold(db, holder);
+    const [rows] = await db.execute<Held[]>(select + ' AND a.household_id=? FOR UPDATE', [applicationId, household.id]);
+    if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+    if (!await codeStillRepresents(db, rows[0].id)) throw new RequestError(403, 'REPRESENTATION_LAPSED');
+    return { file: rows[0], account: undefined };
+  }
+  const actor = await individualActor(db, holder.session);
+  const [rows] = await db.execute<Held[]>(select + ' FOR UPDATE', [applicationId]);
+  const file = rows[0];
+  const own = file?.person_id === actor.personId;
+  // Another person's file is not revealed to exist.
+  if (!file?.person_id || !own && !(await authorisedFamilyMembers(db, actor.personId))
+    .some((item) => item.id === file.person_id && item.canRepresent)) throw new RequestError(404, 'NOT_FOUND');
+  if (own) {
+    const [civil] = await db.execute<(RowDataPacket & { birth_date: string })[]>(
+      'SELECT birth_date FROM person_civil WHERE person_id=?', [actor.personId]);
+    if (civil[0] && ageOn(civil[0].birth_date, civilToday()) < civilMajority) {
+      throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    }
+  }
+  return { file, account: actor.accountId };
+}
+
 // The applicant answers a request for complements, or withdraws a file that is not yet decided.
 export async function completeApplication(
-  pool: Pool, config: AssociationConfig, token: string, applicationId: string,
+  pool: Pool, config: AssociationConfig, holder: Holder, applicationId: string,
   input: { action: 'reply' | 'withdraw'; message?: string }, uploads: readonly Upload[],
 ) {
   const message = z.string().trim().max(1000).parse(input.message ?? '');
   if (input.action === 'reply') await scanUploads(config, uploads);
   return transaction(pool, async (db) => {
     const context = await requireMutationContext(db, config);
-    const household = await requireHousehold(db, token);
-    const [rows] = await db.execute<(RowDataPacket & { id: string; state: string; documents: unknown })[]>(
-      `SELECT a.id,a.state,o.documents FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
-       WHERE a.id=? AND a.household_id=? FOR UPDATE`, [applicationId, household.id]);
-    const file = rows[0];
-    if (!file) throw new RequestError(404, 'NOT_FOUND');
-    if (!await codeStillRepresents(db, file.id)) throw new RequestError(403, 'REPRESENTATION_LAPSED');
+    const { file, account } = await heldFile(db, holder, applicationId);
     const allowed = input.action === 'reply' ? ['needs-info'] : ['submitted', 'needs-info', 'waitlisted', 'accepted'];
     if (!allowed.includes(file.state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
     if (input.action === 'reply') {
@@ -335,9 +415,9 @@ export async function completeApplication(
     }
     const state = input.action === 'reply' ? 'submitted' : 'withdrawn';
     await db.execute('UPDATE registration_application SET state=? WHERE id=?', [state, file.id]);
-    await db.execute('INSERT INTO registration_event (application_id,state,message) VALUES (?,?,?)',
-      [file.id, state, message || null]);
-    await journalIdentity(db, context, { action: 'application.' + input.action, subject: file.id });
+    await db.execute('INSERT INTO registration_event (application_id,state,account_id,message) VALUES (?,?,?,?)',
+      [file.id, state, account ?? null, message || null]);
+    await journalIdentity(db, context, { actor: account, action: 'application.' + input.action, subject: file.id });
     return { state };
   });
 }

@@ -13,6 +13,7 @@ import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
 import { authorisedFamilyMembers } from '../../apps/nassij/src/identity/representation.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { admissionScenarios } from './admission.ts';
+import { familySpaceScenarios } from './family-space.ts';
 import { harness } from './identity-consolidation.ts';
 import { membershipFees } from './membership-fee.ts';
 import { identifierScenarios } from './identity-nin.ts';
@@ -609,6 +610,9 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await identifierScenarios({ app, pool, config, h, user, ok, refused, submit, codeIn, answer, manager,
     secretary, registrar, piece });
 
+  const space = await familySpaceScenarios({ app, pool, config, h, user, ok, refused, offer, multipart, manager,
+    secretary, piece });
+
   await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {
@@ -635,6 +639,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
       await inspect(manager.cookie, ['/activities', '/activities/groups/' + juniors, '/activities/offers',
         '/activities/mine', ...(sport ? ['/activities/grades'] : [])]);
       await inspect(registrar.cookie, ['/identity/identifiers', '/identity/management']);
+      await inspect(space.parent.cookie, ['/family', '/family/register/' + space.offerId]);
       await inspect(secretary.cookie, ['/activities/applications', '/activities/applications/' + one,
         '/activities/applications/' + candidate]);
     }

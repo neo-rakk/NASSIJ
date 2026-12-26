@@ -196,8 +196,10 @@ export async function applicationDetail(pool: Pool, config: AssociationConfig, s
       [application]);
     const events = await rows(db,
       'SELECT state,message,occurred_at FROM registration_event WHERE application_id=? ORDER BY id', [application]);
-    const persons = await rows(db,
-      'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000', [org.id]);
+    const persons = await rows(db, file.person_id
+      ? 'SELECT id,name AS label FROM identity_person WHERE organisation_id=? AND id=?'
+      : 'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000',
+    file.person_id ? [org.id, String(file.person_id)] : [org.id]);
     return { club: org.club, file, identifiers, documents, events, persons: persons as unknown as Named[],
       answers: json(file.answers) as Record<string, string>, fields: fieldList.parse(json(file.fields)),
       pieces: documentList.parse(json(file.documents)) };

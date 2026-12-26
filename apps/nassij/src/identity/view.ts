@@ -55,6 +55,7 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
   }).join('');
   const links = [
     `<a href="/governance?lang=${lang}">${t(lang, ['Gouvernance : mon espace', 'الحوكمة: فضائي'])}</a>`,
+    `<a href="/family?lang=${lang}">${t(lang, ['Espace famille', 'فضاء الأسرة'])}</a>`,
     `<a href="/activities/mine?lang=${lang}">${t(lang, ['Mes activités', 'نشاطاتي'])}</a>`,
     `<a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a>`,
     permissions.finance ? `<a href="/finance?lang=${lang}">${t(lang, ['Finances', 'المالية'])}</a>` : '',
