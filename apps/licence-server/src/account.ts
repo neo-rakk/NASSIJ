@@ -33,7 +33,7 @@ async function sendLink(pool: Pool, customer: string, purpose: 'verify' | 'reset
   });
 }
 
-export const sendVerification = (pool: Pool, customer: string, origin: string) => sendLink(pool, customer, 'verify', origin);
+const sendVerification = (pool: Pool, customer: string, origin: string) => sendLink(pool, customer, 'verify', origin);
 
 // The same answer whether or not the address has an account.
 export async function requestRecovery(pool: Pool, email: string, origin: string) {
@@ -60,7 +60,7 @@ export async function verifyAddress(pool: Pool, token: unknown) {
   });
 }
 
-export async function requireVerified(pool: Pool, customer: string) {
+async function requireVerified(pool: Pool, customer: string) {
   const [rows] = await pool.execute<RowDataPacket[]>(
     'SELECT 1 FROM customer WHERE id=? AND email_verified_at IS NOT NULL', [customer]);
   if (!rows.length) throw new RequestError(403, 'EMAIL_UNVERIFIED');

@@ -14,10 +14,14 @@ Licences v1 et v2 hors ligne, émises par une route de recette. Ni client, ni of
 | Éditions Gratuit et Pro, contrat v3, contrôle serveur | P2 | unitaires, intégration | En attente d'audit | fonctions Pro à raccorder au moteur à leur livraison |
 | Activation par domaine avec preuve HTTPS | P3 | intégration | En attente d'audit | preuve DNS non faite |
 | Bail 7 jours, renouvellement quotidien, avis de révocation, libération vérifiée ou forcée (D-070) | P3 | unitaires, intégration | En attente d'audit | copie hors ligne valable jusqu'à la fin de son bail |
-| Continuité des licences permanentes | P3 | unitaires | Développé | séquestre, condition et commande de signature à définir |
-| Pages client FR/AR | P3 | navigateur, accessibilité | En attente d'audit | pas de double authentification client ni de courriels |
+| Continuité à clé hors ligne, effet limité, commande de signature (D-073, NL-01/02) | P3 | unitaires, intégration | En attente d'audit | détention de la clé et procédure contractuelle à arrêter |
+| Pages client FR/AR | P3 | navigateur, accessibilité | En attente d'audit | conditions de recette |
+| Versions acquises et distributions dues (D-074, NL-03) | P3 | intégration | En attente d'audit | accès après échéance à confirmer |
+| Contrôle unique des droits de la matrice (NL-04) | P3 | unitaires, intégration | En attente d'audit | aucune fonction Pro (P) encore livrée |
+| Limitation des essais (D-075, NL-05) | P3 | intégration | En attente d'audit | appareil inconnu en attente pendant une attaque répartie |
+| Comptes clients (D-076, NL-06) | P3 | navigateur, accessibilité | En attente d'audit | envoi réel de courriels non qualifié ; second facteur facultatif |
 | Espace éditeur à double authentification (D-072) | P3 | navigateur, accessibilité | En attente d'audit | pas de rôles distincts ni de double validation |
-| Distributions signées, assistance (D-071) | P3 | navigateur, intégration | En attente d'audit | aucun paquet réel ; droit aux versions à décider |
+| Distributions signées, assistance (D-071) | P3 | navigateur, intégration | En attente d'audit | aucun paquet réel |
 | Mesures de ressources | P10 | [mesures](mesures-ressources.md) | Testé hors cPanel | hébergement gratuit visé non qualifié |
 
 ## Gratuit et Pro
@@ -35,7 +39,7 @@ Gratuit (0 DZD, un an renouvelable) : fonctions communes, associations. Pro (35 
 
 ## Migrations et commits
 
-Instance : `018`. Serveur de licences : `002` à `005`. Toutes additives.
+Instance : `018`. Serveur de licences : `002` à `007`. Toutes additives.
 
 - `35ebef6` feat(licences): éditions Gratuit/Pro, contrat v3 et activation par domaine
 - `6fd2d59` feat(licences): bail de 7 jours renouvelé chaque jour, libération vérifiée et continuité (D-070)
@@ -44,22 +48,24 @@ Instance : `018`. Serveur de licences : `002` à `005`. Toutes additives.
 - `93f41e4` build: déclarer taskset utilisé par la mesure de ressources
 - `b53ad77` feat(licences): distributions signées et assistance du portail (D-071)
 - `3a11d97` feat(licences): espace web éditeur avec double authentification (D-072)
+- `24df4bf` NL-01/02, `efc5d7c` NL-03, `835a039` NL-04, `ecf492f` NL-05, `cef7b20` NL-06
 
 ## Vérifications
 
-Typecheck, lint, knip, build, `npm audit` (0 vulnérabilité), 26 tests unitaires, 44 tests d'intégration MariaDB et navigateur, contrôle des documents. La CI de GitHub se lit sur la PR #10.
+Typecheck, lint, knip, build, `npm audit` (0 vulnérabilité), 29 tests unitaires, 65 tests d'intégration MariaDB et navigateur, contrôle des documents. La CI de GitHub se lit sur la PR #10.
 
 ## Auto-audit : points faibles
 
-- Le compteur d'essais de l'éditeur permet à un tiers de bloquer un compte un quart d'heure.
+- Pendant une attaque répartie sur un compte, son titulaire sur un appareil inconnu attend un quart d'heure.
+- La clé qui chiffre les seconds facteurs est celle de l'espace éditeur : la perdre ferme les comptes protégés.
 - Les copies de la base et de la clé gardées hors ligne restent hors de portée d'un contrôle technique.
 - Un seul paquet pour les deux éditions : la séparation repose sur le contrôle de licence côté serveur.
 - Les conditions de vente sont une version de recette ; aucun prestataire de paiement.
 
 ## Restant
 
-Clés et cérémonie de production, double authentification et notifications des clients, paiement en ligne, essai sur cPanel réel, scénarios A01 à A12 non tous couverts, fonctions Pro à raccorder.
+Clés et cérémonie de production (dont la clé de continuité), envoi réel de courriels, paiement en ligne, essai sur cPanel réel, scénarios A01 à A12 non tous couverts, fonctions Pro à développer.
 
 ## Ordre de fusion recommandé
 
-#5, puis #7, #8, #9, #10, chacune après audit et accord du porteur.
+L'ordre d'intégration est tenu par le fil d'intégration ; #10 après audit indépendant et accord du porteur.
