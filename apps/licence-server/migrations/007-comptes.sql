@@ -48,3 +48,5 @@ CREATE TABLE IF NOT EXISTS notification (
   INDEX notification_due (sent_at, attempts),
   CONSTRAINT notification_customer FOREIGN KEY (customer_id) REFERENCES customer(id)
 ) ENGINE=InnoDB;
+-- When a holder first downloaded a version: what stays theirs to fetch after a paid subscription ends.
+ALTER TABLE title_version ADD COLUMN IF NOT EXISTS obtained_at DATETIME(3) NULL;

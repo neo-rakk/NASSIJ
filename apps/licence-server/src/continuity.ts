@@ -1,6 +1,6 @@
 // Signs the continuity declaration on a machine kept offline: no database, no network, no licence server.
-// node continuity.js <private-key.pem> <key-id> < declaration.json
-import { randomUUID } from 'node:crypto';
+// NASSIJ_CONTINUITY_PASSPHRASE=… node continuity.js <private-key.pem> <key-id> < declaration.json
+import { createPrivateKey, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { importPKCS8 } from 'jose';
 import { z } from 'zod';
@@ -15,7 +15,14 @@ try {
     environment: environmentSchema, domainRelease: z.boolean(), excludedTitles: z.array(z.uuid()),
     minimumGenerations: z.record(z.uuid(), z.int().positive()),
   }).parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-  const key = await importPKCS8(await readFile(keyFile!, 'utf8'), 'EdDSA');
+  const stored = await readFile(keyFile!, 'utf8');
+  // The production key is only ever kept encrypted; its passphrase is given for this run.
+  if (input.environment === 'production' && !stored.includes('ENCRYPTED PRIVATE KEY')) {
+    throw new Error('CONTINUITY_KEY_MUST_BE_ENCRYPTED');
+  }
+  const clear = createPrivateKey({ key: stored, format: 'pem', passphrase: process.env.NASSIJ_CONTINUITY_PASSPHRASE })
+    .export({ type: 'pkcs8', format: 'pem' }).toString();
+  const key = await importPKCS8(clear, 'EdDSA');
   process.stdout.write(await signContinuity({
     ...input, version: 3, jti: randomUUID(), iss: 'urn:nassij:licences:' + input.environment,
     aud: 'nassij-installation', iat: Math.floor(Date.now() / 1000),

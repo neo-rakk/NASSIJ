@@ -1,7 +1,7 @@
 // Editions, domains and leases: the rules that do not need a database.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createPrivateKey, randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -184,9 +184,10 @@ test('déclaration de continuité : signée hors ligne par sa commande, sans ser
   const key = join(directory, 'continuity.pem');
   await writeFile(key, await exportPKCS8(offline.privateKey), { mode: 0o600 });
   const title = randomUUID();
-  const sign = (input: object, id = 'recette-continuity-unit') => spawnSync(process.execPath,
+  const sign = (input: object, id = 'recette-continuity-unit', passphrase?: string) => spawnSync(process.execPath,
     ['--experimental-strip-types', 'apps/licence-server/src/continuity.ts', key, id],
-    { input: JSON.stringify(input), encoding: 'utf8', env: { PATH: process.env.PATH } });
+    { input: JSON.stringify(input), encoding: 'utf8',
+      env: { PATH: process.env.PATH, NASSIJ_CONTINUITY_PASSPHRASE: passphrase } });
   const input = { environment: 'recette', domainRelease: true, excludedTitles: [title], minimumGenerations: {} };
   const signed = sign(input);
   assert.equal(signed.status, 0, signed.stderr);
@@ -197,6 +198,14 @@ test('déclaration de continuité : signée hors ligne par sa commande, sans ser
   // Nothing is assumed: an operating key name, or a choice left out, produces no declaration.
   assert.notEqual(sign(input, 'recette-unit').status, 0);
   assert.notEqual(sign({ environment: 'recette', excludedTitles: [], minimumGenerations: {} }).status, 0);
+  // A production key in clear is refused; kept encrypted, it signs only with its passphrase.
+  const production = { ...input, environment: 'production' };
+  assert.match(sign(production, 'production-continuity-unit').stderr, /CONTINUITY_KEY_MUST_BE_ENCRYPTED/);
+  await writeFile(key, createPrivateKey(await exportPKCS8(offline.privateKey))
+    .export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'phrase fictive de recette' }));
+  assert.notEqual(sign(production, 'production-continuity-unit').status, 0);
+  const sealed = sign(production, 'production-continuity-unit', 'phrase fictive de recette');
+  assert.equal(sealed.status, 0, sealed.stderr);
 });
 
 test('configuration : la clé de continuité est distincte des clés d’exploitation', async () => {

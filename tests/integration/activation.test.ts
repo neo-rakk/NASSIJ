@@ -9,6 +9,9 @@ import { test } from 'node:test';
 import { generateKeyPair, SignJWT } from 'jose';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
+import { Secret } from 'otpauth';
+import { authenticator } from '../../packages/shared/src/totp.ts';
+import { confirmFactor, disableFactor, startFactor } from '../../apps/licence-server/src/account.ts';
 import { continuityExport, forceRelease, revokeTitle } from '../../apps/licence-server/src/activation.ts';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
 import { confirmPayment } from '../../apps/licence-server/src/register.ts';
@@ -63,12 +66,13 @@ test('licences : offres, titres, activation par domaine, baux, lib√©ration et r√
 
   const { privateKey, publicKey } = await generateKeyPair('EdDSA', { extractable: true });
   const keyId = 'recette-activation';
+  const factorKey = randomBytes(32);
   const commercial = await database('lic');
   await migrate(commercial, 'licence', licenceMigrations);
 
   // The domain proof reads the instance that the fictive DNS names, instead of going out on the network.
   const sites = new Map<string, Awaited<ReturnType<typeof createAssociationApp>>>();
-  const issuer = await createLicenceApp(commercial, { mode: 'recette', keyId, privateKey, issueSecret: secret() }, licenceMigrations, {
+  const issuer = await createLicenceApp(commercial, { mode: 'recette', keyId, privateKey, issueSecret: secret(), operatorKey: factorKey }, licenceMigrations, {
     verifyDomain: async (domain, challenge) => {
       const site = sites.get(domain);
       return site && (await site.inject('/.well-known/nassij-activation/' + challenge)).body;
@@ -91,13 +95,25 @@ test('licences : offres, titres, activation par domaine, baux, lib√©ration et r√
     const session = await call('POST', '/api/v1/customer/session', { email, password });
     assert.equal(session.status, 200);
     const token = session.body.token!;
+    // Nothing commercial before the second factor is enrolled.
+    assert.equal((await call('POST', '/api/v1/customer/orders', { offer: 'essentiel', acceptedTerms: 'recette-1' }, token))
+      .body.error, 'SECOND_FACTOR_ENROLMENT_REQUIRED');
+    const seed = Secret.fromBase32((await startFactor(commercial, factorKey, created.body.id!, password)).secret);
+    await confirmFactor(commercial, factorKey, created.body.id!, authenticator(seed, email).generate(), token);
+    // Stands for waiting until the next code.
+    const proof = async () => {
+      await commercial.execute('UPDATE customer SET last_step=NULL WHERE id=?', [created.body.id!]);
+      return { password, code: authenticator(seed, email).generate() };
+    };
     const order = (offer: string) => call('POST', '/api/v1/customer/orders', { offer, acceptedTerms: 'recette-1' }, token);
     const key = async (titleId: string) => {
-      const issued = await call('POST', '/api/v1/customer/titles/' + titleId + '/key', undefined, token);
+      assert.equal((await call('POST', '/api/v1/customer/titles/' + titleId + '/key', { password, code: '000000' }, token))
+        .body.error, 'CODE_DENIED');
+      const issued = await call('POST', '/api/v1/customer/titles/' + titleId + '/key', await proof(), token);
       assert.equal(issued.status, 200, JSON.stringify(issued.body));
       return issued.body.licenceKey!;
     };
-    return { id: created.body.id!, token, order, key };
+    return { id: created.body.id!, token, order, key, proof };
   }
   const association = await customer('association', 'a@example.invalid');
   const club = await customer('csa-unisport', 'b@example.invalid');
@@ -212,11 +228,12 @@ test('licences : offres, titres, activation par domaine, baux, lib√©ration et r√
     assert.equal((await call('POST', '/api/v1/leases', { request: forged })).body.error, 'INSTANCE_PROOF_DENIED');
     const misdirected = await signed('release', main.config.privateStorage, activationId);
     assert.equal((await call('POST', '/api/v1/leases', { request: misdirected })).body.error, 'INSTANCE_PROOF_DENIED');
-    assert.equal((await call('POST', '/api/v1/customer/titles/' + free + '/release', { reason: 'tentative' }, club.token))
+    assert.equal((await call('POST', '/api/v1/customer/titles/' + free + '/release', { reason: 'tentative', ...await club.proof() }, club.token))
       .body.error, 'NOT_FOUND');
   });
 
-  const portalRelease = () => call('POST', '/api/v1/customer/titles/' + free + '/release', { reason: 'demande fictive' },
+  const portalRelease = async () => call('POST', '/api/v1/customer/titles/' + free + '/release',
+    { reason: 'demande fictive', ...await association.proof() },
     association.token);
   const exportStillWorks = async () => {
     const login = await app.inject({ method: 'POST', url: '/login', headers: { origin: main.config.origin },
@@ -322,6 +339,16 @@ test('licences : offres, titres, activation par domaine, baux, lib√©ration et r√
     // Released without a successor: no installation signed for so far may come back.
     await commercial.execute("UPDATE activation SET state='released' WHERE title_id=? AND state='active'", [free]);
     assert.deepEqual((await exported()).minimumGenerations, { [free]: current + 1 });
+  });
+
+  await t.test('second facteur retir√© par le titulaire : sessions ferm√©es et compte referm√©', async () => {
+    const { password: secretText, code } = await other.proof();
+    const fresh = await call('POST', '/api/v1/customer/session', { email: 'c@example.invalid', password: secretText, code });
+    assert.equal(fresh.status, 200, JSON.stringify(fresh.body));
+    await disableFactor(commercial, factorKey, other.id, { ...await other.proof(), session: fresh.body.token! });
+    assert.equal((await call('GET', '/api/v1/customer', undefined, other.token)).body.error, 'LOGIN_DENIED');
+    assert.equal((await call('GET', '/api/v1/customer', undefined, fresh.body.token)).body.error,
+      'SECOND_FACTOR_ENROLMENT_REQUIRED');
   });
 
   await t.test('historique du client', async () => {

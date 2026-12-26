@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import { generateKeyPair } from 'jose';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
-import { archiveDistribution, availableDistributions, customerDistribution, publishDistribution, withdrawDistribution }
+import { archiveDistribution, availableDistributions, customerDistribution, obtainDistribution, publishDistribution,
+  withdrawDistribution }
   from '../../apps/licence-server/src/distribution.ts';
 import { confirmPayment, orderOffer, registerCustomer, renewFree } from '../../apps/licence-server/src/register.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
@@ -54,7 +55,7 @@ test('versions : acquises, offertes, retirées, archivées, sans limite aux dern
   };
   const sale = { termsVersion: 'recette-1', offerUnqualified: true };
   let paid = 0;
-  const holder = async (label: string, offer: 'essentiel' | 'pro-perpetual') => {
+  const holder = async (label: string, offer: 'essentiel' | 'pro-annual' | 'pro-perpetual') => {
     const { id } = await registerCustomer(pool, { organisationName: 'Association ' + label, nature: 'association',
       email: label + '@example.invalid', password: 'mot de passe fictif long' });
     const order = await orderOffer(pool, id, { offer, acceptedTerms: sale.termsVersion }, sale);
@@ -89,6 +90,23 @@ test('versions : acquises, offertes, retirées, archivées, sans limite aux dern
     assert.equal((await due(perpetual.id))['1.7.0'], 'offered');
     await renewFree(pool, free.id, free.titleId, { acceptedTerms: sale.termsVersion }, sale);
     assert.equal((await due(free.id))['1.7.0'], 'offered');
+  });
+
+  await t.test('abonnement Pro échu : seules les versions déjà téléchargées restent disponibles', async () => {
+    const annual = await holder('annuel', 'pro-annual');
+    await publish('1.8.0', true);
+    await obtainDistribution(pool, annual.id, ids.get('1.8.0')!);
+    await pool.execute('UPDATE title SET valid_until=UTC_TIMESTAMP(3)-INTERVAL 1 DAY WHERE id=?', [annual.titleId]);
+    await publish('1.9.0', true);
+    assert.deepEqual(await due(annual.id), { '1.8.0': 'offered' });
+    assert.ok(await customerDistribution(pool, annual.id, ids.get('1.8.0')!));
+    await assert.rejects(customerDistribution(pool, annual.id, ids.get('1.9.0')!), /NOT_FOUND/);
+    // A free title past its end must be renewed first, whatever was downloaded before.
+    await obtainDistribution(pool, free.id, ids.get('1.7.0')!);
+    await pool.execute('UPDATE title SET valid_until=UTC_TIMESTAMP(3)-INTERVAL 1 DAY WHERE id=?', [free.titleId]);
+    assert.deepEqual(await due(free.id), {});
+    await pool.execute('UPDATE title SET revoked_at=UTC_TIMESTAMP(3) WHERE id=?', [annual.titleId]);
+    assert.deepEqual(await due(annual.id), {});
   });
 
   await t.test('archivage : la version reste due et signalée non maintenue', async () => {

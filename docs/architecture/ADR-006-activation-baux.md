@@ -75,11 +75,13 @@ Une licence gratuite ou annuelle n'est jamais transformée. Restent sans effet :
 
 **Production de la déclaration.** Le registre fournit les exclusions (`operate.js`, action `continuity.export`), à conserver et à actualiser régulièrement hors du serveur, car il ne sera peut-être plus disponible le jour venu. La signature se fait sur un poste hors ligne, sans base ni réseau : `node apps/licence-server/src/continuity.js <clé-privée.pem> <identifiant> < declaration.json`, avec `environment`, `domainRelease`, `excludedTitles` et `minimumGenerations`, tous explicites. Un titre libéré sans nouvelle activation ne pourra plus être réactivé après la cessation : avertir les clients avant.
 
-À arrêter avant toute vente (procédure contractuelle) : qui détient la clé et sous quel séquestre ou chez quel tiers, qui succède, quelle condition juridique déclenche la publication, comment les clients la reçoivent, et le choix de `domainRelease`. Aucune clé de continuité de production n'a été créée.
+**Garde (D-077).** L'éditeur détient la clé hors ligne et en conserve des sauvegardes chiffrées. En production, l'outil refuse une clé en clair ; la phrase secrète est donnée à l'exécution par `NASSIJ_CONTINUITY_PASSPHRASE` et ne se conserve pas avec la clé. La déclaration ne se publie qu'en cas de cessation définitive ; elle ne convertit aucun titre gratuit ou annuel en permanent et ne réactive aucun titre révoqué.
+
+À arrêter avant toute vente (procédure contractuelle) : qui succède, quelle condition juridique déclenche la publication, comment les clients la reçoivent, comment migre une installation en mode continuité, et le choix de `domainRelease`. Aucune clé de continuité de production n'a été créée.
 
 ## Pages client
 
-Servies par le serveur de licences, en français et en arabe, sans script : offres, inscription, connexion, licences (durée commerciale et bail affichés séparément), commandes, clé affichée une fois, renouvellement gratuit, libération. Session par cookie `HttpOnly`, `SameSite=Strict` (`Secure` en HTTPS) d'une heure ; tout formulaire d'une autre origine est refusé. La génération d'une clé et la libération redemandent le mot de passe, dans une session qui a passé le second facteur quand le compte en a un. Vérification de l'adresse, double authentification, récupération, sessions et avis : D-076 ; limitation des essais : D-075.
+Servies par le serveur de licences, en français et en arabe, sans script : offres, inscription, connexion, licences (durée commerciale et bail affichés séparément), commandes, clé affichée une fois, renouvellement gratuit, libération. Session par cookie `HttpOnly`, `SameSite=Strict` (`Secure` en HTTPS) d'une heure ; tout formulaire d'une autre origine est refusé. La double authentification est obligatoire (D-077) : sans elle, le compte n'atteint que sa sécurité. La génération d'une clé, la libération et le changement de mot de passe redemandent le mot de passe et un code neuf, y compris par l'API (`password`, `code`). Vérification de l'adresse, double authentification, récupération, sessions et avis : D-076 ; limitation des essais : D-075.
 
 ## Espace éditeur
 

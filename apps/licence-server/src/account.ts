@@ -101,10 +101,14 @@ export async function resetPassword(pool: Pool, token: unknown, password: unknow
   });
 }
 
-export async function changePassword(pool: Pool, customer: string, input: { current: string; next: string; session: string }) {
+export async function changePassword(pool: Pool, settings: AccountSettings, customer: string,
+  input: { current: string; next: string; code?: string; session: string }) {
   const parsed = newPassword.safeParse(input.next);
   if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
-  await confirmPassword(pool, customer, input.current);
+  // An account not yet enrolled has only its password to prove; afterwards the code is asked too.
+  if ((await accountSecurity(pool, customer)).factor) {
+    await stepUp(pool, settings, customer, { password: input.current, code: input.code });
+  } else await confirmPassword(pool, customer, input.current);
   const hash = await hashPassword(parsed.data);
   await transaction(pool, async (db) => {
     await storePassword(db, customer, hash, input.session);
@@ -143,7 +147,8 @@ export async function confirmFactor(pool: Pool, key: Buffer, customer: string, c
     if (current.factor || !current.factor_pending) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
     const step = totpStep(readFactor(current.factor_pending, key, customer), code, null);
     if (step === null) throw new RequestError(422, 'CODE_DENIED');
-    await db.execute('UPDATE customer SET factor=factor_pending,factor_pending=NULL,last_step=NULL WHERE id=?', [customer]);
+    // The code used to enrol cannot be replayed at the next sign-in.
+    await db.execute('UPDATE customer SET factor=factor_pending,factor_pending=NULL,last_step=? WHERE id=?', [step, customer]);
     await db.execute('DELETE FROM customer_recovery_code WHERE customer_id=?', [customer]);
     for (const value of codes) {
       await db.execute('INSERT INTO customer_recovery_code VALUES (?,?)', [customer, digest(value)]);
@@ -168,7 +173,9 @@ export async function checkSecondFactor(pool: Pool, key: Buffer, customer: strin
     if (/^[0-9a-f]{16}$/.test(code)) {
       const [used] = await pool.execute<ResultSetHeader>(
         'DELETE FROM customer_recovery_code WHERE customer_id=? AND code_digest=?', [customer, digest(code)]);
-      return used.affectedRows ? true : null;
+      if (!used.affectedRows) return null;
+      await notify(pool, customer, 'recovery-used');
+      return true;
     }
     const step = totpStep(readFactor(current.factor!, key, customer), code,
       current.last_step === null ? null : Number(current.last_step));
@@ -179,15 +186,12 @@ export async function checkSecondFactor(pool: Pool, key: Buffer, customer: strin
   });
 }
 
-export async function disableFactor(pool: Pool, key: Buffer, customer: string, input: { password: string; code: string }) {
-  await confirmPassword(pool, customer, input.password);
+export async function disableFactor(pool: Pool, key: Buffer, customer: string, input: { password: string; code: string; session: string }) {
   if (!(await factorOf(pool, customer)).factor) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  await checkSecondFactor(pool, key, customer, input.code).catch((error: unknown) => {
-    if (error instanceof RequestError && error.code === 'LOGIN_DENIED') throw new RequestError(422, 'CODE_DENIED');
-    throw error;
-  });
+  await stepUp(pool, { factorKey: key }, customer, input);
   await transaction(pool, async (db) => {
     await removeFactor(db, customer);
+    await closeSessions(db, customer, input.session);
     await record(db, customer, 'customer.factor-disabled', customer);
   });
 }
@@ -206,14 +210,36 @@ export async function resetFactorByOperator(pool: Pool, input: { email: string; 
 }
 
 // What the account pages and the API need from the server's configuration.
-export type AccountSettings = { factorKey?: Buffer; mail?: Mail; origin: () => string | undefined };
+export type AccountSettings = { factorKey?: Buffer; mail?: Mail; origin?: () => string | undefined };
 
 // A verification link leaves only where mail and a public address exist; commercial acts then require it.
 export async function greet(pool: Pool, settings: AccountSettings, customer: string) {
-  const origin = settings.origin();
+  const origin = settings.origin?.();
   if (settings.mail && origin) await sendVerification(pool, customer, origin);
 }
 export async function commercialCustomer(pool: Pool, settings: AccountSettings, customer: string) {
-  if (settings.mail && settings.origin()) await requireVerified(pool, customer);
+  await requireEnrolled(pool, settings, customer);
+  if (settings.mail && settings.origin?.()) await requireVerified(pool, customer);
+  return customer;
+}
+
+// The second factor is mandatory for every account of the central server, free or paid. Until it is enrolled the
+// account only reaches its own security settings. Without the key that reads factors, nothing is reachable.
+export async function requireEnrolled(pool: Pool, settings: Pick<AccountSettings, 'factorKey'>, customer: string) {
+  if (!settings.factorKey) throw new RequestError(503, 'SECOND_FACTOR_UNAVAILABLE');
+  if (!(await accountSecurity(pool, customer)).factor) throw new RequestError(403, 'SECOND_FACTOR_ENROLMENT_REQUIRED');
+  return customer;
+}
+
+// Sensitive acts prove the password and a fresh code again.
+export async function stepUp(pool: Pool, settings: Pick<AccountSettings, 'factorKey'>, customer: string,
+  input: { password?: string; code?: string }) {
+  await requireEnrolled(pool, settings, customer);
+  await confirmPassword(pool, customer, input.password ?? '');
+  const code = (input.code ?? '').replace(/\s/g, '').toLowerCase();
+  await checkSecondFactor(pool, settings.factorKey!, customer, code).catch((error: unknown) => {
+    if (error instanceof RequestError && error.code === 'LOGIN_DENIED') throw new RequestError(422, 'CODE_DENIED');
+    throw error;
+  });
   return customer;
 }

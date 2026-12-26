@@ -39,6 +39,8 @@ const errors: Record<string, Text> = {
   REQUEST_STATE_CONFLICT: ['L’état a changé : rechargez la page.', 'تغيرت الحالة: أعيدوا تحميل الصفحة.'],
   EMAIL_UNVERIFIED: ['Vérifiez d’abord votre adresse avec le lien reçu.', 'أكدوا بريدكم أولا عبر الرابط المرسل.'],
   LINK_EXPIRED: ['Ce lien n’est plus valable. Demandez-en un nouveau.', 'لم يعد هذا الرابط صالحا. اطلبوا رابطا جديدا.'],
+  SECOND_FACTOR_ENROLMENT_REQUIRED: ['Activez d’abord la double authentification, obligatoire pour ce compte.',
+    'فعلوا أولا المصادقة الثنائية، فهي إلزامية لهذا الحساب.'],
   SECOND_FACTOR_REQUIRED: ['Un code à usage unique est demandé pour ce compte.', 'يتطلب هذا الحساب رمزا لمرة واحدة.'],
   SECOND_FACTOR_UNAVAILABLE: ['La double authentification est momentanément indisponible.', 'المصادقة الثنائية غير متاحة مؤقتا.'],
   CODE_DENIED: ['Code refusé. Vérifiez l’heure de votre appareil.', 'رُفض الرمز. تحققوا من ساعة جهازكم.'],
@@ -176,6 +178,9 @@ export function recoveryCodes(lang: Language, codes: string[]) {
 <p><a href="${link(lang, '/compte')}">${t(lang, ['Retour à mon compte', 'العودة إلى حسابي'])}</a></p>`);
 }
 
+const codeField = (lang: Language, id: string) => field(lang, id, ['Code à usage unique ou de secours', 'رمز لمرة واحدة أو رمز طوارئ'],
+  'name="code" autocomplete="one-time-code" maxlength="40" dir="ltr"');
+
 export type SecurityView = { verified: boolean; factor: boolean; mail: boolean; factorAvailable: boolean };
 
 function securitySection(lang: Language, view: SecurityView) {
@@ -186,14 +191,16 @@ function securitySection(lang: Language, view: SecurityView) {
       send(lang, '/compte/verification', button(lang, ['Renvoyer le lien', 'إعادة إرسال الرابط']));
   const factor = !view.factorAvailable ? '' : view.factor
     ? fold(lang, ['Retirer la double authentification', 'إزالة المصادقة الثنائية'], send(lang, '/compte/facteur/retrait',
-      password('factor-password', ['Mot de passe pour retirer', 'كلمة المرور للإزالة']) +
-      field(lang, 'factor-code', ['Code à usage unique ou de secours', 'رمز لمرة واحدة أو رمز طوارئ'],
-        'name="code" autocomplete="one-time-code" maxlength="40" dir="ltr"') + button(lang, ['Retirer', 'إزالة'])))
+      `<p>${t(lang, ['Le compte sera limité à sa sécurité jusqu’à une nouvelle activation.',
+        'يبقى الحساب مقصورا على أمانه إلى أن تفعل من جديد.'])}</p>` +
+      password('factor-password', ['Mot de passe pour retirer', 'كلمة المرور للإزالة']) + codeField(lang, 'factor-code') +
+      button(lang, ['Retirer', 'إزالة'])))
     : fold(lang, ['Activer la double authentification', 'تفعيل المصادقة الثنائية'], send(lang, '/compte/facteur',
       password('factor-password', ['Mot de passe pour activer', 'كلمة المرور للتفعيل']) + button(lang, ['Préparer', 'تحضير'])));
   return `<section><h2>${t(lang, ['Sécurité du compte', 'أمان الحساب'])}</h2>${verification}${factor}` +
     fold(lang, ['Changer le mot de passe', 'تغيير كلمة المرور'], send(lang, '/compte/mot-de-passe',
       password('current-password', ['Mot de passe actuel', 'كلمة المرور الحالية']) + newPassword(lang, 'next') +
+      (view.factor ? codeField(lang, 'password-code') : '') +
       button(lang, ['Enregistrer le mot de passe', 'حفظ كلمة المرور']))) +
     send(lang, '/compte/sessions', button(lang, ['Fermer les autres sessions', 'إغلاق الجلسات الأخرى'])) + '</section>';
 }
@@ -237,7 +244,7 @@ function titleCard(lang: Language, rows: History['titles'], sale: Sale) {
   if (waiting) lines.push(t(lang, ['En attente de la désactivation vérifiée de l’ancienne installation, ou de la fin de son bail le ',
     'في انتظار تعطيل مؤكد للتثبيت القديم أو انتهاء عقده في ']) + day(last.lease_until));
   const password = (suffix: string, label: Text) => field(lang, suffix + '-' + id, label,
-    'name="password" type="password" autocomplete="current-password"');
+    'name="password" type="password" autocomplete="current-password"') + codeField(lang, suffix + '-code-' + id);
   const end = last.valid_until ? Date.parse(String(last.valid_until).replace(' ', 'T') + 'Z') : undefined;
   const actions = last.revoked_at ? '' :
     send(lang, `/compte/titres/${id}/cle`, password('key', ['Mot de passe du compte', 'كلمة مرور الحساب']) +
@@ -271,7 +278,8 @@ function download(lang: Language, item: Distribution) {
       ? ['retirée pour raison de sécurité, ne plus l’installer', 'سُحب لأسباب أمنية، لا تثبته']
       : ['retirée de la distribution', 'سُحب من التوزيع'])} · <bdi>${esc(item.reason)}</bdi></li>`;
   }
-  const status = item.maintained ? '' : ` · ${t(lang, ['non maintenue', 'لم يعد مدعومًا'])}`;
+  const status = (item.maintained ? '' : ` · ${t(lang, ['non maintenue', 'لم يعد مدعومًا'])}`) +
+    (item.current ? '' : ` · ${t(lang, ['obtenue avant l’échéance', 'تم الحصول عليه قبل انتهاء الرخصة'])}`);
   return `<li><a href="/compte/distributions/${esc(item.id)}">${t(lang, ['Télécharger la version', 'تنزيل الإصدار'])} ${version}</a>
  · <a href="/compte/distributions/${esc(item.id)}/manifeste">${t(lang, ['Manifeste signé', 'البيان الموقع'])} ${version}</a>
  <p>${t(lang, basisText[item.basis])}${status} · SHA-256 : <bdi>${esc(item.sha256)}</bdi></p></li>`;
@@ -300,6 +308,17 @@ function support(lang: Language, threads: Awaited<ReturnType<typeof supportThrea
     area(lang, 'body', ['Message', 'الرسالة']) + button(lang, ['Envoyer la demande', 'إرسال الطلب'])) + existing + '</section>';
 }
 
+const identity = (lang: Language, owner: Awaited<ReturnType<typeof customerAccount>>) =>
+  `<p><bdi>${esc(owner.organisationName)}</bdi> · ${t(lang, natures[owner.nature])}</p>` +
+  send(lang, '/deconnexion', button(lang, ['Se déconnecter', 'تسجيل الخروج']));
+
+export function enrolmentAccount(lang: Language, owner: Awaited<ReturnType<typeof customerAccount>>, security: SecurityView,
+  notice: Notice) {
+  return page(lang, '/compte', ['Mon compte', 'حسابي'], identity(lang, owner) +
+    `<p>${t(lang, ['La double authentification est obligatoire : activez-la pour accéder à vos licences.',
+      'المصادقة الثنائية إلزامية: فعلوها للوصول إلى رخصكم.'])}</p>` + securitySection(lang, security), notice);
+}
+
 export function account(lang: Language, owner: Awaited<ReturnType<typeof customerAccount>>, history: History, sale: Sale,
   notice: Notice, distributions: Distribution[], threads: Awaited<ReturnType<typeof supportThreads>>,
   security: SecurityView) {
@@ -310,8 +329,7 @@ export function account(lang: Language, owner: Awaited<ReturnType<typeof custome
       : order.state === 'cancelled' ? ['Annulée', 'ملغاة'] : ['En attente de paiement', 'في انتظار الدفع'])}</li>`).join('');
   const none: Text = ['Rien pour le moment.', 'لا شيء بعد.'];
   return page(lang, '/compte', ['Mon compte', 'حسابي'],
-    `<p><bdi>${esc(owner.organisationName)}</bdi> · ${t(lang, natures[owner.nature])}</p>` +
-    send(lang, '/deconnexion', button(lang, ['Se déconnecter', 'تسجيل الخروج'])) +
+    identity(lang, owner) +
     `<h2>${t(lang, ['Mes licences', 'رخصي'])}</h2>${titles || '<p>' + t(lang, none) + '</p>'}` +
     downloads(lang, distributions) + orderForm(lang, owner.nature, sale) +
     `<section><h2>${t(lang, ['Mes commandes', 'طلباتي'])}</h2>${orders ? '<ul>' + orders + '</ul>' : '<p>' + t(lang, none) + '</p>'}</section>` + securitySection(lang, security) +

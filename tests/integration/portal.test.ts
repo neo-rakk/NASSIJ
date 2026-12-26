@@ -13,6 +13,7 @@ import { chromium } from 'playwright-core';
 import { Secret, TOTP } from 'otpauth';
 import { createOperator, disableOperator } from '../../apps/licence-server/src/operator.ts';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
+import { authenticator } from '../../packages/shared/src/totp.ts';
 import { publishDistribution, withdrawDistribution } from '../../apps/licence-server/src/distribution.ts';
 import { answerSupport } from '../../apps/licence-server/src/support.ts';
 import { verifyPackage } from '../../apps/nassij/src/distribution.ts';
@@ -76,10 +77,26 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.getByLabel('Mot de passe').fill(password);
     await page.getByRole('button', { name: 'Créer le compte' }).click();
   }
+  const seeds = new Map<string, Secret>();
+  // Stands for waiting until the next code.
+  async function code(email: string) {
+    await pool.execute('UPDATE customer SET last_step=NULL WHERE email=?', [email]);
+    return authenticator(seeds.get(email)!, email).generate();
+  }
+  async function enrol(email: string) {
+    await page.getByText('Activer la double authentification', { exact: true }).click();
+    await page.getByLabel('Mot de passe pour activer').fill(password);
+    await page.getByRole('button', { name: 'Préparer' }).click();
+    seeds.set(email, Secret.fromBase32(await page.locator('output').first().innerText()));
+    await page.getByLabel(/Code affiché par/).fill(await code(email));
+    await page.getByRole('button', { name: 'Activer' }).click();
+    await page.goto(origin + '/compte');
+  }
   async function login(email: string) {
     await page.goto(origin + '/connexion');
     await page.getByLabel('Courriel').fill(email);
     await page.getByLabel('Mot de passe').fill(password);
+    if (seeds.has(email)) await page.getByLabel(/Code à usage unique/).fill(await code(email));
     await page.getByRole('button', { name: 'Se connecter' }).click();
   }
   const card = (heading: string) => page.locator('section', { has: page.getByRole('heading', { name: heading, exact: true }) });
@@ -104,6 +121,15 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await register('Association fictive du portail', 'association', 'portail@example.invalid');
     assert.match(await text(), /Compte créé/);
     await login('portail@example.invalid');
+    // Until the second factor is enrolled, the account reaches its security settings only.
+    assert.match(await text(), /double authentification est obligatoire/);
+    assert.equal(await page.getByRole('heading', { name: 'Nouvelle commande' }).count(), 0);
+    const session = (await context.cookies()).map((value) => value.name + '=' + value.value).join('; ');
+    const early = await app.inject({ method: 'POST', url: '/compte/commandes', payload: 'offer=essentiel&acceptedTerms=recette-1',
+      headers: { origin, cookie: session, 'content-type': 'application/x-www-form-urlencoded' } });
+    assert.match(String(early.headers.location), /erreur=SECOND_FACTOR_ENROLMENT_REQUIRED/);
+    await accessible();
+    await enrol('portail@example.invalid');
     await card('Nouvelle commande').getByLabel(/Gratuit/).check();
     await page.getByLabel(/J’accepte les conditions/).check();
     await page.getByRole('button', { name: 'Commander' }).click();
@@ -121,12 +147,18 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
   });
 
   await t.test('clé affichée une fois, après confirmation du mot de passe', async () => {
-    const title = page.locator('article').first();
-    await title.getByLabel('Mot de passe du compte').fill('mauvais mot de passe fictif');
-    await title.getByRole('button', { name: 'Générer une clé' }).click();
+    const form = page.locator('article').first()
+      .locator('form', { has: page.getByRole('button', { name: 'Générer une clé' }) });
+    const ask = async (secret: string, proof: string) => {
+      await form.getByLabel('Mot de passe du compte').fill(secret);
+      await form.getByLabel(/Code à usage unique/).fill(proof);
+      await form.getByRole('button', { name: 'Générer une clé' }).click();
+    };
+    await ask('mauvais mot de passe fictif', await code('portail@example.invalid'));
     assert.match(await text(), /Mot de passe incorrect/);
-    await page.locator('article').first().getByLabel('Mot de passe du compte').fill(password);
-    await page.locator('article').first().getByRole('button', { name: 'Générer une clé' }).click();
+    await ask(password, '000000');
+    assert.match(await text(), /Code refusé/);
+    await ask(password, await code('portail@example.invalid'));
     const shown = await page.locator('output').innerText();
     assert.match(shown, /^[A-Za-z0-9_-]{43}$/);
     await page.goto(origin + '/compte');
@@ -148,6 +180,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await title.getByLabel('Motif').fill('Changement d’hébergeur');
     await title.getByLabel(/Je comprends/).check();
     await title.getByLabel('Mot de passe pour libérer').fill(password);
+    await title.locator('details').getByLabel(/Code à usage unique/).fill(await code('portail@example.invalid'));
     await title.getByRole('button', { name: 'Libérer', exact: true }).click();
     assert.match(await text(), /En attente de la désactivation/);
     await accessible();
@@ -183,6 +216,8 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
 
     await register('Organisation sans titre', 'association', 'sanstitre@example.invalid');
     await login('sanstitre@example.invalid');
+    assert.equal((await page.request.get(origin + '/compte/distributions/' + published.id)).status(), 403);
+    await enrol('sanstitre@example.invalid');
     assert.equal(await page.getByRole('link', { name: /Télécharger/ }).count(), 0);
     assert.equal((await page.request.get(origin + '/compte/distributions/' + published.id)).status(), 403);
 
@@ -304,10 +339,11 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
 
     await register('Club fictif du portail', 'csa-unisport', 'club@example.invalid');
     await login('club@example.invalid');
+    await enrol('club@example.invalid');
     assert.equal(await card('Nouvelle commande').getByLabel(/Gratuit/).count(), 0, 'un CSA ne se voit pas proposer le gratuit');
     const intruder = (await context.cookies()).map((value) => value.name + '=' + value.value).join('; ');
     const stolen = await post(origin, '/compte/titres/' + titles[0]!.id + '/cle',
-      new URLSearchParams({ password }).toString(), intruder);
+      new URLSearchParams({ password, code: await code('club@example.invalid') }).toString(), intruder);
     assert.match(String(stolen.headers.location), /erreur=NOT_FOUND/);
   });
 });

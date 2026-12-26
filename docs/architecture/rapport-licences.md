@@ -19,7 +19,8 @@ Licences v1 et v2 hors ligne, émises par une route de recette. Ni client, ni of
 | Versions acquises et distributions dues (D-074, NL-03) | P3 | intégration | En attente d'audit | accès après échéance à confirmer |
 | Contrôle unique des droits de la matrice (NL-04) | P3 | unitaires, intégration | En attente d'audit | aucune fonction Pro (P) encore livrée |
 | Limitation des essais (D-075, NL-05) | P3 | intégration | En attente d'audit | appareil inconnu en attente pendant une attaque répartie |
-| Comptes clients (D-076, NL-06) | P3 | navigateur, accessibilité | En attente d'audit | envoi réel de courriels non qualifié ; second facteur facultatif |
+| Comptes clients (D-076, NL-06) | P3 | navigateur, accessibilité | En attente d'audit | envoi réel de courriels non qualifié |
+| Double authentification obligatoire des comptes clients, téléchargements après échéance, clé de continuité chiffrée (D-077) | P3 | navigateur, intégration, unitaires | En attente d'audit | Pro annuel échu : retéléchargement des versions obtenues à confirmer ; procédures de continuité à formaliser |
 | Espace éditeur à double authentification (D-072) | P3 | navigateur, accessibilité | En attente d'audit | pas de rôles distincts ni de double validation |
 | Distributions signées, assistance (D-071) | P3 | navigateur, intégration | En attente d'audit | aucun paquet réel |
 | Mesures de ressources | P10 | [mesures](mesures-ressources.md) | Testé hors cPanel | hébergement gratuit visé non qualifié |

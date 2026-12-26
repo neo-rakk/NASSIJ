@@ -8,21 +8,21 @@ import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { releaseTitle } from './activation.ts';
-import { availableDistributions, customerDistribution } from './distribution.ts';
+import { availableDistributions, customerDistribution, obtainDistribution } from './distribution.ts';
 import { openSupport, replySupport, supportThreads } from './support.ts';
 import {
-  confirmPassword, customerAccount, customerHistory, endSession, issueKey, loginCustomer, orderOffer,
+  customerAccount, customerHistory, endSession, issueKey, loginCustomer, orderOffer,
   registerCustomer, renewFree, requireCustomer,
 } from './register.ts';
 import type { Sale } from './register.ts';
 import { web } from './web.ts';
 import {
-  account, factorEnrolment, home, loginForm, recoveryCodes, recoveryForm, registrationForm, resetForm, shownKey,
+  account, enrolmentAccount, factorEnrolment, home, loginForm, recoveryCodes, recoveryForm, registrationForm, resetForm, shownKey,
   stylesheet, verificationForm,
 } from './portal-view.ts';
 import {
   accountSecurity, changePassword, commercialCustomer, confirmFactor, disableFactor, endOtherSessions, greet,
-  requestRecovery, resetPassword, startFactor, verifyAddress,
+  requestRecovery, requireEnrolled, resetPassword, startFactor, stepUp, verifyAddress,
 } from './account.ts';
 import type { AccountSettings } from './account.ts';
 
@@ -46,11 +46,12 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     if (!parsed.success) throw new RequestError(404, 'NOT_FOUND');
     return parsed.data.titleId;
   };
-  // Sensitive acts ask for the password again, inside a session that passed the second factor if there is one.
+  // Everything but the account's own security asks for an enrolled second factor.
+  const protectedCustomer = async (request: FastifyRequest) => requireEnrolled(pool, accounts, await signedIn(request));
+  // Sensitive acts ask for the password and a code again.
   const reauthenticated = async (request: FastifyRequest) => {
-    const customer = await signedIn(request);
-    await confirmPassword(pool, customer, form(request).password ?? '');
-    return customer;
+    const { password, code } = form(request);
+    return stepUp(pool, accounts, await signedIn(request), { password, code });
   };
 
   const security = async (customer: string) => ({ ...await accountSecurity(pool, customer),
@@ -82,10 +83,15 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   });
   app.get('/compte', async (request, reply) => attempt(request, reply, '/compte', async () => {
     const customer = await signedIn(request);
+    const shield = await security(customer);
+    // Before enrolment the page holds the security settings and nothing else.
+    if (!shield.factor) {
+      return html(reply, enrolmentAccount(language(request), await customerAccount(pool, customer), shield, notice(request)));
+    }
     return html(reply, account(language(request), await customerAccount(pool, customer),
       await customerHistory(pool, customer), sale, notice(request),
       site.distributionDirectory ? await availableDistributions(pool, customer) : [],
-      await supportThreads(pool, customer), await security(customer)));
+      await supportThreads(pool, customer), shield));
   }));
   app.post('/compte/commandes', submit, async (request, reply) => attempt(request, reply, '/compte', async () => {
     const customer = await commercialCustomer(pool, accounts, await signedIn(request));
@@ -100,7 +106,7 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   }));
   app.post('/compte/titres/:titleId/renouvellement', submit, async (request, reply) =>
     attempt(request, reply, '/compte', async () => {
-      await renewFree(pool, await signedIn(request), titleId(request),
+      await renewFree(pool, await protectedCustomer(request), titleId(request),
         { acceptedTerms: form(request).acceptedTerms ?? 'none' }, sale);
       return to(reply, request, '/compte', { info: 'renouvellement' });
     }));
@@ -117,23 +123,23 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     const directory = site.distributionDirectory;
     const limited = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
     app.get('/compte/distributions/:id', limited, async (request, reply) => {
-      const found = await customerDistribution(pool, await signedIn(request), itemId(request));
+      const found = await obtainDistribution(pool, await protectedCustomer(request), itemId(request));
       return reply.type('application/gzip').header('content-length', found.bytes)
         .header('content-disposition', `attachment; filename="nassij-${found.version}.tar.gz"`)
         .send(createReadStream(join(directory, found.id)));
     });
     app.get('/compte/distributions/:id/manifeste', limited, async (request, reply) => {
-      const found = await customerDistribution(pool, await signedIn(request), itemId(request));
+      const found = await customerDistribution(pool, await protectedCustomer(request), itemId(request));
       return reply.type('text/plain; charset=utf-8')
         .header('content-disposition', `attachment; filename="nassij-${found.version}.manifeste"`).send(found.manifest);
     });
   }
   app.post('/compte/assistance', submit, async (request, reply) => attempt(request, reply, '/compte', async () => {
-    await openSupport(pool, await signedIn(request), form(request));
+    await openSupport(pool, await protectedCustomer(request), form(request));
     return to(reply, request, '/compte', { info: 'assistance' });
   }));
   app.post('/compte/assistance/:id', submit, async (request, reply) => attempt(request, reply, '/compte', async () => {
-    await replySupport(pool, await signedIn(request), itemId(request), form(request).body);
+    await replySupport(pool, await protectedCustomer(request), itemId(request), form(request).body);
     return to(reply, request, '/compte', { info: 'assistance' });
   }));
 
@@ -149,7 +155,7 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     app.get('/recuperation', async (request, reply) =>
       html(reply, recoveryForm(language(request), Boolean(accounts.mail), notice(request))));
     app.post('/recuperation', guarded, async (request, reply) => attempt(request, reply, '/recuperation', async () => {
-      const origin = accounts.origin();
+      const origin = accounts.origin?.();
       if (!accounts.mail || !origin) throw new RequestError(503, 'MAIL_UNAVAILABLE');
       await requestRecovery(pool, form(request).email ?? '', origin);
       return to(reply, request, '/recuperation', { info: 'recuperation' });
@@ -175,9 +181,9 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
       return to(reply, request, '/compte', { info: 'sessions' });
     }));
     app.post('/compte/mot-de-passe', guarded, async (request, reply) => attempt(request, reply, '/compte', async () => {
-      const { password, next } = form(request);
-      await changePassword(pool, await signedIn(request),
-        { current: password ?? '', next: next ?? '', session: session(request)! });
+      const { password, next, code } = form(request);
+      await changePassword(pool, accounts, await signedIn(request),
+        { current: password ?? '', next: next ?? '', code, session: session(request)! });
       return to(reply, request, '/compte', { info: 'motdepasse' });
     }));
     const factorKey = accounts.factorKey;
@@ -192,7 +198,8 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     }));
     app.post('/compte/facteur/retrait', guarded, async (request, reply) => attempt(request, reply, '/compte', async () => {
       const { password, code } = form(request);
-      await disableFactor(pool, factorKey, await signedIn(request), { password: password ?? '', code: code ?? '' });
+      await disableFactor(pool, factorKey, await signedIn(request),
+        { password: password ?? '', code: code ?? '', session: session(request)! });
       return to(reply, request, '/compte', { info: 'operation' });
     }));
   }

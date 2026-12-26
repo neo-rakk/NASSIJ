@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
-import { commercialCustomer, greet } from './account.ts';
+import { commercialCustomer, greet, requireEnrolled, stepUp } from './account.ts';
 import type { AccountSettings } from './account.ts';
 import { confirmActivation, releaseByInstance, releaseTitle, renewLease, startActivation } from './activation.ts';
 import type { Issuer } from './activation.ts';
@@ -29,16 +29,25 @@ export function registerCommerce(app: FastifyInstance, pool: Pool, issuer: Issue
   });
   app.post('/api/v1/customer/session', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (request) => loginCustomer(pool, request.body, { address: request.ip }, accounts.factorKey));
-  app.get('/api/v1/customer', async (request) => customerHistory(pool, await customer(request)));
+  const enrolled = async (request: FastifyRequest) => requireEnrolled(pool, accounts, await customer(request));
+  const proof = { password: z.string().max(128), code: z.string().max(40) };
+  app.get('/api/v1/customer', async (request) => customerHistory(pool, await enrolled(request)));
   app.post('/api/v1/customer/orders', limited, async (request, reply) =>
     reply.code(201).send(await orderOffer(pool, await trading(request), request.body, sale)));
-  app.post('/api/v1/customer/titles/:titleId/key', limited, async (request) => issueKey(pool, await trading(request), titleId(request)));
-  app.post('/api/v1/customer/titles/:titleId/renewal', limited, async (request) =>
-    renewFree(pool, await customer(request), titleId(request), request.body, sale));
-  app.post('/api/v1/customer/titles/:titleId/release', limited, async (request) => {
-    const account = await customer(request);
-    const parsed = z.strictObject({ reason: z.string().trim().min(3).max(300) }).safeParse(request.body);
+  app.post('/api/v1/customer/titles/:titleId/key', limited, async (request) => {
+    const owner = await trading(request);
+    const parsed = z.strictObject(proof).safeParse(request.body);
     if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
+    await stepUp(pool, accounts, owner, parsed.data);
+    return issueKey(pool, owner, titleId(request));
+  });
+  app.post('/api/v1/customer/titles/:titleId/renewal', limited, async (request) =>
+    renewFree(pool, await enrolled(request), titleId(request), request.body, sale));
+  app.post('/api/v1/customer/titles/:titleId/release', limited, async (request) => {
+    const account = await enrolled(request);
+    const parsed = z.strictObject({ reason: z.string().trim().min(3).max(300), ...proof }).safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
+    await stepUp(pool, accounts, account, parsed.data);
     return releaseTitle(pool, titleId(request), { customer: account }, parsed.data.reason);
   });
 
