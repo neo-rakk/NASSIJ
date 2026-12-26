@@ -295,6 +295,7 @@ PR #5, #7, #8, #9 et #10 intégrées dans `main` par commits de fusion, CI verte
 | Activités et inscriptions (lot 3) | sections, groupes, offres, dossiers, affectations | site public et parcours en ligne complet |
 | Finance (lot 4) | créances, encaissements rapprochés, clôtures, règlement obligatoire | tarifs configurables, états officiels, fiscalité |
 | Éditions et licences (lot 6) | Gratuit/Pro, activation par domaine, portail client, espace éditeur, distributions signées | clés et paiement de production, fonctions Pro |
+| Administration et exploitation (B1) | tableau de bord des responsables `/dashboard` : échéances de gouvernance, dossiers, présences à saisir, séances, qualifications à renouveler, campagnes qui ferment | échéance et renouvellement des adhésions, espace par section, documents de l’association |
 | Documents et communication (lot 5) | site public, actualités, pages, charte, sections présentées ([détail](docs/architecture/lot-5-site-public.md)) | documents, courriels et notifications, audiences par section et famille |
 | Industrialisation (lot 7) | CI, MariaDB, navigateur, montée des migrations | installation réelle cPanel/VPS, mesures de ressources, recette multi-profils |
 
