@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { AssociationConfig } from '../apps/nassij/src/config.ts';
+import { cappedDelay, knownConstraints, qualifiedConstraints, violations } from '../apps/nassij/src/governance/constraints.ts';
 import { frameworkRules } from '../apps/nassij/src/governance/framework.ts';
 import { formCommand } from '../apps/nassij/src/governance/form.ts';
-import { addMonths, electedCandidates, quorumMet, voteOutcome } from '../apps/nassij/src/governance/rules.ts';
+import { addMonths, canonical, electedCandidates, quorumMet, voteOutcome } from '../apps/nassij/src/governance/rules.ts';
+import { regulatoryPublication } from '../apps/nassij/src/regulatory.ts';
+import type { GovernanceConstraint } from '../apps/nassij/src/regulatory.ts';
 import { recetteFramework } from '../scripts/recette-governance.ts';
 
 test('T04 — quorum entier, seconde convocation et majorités', () => {
@@ -49,4 +53,62 @@ test('T16 — un référentiel incomplet, non sourcé ou incohérent est refusé
   assert.equal(broken((rules) => { rules.organs[0]!.meetings.quorum = { num: 3, den: 2 }; }), false);
   assert.equal(broken((rules) => { rules.organs[0]!.meetings.chair.function = 'absent'; }), false);
   assert.equal(broken((rules) => { rules.organs[1]!.functions[0]!.electedBy = 'inconnu'; }), false);
+});
+
+const cited = { source: 'fiction-droit', article: 'Test', proof: 'https://example.invalid/recette' };
+const production = (publication?: ReturnType<typeof regulatoryPublication>) =>
+  ({ mode: 'production', publication, recetteConstraints: [] }) as unknown as AssociationConfig;
+const published = (governance?: unknown) => ({
+  version: 1, iat: 0, iss: 'urn:nassij:editeur', sequence: 1, aud: 'nassij-regulatory-v1',
+  sources: [{ code: 'fiction-droit', citation: 'Référence fictive de recette', url: cited.proof }],
+  profiles: [{
+    code: 'association-commune', version: 7, from: '2020-01-01', until: null, nature: 'association', territory: 'commune',
+    evidence: cited.proof, documents: ['statutes'], purposes: ['culture'], minDisciplines: 0, maxDisciplines: 0,
+    rules: [{ feature: 'seasons', effect: 'optional', ...cited }], ...(governance ? { governance } : {}),
+  }],
+});
+const profile = { profile: 'association-commune', version: 7 };
+const minimum = { ...cited, code: 'preavis', parameter: 'notice-ordinary-days', organ: 'assembly', min: 15 };
+
+test('N2-06 — en production, seule la publication authentifiée qualifie la gouvernance', () => {
+  const local = { ...production(), recetteConstraints: [minimum] } as unknown as AssociationConfig;
+  for (const config of [local, production(regulatoryPublication(published()))]) {
+    assert.throws(() => qualifiedConstraints(config, profile), /GOVERNANCE_QUALIFICATION_REQUIRED/);
+    assert.deepEqual(knownConstraints(config, profile), []);
+  }
+  const qualified = production(regulatoryPublication(published({ constraints: [minimum] })));
+  assert.equal(qualifiedConstraints(qualified, profile)[0]!.code, 'preavis');
+  // An obsolete profile version carries no qualification over to another one.
+  assert.throws(() => qualifiedConstraints(qualified, { ...profile, version: 8 }), /GOVERNANCE_QUALIFICATION_REQUIRED/);
+});
+
+test('N2-06 — une publication sans source ou sans preuve qualifiée est refusée', () => {
+  for (const constraint of [
+    { ...minimum, source: 'inconnue' },
+    { ...minimum, proof: 'http://example.invalid' },
+    { ...minimum, article: '' },
+    { ...minimum, verification: 'verified' },
+  ]) assert.throws(() => regulatoryPublication(published({ constraints: [constraint] })));
+});
+
+test('N2-06 — minima, maxima et interdictions sont transversaux', () => {
+  const rules = frameworkRules.parse(recetteFramework('association'));
+  const check = (constraint: Record<string, unknown>) =>
+    violations(rules, [{ ...cited, code: 'essai', ...constraint } as GovernanceConstraint]).length;
+  assert.equal(check({ parameter: 'notice-ordinary-days', organ: 'assembly', min: 15 }), 0);
+  assert.equal(check({ parameter: 'notice-ordinary-days', organ: 'assembly', min: 16 }), 1);
+  assert.equal(check({ parameter: 'quorum', organ: 'assembly', min: { num: 2, den: 3 } }), 1);
+  assert.equal(check({ parameter: 'proxies', organ: 'assembly', max: 0 }), 1);
+  assert.equal(check({ parameter: 'casting-vote', organ: 'assembly', forbidden: true }), 1);
+  assert.equal(check({ parameter: 'second-call-quorum-waiver', organ: 'assembly', forbidden: true }), 1);
+  assert.equal(check({ parameter: 'term-months', organ: 'executive', function: 'president', max: 12 }), 1);
+  assert.equal(check({ parameter: 'function', organ: 'executive', function: 'censeur', required: true }), 1);
+  assert.equal(check({ parameter: 'attribution', organ: 'executive', function: 'president', required: 'designation' }), 1);
+  assert.equal(cappedDelay([{ ...cited, code: 'delai', parameter: 'obligation', organ: 'commission',
+    obligation: 'compte-rendu', maxDelayDays: 5 }], 'commission', 'compte-rendu', 30), 5);
+});
+
+test('N2-09 — la représentation canonique ne dépend pas de l’ordre des propriétés', () => {
+  assert.equal(canonical({ b: [{ d: 1, c: 2 }], a: null }), canonical({ a: null, b: [{ c: 2, d: 1 }] }));
+  assert.notEqual(canonical({ a: [1, 2] }), canonical({ a: [2, 1] }));
 });

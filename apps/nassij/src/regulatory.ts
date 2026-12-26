@@ -24,7 +24,7 @@ const grounding = { code: profileCode, source: profileCode, article: z.string().
 const local = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
 const meetingTarget = { ...grounding, organ: organKind };
 const functionTarget = { ...meetingTarget, function: local };
-export const governanceConstraint = z.discriminatedUnion('parameter', [
+const governanceConstraint = z.discriminatedUnion('parameter', [
   z.strictObject({ ...meetingTarget, parameter: z.literal('notice-ordinary-days'), min: amount }),
   z.strictObject({ ...meetingTarget, parameter: z.literal('notice-extraordinary-days'), min: amount }),
   z.strictObject({ ...meetingTarget, parameter: z.literal('quorum'), min: fraction }),

@@ -8,7 +8,6 @@ export const permission = z.enum([
   'access.delegate', 'archives.read', 'governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify',
 ]);
 export const organPermissions = ['governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify'] as const;
-export const organScopable: readonly string[] = organPermissions;
 export type Permission = z.infer<typeof permission>;
 export type Actor = { accountId: string; personId: string };
 export type Database = Pool | PoolConnection;

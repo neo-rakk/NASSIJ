@@ -192,11 +192,20 @@ Suivi dans [l’issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) et le [co
 | N2-01 — Référence erronée dans ADMIN-GOUV-001 | La déclaration des changements sous 15 jours était rattachée à l’art.4 de l’annexe du décret 15-74 | Corrigée en art.13 d’après le texte publié au JO. Lecture automatisée à confirmer par la qualification juridique |
 | N2-02 — Test d’enrôlement instable | Le code TOTP du pas précédent pouvait expirer au passage d’une frontière de 30 secondes | Les tests attendent le pas suivant près de la frontière. La fenêtre du serveur est inchangée |
 | N2-03 — Débordement à 360 px de la page de réunion | Empreinte et identifiants longs non sécables | Césure autorisée ; contrôle de largeur en français et en arabe |
+| N2-04 — Contournement des modes d’attribution | Désignation acceptée sans décision ; élection peu contrôlée | Modes et organe compétent par fonction ; décision définitive, éligibilité et non-réutilisation contrôlées |
+| N2-05 — Délais de convocation incomplets | Délai contrôlé à la préparation seulement | Délai vérifié sur la transmission ou la réception, et à l’ouverture |
+| N2-06 — Obligations réglementaires non protégées | Marquage local « vérifié » suffisant | Contraintes issues de la publication signée ; configuration contraire refusée |
+| N2-07 — Cohérence temporelle | Pas de règle pour les processus en cours lors d’un changement | Version conservée, réexamen explicite, aucune substitution silencieuse |
+| N2-08 — Isolation entre organes de même type | Organe désigné par son code | Identifiant d’instance pour décisions, obligations et droits |
+| N2-09 — Preuve et intégrité des PV | Empreinte limitée au texte et aux résolutions | Dossier probant canonique, vérifiable, et rectification historisée |
+
+Causes, risques, choix, tests et limites détaillés : [rapport de consolidation](docs/architecture/lot-2-consolidation.md).
 
 Différés, avec leur motif :
 
-- Planchers réglementaires signés par l’éditeur dans les publications : le schéma de publication est inchangé ; le référentiel de l’organisation porte les règles et leurs sources.
-- Fin automatique des mandats à la fin d’une adhésion : une fonction peut être exercée par un non-adhérent désigné. La révocation reste un acte explicite.
+- Catalogue des contraintes légales à qualifier et publier par l’éditeur : le mécanisme est livré, aucune publication réelle ne qualifie encore la gouvernance, qui reste donc fermée en production.
+- Interface sécurisée, accessible aux dirigeants non techniciens, pour configurer les statuts, attribuer les habilitations et déposer les preuves : ces actes restent réservés à la commande locale.
+- Aucune fin automatique des mandats à la fin d’une adhésion : la règle de chaque fonction demande un réexamen ou suspend l’accès informatique. La fin du mandat reste un acte explicite.
 - Commissions des finances, règlements intérieurs détaillés et pièces jointes aux PV : les fichiers relèvent du lot documentaire.
 - Notifications sortantes (courriel, SMS) : lot communication. La transmission est ici prouvée par sa référence.
 

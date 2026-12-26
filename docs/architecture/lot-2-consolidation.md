@@ -1,0 +1,98 @@
+# Lot 2 — Consolidation après audit indépendant (N2-04 à N2-09)
+
+Rapport destiné au prochain audit. Commit audité : `8a42fbaef1f458d324ce06db9cf1729b72bde566`. Corrections livrées sur la [PR #5](https://github.com/neo-rakk/NASSIJ/pull/5) ; [issue #4](https://github.com/neo-rakk/NASSIJ/issues/4). La PR n’est pas fusionnée et le lot 3 n’est pas ouvert.
+
+## Architecture retenue
+
+- Une migration additive, [007](../../apps/nassij/migrations/007-governance-consolidation.sql). Les migrations 001 à 006 sont inchangées. Aucune reprise de données : une preuve qui n’existait pas reste absente.
+- Les moteurs des lots 0 et 1 sont réutilisés : publication signée de l’éditeur, habilitations à périmètre d’organe, journal `identity_event`, export d’archives.
+- Les contraintes impératives sont des données de la publication réglementaire (`governance.constraints`), jamais du code ni un fichier local. Ordre de priorité : contrainte légale ou réglementaire qualifiée, statuts, normes professionnelles, configuration locale.
+- La nouvelle permission `meeting.record` sépare la tenue de séance de la préparation (`meeting.manage`) et de la validation (`meeting.certify`).
+
+## Anomalies
+
+### N2-04 — Contournement des modes d’attribution (haute)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Cause | La base `designation` n’exigeait aucune décision ; une élection n’était contrôlée ni sur l’organe compétent, ni sur le PV approuvé, ni sur la réutilisation |
+| Risque | Exercer une fonction élective, et recevoir des droits, sans élection |
+| Correction | Chaque fonction déclare ses modes (`attributions`) et l’organe ou le titulaire compétent. Une décision collective n’est exploitable qu’après séance close avec quorum et PV approuvé, sans invalidation ; elle ne sert qu’une fois, à partir de sa date et dans le délai prévu. Contrôle de l’éligibilité, des mandats consécutifs, des chevauchements, de la vacance, de l’intérim et du remplacement. L’auto-attribution reste refusée |
+| Mandat antérieur | `existing` enregistre seulement, en local, un mandat commencé avant la création de l’organe et toujours en cours |
+| Enregistrement par un tiers | `governance.manage` ne suffit pas : la décision ou la preuve requise doit exister |
+| Fin d’adhésion | Aucune fin automatique. La règle de la fonction demande un réexamen ou suspend l’accès informatique ; le mandat ne prend fin que par un acte explicite |
+
+### N2-05 — Délais de convocation (haute)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Cause | Le délai était contrôlé à la préparation de la convocation, pas à sa transmission ni à l’ouverture ; la seconde réunion n’était pas revue à l’ouverture |
+| Risque | Tenir une réunion convoquée trop tard ou une seconde réunion hors délai |
+| Correction | Dates distinctes : préparation, émission, transmission, réception, ouverture. L’ouverture exige une preuve par membre et vérifie le délai à partir de l’événement retenu par le référentiel (`noticeFrom`). Les dates déclarées restent entre la convocation et l’instant présent. La seconde réunion est bornée à la programmation, à la convocation et à l’ouverture. Une annulation conserve sa date et sa référence |
+
+### N2-06 — Obligations réglementaires (haute)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Cause | Seul un marquage local « vérifié » et la présence d’une référence légale étaient contrôlés ; aucune valeur n’était comparée à la loi |
+| Risque | Abaisser un minimum ou dépasser un maximum impératif |
+| Correction | Contraintes typées (préavis, quorum, seconde réunion, procurations, vote prépondérant, scrutin secret, périodicité, sièges, fonctions, durée de mandat, intérim, mode d’attribution, délai d’obligation), chacune avec source, article et preuve. Un référentiel contraire est refusé. En production, une publication sans qualification de gouvernance ferme l’enregistrement ; les retraits de droits restent possibles |
+| Limite | **Aucune publication réelle ne qualifie aujourd’hui la gouvernance : son activation en production est donc refusée.** Aucun catalogue légal n’est livré ; la recette utilise des règles fictives (`recetteConstraints`), ignorées en production |
+
+### N2-07 — Cohérence temporelle (haute)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Cause | Les processus en cours n’avaient pas de règle explicite face à une nouvelle version du référentiel ou à une nouvelle contrainte |
+| Risque | Appliquer une règle devenue illégale, ou en substituer une autre sans le dire |
+| Correction | Chaque réunion garde sa version. Un brouillon dépassé doit être réexaminé ; une réunion convoquée garde sa version sauf si la nouvelle demande le réexamen ; une version devenue contraire à une contrainte bloque convocation, ouverture et résolutions et ne peut pas être confirmée. Une décision non encore exécutée dont la règle a changé exige une référence de réexamen. Les obligations gardent leur version et respectent le plafond en vigueur. L’historique n’est pas modifié |
+
+### N2-08 — Isolation entre organes de même type (haute)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Cause | Résolutions et obligations désignaient un organe par son code, commun à plusieurs instances |
+| Risque | Agir ou lire dans une autre commission ou section |
+| Correction | Identifiant d’instance partout (décision, obligation, habilitation). Plusieurs instances exigent de nommer la cible. Une habilitation limitée à un organe ne vaut pour aucun autre ; une habilitation globale explicite est conservée. Un organe non unique ne peut donner que des droits limités à lui-même. Les obligations anciennes sans instance ne sont visibles que des gestionnaires globaux, qui peuvent les rattacher |
+
+### N2-09 — Traçabilité et intégrité des PV (moyenne, exigée avant fusion)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Cause | L’empreinte du PV couvrait le texte et les résolutions, pas l’électorat, les convocations, le quorum ni les habilitations utilisées |
+| Risque | Ne pas pouvoir prouver qui a agi, avec quel droit, ni détecter une altération |
+| Correction | Chaque opération enregistre le compte, les habilitations et les fonctions qui l’ont permise. L’approbation fige un dossier canonique `nassij.decision-dossier/1` (organe, versions, ordre du jour, électorat, preuves, présences, quorum, scrutins, décompte, opérations), dont le SHA-256 est inscrit au journal. `GET /api/v1/governance/meetings/:id/dossier?version=N` indique l’intégrité du fichier et sa cohérence avec les lignes actuelles. Une rectification est une nouvelle version motivée. Le scrutin secret ne conserve que des totaux |
+| Limite | Une empreinte n’est pas une signature qualifiée. Un administrateur de la base qui réécrit à la fois le dossier, son empreinte et le journal n’est pas détecté : il n’y a pas d’ancrage externe |
+
+## Références réglementaires
+
+Loi 12-06, art. 18, 19 et 25 à 27 ([JORADP n° 02/2012](https://www.joradp.dz/FTP/JO-FRANCAIS/2012/F2012002.pdf)) ; décret exécutif 15-74, statut-type du CSA, art. 13 à 24, 26, 28 à 31, 36, 42 et 43 ([JORADP n° 11/2015](https://www.joradp.dz/FTP/jo-francais/2015/F2015011.pdf)). Ces textes ont été lus par transcription automatisée. **Ils ne sont pas qualifiés** et aucune contrainte de production n’en a été déduite.
+
+## Tests et résultats
+
+| Périmètre | Fichier | Résultat |
+| --- | --- | --- |
+| Acceptation N2-04 à N2-09, CSA et association fictifs, deux commissions et deux sections | [governance-audit.ts](../../tests/integration/governance-audit.ts) | Réussi sur MariaDB réelle |
+| Refus en production (source locale « vérifiée », publication sans qualification) | [database.test.ts](../../tests/integration/database.test.ts) | Réussi |
+| Reprise d’un schéma 006 rempli, sans preuve reconstituée | idem | Réussi |
+| Non-régression lots 0, 1 et 2 | `npm run test:db` | 16 sur 16 |
+| Contraintes, publication, représentation canonique | [governance.test.ts](../../tests/governance.test.ts), `npm test` | 18 sur 18 |
+| Écrans FR et arabe à 360 px, contrôle Axe WCAG 2.2 AA | les deux scénarios de gouvernance | Réussi |
+| Types, lint, code inutilisé, dépendances, documentation | `typecheck`, `lint`, `unused`, `audit:deps`, `docs:check` | Réussi, 0 vulnérabilité |
+
+L’analyse des secrets (gitleaks) et la construction des paquets sont vérifiées par les contrôles GitHub de la PR.
+
+Les scénarios antidatent des lignes en base pour simuler l’écoulement des délais.
+
+## Limites et réserves
+
+- Les délais de convocation et d’intérim sont comptés en jours de 24 heures écoulées.
+- Une seule seconde convocation par réunion ; annulée, elle ne peut pas être recréée.
+- Le caractère définitif d’une décision repose sur le PV approuvé et l’invalidation manuelle ; il n’y a pas de circuit de recours.
+- Les PV approuvés avant cette migration n’ont pas de dossier (`DOSSIER_UNAVAILABLE`) ; les obligations anciennes ne sont rattachées à aucune instance.
+- Les titulaires existants de `meeting.manage` doivent recevoir `meeting.record` pour tenir une séance.
+- Les nouveaux libellés arabes attendent une relecture par une personne arabophone.
+- La configuration des statuts et des habilitations reste locale ; une interface sécurisée pour les dirigeants est inscrite à la feuille de route.
+- Restent ouvertes : N1-05, la qualification juridique des référentiels et contraintes, la valeur des procurations et du vote prépondérant par profil, la signature électronique, et les réserves avant production des lots précédents.
+
+N2-01 à N2-03 restent corrigées comme décrit dans la [feuille de route](../../ROADMAP.md).

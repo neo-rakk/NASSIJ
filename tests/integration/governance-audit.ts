@@ -1,0 +1,557 @@
+// Acceptance of the independent audit anomalies N2-04 to N2-09, on several instances of the same organ type.
+import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
+import type { FastifyInstance } from 'fastify';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { chromium } from 'playwright-core';
+import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { operateGovernance } from '../../apps/nassij/src/governance/commands.ts';
+import type { FrameworkRules } from '../../apps/nassij/src/governance/framework.ts';
+import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
+import { operatePeople } from '../../apps/nassij/src/identity/people.ts';
+import type { GovernanceConstraint } from '../../apps/nassij/src/regulatory.ts';
+import { recetteFramework } from '../../scripts/recette-governance.ts';
+import { elapse } from './governance-consolidation.ts';
+import { harness } from './identity-consolidation.ts';
+
+type Body = Record<string, unknown>;
+const reference = 'RECETTE-AUDIT';
+const day = 86_400_000;
+const after = (days: number) => new Date(Date.now() + days * day).toISOString();
+const grounding = { source: 'fiction-droit', article: 'Test', proof: 'https://example.invalid/recette' };
+const floor: GovernanceConstraint[] = [
+  { ...grounding, code: 'preavis', parameter: 'notice-ordinary-days', organ: 'assembly', min: 15 },
+  { ...grounding, code: 'quorum', parameter: 'quorum', organ: 'assembly', min: { num: 1, den: 2 } },
+  { ...grounding, code: 'mandat', parameter: 'term-months', organ: 'executive', function: 'president', max: 48 },
+  { ...grounding, code: 'elu', parameter: 'attribution', organ: 'executive', function: 'president', required: 'election' },
+  { ...grounding, code: 'seconde', parameter: 'second-call-days', organ: 'assembly', max: 15 },
+];
+
+export async function governanceAudit(
+  app: FastifyInstance, pool: Pool, config: AssociationConfig, nature: FrameworkRules['natures'][number],
+) {
+  const h = harness(app, pool, config);
+  const sport = nature !== 'association';
+  const operator = { channel: 'local', evidence: 'RECETTE-OPERATEUR' } as const;
+  const local = async (command: Body) => await operateGovernance(pool, config, command, operator) as { id: string };
+  const user = async (name: string) => {
+    const account = await h.actor(name);
+    return { ...account, cookie: await h.fixtureSession(account.accountId) };
+  };
+  type User = Awaited<ReturnType<typeof user>>;
+  const refresh = async (...people: User[]) => {
+    for (const who of people) who.cookie = await h.fixtureSession(who.accountId);
+  };
+  const send = (who: User, command: Body) => h.call('/api/v1/governance/commands', 'POST', command, who.cookie);
+  const ok = async (who: User, command: Body) => {
+    const response = await send(who, command);
+    assert.equal(response.statusCode, 200, JSON.stringify(command) + response.body);
+    return response.json() as { id: string; version: number; outcome: string; quorumMet: boolean; digest: string };
+  };
+  const refused = async (who: User, command: Body, error: string) => {
+    const response = await send(who, command);
+    assert.equal(response.json().error, error, JSON.stringify(command) + response.body);
+  };
+  const rows = async (sql: string, ...values: string[]) => (await pool.execute<RowDataPacket[]>(sql, values))[0];
+
+  const manager = await user('gestionnaire');
+  const approver = await user('approbateur');
+  const president = await user('president');
+  const challenger = await user('candidat');
+  const secretary = await user('secretaire');
+  const treasurer = await user('tresorier');
+  const chiefA = await user('chef-a');
+  const chiefB = await user('chef-b');
+  const stranger = await user('honoraire');
+  const everyone = [manager, approver, president, challenger, secretary, treasurer, chiefA, chiefB, stranger];
+  for (const permission of ['governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify']) {
+    await h.mandate(manager.personId, permission);
+  }
+  await h.mandate(approver.personId, 'meeting.certify');
+
+  const rules = recetteFramework(nature);
+  const record = (change?: (next: FrameworkRules) => void, extra: Body = {}) => {
+    const next = structuredClone(rules);
+    change?.(next);
+    return local({ action: 'framework.record', effectiveFrom: '2026-01-01', rules: next, reference, ...extra });
+  };
+  const fn = (next: FrameworkRules, organ: string, code: string) =>
+    next.organs.find((item) => item.code === organ)!.functions.find((item) => item.code === code)!;
+  const meetingsOf = (next: FrameworkRules, organ: string) => next.organs.find((item) => item.code === organ)!.meetings;
+
+  // N2-06 — mandatory limits come from the publication (fictive here), not from a local "verified" mark.
+  config.recetteConstraints = floor;
+  const verified = (change: (next: FrameworkRules) => void) => record((next) => {
+    for (const source of next.sources) source.verification = 'verified';
+    change(next);
+  });
+  for (const change of [
+    (next: FrameworkRules) => { meetingsOf(next, 'ag').ordinaryNoticeDays = 10; },
+    (next: FrameworkRules) => { meetingsOf(next, 'ag').quorum = { num: 1, den: 4 }; },
+    (next: FrameworkRules) => { fn(next, 'bureau', 'president').termMonths = 60; },
+    (next: FrameworkRules) => {
+      Object.assign(fn(next, 'bureau', 'president'),
+        { attributions: [{ mode: 'designation', organ: 'bureau' }], interimBy: undefined });
+    },
+    (next: FrameworkRules) => { meetingsOf(next, 'ag').secondCall = { maxDays: 30, quorumWaived: true }; },
+  ]) await assert.rejects(verified(change), /GOVERNANCE_CONSTRAINT_VIOLATION/);
+  // A statute may be stricter than the minimum. No statutory function opens identity or archive rights.
+  await assert.rejects(record((next) => {
+    Object.assign(fn(next, 'bureau', 'president'), { permissions: [{ permission: 'access.delegate', scope: 'organisation' }] });
+  }), /GOVERNANCE_FRAMEWORK_INVALID/);
+  await assert.rejects(record((next) => {
+    fn(next, 'section', 'chef').permissions = [{ permission: 'governance.manage', scope: 'organisation' }];
+  }), /GOVERNANCE_FRAMEWORK_INVALID/);
+  await record();
+
+  const organ = async (code: string, label: string) =>
+    (await ok(manager, { action: 'organ.create', code, label, reference })).id;
+  const ag = await organ('ag', 'Assemblée fictive');
+  const bureau = await organ('bureau', 'Bureau fictif');
+  const commissionA = await organ('commission', 'Commission A');
+  const commissionB = await organ('commission', 'Commission B');
+  const sectionA = await organ('section', 'Section A');
+  const sectionB = await organ('section', 'Section B');
+  const seats = new Map<string, User[]>();
+  const join = async (organId: string, category: string, ...people: User[]) => {
+    for (const who of people) await ok(manager, { action: 'member.add', organId, personId: who.personId, category, reference });
+    seats.set(organId, [...seats.get(organId) ?? [], ...people]);
+  };
+  const members = [president, challenger, secretary, treasurer, chiefA, chiefB];
+  await join(ag, 'adherent', ...members);
+  await join(ag, 'consultatif', stranger);
+  await join(bureau, 'elu', president, challenger, secretary, treasurer, stranger);
+  await join(commissionA, 'membre', chiefA, secretary);
+  await join(commissionB, 'membre', chiefB, secretary);
+  await join(sectionA, 'membre', chiefA, secretary);
+  await join(sectionB, 'membre', chiefB, secretary);
+  for (const who of [chiefA, chiefB]) {
+    await operatePeople(pool, config, { action: 'membership.admit', personId: who.personId, reference }, operator);
+  }
+
+  const create = async (organId: string, agenda: string[], days = 20, extra: Body = {}) => (await ok(manager, {
+    action: 'meeting.create', organId, kind: 'ordinary', scheduledAt: after(days), place: 'Salle fictive',
+    agenda: agenda.map((kind, index) => ({ title: 'Point fictif ' + (index + 1), kind })), reference, ...extra,
+  })).id;
+  const notify = (meetingId: string, organId: string, extra: Body = {}) => ok(manager, {
+    action: 'meeting.notice', meetingId, channel: 'hand', reference,
+    personIds: seats.get(organId)!.map((who) => who.personId), ...extra,
+  });
+  const attend = (meetingId: string, organId: string) => ok(manager, { action: 'meeting.attendance', meetingId, reference,
+    entries: seats.get(organId)!.map((who) => ({ personId: who.personId, status: 'present' })) });
+  const hold = async (organId: string, agenda: string[]) => {
+    const meetingId = await create(organId, agenda);
+    await ok(manager, { action: 'meeting.convene', meetingId });
+    await notify(meetingId, organId);
+    await elapse(pool, meetingId);
+    await ok(manager, { action: 'meeting.open', meetingId });
+    await attend(meetingId, organId);
+    return meetingId;
+  };
+  const approve = async (meetingId: string) => {
+    await ok(manager, { action: 'meeting.close', meetingId });
+    await ok(manager, { action: 'minutes.save', meetingId, body: 'Procès-verbal fictif' });
+    return (await ok(approver, { action: 'minutes.approve', meetingId, version: 1 })).digest;
+  };
+  const vote = (meetingId: string, extra: Body) =>
+    ({ action: 'meeting.resolve', meetingId, position: 1, text: 'Résolution fictive', method: 'secret', ...extra });
+  const election = (organCode: string, role: string, candidates: [User, number][], extra: Body = {}) => ({
+    election: { organ: organCode, function: role, seats: 1,
+      tallies: candidates.map(([who, votes]) => ({ personId: who.personId, votes })), ...extra },
+  });
+  const designation = (organCode: string, role: string, who: User, extra: Body = {}) => ({
+    designation: { organ: organCode, function: role, people: [{ personId: who.personId }], ...extra },
+    method: 'open', votesFor: 4,
+  });
+  const elect = async (organCode: string, role: string, who: User, extra: Body = {}) => {
+    const meetingId = await hold(ag, ['election']);
+    const id = (await ok(manager, vote(meetingId, election(organCode, role, [[who, 3]], extra)))).id;
+    await approve(meetingId);
+    return { id, meetingId };
+  };
+  const office = (organId: string, who: User, functionCode: string, basis: string, extra: Body = {}) => ({
+    action: 'office.record', organId, personId: who.personId, functionCode, basis,
+    startsAt: new Date().toISOString(), endsAt: after(365), reference, ...extra,
+  });
+  const end = (officeId: string, reason = 'resignation') => ok(manager, { action: 'office.end', officeId, reason, reference });
+
+  // N2-04 — the mode, the competent organ, eligibility and the finality of the decision are imposed.
+  await refused(manager, office(bureau, president, 'president', 'designation'), 'ATTRIBUTION_MODE_FORBIDDEN');
+  await refused(manager, office(bureau, president, 'president', 'election'), 'DECISION_REQUIRED');
+  await refused(manager, office(bureau, president, 'president', 'existing'), 'IDENTITY_ACCESS_DENIED');
+  await assert.rejects(local(office(bureau, president, 'president', 'existing', { startsAt: after(0) })),
+    /HISTORICAL_OFFICE_REQUIRED/);
+  await ok(manager, { action: 'member.add', organId: bureau, personId: approver.personId, category: 'elu', reference });
+  await refused(approver, office(bureau, president, 'president', 'election'), 'IDENTITY_ACCESS_DENIED');
+  seats.set(bureau, [...seats.get(bureau)!, approver]);
+
+  const incompetent = await hold(bureau, ['election', 'decision']);
+  await refused(manager, vote(incompetent, election('bureau', 'president', [[president, 2]])), 'ORGAN_NOT_COMPETENT');
+  await refused(manager, { ...vote(incompetent, designation('bureau', 'president', president)), position: 2 },
+    'ATTRIBUTION_MODE_FORBIDDEN');
+  await ok(manager, { action: 'meeting.close', meetingId: incompetent });
+
+  const ballot = await hold(ag, ['election']);
+  await refused(manager, vote(ballot, election('bureau', 'president', [[stranger, 2]])), 'NOT_ELIGIBLE');
+  const first = (await ok(manager, vote(ballot, election('bureau', 'president', [[president, 4], [challenger, 1]])))).id;
+  const firstRecord = () => office(bureau, president, 'president', 'election', { resolutionId: first });
+  await refused(manager, firstRecord(), 'DECISION_NOT_FINAL');
+  const ballotDigest = await approve(ballot);
+  await refused(manager, { ...firstRecord(), personId: challenger.personId }, 'ELECTION_MISMATCH');
+  await refused(manager, { ...firstRecord(), startsAt: after(-3) }, 'DECISION_DATE_MISMATCH');
+  const presidency = (await local({ ...firstRecord(),
+    permissions: ['governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify'] })).id;
+  await refused(manager, firstRecord(), 'DECISION_ALREADY_USED');
+  await refresh(president);
+
+  // A second referential: individual designation in the sports fixture, collective decision in the association one.
+  let secretariat: string;
+  if (sport) {
+    await refused(manager, office(bureau, secretary, 'secretaire', 'designation', { decidedByOfficeId: presidency }),
+      'ORGAN_NOT_COMPETENT');
+    secretariat = (await ok(president, office(bureau, secretary, 'secretaire', 'designation',
+      { decidedByOfficeId: presidency }))).id;
+  } else {
+    const meetingId = await hold(bureau, ['decision']);
+    const id = (await ok(manager, vote(meetingId, designation('bureau', 'secretaire', secretary)))).id;
+    await approve(meetingId);
+    secretariat = (await ok(manager, office(bureau, secretary, 'secretaire', 'designation', { resolutionId: id }))).id;
+  }
+  const [proof] = await rows(
+    'SELECT resolution_id,decision_office_id FROM governance_office WHERE id=?', secretariat);
+  assert.ok(proof!.resolution_id || proof!.decision_office_id);
+
+  // A later election supersedes the earlier one; a mandate never overlaps another for a single seat.
+  const rival = await elect('bureau', 'president', challenger);
+  await refused(manager, office(bureau, challenger, 'president', 'election', { resolutionId: rival.id }), 'SEATS_FILLED');
+  const stale = await elect('bureau', 'president', treasurer);
+  await refused(manager, office(bureau, challenger, 'president', 'election', { resolutionId: rival.id }), 'DECISION_SUPERSEDED');
+  await pool.execute('UPDATE governance_meeting SET closed_at=closed_at-INTERVAL 10 DAY WHERE id=?', [stale.meetingId]);
+
+  // Vacancy, interim and replacement.
+  const [termEnd] = await rows('SELECT ends_at FROM governance_office WHERE id=?', presidency);
+  const presidencyEnd = new Date(String(termEnd!.ends_at).replace(' ', 'T') + 'Z').toISOString();
+  await end(presidency);
+  await refresh(president, approver);
+  const replacement = (who: User, resolutionId: string) =>
+    office(bureau, who, 'president', 'replacement', { replacesId: presidency, resolutionId, endsAt: presidencyEnd });
+  await refused(manager, replacement(treasurer, stale.id), 'DECISION_DATE_MISMATCH');
+  const interim = office(bureau, challenger, 'president', 'interim', { replacesId: presidency, endsAt: after(30) });
+  await refused(manager, interim, 'DECISION_REQUIRED');
+  await refused(manager, { ...interim, endsAt: after(90), decidedByOfficeId: secretariat }, 'TERM_EXCEEDED');
+  const acting = (await local({ ...interim, decidedByOfficeId: secretariat })).id;
+  await end(acting, 'term');
+  const successor = await elect('bureau', 'president', challenger);
+  const replaced = (await ok(manager, replacement(challenger, successor.id))).id;
+  const another = await elect('bureau', 'president', treasurer);
+  await refused(manager, replacement(treasurer, another.id), 'VACANCY_FILLED');
+  await local({ action: 'resolution.invalidate', resolutionId: another.id, reference });
+  await end(replaced, 'error');
+  await refused(manager, office(bureau, treasurer, 'president', 'election', { resolutionId: another.id }), 'DECISION_NOT_FINAL');
+
+  // N2-08 — two instances of one type share codes, never members, rights, meetings, duties or minutes.
+  const designateResponsible = async (commission: string, who: User) => {
+    const meetingId = await hold(bureau, ['decision']);
+    const named = designation('commission', 'responsable', who, { organId: commission });
+    named.designation.people = [{ personId: who.personId, eligibilityReference: 'RECETTE-ATTESTATION' } as never];
+    await refused(manager, vote(meetingId, { ...named, designation: { ...named.designation, organId: undefined } }),
+      'ORGAN_INSTANCE_REQUIRED');
+    const id = (await ok(manager, vote(meetingId, named))).id;
+    await approve(meetingId);
+    return id;
+  };
+  const designationA = await designateResponsible(commissionA, chiefA);
+  const designationB = await designateResponsible(commissionB, chiefB);
+  const responsible = (commission: string, who: User, resolutionId: string) => office(commission, who, 'responsable',
+    'designation', { resolutionId, eligibilityReference: 'RECETTE-ATTESTATION' });
+  await refused(manager, responsible(commissionB, chiefA, designationA), 'MEMBER_REQUIRED');
+  await join(commissionB, 'membre', chiefA);
+  await refused(manager, responsible(commissionB, chiefA, designationA), 'ELECTION_MISMATCH');
+  const rights = ['governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify'];
+  const officeA = (await local({ ...responsible(commissionA, chiefA, designationA), permissions: rights })).id;
+  await local({ ...responsible(commissionB, chiefB, designationB), permissions: rights });
+  await refresh(chiefA, chiefB);
+
+  const agenda = [{ title: 'Travaux fictifs', kind: 'decision' }];
+  const meetingCommand = (organId: string) => ({ action: 'meeting.create', organId, kind: 'ordinary', scheduledAt: after(5),
+    place: 'Salle fictive', agenda, reference });
+  await refused(chiefA, meetingCommand(commissionB), 'IDENTITY_ACCESS_DENIED');
+  await refused(chiefA, { action: 'member.add', organId: commissionB, personId: treasurer.personId, category: 'membre', reference },
+    'IDENTITY_ACCESS_DENIED');
+  await ok(chiefA, { action: 'meeting.cancel', meetingId: (await ok(chiefA, meetingCommand(commissionA))).id, reference });
+  const sessionA = await hold(commissionA, ['decision']);
+  const sessionB = await hold(commissionB, ['decision']);
+  await refused(chiefA, { action: 'meeting.close', meetingId: sessionB }, 'IDENTITY_ACCESS_DENIED');
+  await ok(manager, { action: 'meeting.close', meetingId: sessionA });
+  await ok(manager, { action: 'meeting.close', meetingId: sessionB });
+  await ok(manager, { action: 'minutes.save', meetingId: sessionB, body: 'Travaux de la commission B' });
+  await refused(chiefA, { action: 'minutes.approve', meetingId: sessionB, version: 1 }, 'IDENTITY_ACCESS_DENIED');
+  await ok(chiefB, { action: 'minutes.approve', meetingId: sessionB, version: 1 });
+
+  const workspace = async (who: User) => (await h.call('/api/v1/governance/workspace', 'GET', undefined, who.cookie)).json() as {
+    obligations: { id: string; organId: string | null; function: string; holder: string | null }[];
+    reviews: { id: string; suspended: boolean }[];
+  };
+  const dutiesA = (await workspace(chiefA)).obligations;
+  const dutiesB = (await workspace(chiefB)).obligations;
+  assert.deepEqual([...new Set(dutiesA.map((item) => item.organId))], [commissionA]);
+  assert.deepEqual([...new Set(dutiesB.map((item) => item.organId))], [commissionB]);
+  assert.ok(dutiesA.every((item) => item.holder === 'chef-a'));
+  const done = (obligationId: string) => ({ action: 'obligation.complete', obligationId, evidence: 'RECETTE-ACCUSE' });
+  await refused(chiefA, done(dutiesB[0]!.id), 'IDENTITY_ACCESS_DENIED');
+  await ok(chiefA, done(dutiesA[0]!.id));
+  // An explicitly organisation-wide holder keeps access to every instance.
+  await ok(manager, done(dutiesB[0]!.id));
+
+  const read = (who: User, path: string) => h.call(path, 'GET', undefined, who.cookie);
+  // Membership alone shows the meeting of an organ, never its evidence file.
+  assert.equal((await read(chiefB, '/api/v1/governance/meetings/' + sessionA)).statusCode, 404);
+  assert.equal((await read(chiefA, '/api/v1/governance/meetings/' + sessionB + '/dossier?version=1')).statusCode, 404);
+  assert.equal((await read(chiefB, '/api/v1/governance/meetings/' + sessionB + '/dossier?version=1')).statusCode, 200);
+  assert.equal((await read(manager, '/api/v1/governance/meetings/' + sessionB)).statusCode, 200);
+
+  // Section offices: the same codes in two sections stay apart, including individual designations.
+  const chiefElection = await elect('section', 'chef', chiefA, { organId: sectionA });
+  const chiefElectionB = await elect('section', 'chef', chiefB, { organId: sectionB });
+  await refused(manager, office(sectionB, secretary, 'chef', 'election', { resolutionId: chiefElection.id }), 'ELECTION_MISMATCH');
+  const headA = (await local({ ...office(sectionA, chiefA, 'chef', 'election', { resolutionId: chiefElection.id }),
+    permissions: ['governance.manage'] })).id;
+  await local({ ...office(sectionB, chiefB, 'chef', 'election', { resolutionId: chiefElectionB.id }),
+    permissions: ['governance.manage'] });
+  await refresh(chiefA, chiefB);
+  await refused(chiefA, office(sectionB, secretary, 'adjoint', 'designation', { decidedByOfficeId: headA }),
+    'IDENTITY_ACCESS_DENIED');
+  await refused(manager, office(sectionB, secretary, 'adjoint', 'designation', { decidedByOfficeId: headA }), 'ORGAN_NOT_COMPETENT');
+  const deputy = (await ok(chiefA, office(sectionA, secretary, 'adjoint', 'designation', { decidedByOfficeId: headA }))).id;
+  await end(deputy);
+  await ok(manager, { action: 'handover.prepare', officeId: deputy, items: 'Dossiers de la section A', reference });
+  const [otherDeputy] = await rows("SELECT id FROM governance_office WHERE organ_id=? AND function_code='chef'", sectionB);
+  await refused(manager, { action: 'handover.receive', officeId: deputy, incomingOfficeId: String(otherDeputy!.id) },
+    'REQUEST_STATE_CONFLICT');
+
+  // Losing a condition suspends computer access where the rule says so; the mandate itself remains.
+  await operatePeople(pool, config, { action: 'membership.end', personId: chiefA.personId, reference }, operator);
+  const [suspended] = await rows('SELECT ended_at,access_suspended_at FROM governance_office WHERE id=?', officeA);
+  assert.equal(suspended!.ended_at, null);
+  assert.ok(suspended!.access_suspended_at);
+  await refresh(chiefA);
+  await refused(chiefA, meetingCommand(commissionA), 'IDENTITY_ACCESS_DENIED');
+  assert.ok((await workspace(manager)).reviews.some((item) => item.id === officeA && item.suspended));
+  const restore = { action: 'office.review', officeId: officeA, outcome: 'access-restored', reference };
+  await refused(manager, restore, 'IDENTITY_ACCESS_DENIED');
+  await assert.rejects(local(restore), /NOT_ELIGIBLE/);
+  await operatePeople(pool, config, { action: 'membership.admit', personId: chiefA.personId, reference }, operator);
+  await local(restore);
+  await refresh(chiefA);
+  await ok(chiefA, { action: 'meeting.cancel', meetingId: (await ok(chiefA, meetingCommand(commissionA))).id, reference });
+
+  // N2-05 — delays are checked against the actual transmission, and the second meeting itself.
+  const advance = async (meetingId: string, days: number) => {
+    await pool.execute(`UPDATE governance_meeting SET scheduled_at=scheduled_at-INTERVAL ? DAY,
+      convened_at=convened_at-INTERVAL ? DAY WHERE id=?`, [days, days, meetingId]);
+    await pool.execute(`UPDATE governance_elector SET notice_at=notice_at-INTERVAL ? DAY,
+      notice_sent_at=notice_sent_at-INTERVAL ? DAY WHERE meeting_id=?`, [days, days, meetingId]);
+  };
+  const tooSoon = await create(ag, ['decision'], 10);
+  await refused(manager, { action: 'meeting.convene', meetingId: tooSoon }, 'NOTICE_PERIOD');
+  const extraordinary = await create(ag, ['decision'], 10, { kind: 'extraordinary' });
+  await ok(manager, { action: 'meeting.convene', meetingId: extraordinary });
+  await ok(manager, { action: 'meeting.cancel', meetingId: extraordinary, reference });
+  await refused(manager, { action: 'meeting.convene', meetingId: extraordinary }, 'REQUEST_STATE_CONFLICT');
+  await refused(manager, { action: 'meeting.open', meetingId: tooSoon }, 'REQUEST_STATE_CONFLICT');
+
+  const late = await create(ag, ['decision'], 16);
+  await ok(manager, { action: 'meeting.convene', meetingId: late });
+  await refused(manager, { action: 'meeting.open', meetingId: late, scheduledAt: after(-1) }, 'INVALID_INPUT');
+  await advance(late, 10);
+  const ids = seats.get(ag)!.map((who) => who.personId);
+  const transmission = (extra: Body) =>
+    ({ action: 'meeting.notice', meetingId: late, channel: 'post', reference, personIds: ids, ...extra });
+  await refused(manager, transmission({ reference: '' }), 'INVALID_INPUT');
+  await refused(manager, transmission({ sentAt: after(-30) }), 'NOTICE_DATE_INVALID');
+  await refused(manager, transmission({ sentAt: after(1) }), 'NOTICE_DATE_INVALID');
+  await ok(manager, transmission({}));
+  await advance(late, 6);
+  await refused(manager, { action: 'meeting.open', meetingId: late }, 'NOTICE_PERIOD');
+
+  const exact = await create(ag, ['decision'], 20);
+  await ok(manager, { action: 'meeting.convene', meetingId: exact });
+  await refused(manager, { action: 'meeting.open', meetingId: exact }, 'REQUEST_NOT_EFFECTIVE');
+  await pool.execute('UPDATE governance_meeting SET scheduled_at=UTC_TIMESTAMP(3) WHERE id=?', [exact]);
+  await refused(manager, { action: 'meeting.open', meetingId: exact }, 'NOTICE_PROOF_MISSING');
+  await pool.execute('UPDATE governance_meeting SET scheduled_at=UTC_TIMESTAMP(3)+INTERVAL 20 DAY WHERE id=?', [exact]);
+  await notify(exact, ag);
+  await elapse(pool, exact);
+  const sentBefore = (seconds: number) => pool.execute(`UPDATE governance_elector e JOIN governance_meeting m
+    ON m.id=e.meeting_id SET e.notice_sent_at=m.scheduled_at-INTERVAL ? SECOND WHERE m.id=?`, [seconds, exact]);
+  await sentBefore(15 * 86_400 - 1);
+  await refused(manager, { action: 'meeting.open', meetingId: exact }, 'NOTICE_PERIOD');
+  await sentBefore(15 * 86_400);
+  await ok(manager, { action: 'meeting.open', meetingId: exact });
+  await ok(manager, { action: 'meeting.close', meetingId: exact });
+
+  const limit = sport ? 8 : 15;
+  const recall = (days: number) => ({ action: 'meeting.recall', meetingId: exact, scheduledAt: after(days),
+    place: 'Salle fictive', reference });
+  await refused(manager, recall(limit + 1), 'SECOND_CALL_EXPIRED');
+  const second = (await ok(manager, recall(3))).id;
+  await ok(manager, { action: 'meeting.convene', meetingId: second });
+  await notify(second, ag);
+  await advance(exact, limit + 1);
+  await advance(second, limit + 1);
+  await refused(manager, { action: 'meeting.open', meetingId: second }, 'SECOND_CALL_EXPIRED');
+
+  // A referential may require proof of receipt.
+  await record((next) => { meetingsOf(next, 'commission').noticeFrom = 'receipt'; });
+  const received = await create(commissionB, ['decision'], 2);
+  await ok(manager, { action: 'meeting.convene', meetingId: received });
+  await notify(received, commissionB);
+  await pool.execute('UPDATE governance_meeting SET scheduled_at=UTC_TIMESTAMP(3) WHERE id=?', [received]);
+  await refused(manager, { action: 'meeting.open', meetingId: received }, 'NOTICE_PROOF_MISSING');
+  await record();
+
+  // N2-07 — one procedure, one version; changes are never substituted silently.
+  const version = async (meetingId: string) => Number((await rows(
+    'SELECT framework_version FROM governance_meeting WHERE id=?', meetingId))[0]!.framework_version);
+  const drafted = await create(ag, ['decision']);
+  const before = await version(drafted);
+  const convoked = await create(ag, ['decision']);
+  await ok(manager, { action: 'meeting.convene', meetingId: convoked });
+  await record((next) => { meetingsOf(next, 'ag').ordinaryNoticeDays = 18; });
+  await refused(manager, { action: 'meeting.convene', meetingId: drafted }, 'GOVERNANCE_REVIEW_REQUIRED');
+  await ok(manager, { action: 'meeting.review', meetingId: drafted, reference });
+  assert.equal(await version(drafted), before + 1);
+  await ok(manager, { action: 'meeting.convene', meetingId: drafted });
+  // An issued convocation keeps its version unless the change says pending procedures must be re-examined.
+  await notify(convoked, ag);
+  await elapse(pool, convoked);
+  await ok(manager, { action: 'meeting.open', meetingId: convoked });
+  assert.equal(await version(convoked), before);
+  await record(undefined, { appliesToPending: 'review' });
+  await refused(manager, vote(convoked, { method: 'open', votesFor: 3 }), 'GOVERNANCE_REVIEW_REQUIRED');
+  await attend(convoked, ag);
+  await ok(manager, { action: 'meeting.review', meetingId: convoked, reference });
+  await ok(manager, vote(convoked, { method: 'open', votesFor: 3 }));
+  assert.equal(await version(convoked), before);
+
+  // A newly binding rule makes the held version inapplicable: it can neither go on nor be confirmed.
+  const pending = await hold(ag, ['election']);
+  config.recetteConstraints = [...floor,
+    { ...grounding, code: 'preavis-renforce', parameter: 'notice-ordinary-days', organ: 'assembly', min: 30 }];
+  await refused(manager, vote(pending, election('bureau', 'president', [[treasurer, 3]])), 'GOVERNANCE_REVIEW_REQUIRED');
+  await refused(manager, { action: 'meeting.review', meetingId: pending, reference }, 'GOVERNANCE_CONSTRAINT_VIOLATION');
+  await ok(manager, { action: 'meeting.close', meetingId: pending });
+  // Meetings already held are still closed and recorded, with new deadlines capped by the ceiling in force.
+  // Nothing new starts on a referential that exceeds it.
+  config.recetteConstraints = floor;
+  const capped = await hold(commissionB, ['decision']);
+  config.recetteConstraints = [...floor, { ...grounding, code: 'pv-delai', parameter: 'obligation', organ: 'commission',
+    obligation: 'compte-rendu', maxDelayDays: 5 }];
+  await ok(manager, { action: 'minutes.save', meetingId: sessionA, body: 'Travaux de la commission A' });
+  await ok(manager, { action: 'meeting.close', meetingId: capped });
+  await refused(manager, { ...meetingCommand(commissionB), scheduledAt: after(20) }, 'GOVERNANCE_REVIEW_REQUIRED');
+  const [deadline] = await rows(`SELECT TIMESTAMPDIFF(HOUR,UTC_TIMESTAMP(3),due_at) AS hours,framework_version
+    FROM governance_obligation WHERE trigger_id=?`, capped);
+  assert.ok(Number(deadline!.hours) <= 120);
+  assert.equal(Number(deadline!.framework_version), await version(capped));
+  config.recetteConstraints = floor;
+
+  // Between decision and execution, a change of competence requires a recorded re-examination.
+  const decided = await elect('bureau', 'president', treasurer);
+  await record((next) => {
+    fn(next, 'bureau', 'president').attributions!.push({ mode: 'election', organ: 'bureau' });
+  });
+  const execution = office(bureau, treasurer, 'president', 'election', { resolutionId: decided.id });
+  await refused(manager, execution, 'GOVERNANCE_REVIEW_REQUIRED');
+  const executed = (await ok(manager, { ...execution, reviewReference: 'RECETTE-REEXAMEN' })).id;
+  assert.equal((await rows('SELECT review_reference FROM governance_office WHERE id=?', executed))[0]!.review_reference,
+    'RECETTE-REEXAMEN');
+
+  // N2-09 — the approved file proves the decision and reveals any later change.
+  await ok(approver, { action: 'minutes.approve', meetingId: sessionA, version: 1 });
+  const file = async (meetingId: string, number = 1) => {
+    const response = await read(manager, `/api/v1/governance/meetings/${meetingId}/dossier?version=${number}`);
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json() as { intact: boolean; consistent: boolean; digest: string; content: string };
+  };
+  const original = await file(ballot);
+  assert.deepEqual([original.intact, original.consistent, original.digest], [true, true, ballotDigest]);
+  const content = JSON.parse(original.content) as {
+    framework: { version: number; digest: string }; electors: { sentAt: string }[]; quorum: { met: number };
+    resolutions: { functionCode: string; tallies: unknown[]; targetOrganId: string }[];
+    operations: { action: string; basis: { grants: { permission: string }[] } }[];
+  };
+  assert.equal(content.resolutions[0]!.functionCode, 'bureau.president');
+  assert.equal(content.resolutions[0]!.targetOrganId, bureau);
+  assert.ok(content.framework.digest && content.quorum.met && content.electors.every((entry) => entry.sentAt));
+  for (const action of ['governance.resolution', 'governance.minutes-approval']) {
+    assert.ok(content.operations.find((item) => item.action === action)!.basis.grants.length > 0, action);
+  }
+  // Secret ballot: totals per candidate only, nothing per voter.
+  assert.deepEqual(Object.keys(content.resolutions[0]!.tallies[0] as object).sort(), ['personId', 'votes']);
+
+  const tampered = async (sql: string, undo: string, ...values: string[]) => {
+    await pool.execute(sql, values);
+    const result = await file(ballot);
+    assert.equal(result.consistent && result.intact, false, sql);
+    await pool.execute(undo, values);
+  };
+  await tampered(`UPDATE governance_resolution SET tallies=JSON_SET(tallies,'$[0].votes',9) WHERE id=?`,
+    `UPDATE governance_resolution SET tallies=JSON_SET(tallies,'$[0].votes',4) WHERE id=?`, first);
+  await tampered("UPDATE governance_resolution SET function_code='bureau.tresorier' WHERE id=?",
+    "UPDATE governance_resolution SET function_code='bureau.president' WHERE id=?", first);
+  await tampered("UPDATE governance_resolution SET text='Altérée' WHERE id=?",
+    "UPDATE governance_resolution SET text='Résolution fictive' WHERE id=?", first);
+  await tampered("UPDATE governance_elector SET attendance='absent' WHERE meeting_id=?",
+    "UPDATE governance_elector SET attendance='present' WHERE meeting_id=?", ballot);
+  await tampered("UPDATE governance_dossier SET content=CONCAT(content,' ') WHERE meeting_id=?",
+    'UPDATE governance_dossier SET content=TRIM(content) WHERE meeting_id=?', ballot);
+
+  // A correction is a new motivated version; the earlier one and its proof stay verifiable after rights end.
+  await refused(manager, { action: 'minutes.save', meetingId: ballot, body: 'Rectifié' }, 'CORRECTION_REASON_REQUIRED');
+  await ok(manager, { action: 'minutes.save', meetingId: ballot, body: 'Rectifié', reason: 'Erreur matérielle' });
+  await refused(manager, { action: 'minutes.approve', meetingId: ballot, version: 2 }, 'SELF_APPROVAL');
+  await ok(approver, { action: 'minutes.approve', meetingId: ballot, version: 2 });
+  await pool.execute('UPDATE identity_grant SET revoked_at=UTC_TIMESTAMP(3) WHERE person_id=?', [approver.personId]);
+  const kept = await file(ballot);
+  assert.deepEqual([kept.intact, kept.consistent, kept.digest], [true, true, ballotDigest]);
+  assert.match((await file(ballot, 2)).content, /"rectifiesVersion":1/);
+  // Minutes approved before the file existed are reported as incomplete, never reconstructed.
+  await pool.execute('DELETE FROM governance_dossier WHERE meeting_id=?', [sessionB]);
+  assert.equal((await read(manager, `/api/v1/governance/meetings/${sessionB}/dossier?version=1`)).json().error,
+    'DOSSIER_UNAVAILABLE');
+  assert.equal((await read(stranger, `/api/v1/governance/meetings/${ballot}/dossier?version=1`)).statusCode, 404);
+
+  await h.mandate(manager.personId, 'archives.read');
+  await refresh(...everyone);
+  const archive = await identityArchive(pool, manager.cookie.split('=')[1]);
+  assert.ok(archive.governance.dossier!.length >= 2 && archive.governance.evidence!.length > 0);
+  // The new forms (decisions, notice dates, reviews) stay usable on a phone, in French and in Arabic.
+  const open = await hold(ag, ['election', 'decision']);
+  await operatePeople(pool, config, { action: 'membership.end', personId: chiefB.personId, reference }, operator);
+  const draft = await create(commissionB, ['decision']);
+  await ok(manager, { action: 'meeting.convene', meetingId: draft });
+  await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
+  const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
+  try {
+    const [name, value] = manager.cookie.split('=');
+    for (const lang of ['fr', 'ar']) {
+      const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+      await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
+      const tab = await context.newPage();
+      for (const route of ['/governance', '/governance/organs/' + bureau, '/governance/organs/' + commissionA,
+        '/governance/meetings/' + open, '/governance/meetings/' + draft, '/governance/meetings/' + ballot]) {
+        const loaded = await tab.goto(config.origin + route + '?lang=' + lang);
+        assert.equal(loaded?.status(), 200, route);
+        assert.equal(await tab.evaluate('document.documentElement.dir'), lang === 'ar' ? 'rtl' : 'ltr');
+        const report = await new AxeBuilder({ page: tab }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+        assert.deepEqual(report.violations.map((item) => item.id + ' ' + item.nodes[0]?.html), [], route);
+        assert.ok(await tab.evaluate('document.documentElement.scrollWidth<=window.innerWidth'), 'overflow ' + route);
+      }
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+  delete config.recetteConstraints;
+}

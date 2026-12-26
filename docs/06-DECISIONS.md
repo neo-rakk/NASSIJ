@@ -102,3 +102,7 @@ Le porteur a accepté le nouvel audit indépendant de `cc61d34` et autorisé la 
 ## D-029 — Réalisation du lot 2, gouvernance
 
 Le porteur a mandaté la reprise du projet et la réalisation du lot 2 après la fusion du lot 1. Les organes, fonctions, majorités, délais et obligations sont des données d’un référentiel versionné propre à l’organisation, enregistré par l’exploitant à partir d’une preuve, et non du code. Une fonction n’accorde aucune habilitation : les permissions sont demandées explicitement, dans la limite prévue par le référentiel. En production, une règle non qualifiée est refusée. Voir le [contrat de réalisation](architecture/lot-2-gouvernance.md). La fusion reste soumise à un audit indépendant et à l’autorisation du porteur ; le lot 3 n’est pas ouvert.
+
+## D-030 — Consolidation du lot 2 après audit
+
+À la suite de l’audit indépendant de `8a42fba`, le porteur a mandaté la correction des anomalies N2-04 à N2-09. Les contraintes impératives de gouvernance proviennent de la publication réglementaire signée ; une qualification absente ferme l’activation réelle. Les décisions, obligations et droits désignent une instance d’organe. Une preuve absente n’est jamais reconstituée. Voir le [rapport de consolidation](architecture/lot-2-consolidation.md). La fusion de la PR #5 reste soumise à un audit favorable et à l’autorisation du porteur ; le lot 3 n’est pas ouvert.

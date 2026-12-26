@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import type { AssociationConfig } from '../config.ts';
-import { dateRange, individualActor, liveGrants, organScopable, permission, reference, requireFamily, requireGrant,
+import { dateRange, individualActor, liveGrants, organPermissions, permission, reference, requireFamily, requireGrant,
   requirePerson, revokePersonSessions, sqlTime } from './access.ts';
 import { applyEligibility } from '../governance/eligibility.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from './context.ts';
@@ -198,7 +198,7 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
         const id = randomUUID();
         let parent: string | null = null;
         let organ = command.organId ?? null;
-        if (organ && (!organScopable.includes(command.permission) || command.familyId)) {
+        if (organ && (!(organPermissions as readonly string[]).includes(command.permission) || command.familyId)) {
           throw new RequestError(422, 'INVALID_INPUT');
         }
         if (organ) await requireOrgan(db, context.organisationId, organ);

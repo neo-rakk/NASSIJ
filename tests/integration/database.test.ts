@@ -21,9 +21,12 @@ import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 import { verifyLicence } from '../../packages/contracts/src/licence-v1.ts';
 import { signLicenceV2 } from '../../packages/contracts/src/licence-v2.ts';
 import { licenceTrust } from '../../apps/nassij/src/licensing.ts';
+import { operateGovernance } from '../../apps/nassij/src/governance/commands.ts';
 import { regulatoryPublication } from '../../apps/nassij/src/regulatory.ts';
+import { recetteFramework } from '../../scripts/recette-governance.ts';
 import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
 import { familyAndDecisionConsolidation, recoveryConsolidation } from './identity-consolidation.ts';
+import { governanceAudit } from './governance-audit.ts';
 import { governanceScenarios } from './governance-consolidation.ts';
 import { identityScenarios } from './identity.test-support.ts';
 import { operatePeople } from '../../apps/nassij/src/identity/people.ts';
@@ -47,7 +50,7 @@ async function freePort() {
   return address.port;
 }
 
-test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 150_000 }, async (t) => {
+test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }, async (t) => {
   const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
   const port = Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306);
   const password = process.env.NASSIJ_TEST_DB_PASSWORD;
@@ -185,7 +188,40 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 150_000 }
     );
     const adjustment = await (await import('node:fs/promises')).readFile(new URL('005-identity-consolidation.sql', nassijMigrations), 'utf8');
     await appDb.pool.query(adjustment.split(';')[0]!);
+    for (const file of ['005-identity-consolidation.sql', '006-governance.sql']) {
+      await copyFile(new URL(file, nassijMigrations), new URL(file, target));
+    }
+    await migrate(appDb.pool, 'nassij', target);
+    // Governance rows written before the consolidation keep their content; no proof is invented for them.
+    const [organ, meeting, resolution, duty] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await appDb.pool.execute("INSERT INTO governance_organ (id,organisation_id,code,label,reference) VALUES (?,?,'ag','AG','RECETTE')",
+      [organ, org]);
+    await appDb.pool.execute(
+      `INSERT INTO governance_meeting (id,organ_id,framework_version,kind,scheduled_at,place,agenda,rules,state,reference)
+       VALUES (?,?,1,'ordinary',UTC_TIMESTAMP(3),'Salle','[]','{}','closed','RECETTE')`, [meeting, organ],
+    );
+    await appDb.pool.execute(
+      `INSERT INTO governance_resolution (id,meeting_id,position,text,method,votes_for,votes_against,abstentions,outcome)
+       VALUES (?,?,1,'Historique','open',1,0,0,'adopted')`, [resolution, meeting],
+    );
+    await appDb.pool.execute(
+      `INSERT INTO governance_minutes (meeting_id,version,body,state,digest,author_account,approver_account,approved_at)
+       VALUES (?,1,'Historique','approved',REPEAT('a',64),?,?,UTC_TIMESTAMP(3))`, [meeting, legacyAccount, legacyAccount],
+    );
+    await appDb.pool.execute(
+      `INSERT INTO governance_obligation (id,organisation_id,rule_code,trigger_type,trigger_id,title,source,organ_code,
+        function_code,due_at,evidence_expected)
+       VALUES (?,?,'declaration','meeting',?,'{}','{}','ag','president',UTC_TIMESTAMP(3),'Accusé')`, [duty, org, meeting],
+    );
     await migrate(appDb.pool, 'nassij', nassijMigrations);
+    const [legacy] = await appDb.pool.execute<RowDataPacket[]>(
+      `SELECT r.text,r.mode,r.target_organ_id,o.organ_id,o.framework_version,x.digest,x.correction_reason,
+        (SELECT COUNT(*) FROM governance_dossier)+(SELECT COUNT(*) FROM governance_evidence) AS proofs
+       FROM governance_resolution r JOIN governance_minutes x ON x.meeting_id=r.meeting_id
+       JOIN governance_obligation o ON o.trigger_id=r.meeting_id WHERE r.id=?`, [resolution],
+    );
+    assert.deepEqual({ ...legacy[0] }, { text: 'Historique', mode: null, target_organ_id: null, organ_id: null,
+      framework_version: null, digest: 'a'.repeat(64), correction_reason: null, proofs: 0 });
     const [history] = await appDb.pool.execute<(RowDataPacket & { revoked_at: string | null; link_id: string; basis: unknown })[]>(
       `SELECT a.revoked_at,l.id AS link_id,b.basis FROM family_authority a JOIN family_link l ON l.person_id=a.person_id
        JOIN family_transition t ON t.request_id=l.request_id
@@ -449,6 +485,20 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 150_000 }
     await identityScenarios(app, appDb.pool, config, appDb.config, root);
   });
 
+  // A real instance stays closed to governance until an authenticated publication qualifies it.
+  async function productionGovernance(pool: Awaited<ReturnType<typeof provision>>['pool'], config: Parameters<typeof createAssociationApp>[1]) {
+    const rules = recetteFramework('association');
+    const record = () => operateGovernance(pool, config, {
+      action: 'framework.record', effectiveFrom: '2026-01-01', reference: 'RECETTE-PRODUCTION', rules,
+    }, { channel: 'local', evidence: 'RECETTE-OPERATEUR' });
+    await assert.rejects(record(), /GOVERNANCE_SOURCE_UNQUALIFIED/);
+    // Marking sources as verified locally qualifies nothing, even for a law the publication cites.
+    for (const source of rules.sources) source.verification = 'verified';
+    await assert.rejects(record(), /GOVERNANCE_SOURCE_UNQUALIFIED/);
+    Object.assign(rules, JSON.parse(JSON.stringify(rules).replaceAll('loi-12-06', 'fiction-recovery')));
+    await assert.rejects(record(), /GOVERNANCE_QUALIFICATION_REQUIRED/);
+  }
+
   for (const scope of ['recovery', 'familyauth'] as const) {
     await t.test(scope === 'recovery' ? 'N1-07 — récupération, MFA et archives indépendants' :
       'N1-08/N1-09 — représentation et fondements des décisions', async (sub) => {
@@ -493,6 +543,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 150_000 }
         payload: { ...baseInstallation, licence: await grant(now + 3600) } });
       assert.equal(setup.statusCode, 201, setup.body);
       if (scope === 'recovery') {
+        await productionGovernance(appDb.pool, config);
         await recoveryConsolidation(app, appDb.pool, config, appDb.config, root, await grant(now - 1));
       } else {
         await familyAndDecisionConsolidation(app, appDb.pool, config);
@@ -500,10 +551,11 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 150_000 }
     });
   }
 
-  for (const scenario of [scenarios[2]!, scenarios[0]!]) {
+  for (const [scenario, audit] of [scenarios[2]!, scenarios[0]!].flatMap((item) => [[item, false], [item, true]] as const)) {
     const sport = 'profile' in scenario;
-    await t.test('Lot 2 — gouvernance — ' + scenario.legalName, async (sub) => {
-      const appDb = await provision(sub, sport ? 'govcsa' : 'govasso');
+    const title = audit ? 'Lot 2 — audit N2-04 à N2-09 — ' : 'Lot 2 — gouvernance — ';
+    await t.test(title + scenario.legalName, async (sub) => {
+      const appDb = await provision(sub, (audit ? 'aud' : 'gov') + (sport ? 'csa' : 'asso'));
       await migrate(appDb.pool, 'nassij', nassijMigrations);
       await seedRecetteProfiles(appDb.pool, 'recette');
       const id = randomUUID();
@@ -520,7 +572,9 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 150_000 }
         headers: { origin: config.origin, 'x-nassij-setup': config.setupSecret },
         payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
       assert.equal(setup.statusCode, 201, setup.body);
-      await governanceScenarios(app, appDb.pool, config, sport ? 'csa-unisport' : 'association', await sign(now - 1));
+      const nature = sport ? 'csa-unisport' : 'association';
+      if (audit) await governanceAudit(app, appDb.pool, config, nature);
+      else await governanceScenarios(app, appDb.pool, config, nature, await sign(now - 1));
     });
   }
 
