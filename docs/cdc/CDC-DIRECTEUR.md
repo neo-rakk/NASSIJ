@@ -14,7 +14,7 @@ Plateforme autonome pour une seule association ou CSA algérien, multisections, 
 | 3 | Sections, groupes, activités et inscriptions : GROUPES-001, INSCRIPTION-001 | Parcours football/culture/judo/omnisports, liste d'attente, renouvellement, changement historisé |
 | 4 | Finance : FINANCE-001 | Partie double, budget, cotisations, paiements partiels, affectation subvention, rapprochement, clôture et audit |
 | 5 | Communication : WEB-PUBLIC-001 | CMS, charte, publication par audience, inscription, FR/AR RTL, accès mobile et consentements médias |
-| 6 | Commerce : COM-LICENCE-001, COMMERCIAL-002, LICENCE-SRV-001 | Achat confirmé, licence signée, téléchargement, renouvellement, migration, expiration avec export, panne centrale |
+| 6 | Commerce : COM-LICENCE-001, COMMERCIAL-002, LICENCE-SRV-001, ACTIVATION-001 | Achat confirmé, licence signée, téléchargement, renouvellement, migration, expiration avec export, panne centrale |
 | 7 | Industrialisation et recette : SECURITE-001, DEPLOIEMENT-001 | Sauvegarde/restauration, migrations, cPanel et VPS, charge, sécurité, accessibilité, documentation et preuve |
  
 Dépendances : lots 0 et 1 avant moteurs spécialisés, moteur workflow avant actes sensibles, identité/inscription avant finance, contrat licence et infrastructure dès socle ; serveur licence développé en parallèle logique avec les contrats partagés lorsque le code est autorisé. Aucun lot ne doit contourner les obligations juridiques même en démo ; données de recette fictives, cas juridiques clairement identifiés.
@@ -33,6 +33,10 @@ Concevoir et recetter les lots avec la cible mutualisée algérienne (objectif 1
 ## Matrice des éditions — D-OFFRE-003
 
 [EDITIONS-001](EDITIONS-001.md) fixe le catalogue de 52 exigences identifiées C/P/S/H, les limites commerciales et la recette par lot : Essentiel complète pour les associations de droit commun prises en charge ; Pro pour les CSA et associations demandant les extensions facultatives. La licence attribue l'édition, le profil réglementaire et les habilitations restent indépendants. Les extensions sont planifiées, non déclarées déjà livrées. Le contrat actuel de licence nécessite une évolution versionnée et auditée ; aucune limite commerciale ne doit neutraliser le socle ou une obligation applicable.
+
+## Activation, domaine et acquisition définitive (D-OFFRE-006, D-ACTIVATION-001)
+
+[ACTIVATION-001](ACTIVATION-001.md) fixe l'activation de toutes les éditions sur un seul domaine et une seule instance de production à la fois ; titre signé, bail opérationnel borné, renouvellement gratuit de l'autorisation, transfert/libération contrôlés, accès aux données préservé. Le titre Pro Achat définitif (250 000 DZD) concerne un exemplaire de la version acquise, sans échéance commerciale ni cession des droits d'auteur, à qualifier contractuellement avant vente. Le format de licence v2 sera adapté avec migration auditée ; lot 6 pour l'activation/portail complet, lot 7 pour la recette réelle. Aucun blocage instantané à distance promis pour un bail hors ligne valide. La politique commune des versions reste D-OFFRE-005.
 
 ## Hors V1
 Connexion globale facultative NASSIJ Connect, annuaire central et synchronisation inter-instances, application mobile native non obligatoire, gestion ligues/fédérations produit futur séparé. Prestataires externes facultatifs et interchangeables, signature qualifiée intégrée si requise et service habilité.
