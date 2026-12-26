@@ -121,6 +121,17 @@ export async function offerAdmin(pool: Pool, session: string | undefined) {
   });
 }
 
+// Closed files whose pieces have passed the duration decided for their category.
+export const retentionDue = (db: PoolConnection, organisation: string) => rows(db,
+  `SELECT a.id,a.applicant_name,a.state,c.closed_at,COUNT(*) AS pieces FROM registration_application a
+   JOIN activity_offer o ON o.id=a.offer_id
+   JOIN (SELECT application_id,state,MAX(occurred_at) AS closed_at FROM registration_event GROUP BY application_id,state) c
+     ON c.application_id=a.id AND c.state=a.state
+   JOIN registration_document d ON d.application_id=a.id AND d.purged_at IS NULL
+   JOIN document_retention r ON r.organisation_id=o.organisation_id AND r.category=d.category
+   WHERE o.organisation_id=? AND a.state IN ('rejected','withdrawn') AND c.closed_at<=UTC_TIMESTAMP(3)-INTERVAL r.days DAY
+   GROUP BY a.id,a.applicant_name,a.state,c.closed_at ORDER BY c.closed_at LIMIT 100`, [organisation]);
+
 export async function applicationQueue(pool: Pool, session: string | undefined) {
   return transaction(pool, async (db) => {
     const actor = await staff(db, session);
@@ -134,15 +145,7 @@ export async function applicationQueue(pool: Pool, session: string | undefined) 
     // Closed files holding pieces that have passed the duration decided for their category. Purging stays a human act.
     const rules = await rows(db,
       'SELECT category,days,reference FROM document_retention WHERE organisation_id=? ORDER BY category', [org.id]);
-    const due = !rules.length ? [] : await rows(db,
-      `SELECT a.id,a.applicant_name,a.state,c.closed_at,COUNT(*) AS pieces FROM registration_application a
-       JOIN activity_offer o ON o.id=a.offer_id
-       JOIN (SELECT application_id,state,MAX(occurred_at) AS closed_at FROM registration_event GROUP BY application_id,state) c
-         ON c.application_id=a.id AND c.state=a.state
-       JOIN registration_document d ON d.application_id=a.id AND d.purged_at IS NULL
-       JOIN document_retention r ON r.organisation_id=o.organisation_id AND r.category=d.category
-       WHERE o.organisation_id=? AND a.state IN ('rejected','withdrawn') AND c.closed_at<=UTC_TIMESTAMP(3)-INTERVAL r.days DAY
-       GROUP BY a.id,a.applicant_name,a.state,c.closed_at ORDER BY c.closed_at LIMIT 100`, [org.id]);
+    const due = rules.length ? await retentionDue(db, org.id) : [];
     // A piece whose content no longer matches its recorded fingerprint, for instance after a faulty restoration.
     const [altered] = await rows(db,
       `SELECT COUNT(*) AS total FROM registration_document WHERE purged_at IS NULL

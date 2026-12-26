@@ -324,6 +324,9 @@ Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; h
 
 26 décembre 2026, chantier D, modalités proposées par le développement, à auditer au jalon. Deux archives reproductibles, sans dépendances embarquées, avec un fichier d'entrée compatible Passenger. La configuration d'une instance est produite sur le serveur (`install.js prepare`), hors de l'application, sans écraser l'existant ; `install.js check` ne rapporte que des codes. Le serveur de licences n'écoute les adresses transmises que de mandataires déclarés. Aucun essai cPanel ou VPS réel. Détail : [installation](architecture/installation.md).
 
+## D-080 — Sauvegarde et restauration depuis l'application
+
+26 décembre 2026, chantier D, modalités proposées par le développement, à auditer au jalon. Sauvegarde logique chiffrée faite avec la connexion de l'application, sans outil du serveur SQL, restaurable seulement par la même version dans une base non installée, après authentification complète du fichier. Les sessions et liens à usage unique ne sont pas restaurés ; la configuration secrète, la clé d'instance et l'activation restent hors de la sauvegarde. Détail : [installation](architecture/installation.md).
 
 ## D-095 — Espace famille : droits par personne et dossier désigné
 
