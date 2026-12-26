@@ -290,7 +290,7 @@ PR #5, #7, #8, #9 et #10 intégrées dans `main` par commits de fusion, CI verte
 
 | Chantier | Intégré et testé | Reste à faire |
 | --- | --- | --- |
-| Identité, familles, adhérents (lots 1 et 3) | identité unique, NIN protégé, consentements, admission par un moteur unique | fusion de fiches, antivirus réel, durées de conservation |
+| Identité, familles, adhérents (lots 1 et 3) | identité unique, NIN protégé, consentements, admission par un moteur unique, espace famille et inscription depuis le compte | fusion de fiches, antivirus réel, durées de conservation |
 | Gouvernance (lot 2) et configuration | mandats, réunions, votes, propositions de règles, suspension en cas de doublon | écran de réexamen, rappels, tableau des échéances |
 | Activités et inscriptions (lot 3) | sections, groupes, offres, dossiers, affectations | site public et parcours en ligne complet |
 | Finance (lot 4) | créances, encaissements rapprochés, clôtures, règlement obligatoire, tarifs ([D-090](docs/06-DECISIONS.md)) | états officiels, fiscalité |
@@ -305,6 +305,9 @@ Aucune anomalie P0 ou P1 connue ouverte. La PR #10 a été relue par son auteur 
 
 | Priorité | Constat | Conséquence | Traitement prévu |
 | --- | --- | --- | --- |
+| P2 | Espace famille : un dossier déposé par le formulaire public n'apparaît dans le compte qu'après son acceptation | suivi par le code du foyer jusque-là | rattachement d'un dossier par son code, chantier C |
+| P2 | Espace famille : rappels affichés seulement, aucun envoi | une demande de complément peut passer inaperçue | communication, chantier A |
+| P3 | Espace famille : cinquante dossiers au plus par personne ; pas de pagination | confort | à la demande |
 | P2 | Affectations antérieures et règlements contrepassés : listés aux finances, sans traitement guidé ; le rapprochement d’identités multiples peut y signaler à tort une affectation | suivi manuel | chantier B |
 | P2 | Réexamen `resolution.recount` sans écran ; mandat issu d'une décision suspendue non signalé sur sa fiche | intervention de l'opérateur | chantier B |
 | P2 | N3-05 : antivirus réel non essayé | pièces jointes non qualifiées | chantier C1 |

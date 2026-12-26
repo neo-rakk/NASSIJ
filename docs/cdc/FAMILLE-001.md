@@ -69,3 +69,20 @@ Le changement de famille conserve le dossier personne et ses adhésions. Il pass
 ## Comptes familiaux et admission
 
 Chaque membre d'un compte familial est admis et affecté sur sa propre fiche. L'accord d'un adulte ne vaut pas pour un autre adulte, et un litige d'identité ne s'étend pas au reste du foyer ([IDENTITE-001](IDENTITE-001.md)).
+
+## Espace famille (chantier C)
+
+`/family` rassemble, pour le compte connecté, sa fiche et celles sur lesquelles il détient un droit à cet instant. Il lit les moteurs existants (identité, admission, activités, finance) et n'ajoute aucune donnée.
+
+| Droit sur la personne | Dossiers | Messages, réponse, retrait, inscription | Parcours | Paiements et reçus |
+| --- | --- | --- | --- | --- |
+| Soi-même, majeur | oui | oui | oui | oui |
+| Soi-même, mineur | état seulement | non | oui | oui |
+| Représentation | oui | oui | oui | oui |
+| Consultation | état seulement | non | oui | oui |
+| Paiement | non | non | non | oui |
+
+- Les contrôles sont faits par le serveur à chaque requête ; un droit retiré disparaît aussitôt. Un dossier d'autrui répond « introuvable ».
+- Le rappel de majorité est affiché quatre-vingt-dix jours avant les dix-neuf ans d'une personne représentée ; la représentation prend fin à cette date. Aucun compte n'est créé automatiquement.
+- Le changement de famille reste la demande soumise à validation humaine (D-018), depuis `/identity`.
+- Les rappels « À suivre » sont calculés à l'affichage. Aucun courriel ni SMS n'est envoyé.

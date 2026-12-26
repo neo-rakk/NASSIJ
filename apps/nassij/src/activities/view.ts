@@ -403,7 +403,7 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
   const hiddenId = hidden('applicationId', id);
   const message = (suffix: string) => area(lang, 'message', ['Message au demandeur', 'رسالة إلى صاحب الطلب'],
     `required maxlength="1000" id="message-${suffix}"`);
-  const persons = [{ id: 'new', label: t(lang, ['Créer une nouvelle fiche', 'إنشاء بطاقة جديدة']) }, ...data.persons];
+  const persons = file.person_id ? data.persons : [{ id: 'new', label: t(lang, ['Créer une nouvelle fiche', 'إنشاء بطاقة جديدة']) }, ...data.persons];
   const decisions = ['submitted', 'needs-info', 'waitlisted'].includes(String(file.state))
     ? heading(lang, ['Accepter', 'قبول']) + command(lang, 'application.accept', back, hiddenId +
       select(lang, 'personId', ['Rattacher à la fiche', 'ربط بالبطاقة'], persons) +

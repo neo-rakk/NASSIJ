@@ -19,6 +19,7 @@ import { registerGovernance } from './governance/http.ts';
 import { registerFinance } from './finance/http.ts';
 import { registerConfiguration } from './configuration/http.ts';
 import { registerActivities } from './activities/http.ts';
+import { registerFamily } from './family/http.ts';
 import { registerDashboard } from './dashboard/http.ts';
 import { homePage, registerSite } from './site/http.ts';
 import { auditPage, consolePage, css, language, loginPage, setupPage, wizardScript } from './view.ts';
@@ -205,6 +206,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   await registerFinance(app, pool, config, token, requireOrigin);
   registerConfiguration(app, pool, config, token, requireOrigin);
   await registerActivities(app, pool, config, token, requireOrigin);
+  await registerFamily(app, pool, config, token, requireOrigin);
   registerDashboard(app, pool, config, token);
   await registerSite(app, pool, config, token, requireOrigin);
   return app;

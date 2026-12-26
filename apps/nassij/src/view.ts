@@ -97,6 +97,8 @@ const errors: Record<string, Text> = {
   DOCUMENT_INFECTED: ['L’analyse antivirale a refusé ce fichier.', 'رفض فحص الفيروسات هذا الملف.'],
   DOCUMENT_SCAN_UNAVAILABLE: ['L’analyse antivirale est indisponible : aucun fichier n’est accepté pour le moment.', 'فحص الفيروسات غير متاح: لا يقبل أي ملف حالياً.'],
   GROUP_GRADE_REQUIRED: ['Le grade exigé par ce groupe n’est pas enregistré.', 'الدرجة المشترطة في هذا الفوج غير مسجلة.'],
+  APPLICANT_DESIGNATED: ['Ce dossier désigne déjà une personne : acceptez-le pour cette fiche.',
+    'يعين هذا الملف شخصاً بالفعل: اقبله على بطاقته.'],
   ENROLMENT_REQUIRED: ['Ce groupe exige une inscription confirmée.', 'يشترط هذا الفوج تسجيلاً مؤكداً.'],
   REPRESENTATION_UNVERIFIED: ['La représentation et l’autorisation du mineur ne sont pas vérifiées.',
     'لم يتم التحقق من تمثيل القاصر والترخيص الأبوي.'],

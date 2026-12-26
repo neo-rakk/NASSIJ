@@ -27,7 +27,7 @@ const identifier = z.object({ id: z.uuid() });
 const html = 'text/html; charset=utf-8';
 
 // Bounded reading of a public submission; nothing is written to disk.
-async function readParts(request: FastifyRequest) {
+export async function readParts(request: FastifyRequest) {
   const fields: Record<string, string> = {};
   const uploads: Upload[] = [];
   if (!request.isMultipart()) throw new RequestError(415, 'INVALID_INPUT');

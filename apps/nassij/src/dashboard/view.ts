@@ -63,6 +63,7 @@ export function dashboardPage(lang: Language, recette: boolean, data: Data) {
     data.finance ? link(lang, '/finance', ['Finances', 'المالية']) : '',
     link(lang, '/governance', ['Gouvernance', 'الحوكمة']),
     link(lang, '/identity', ['Mon dossier', 'ملفي']),
+    link(lang, '/family', ['Espace famille', 'فضاء الأسرة']),
   ].filter(Boolean).map((item) => '<li>' + item + '</li>').join('');
   return page(lang, ['Tableau de bord', 'لوحة المتابعة'],
     '<p>' + t(lang, ['Seul ce que vos responsabilités permettent de voir apparaît ici. Aucune action n’est faite automatiquement.',
