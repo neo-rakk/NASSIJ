@@ -10,7 +10,8 @@ import { beginEnrolment, completeEnrolment } from './enrol.ts';
 import { mutateFamily, personalView, reviewQueue } from './families.ts';
 import { operatePeople } from './people.ts';
 import { identityIndex } from './civil.ts';
-import { enrolPage, managementPage, memberPage, reviewPage } from './view.ts';
+import { identifierRegister, myIdentifiers, operateIdentifiers } from './nin.ts';
+import { enrolPage, identifiersPage, managementPage, memberPage, reviewPage } from './view.ts';
 
 const form = z.record(z.string(), z.string());
 
@@ -139,6 +140,25 @@ export function registerIdentity(
       return reply.redirect(redirectPath('/identity/management', request, error), 303);
     }
   });
+
+  app.get('/identity/identifiers', async (request, reply) => {
+    const access = await permissions(request);
+    const register = access.people ? await identifierRegister(pool, config, session(request)) : undefined;
+    return reply.type('text/html; charset=utf-8').send(identifiersPage(language(request.query), recette,
+      await myIdentifiers(pool, config, session(request)), register, err(request)));
+  });
+  app.post('/identity/identifiers', submit, async (request, reply) => {
+    try {
+      const data = formBody(request.body);
+      if (!data.giverName) delete data.giverName;
+      await operateIdentifiers(pool, config, data, { channel: 'http', session: session(request) });
+      return reply.redirect(redirectPath('/identity/identifiers', request), 303);
+    } catch (error) {
+      return reply.redirect(redirectPath('/identity/identifiers', request, error), 303);
+    }
+  });
+  app.post('/api/v1/identity/identifiers', submit, async (request) =>
+    operateIdentifiers(pool, config, request.body, { channel: 'http', session: session(request) }));
 
   app.post('/api/v1/identity/enrol/start', submit, async (request) =>
     beginEnrolment(pool, getKey(), request.body, enrolment));

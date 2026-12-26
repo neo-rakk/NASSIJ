@@ -7,7 +7,9 @@ import type { AssociationConfig } from '../config.ts';
 import { language } from '../view.ts';
 import { operateActivities } from './commands.ts';
 import { activityCommand } from './form.ts';
-import { completeApplication, followHousehold, maxFileBytes, maxFiles, submitApplication } from './public.ts';
+import {
+  collectionPolicy, completeApplication, followHousehold, maxFileBytes, maxFiles, submitApplication, withdrawConsent,
+} from './public.ts';
 import type { Upload } from './public.ts';
 import {
   activityHome, applicationDetail, applicationDocument, applicationQueue, gradeAdmin, groupDetail, myActivities,
@@ -77,7 +79,8 @@ export async function registerActivities(
   app.get('/inscriptions/:id', async (request, reply) => {
     const lang = language(request.query);
     try {
-      return show(reply, offerPage(lang, recette, await offer(param(request))));
+      return show(reply, offerPage(lang, recette, await offer(param(request)), undefined,
+        await collectionPolicy(pool, config)));
     } catch (error) {
       const failure = refused(error);
       return show(reply, offersPage(lang, recette, await publicOffers(pool), failure.code), failure.status);
@@ -110,7 +113,7 @@ export async function registerActivities(
       } catch (error) {
         const failure = refused(error);
         const found = (await publicOffers(pool)).find((item) => item.id === id);
-        return show(reply, found ? offerPage(lang, recette, found, failure.code)
+        return show(reply, found ? offerPage(lang, recette, found, failure.code, await collectionPolicy(pool, config))
           : offersPage(lang, recette, await publicOffers(pool), failure.code), failure.status);
       }
     });
@@ -120,10 +123,12 @@ export async function registerActivities(
       try {
         const { fields, uploads } = await readParts(request);
         token = fields.token ?? '';
-        const parsed = z.object({ applicationId: z.uuid(), action: z.enum(['reply', 'withdraw']), message: z.string().optional() })
+        const parsed = z.object({ applicationId: z.uuid(), action: z.enum(['reply', 'withdraw', 'withdraw-consent']), message: z.string().optional() })
           .safeParse(fields);
         if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
-        await completeApplication(pool, config, token, parsed.data.applicationId, parsed.data, uploads);
+        const { action, applicationId, message } = parsed.data;
+        if (action === 'withdraw-consent') await withdrawConsent(pool, config, token, applicationId);
+        else await completeApplication(pool, config, token, applicationId, { action, ...(message ? { message } : {}) }, uploads);
         return show(reply, trackingPage(lang, recette, { token, files: await followHousehold(pool, token) }));
       } catch (error) {
         const failure = refused(error);
@@ -140,7 +145,7 @@ export async function registerActivities(
   app.get('/activities/offers', async (request, reply) =>
     show(reply, offersAdminPage(language(request.query), recette, await offerAdmin(pool, session(request)), err(request))));
   app.get('/activities/applications', async (request, reply) =>
-    show(reply, queuePage(language(request.query), recette, await applicationQueue(pool, config, session(request)), err(request))));
+    show(reply, queuePage(language(request.query), recette, await applicationQueue(pool, session(request)), err(request))));
   app.get('/activities/applications/:id', async (request, reply) => show(reply, applicationPage(language(request.query),
     recette, await applicationDetail(pool, config, session(request), param(request)), err(request))));
   app.get('/activities/documents/:id', async (request, reply) => {

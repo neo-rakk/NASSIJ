@@ -10,7 +10,10 @@ const label = z.string().trim().min(1).max(160);
 export const fieldList = z.array(z.strictObject({
   code, fr: label, ar: label, type: z.enum(['text', 'date', 'number']), required: z.boolean(),
 })).max(15).refine((items) => new Set(items.map((item) => item.code)).size === items.length);
-export const documentList = z.array(z.strictObject({ code, fr: label, ar: label, required: z.boolean() }))
+// The category decides which retention rule applies to a piece; none is assumed.
+export const documentCategory = z.enum(['identity', 'medical', 'authorization', 'other']);
+export const documentList = z.array(z.strictObject({ code, fr: label, ar: label, required: z.boolean(),
+  category: documentCategory.default('other') }))
   .max(5).refine((items) => new Set(items.map((item) => item.code)).size === items.length);
 
 export const offerKind = z.enum(['membership', 'activity', 'workshop', 'stage', 'training', 'grade-exam']);

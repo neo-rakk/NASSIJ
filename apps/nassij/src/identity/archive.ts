@@ -16,11 +16,16 @@ const activityRecords = [
   table('activity_section'), table('activity_group'), table('activity_assignment'), table('activity_session'),
   table('activity_attendance', 'session_id,person_id'), table('activity_offer'), table('activity_grade'),
   table('activity_qualification'), table('person_civil', 'person_id'), table('person_civil_history'),
-  table('identity_match', 'person_a,person_b'),
+  table('identity_match', 'person_a,person_b'), table('identity_collision', 'person_a,person_b'),
+  table('identity_nin_policy', 'organisation_id,version'), table('identity_consent'),
+  table('document_retention', 'organisation_id,category'),
+  // Numbers are not exported, only what was done with them.
+  ['identity_nin', `SELECT person_id,state,policy_version,evidence_reference,verified_by,verified_at,recorded_at
+     FROM identity_nin ORDER BY person_id`],
   ['registration_household', 'SELECT id,email,phone,created_at FROM registration_household ORDER BY id'],
   table('registration_application'), table('registration_event'),
   ['registration_document',
-    'SELECT id,application_id,code,mime,size,sha256,uploaded_at FROM registration_document ORDER BY id'],
+    'SELECT id,application_id,code,category,mime,size,sha256,uploaded_at FROM registration_document ORDER BY id'],
 ] as const;
 
 export async function identityArchive(pool: Pool, session: string | undefined, incident?: string) {

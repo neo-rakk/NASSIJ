@@ -26,6 +26,14 @@ export async function identityIndex(db: Database, organisation: string) {
   const [verdicts] = await db.execute<(RowDataPacket & { person_a: string; person_b: string; verdict: 'same' | 'distinct' })[]>(
     `SELECT m.person_a,m.person_b,m.verdict FROM identity_match m JOIN identity_person p ON p.id=m.person_a
      WHERE p.organisation_id=?`, [organisation]);
+  const [numbers] = await db.execute<(RowDataPacket & { person_id: string })[]>(
+    `SELECT n.person_id FROM identity_nin n JOIN identity_person p ON p.id=n.person_id
+     WHERE p.organisation_id=? AND n.state='verified'`, [organisation]);
+  const [collisions] = await db.execute<(RowDataPacket & { person_a: string; person_b: string })[]>(
+    `SELECT c.person_a,c.person_b FROM identity_collision c JOIN identity_person p ON p.id=c.person_a
+     WHERE p.organisation_id=?`, [organisation]);
+  // Two verified numbers are unique, hence different people: a shared name no longer suggests anything.
+  const verified = new Set(numbers.map((row) => row.person_id));
   const persons = rows.map((row) => ({ id: row.id, name: row.name, birthDate: row.birth_date }));
   const decided = new Map(verdicts.map((row) => [pairKey(row.person_a, row.person_b), row.verdict]));
   const byName = new Map<string, PersonRecord[]>();
@@ -38,12 +46,21 @@ export async function identityIndex(db: Database, organisation: string) {
   };
   for (const row of verdicts) if (row.verdict === 'same') link(row.person_a, row.person_b);
   const suspected: Suspicion[] = [];
+  const byId = new Map(persons.map((person) => [person.id, person]));
+  const seen = new Set<string>();
+  const suspect = (first: PersonRecord, second: PersonRecord) => {
+    const key = pairKey(first.id, second.id);
+    if (decided.has(key) || seen.has(key)) return;
+    seen.add(key);
+    suspected.push({ first, second });
+    link(first.id, second.id);
+  };
+  // The same number declared for two records: a private matter for whoever keeps the records.
+  for (const row of collisions) suspect(byId.get(row.person_a)!, byId.get(row.person_b)!);
   for (const group of byName.values()) {
     group.forEach((first, index) => group.slice(index + 1).forEach((second) => {
       const compatible = !first.birthDate || !second.birthDate || first.birthDate === second.birthDate;
-      if (!compatible || decided.has(pairKey(first.id, second.id))) return;
-      suspected.push({ first, second });
-      link(first.id, second.id);
+      if (compatible && !(verified.has(first.id) && verified.has(second.id))) suspect(first, second);
     }));
   }
 
@@ -57,5 +74,39 @@ export async function identityIndex(db: Database, organisation: string) {
   const resembling = (name: string, birthDate?: string) => (byName.get(nameKey(name)) ?? [])
     .filter((person) => !birthDate || !person.birthDate || person.birthDate === birthDate).map((person) => person.id);
   const verdictOf = (first: string, second: string) => decided.get(pairKey(first, second));
-  return { expand, resembling, verdictOf, suspected, persons };
+  // Confirmed duplicates only, followed from record to record.
+  const sameAs = (id: string, ignored?: [string, string]) => {
+    const found = new Set([id]);
+    for (const current of found) {
+      for (const row of verdicts) {
+        if (row.verdict !== 'same' || ignored && pairKey(row.person_a, row.person_b) === pairKey(...ignored)) continue;
+        if (row.person_a === current) found.add(row.person_b);
+        if (row.person_b === current) found.add(row.person_a);
+      }
+    }
+    return found;
+  };
+  // A verdict may not contradict the others through a chain of records.
+  const contradicts = (first: string, second: string, verdict: 'same' | 'distinct') => {
+    if (verdict === 'distinct') return sameAs(first, [first, second]).has(second);
+    const merged = new Set([...sameAs(first, [first, second]), ...sameAs(second, [first, second])]);
+    return verified.has(first) && verified.has(second) || verdicts.some((row) => row.verdict === 'distinct' &&
+      pairKey(row.person_a, row.person_b) !== pairKey(first, second) && merged.has(row.person_a) && merged.has(row.person_b));
+  };
+  return { expand, resembling, verdictOf, contradicts, suspected, persons };
+}
+
+// Every record that concerns the actor: their own, those they represent or pay for, and all records linked to these.
+// One rule for conflicts of interest, shared by activities and finance.
+export async function interestSet(db: Database, organisation: string, actor: string) {
+  const index = await identityIndex(db, organisation);
+  const own = [...index.expand([actor])];
+  const bound: string[] = [];
+  for (const record of own) {
+    const [rows] = await db.execute<(RowDataPacket & { person_id: string })[]>(
+      `SELECT person_id FROM family_authority WHERE agent_id=? AND kind IN ('represent','pay') AND revoked_at IS NULL
+       AND starts_at<=UTC_TIMESTAMP(3) AND ends_at>UTC_TIMESTAMP(3)`, [record]);
+    bound.push(...rows.map((row) => row.person_id));
+  }
+  return index.expand([...own, ...bound]);
 }
