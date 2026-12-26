@@ -293,7 +293,7 @@ PR #5, #7, #8, #9 et #10 intégrées dans `main` par commits de fusion, CI verte
 | Identité, familles, adhérents (lots 1 et 3) | identité unique, NIN protégé, consentements, admission par un moteur unique | fusion de fiches, antivirus réel, durées de conservation |
 | Gouvernance (lot 2) et configuration | mandats, réunions, votes, propositions de règles, suspension en cas de doublon | écran de réexamen, rappels, tableau des échéances |
 | Activités et inscriptions (lot 3) | sections, groupes, offres, dossiers, affectations | site public et parcours en ligne complet |
-| Finance (lot 4) | créances, encaissements rapprochés, clôtures, règlement obligatoire, tarifs ([D-079](docs/06-DECISIONS.md)) | états officiels, fiscalité |
+| Finance (lot 4) | créances, encaissements rapprochés, clôtures, règlement obligatoire, tarifs ([D-090](docs/06-DECISIONS.md)) | états officiels, fiscalité |
 | Éditions et licences (lot 6) | Gratuit/Pro, activation par domaine, portail client, espace éditeur, distributions signées | clés et paiement de production, fonctions Pro |
 | Documents et communication (lot 5) | rien | tout |
 | Industrialisation (lot 7) | CI, MariaDB, navigateur, montée des migrations | installation réelle cPanel/VPS, mesures de ressources, recette multi-profils |
@@ -308,7 +308,7 @@ Aucune anomalie P0 ou P1 connue ouverte. La PR #10 a été relue par son auteur 
 | P2 | Réexamen `resolution.recount` sans écran ; mandat issu d'une décision suspendue non signalé sur sa fiche | intervention de l'opérateur | chantier B |
 | P2 | N3-05 : antivirus réel non essayé | pièces jointes non qualifiées | chantier C1 |
 | P2 | N4-04 : états officiels et fiscalité ; NC-01/02 : rappels et échéances | fonctions partielles | chantiers C2 et C3 |
-| P2 | Licences : relais de confiance, double titre gratuit, adresse non vérifiée, limite de confirmation du mot de passe | voir [rapport-licences](docs/architecture/rapport-licences.md) | avant ouverture de la production |
+| P2 | Licences : double titre gratuit, adresse non vérifiée, limite de confirmation du mot de passe | voir [rapport-licences](docs/architecture/rapport-licences.md) | avant ouverture de la production |
 | P3 | Paiement partiel non configurable ; alerte des doublons recalculée à la lecture ; points P3 des licences | confort et performance | à la demande |
 
 ### Réserves avant production

@@ -18,8 +18,8 @@ import type { licenceConfig } from './config.ts';
 
 type Recette = Extract<Awaited<ReturnType<typeof licenceConfig>>, { mode: 'recette' }>;
 type Config = { mode: 'production' }
-  | Omit<Recette, 'leaseSeconds' | 'origin' | 'distributionDirectory' | 'operatorKey' | 'mail'> &
-    { leaseSeconds?: number; origin?: string; distributionDirectory?: string; operatorKey?: Buffer; mail?: Mail };
+  | Omit<Recette, 'leaseSeconds' | 'origin' | 'distributionDirectory' | 'operatorKey' | 'mail' | 'proxyPeers'> &
+    { leaseSeconds?: number; origin?: string; distributionDirectory?: string; operatorKey?: Buffer; mail?: Mail; proxyPeers?: ReadonlySet<string> };
 
 // Sent shortly after the act that queued them, then retried every minute; no separate worker.
 function deliverNotices(app: Awaited<ReturnType<typeof createHttpApp>>, pool: Pool, mail: Mail) {
@@ -47,7 +47,7 @@ export async function createLicenceApp(pool: Pool, config: Config, migrations: U
     'SELECT environment FROM licence_environment WHERE singleton=1',
   );
   if (store[0]?.environment !== config.mode) throw new Error('LICENCE_ENVIRONMENT_MISMATCH');
-  const app = await createHttpApp();
+  const app = await createHttpApp(config.mode === 'recette' ? config.proxyPeers : undefined);
   app.get('/health', async () => {
     await pool.query('SELECT 1');
     return { status: 'ready', application: 'licence-server' };

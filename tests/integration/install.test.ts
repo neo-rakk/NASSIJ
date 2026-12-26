@@ -1,0 +1,107 @@
+// The delivered package, installed as on a host: preflight, migrations, then start through the Passenger entry file.
+// Needs `npm run build` and the production dependencies of dist/releases/nassij (as the other release test does).
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, symlink } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { createConnection } from 'mysql2/promise';
+
+const run = promisify(execFile);
+const project = fileURLToPath(new URL('../../', import.meta.url));
+
+test('paquet livré : contrôle préalable, migrations et démarrage par le fichier d’entrée', { timeout: 180_000 }, async (t) => {
+  const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
+  const port = Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306);
+  const rootPassword = process.env.NASSIJ_TEST_DB_PASSWORD;
+  assert.ok(rootPassword, 'NASSIJ_TEST_DB_PASSWORD is required for the dedicated test server');
+  const admin = await createConnection({ host, port, user: process.env.NASSIJ_TEST_DB_USER ?? 'root', password: rootPassword });
+  const name = 'nassij_install_' + randomBytes(5).toString('hex');
+  const user = name.slice(7);
+  const password = randomBytes(24).toString('hex');
+  await admin.query('CREATE DATABASE `' + name + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+  await admin.query(`CREATE USER '${user}'@'%' IDENTIFIED BY ?`, [password]);
+  await admin.query('GRANT ALL ON `' + name + "`.* TO '" + user + "'@'%'");
+  const folder = await mkdtemp(join(tmpdir(), 'nassij-package-test-'));
+  t.after(async () => {
+    await admin.query('DROP DATABASE IF EXISTS `' + name + '`');
+    await admin.query(`DROP USER IF EXISTS '${user}'@'%'`);
+    await admin.end();
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  // Two builds of the same sources give the same archive, so its published digest can be checked by anyone.
+  const build = async (into: string) => {
+    await run(process.execPath, ['scripts/package.mjs', into], { cwd: project });
+    const files = (await readdir(into)).filter((file) => file.endsWith('.tar.gz')).sort();
+    return Promise.all(files.map(async (file) =>
+      [file, createHash('sha256').update(await readFile(join(into, file))).digest('hex')] as const));
+  };
+  const first = await build(join(folder, 'a'));
+  assert.deepEqual(first.map(([file]) => file), ['nassij-0.1.0.tar.gz', 'nassij-licences-0.1.0.tar.gz']);
+  assert.deepEqual(await build(join(folder, 'b')), first);
+
+  const app = join(folder, 'app');
+  await mkdir(app);
+  await run('tar', ['-xzf', join(folder, 'a', 'nassij-0.1.0.tar.gz'), '-C', app]);
+  const entries = await readdir(app);
+  for (const expected of ['app.cjs', 'apps', 'packages', 'package.json', 'package-lock.json', 'deploy']) {
+    assert.ok(entries.includes(expected), expected);
+  }
+  assert.ok(!entries.includes('node_modules'));
+  await symlink(join(project, 'dist/releases/nassij/node_modules'), join(app, 'node_modules'));
+
+  const envFile = join(folder, 'nassij.env');
+  const listener = createServer();
+  await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+  const appPort = (listener.address() as { port: number }).port;
+  await new Promise((resolve) => listener.close(resolve));
+  const origin = 'http://127.0.0.1:' + appPort;
+  const environment = { PATH: process.env.PATH, NASSIJ_ENV_FILE: envFile };
+  await run(process.execPath, ['apps/nassij/src/install.js', 'prepare', envFile, join(folder, 'private'), 'https://club.example.dz'],
+    { cwd: app, env: environment });
+  // Recette values replace the production ones for this run; later lines win.
+  const { publicKey } = generateKeyPairSync('ed25519', { publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+  await appendFile(envFile, ['NASSIJ_MODE=recette', 'NASSIJ_PUBLIC_ORIGIN=' + origin, 'NASSIJ_DB_HOST=' + host,
+    'NASSIJ_DB_PORT=' + port, 'NASSIJ_DB_NAME=' + name, 'NASSIJ_DB_USER=' + user, 'NASSIJ_DB_PASSWORD=' + password,
+    'NASSIJ_PORT=' + appPort,
+    "NASSIJ_LICENCE_PUBLIC_KEYS='" + JSON.stringify({ 'recette-install': publicKey }) + "'", ''].join('\n'));
+
+  const check = () => run(process.execPath, ['apps/nassij/src/install.js', 'check'], { cwd: app, env: environment })
+    .then((done) => ({ status: 0, output: done.stdout + done.stderr }),
+      (failed: { code: number; stdout: string; stderr: string }) => ({ status: failed.code, output: failed.stdout + failed.stderr }));
+  const before = await check();
+  assert.equal(before.status, 1, before.output);
+  assert.match(before.output, /ÉCHEC\s+migrations\s+MIGRATIONS_REQUIRED/);
+  assert.ok(!before.output.includes(password));
+  await run(process.execPath, ['--env-file=' + envFile, 'apps/nassij/src/migrate.js'], { cwd: app, env: { PATH: process.env.PATH } });
+  const after = await check();
+  assert.equal(after.status, 0, after.output);
+  assert.match(after.output, /OK\s+migrations/);
+  assert.doesNotMatch(after.output, /ÉCHEC/);
+
+  // Passenger loads the entry file with require(); it must start from that.
+  const server = spawn(process.execPath, ['-e', "require('./app.cjs')"], { cwd: app, env: environment });
+  let log = '';
+  server.stdout.on('data', (chunk: Buffer) => { log += chunk.toString(); });
+  server.stderr.on('data', (chunk: Buffer) => { log += chunk.toString(); });
+  t.after(async () => {
+    if (server.exitCode !== null) return;
+    const closed = once(server, 'close');
+    server.kill();
+    await closed;
+  });
+  let status = 0;
+  for (let attempt = 0; attempt < 100 && status !== 200; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    status = await fetch(origin + '/health').then((response) => response.status, () => 0);
+  }
+  assert.equal(status, 200, log);
+});

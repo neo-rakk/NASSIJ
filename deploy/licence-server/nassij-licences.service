@@ -1,0 +1,18 @@
+# Serveur de licences, sur un VPS de recette. La production de ce serveur reste fermée.
+[Unit]
+Description=NASSIJ licences
+After=network.target mariadb.service
+
+[Service]
+User=nassij-licences
+WorkingDirectory=/srv/nassij-licences/app
+ExecStart=/usr/bin/node --env-file=/srv/nassij-licences/licences.env apps/licence-server/src/main.js
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/nassij-licences/distributions
+
+[Install]
+WantedBy=multi-user.target
