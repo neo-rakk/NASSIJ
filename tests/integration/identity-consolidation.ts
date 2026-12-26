@@ -10,10 +10,11 @@ import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { authenticator } from '../../apps/nassij/src/identity/factor.ts';
 import { operatePeople } from '../../apps/nassij/src/identity/people.ts';
 import { tokenDigest } from '../../apps/nassij/src/session.ts';
+import { previousStepTimestamp } from './totp.ts';
 
 type DatabaseConnection = { host: string; port: number; database: string; user: string; password: string };
 
-function harness(app: FastifyInstance, pool: Pool, config: AssociationConfig) {
+export function harness(app: FastifyInstance, pool: Pool, config: AssociationConfig) {
   const operator = { channel: 'local', evidence: 'RECETTE-OPERATEUR' } as const;
   const local = (body: object) => operatePeople(pool, config, body, operator);
   const reference = 'RECETTE-PREUVE';
@@ -35,7 +36,7 @@ function harness(app: FastifyInstance, pool: Pool, config: AssociationConfig) {
     assert.equal(setup.statusCode, 200, setup.body);
     const totp = authenticator(Secret.fromBase32(setup.json().setupKey), email);
     const response = await call('/api/v1/identity/enrol/complete', 'POST',
-      { invitation, password, otp: totp.generate({ timestamp: Date.now() - 30000 }) });
+      { invitation, password, otp: totp.generate({ timestamp: await previousStepTimestamp() }) });
     assert.equal(response.statusCode, 204, response.body);
     return totp;
   };
@@ -181,7 +182,7 @@ export async function recoveryConsolidation(
   assert.equal(factor.code, 0, factor.failure);
   const totp = authenticator(Secret.fromBase32(JSON.parse(factor.output).setupKey), missing.email);
   const final = await cli({ mode: 'recover-complete', invitation, password: h.password,
-    otp: totp.generate({ timestamp: Date.now() - 30000 }) });
+    otp: totp.generate({ timestamp: await previousStepTimestamp() }) });
   assert.equal(final.code, 0, final.failure);
   assert.equal((await cli({ mode: 'recover-start', invitation })).failure, 'INVITATION_INVALID');
   const archive = await cli({ mode: 'archive', incident: 'RECETTE-SINISTRE',

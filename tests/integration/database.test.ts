@@ -24,6 +24,7 @@ import { licenceTrust } from '../../apps/nassij/src/licensing.ts';
 import { regulatoryPublication } from '../../apps/nassij/src/regulatory.ts';
 import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
 import { familyAndDecisionConsolidation, recoveryConsolidation } from './identity-consolidation.ts';
+import { governanceScenarios } from './governance-consolidation.ts';
 import { identityScenarios } from './identity.test-support.ts';
 import { operatePeople } from '../../apps/nassij/src/identity/people.ts';
 import { baseInstallation, scenarios } from '../scenarios.ts';
@@ -205,7 +206,8 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 150_000 }
     await Promise.all([migrate(appDb.pool, 'nassij', nassijMigrations), migrate(appDb.pool, 'nassij', nassijMigrations)]);
     const [record] = await appDb.pool.query<RowDataPacket[]>("SELECT code FROM regulatory_profile WHERE code='prior-record'");
     assert.equal(record.length, 1);
-    for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql', '004-identity.sql', '005-identity-consolidation.sql']) {
+    for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql', '004-identity.sql', '005-identity-consolidation.sql',
+      '006-governance.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -495,6 +497,30 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 150_000 }
       } else {
         await familyAndDecisionConsolidation(app, appDb.pool, config);
       }
+    });
+  }
+
+  for (const scenario of [scenarios[2]!, scenarios[0]!]) {
+    const sport = 'profile' in scenario;
+    await t.test('Lot 2 — gouvernance — ' + scenario.legalName, async (sub) => {
+      const appDb = await provision(sub, sport ? 'govcsa' : 'govasso');
+      await migrate(appDb.pool, 'nassij', nassijMigrations);
+      await seedRecetteProfiles(appDb.pool, 'recette');
+      const id = randomUUID();
+      const now = Math.floor(Date.now() / 1000);
+      const sign = (expiry: number) => signLicenceV2({
+        version: 2, installationId: id, sub: id, jti: randomUUID(), environment: 'recette',
+        iss: 'urn:nassij:licences:recette', aud: 'nassij-installation', iat: now - 120, nbf: now - 120, exp: expiry, options: [],
+      }, privateKey, keyId);
+      const config = { mode: 'recette' as const, origin: 'http://127.0.0.1:' + await freePort(), installationId: id,
+        setupSecret: secret(), keys, privateStorage: storage, identityKey: randomBytes(32) };
+      const app = await createAssociationApp(appDb.pool, config, { appRoot: root, migrations: nassijMigrations });
+      sub.after(() => app.close());
+      const setup = await app.inject({ method: 'POST', url: '/api/v1/installation',
+        headers: { origin: config.origin, 'x-nassij-setup': config.setupSecret },
+        payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
+      assert.equal(setup.statusCode, 201, setup.body);
+      await governanceScenarios(app, appDb.pool, config, sport ? 'csa-unisport' : 'association', await sign(now - 1));
     });
   }
 

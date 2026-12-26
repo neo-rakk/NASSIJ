@@ -5,8 +5,9 @@ import { requireSession } from '../session.ts';
 
 export const permission = z.enum([
   'people.manage', 'membership.manage', 'family.manage', 'family.request', 'family.decide',
-  'access.delegate', 'archives.read',
+  'access.delegate', 'archives.read', 'governance.read', 'governance.manage', 'meeting.manage', 'meeting.certify',
 ]);
+export const organScopable: readonly string[] = ['governance.read', 'governance.manage', 'meeting.manage', 'meeting.certify'];
 export type Permission = z.infer<typeof permission>;
 export type Actor = { accountId: string; personId: string };
 export type Database = Pool | PoolConnection;
@@ -27,7 +28,7 @@ const decisionBasis = z.strictObject({
 export type DecisionBasis = z.infer<typeof decisionBasis>;
 type Grant = RowDataPacket & {
   id: string; person_id: string; permission: Permission; kind: 'mandate' | 'delegation';
-  family_id: string | null; starts_at: string; ends_at: string;
+  family_id: string | null; organ_id: string | null; starts_at: string; ends_at: string;
   function_label: string; reference: string;
   parent_id: string | null; parent_person_id: string | null; parent_permission: Permission | null;
   parent_family_id: string | null; parent_function_label: string | null; parent_reference: string | null;
@@ -46,7 +47,7 @@ export async function individualActor(db: Database, token?: string): Promise<Act
 }
 
 const grantsQuery = `
-  SELECT g.id,g.person_id,g.permission,g.kind,g.family_id,g.starts_at,g.ends_at,g.function_label,g.reference,
+  SELECT g.id,g.person_id,g.permission,g.kind,g.family_id,g.organ_id,g.starts_at,g.ends_at,g.function_label,g.reference,
     p.id AS parent_id,p.person_id AS parent_person_id,p.permission AS parent_permission,p.family_id AS parent_family_id,
     p.function_label AS parent_function_label,p.reference AS parent_reference,
     p.starts_at AS parent_starts_at,p.ends_at AS parent_ends_at
@@ -55,7 +56,8 @@ const grantsQuery = `
     AND g.revoked_at IS NULL
     AND (g.kind='mandate' OR (p.kind='mandate' AND p.revoked_at IS NULL AND p.starts_at <= UTC_TIMESTAMP(3)
       AND p.ends_at > UTC_TIMESTAMP(3) AND p.permission=g.permission
-      AND (p.family_id IS NULL OR p.family_id=g.family_id))) ORDER BY g.id`;
+      AND (p.family_id IS NULL OR p.family_id=g.family_id)
+      AND (p.organ_id IS NULL OR p.organ_id=g.organ_id))) ORDER BY g.id`;
 
 export async function liveGrants(db: Database, personId: string) {
   const [rows] = await db.execute<Grant[]>(grantsQuery, [personId]);
@@ -63,12 +65,18 @@ export async function liveGrants(db: Database, personId: string) {
 }
 
 function scopedGrants(grants: readonly Grant[], action: Permission, scopes: readonly string[]) {
-  const permitted = grants.filter((entry) => entry.permission === action);
+  const permitted = grants.filter((entry) => entry.permission === action && entry.organ_id === null);
   const broad = permitted.find((entry) => entry.family_id === null);
   if (broad) return [broad];
   if (!scopes.length) return undefined;
   const specific = [...new Set(scopes)].sort().map((scope) => permitted.find((entry) => entry.family_id === scope));
   return specific.every((entry) => entry !== undefined) ? specific : undefined;
+}
+
+// A grant limited to one organ never satisfies an organisation-wide check.
+export function coversOrgan(grants: readonly Grant[], action: Permission, organ?: string) {
+  return grants.some((entry) => entry.permission === action && entry.family_id === null &&
+    (entry.organ_id === null || entry.organ_id === organ));
 }
 
 export function coversPermission(grants: readonly Grant[], action: Permission, scopes: readonly string[]) {

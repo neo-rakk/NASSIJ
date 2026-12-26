@@ -6,16 +6,16 @@ const states: Record<string, Text> = {
   submitted: ['Soumise', 'تم الإرسال'], 'needs-info': ['Complément demandé', 'مطلوب استكمال'],
   approved: ['Approuvée', 'تمت الموافقة'], applied: ['Appliquée', 'تم التنفيذ'], rejected: ['Refusée', 'مرفوضة'],
 };
-const button = (lang: Language, label: Text) => '<button>' + t(lang, label) + '</button>';
-const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${esc(value)}">`;
-const action = (lang: Language, route: string, content: string) =>
+export const button = (lang: Language, label: Text) => '<button>' + t(lang, label) + '</button>';
+export const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${esc(value)}">`;
+export const action = (lang: Language, route: string, content: string) =>
   `<form class="panel" method="post" action="${route}?lang=${lang}">${content}</form>`;
-const dateLine = (value: string) => '<bdi dir="ltr">' + esc(value) + '</bdi>';
-const ref = (lang: Language) => field(lang, 'reference', ['Référence de la preuve', 'مرجع الإثبات'], 'required maxlength="120"');
+export const dateLine = (value: string) => '<bdi dir="ltr">' + esc(value) + '</bdi>';
+export const ref = (lang: Language) => field(lang, 'reference', ['Référence de la preuve', 'مرجع الإثبات'], 'required maxlength="120"');
 const otp = (lang: Language) =>
   field(lang, 'otp', ['Code de l’application d’authentification', 'رمز تطبيق المصادقة'],
     'required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"');
-const select = (lang: Language, name: string, label: Text, options: { id: string; label: string }[], blank?: Text) =>
+export const select = (lang: Language, name: string, label: Text, options: { id: string; label: string }[], blank?: Text) =>
   `<div class="field"><label for="${name}">${t(lang, label)}</label><select id="${name}" name="${name}">
     ${blank ? `<option value="">${t(lang, blank)}</option>` : ''}
     ${options.map((option) => `<option value="${esc(option.id)}">${esc(option.label)}</option>`).join('')}</select></div>`;
@@ -49,6 +49,7 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
         ref(lang) + button(lang, ['Soumettre le complément', 'إرسال الاستكمال'])) : '') + '</li>';
   }).join('');
   const links = [
+    `<a href="/governance?lang=${lang}">${t(lang, ['Gouvernance : mon espace', 'الحوكمة: فضائي'])}</a>`,
     permissions.review ? `<a href="/identity/review?lang=${lang}">${t(lang, ['Demandes à examiner', 'طلبات للمراجعة'])}</a>` : '',
     permissions.manage ? `<a href="/identity/management?lang=${lang}">${t(lang, ['Gestion des dossiers', 'إدارة الملفات'])}</a>` : '',
   ].filter(Boolean).map((link) => '<li>' + link + '</li>').join('');

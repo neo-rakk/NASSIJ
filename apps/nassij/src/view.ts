@@ -39,6 +39,35 @@ function displayLabel(lang: Language, value: string) {
 }
 
 const errors: Record<string, Text> = {
+  GOVERNANCE_FRAMEWORK_REQUIRED: ['Le référentiel statutaire doit d’abord être enregistré.', 'يجب تسجيل المرجع القانوني الأساسي أولاً.'],
+  GOVERNANCE_FRAMEWORK_INVALID: ['Le référentiel statutaire est incomplet ou incohérent.', 'المرجع القانوني الأساسي ناقص أو غير متناسق.'],
+  GOVERNANCE_PROFILE_MISMATCH: ['Ce référentiel ne correspond pas au profil de l’organisation.', 'هذا المرجع لا يطابق ملف التنظيم.'],
+  GOVERNANCE_SOURCE_UNQUALIFIED: ['Une règle non qualifiée ne peut pas être activée en usage réel.', 'لا يمكن تفعيل قاعدة غير مؤهلة في الاستعمال الفعلي.'],
+  GOVERNANCE_RULE_UNKNOWN: ['Le référentiel ne prévoit pas cet élément.', 'المرجع لا ينص على هذا العنصر.'],
+  ORGAN_NOT_COMPETENT: ['Cet organe n’est pas compétent pour élire à cette fonction.', 'هذا الجهاز غير مختص بانتخاب هذه الوظيفة.'],
+  ORGAN_EXISTS: ['Cet organe existe déjà.', 'هذا الجهاز موجود من قبل.'],
+  MEMBER_EXISTS: ['Cette personne est déjà membre de l’organe.', 'هذا الشخص عضو في الجهاز من قبل.'],
+  MEMBER_REQUIRED: ['L’appartenance à l’organe est requise.', 'العضوية في الجهاز مطلوبة.'],
+  SEATS_FILLED: ['Aucun siège disponible sur cette période.', 'لا يوجد مقعد شاغر في هذه الفترة.'],
+  TERM_EXCEEDED: ['La durée dépasse celle prévue par le référentiel.', 'المدة تتجاوز ما ينص عليه المرجع.'],
+  VACANCY_REQUIRED: ['La vacance doit être constatée avant l’intérim ou le remplacement.', 'يجب إثبات الشغور قبل الإنابة أو الاستخلاف.'],
+  ELECTION_MISMATCH: ['La résolution ne désigne pas cette personne pour cette fonction.', 'القرار لا يعيّن هذا الشخص لهذه الوظيفة.'],
+  PERMISSION_NOT_ALLOWED: ['Le référentiel ne permet pas cette habilitation.', 'المرجع لا يسمح بهذه الصلاحية.'],
+  OFFICE_ACTIVE: ['Mettez d’abord fin à la fonction exercée.', 'أنهِ أولاً الوظيفة التي يمارسها.'],
+  OFFICE_ENDED: ['Cette fonction a déjà pris fin.', 'انتهت هذه الوظيفة من قبل.'],
+  NOTICE_PERIOD: ['Le délai de convocation n’est pas respecté.', 'لم يُحترم أجل الاستدعاء.'],
+  SECOND_CALL_EXPIRED: ['Le délai de seconde convocation est dépassé.', 'انقضى أجل الاستدعاء الثاني.'],
+  NOTICE_PROOF_MISSING: ['La preuve de transmission manque pour au moins un votant.', 'إثبات الإرسال ناقص لأحد المصوتين على الأقل.'],
+  NOT_ENTITLED: ['Cette personne n’est pas sur la liste ou a déjà été traitée.', 'هذا الشخص غير مدرج في القائمة أو تمت معالجته.'],
+  PROXY_INVALID: ['Cette procuration n’est pas conforme.', 'هذه الوكالة غير مطابقة.'],
+  QUORUM_NOT_MET: ['Le quorum n’est pas atteint : aucune décision ne peut être enregistrée.', 'النصاب غير مكتمل: لا يمكن تسجيل أي قرار.'],
+  ATTENDANCE_FROZEN: ['La feuille de présence est figée après le premier vote.', 'تُجمَّد ورقة الحضور بعد أول تصويت.'],
+  SECRET_BALLOT_REQUIRED: ['Le scrutin secret est obligatoire pour ce point.', 'التصويت السري إلزامي لهذه النقطة.'],
+  VOTE_COUNT_INVALID: ['Le décompte dépasse le nombre de votants représentés.', 'الفرز يتجاوز عدد المصوتين الممثلين.'],
+  CASTING_VOTE_INVALID: ['La voix prépondérante n’est pas applicable.', 'الصوت المرجح غير قابل للتطبيق.'],
+  SELF_APPROVAL: ['Une autre personne habilitée doit approuver le procès-verbal.', 'يجب أن يصادق على المحضر شخص مؤهل آخر.'],
+  NOT_FOUND: ['Élément introuvable.', 'العنصر غير موجود.'],
+  INVALID_DATE_RANGE: ['Vérifiez les dates.', 'تحقق من التواريخ.'],
   SETUP_ACCESS_DENIED: ['Vérifiez le secret d’installation.', 'تحقق من سر التثبيت.'],
   INVALID_INSTALLATION: ['Vérifiez les champs et les dates du formulaire.', 'تحقق من الحقول والتواريخ.'],
   ALREADY_INSTALLED: ['L’instance est déjà installée.', 'تم تثبيت النسخة من قبل.'],
@@ -200,7 +229,7 @@ button{padding:.6rem 1rem;border:1px solid #124840;border-radius:.4rem;backgroun
 :focus-visible{outline:3px solid #1d5fba;outline-offset:3px}
 .wizard-nav{display:flex;gap:.75rem;margin-block:1rem}.wizard-nav button:first-child{background:#fff;color:#075950}
 .notice,.error{padding:.6rem .8rem;border-inline-start:4px solid;background:#fef3d6;color:#493706}
-.error{background:#ffebeb;color:#6b2121}code{overflow-wrap:anywhere}
+.error{background:#ffebeb;color:#6b2121}code,.digest{display:block;overflow-wrap:anywhere}li{overflow-wrap:anywhere}
 `;
 
 

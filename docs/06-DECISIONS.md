@@ -98,3 +98,7 @@ Le mandat n°002 distingue [socle, exigences réglementaires, métier et options
 ## D-028 — Clôture du lot 0 et ouverture du lot 1
 
 Le porteur a accepté le nouvel audit indépendant de `cc61d34` et autorisé la fusion. Le tag [lot-0](https://github.com/neo-rakk/NASSIJ/tree/lot-0) désigne le socle intégré. L'[issue du lot 1](https://github.com/neo-rakk/NASSIJ/issues/2) organise l'identité, les habilitations et la famille. Le [contrat de réalisation du lot 1](architecture/lot-1-identite.md) précise les décisions techniques. Les critères de mise en production restent séparés de la réalisation du code.
+
+## D-029 — Réalisation du lot 2, gouvernance
+
+Le porteur a mandaté la reprise du projet et la réalisation du lot 2 après la fusion du lot 1. Les organes, fonctions, majorités, délais et obligations sont des données d’un référentiel versionné propre à l’organisation, enregistré par l’exploitant à partir d’une preuve, et non du code. Une fonction n’accorde aucune habilitation : les permissions sont demandées explicitement, dans la limite prévue par le référentiel. En production, une règle non qualifiée est refusée. Voir le [contrat de réalisation](architecture/lot-2-gouvernance.md). La fusion reste soumise à un audit indépendant et à l’autorisation du porteur ; le lot 3 n’est pas ouvert.

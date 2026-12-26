@@ -9,8 +9,8 @@ Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la 
 | P0 | Cadrage, CDC, Règle 0, socle fonctionnel | — | Documenté | docs/06-DECISIONS.md, CDC-DIRECTEUR, JURIDIQUE-001, RBAC-001, FINANCE-001 |
 | P1 | Préparation Codex : instructions, architecture, modèle conceptuel, tests, roadmap | P0 | Documenté | AGENTS, ARCHITECTURE, DATA-MODEL, TEST-STRATEGY, ROADMAP |
 | 0 | Socle et qualification technique | Autorisation code, P1, qualification des règles du lot | Terminé et audité (recette technique) | INSTALL-PROFIL, SOCLE, DEPLOIEMENT ; G0, T01, T21, T24 |
-| 1 | Identité, accès, adhérents/familles | 0 | Réalisé, en recette et en revue | RBAC, FAMILLE, WORKFLOW, SECURITE ; T02–T07 |
-| 2 | Gouvernance et accompagnement statutaire | 0,1 | Non lancé | ADMIN-GOUV, WORKFLOW, JURIDIQUE ; T03–T04,T16 |
+| 1 | Identité, accès, adhérents/familles | 0 | Terminé, audité et intégré (PR #3) | RBAC, FAMILLE, WORKFLOW, SECURITE ; T02–T07 |
+| 2 | Gouvernance et accompagnement statutaire | 0,1 | Réalisé, en recette, audit indépendant attendu | ADMIN-GOUV, WORKFLOW, JURIDIQUE ; T03–T04,T16 |
 | 3 | Organisation, groupes, activités et inscriptions | 0,1, socle workflow | Non lancé | GROUPES, INSCRIPTION ; T08–T10 |
 | 4 | Finance, comptabilité et recouvrement | 0,1,3, règles financières qualifiées | Non lancé | FINANCE, RBAC ; T05,T11–T14,T23 |
 | 5 | Site public, documents, communication | 0,1,3, services financiers pour inscription payante | Non lancé | WEB-PUBLIC, INSCRIPTION, SECURITE ; T09,T15,T22 |
@@ -169,3 +169,35 @@ La recette sur Node 22.24.0 et MariaDB 11.4 couvre dix tests unitaires et de con
 Voir le [rapport N1-07 à N1-09](docs/architecture/lot-1-consolidation.md) et la [migration 005](apps/nassij/migrations/005-identity-consolidation.sql) pour les fichiers, le traitement de reprise des historiques et les tests. La PR #3 reste soumise au nouvel audit indépendant et à l’autorisation explicite du porteur. Les portes E01–E07 et H01–H12 restent distinctes de la consolidation.
 
 Recette locale de consolidation sur Node 22.24.0 et MariaDB 11.4 : 10 tests unitaires et de contrat, 11 scénarios d’intégration (12 résultats avec la suite parente), cinq installations fictives, contrôles FR/AR RTL et démarrage indépendant des deux paquets. La migration 005 préserve les quatre migrations précédentes et les lignes historiques de la recette. L’audit npm ne signale aucune vulnérabilité connue et Gitleaks ne signale aucun secret.
+
+## 11. Clôture du lot 1
+
+La [PR #3](https://github.com/neo-rakk/NASSIJ/pull/3) a été fusionnée par le porteur après audit du commit `f5cf4d7`, au commit `9c9d573`, dont le contenu est identique à la base auditée. La [CI après fusion](https://github.com/neo-rakk/NASSIJ/actions/runs/51871026022) est réussie et [l’issue #2](https://github.com/neo-rakk/NASSIJ/issues/2) est close. Le tag `lot-1` sur `9c9d573` reste à pousser par le porteur : la politique de l’environnement de développement a refusé cet envoi.
+
+## 12. Lot 2 — Gouvernance associative
+
+Suivi dans [l’issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) et le [contrat de réalisation](docs/architecture/lot-2-gouvernance.md).
+
+| Sous-lot | Livré | Preuve |
+| --- | --- | --- |
+| 2.1 Référentiel statutaire | Règles versionnées, sourcées, refusées en production si non qualifiées | `tests/governance.test.ts` |
+| 2.2 Organes et composition | Organes, qualités votantes ou consultatives, historique | Intégration MariaDB, CSA et association |
+| 2.3 Fonctions et mandats | Terme, vacance, intérim, remplacement, habilitations explicites et révocation, passation | Idem, avec concurrence et délégation |
+| 2.4 Réunions | Convocation, liste figée, preuve de transmission, présence, procurations, quorum, seconde convocation | Idem |
+| 2.5 Résolutions et PV | Décompte, scrutin secret, élection, organe compétent, approbation par une seconde personne, empreinte | Idem |
+| 2.6 Espace responsable | Fonctions, obligations sourcées, échéances, documents attendus, passations, FR et AR | Axe et largeur 360 px sur Chromium |
+
+| Anomalie | Cause | Correction et critère d’acceptation |
+| --- | --- | --- |
+| N2-01 — Référence erronée dans ADMIN-GOUV-001 | La déclaration des changements sous 15 jours était rattachée à l’art.4 de l’annexe du décret 15-74 | Corrigée en art.13 d’après le texte publié au JO. Lecture automatisée à confirmer par la qualification juridique |
+| N2-02 — Test d’enrôlement instable | Le code TOTP du pas précédent pouvait expirer au passage d’une frontière de 30 secondes | Les tests attendent le pas suivant près de la frontière. La fenêtre du serveur est inchangée |
+| N2-03 — Débordement à 360 px de la page de réunion | Empreinte et identifiants longs non sécables | Césure autorisée ; contrôle de largeur en français et en arabe |
+
+Différés, avec leur motif :
+
+- Planchers réglementaires signés par l’éditeur dans les publications : le schéma de publication est inchangé ; le référentiel de l’organisation porte les règles et leurs sources.
+- Fin automatique des mandats à la fin d’une adhésion : une fonction peut être exercée par un non-adhérent désigné. La révocation reste un acte explicite.
+- Commissions des finances, règlements intérieurs détaillés et pièces jointes aux PV : les fichiers relèvent du lot documentaire.
+- Notifications sortantes (courriel, SMS) : lot communication. La transmission est ici prouvée par sa référence.
+
+Restent ouverts avant tout usage réel : les réserves N1-05, la qualification juridique des référentiels (statut-type CSA, loi 12-06), la valeur des procurations et du vote prépondérant pour chaque profil, et la signature électronique.
