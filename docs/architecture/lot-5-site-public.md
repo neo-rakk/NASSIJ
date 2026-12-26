@@ -34,4 +34,4 @@ Les deux s'attribuent par mandat, comme les autres. Chaque changement est journa
 
 ## Recette
 
-`tests/site.test.ts` (images, texte, couleurs) et `tests/integration/site.ts` sur MariaDB, pour une association et un CSA fictifs : refus par rôle, audiences, programmation, images, navigateur en largeur mobile avec contrôle axe en FR et AR, licence expirée.
+`tests/site.test.ts` (images, texte, couleurs) et `tests/integration/site.test.ts` sur MariaDB, pour une association et un CSA fictifs : refus par rôle, audiences, programmation, images, navigateur en largeur mobile avec contrôle axe en FR et AR, licence expirée.
