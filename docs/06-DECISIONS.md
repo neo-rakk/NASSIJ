@@ -142,3 +142,7 @@ Une modification se propose sur une résolution adoptée par l’assemblée, s�
 ## D-037 — Périmètre et impartialité des réexamens
 
 Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur chaque organe concerné, et sur les familles pour une décision familiale. Une personne intéressée (titulaire, participant au vote, candidat, auteur de l'acte, membre ou représentant concerné) ne peut pas l'examiner. Un acte non confirmé posé sur une décision ou sa réunion suspend son exécution. Il s'agit d'une règle de prudence de NASSIJ, et non d'une obligation légale qualifiée.
+
+## D-040 — Contrôles d'admission : doublons, critères, mineurs et pièces
+
+26 décembre 2026, après audit (N3-01 à N3-05). Majorité civile retenue à 19 ans (code civil, article 40), à confirmer par la relecture juridique. Critères de groupe obligatoires par défaut ; l'âge seul peut être déclaré indicatif. Doublons : détection et décision humaine motivée, jamais de fusion automatique. Quotas de stockage par défaut modifiables. Détail : [lot 3](architecture/lot-3-activites.md).

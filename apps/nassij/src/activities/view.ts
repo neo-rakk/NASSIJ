@@ -1,3 +1,5 @@
+import { ageOn, civilMajority } from '../identity/civil.ts';
+import { civilToday } from '../profile.ts';
 import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { action, button, dateLine, hidden, ref, select } from '../identity/view.ts';
@@ -124,6 +126,18 @@ export function trackingPage(lang: Language, recette: boolean, data?: { token: s
 }
 
 /* Staff and member pages */
+// The criteria of a group, entered at its creation.
+const groupCriteria = (lang: Language, club: boolean) =>
+  number(lang, 'minAge', ['Âge minimal', 'السن الأدنى']) + number(lang, 'maxAge', ['Âge maximal', 'السن الأقصى']) +
+  select(lang, 'ageRule', ['Portée du critère d’âge', 'إلزامية شرط السن'], [
+    { id: 'mandatory', label: t(lang, ['Obligatoire', 'إلزامي']) },
+    { id: 'indicative', label: t(lang, ['Indicatif, dérogation motivée possible', 'إرشادي مع إمكانية استثناء معلل']) },
+  ]) +
+  number(lang, 'capacity', ['Capacité', 'سعة الفوج']) +
+  check(lang, 'membersRequired', ['Réservé aux adhérents', 'خاص بالمنخرطين']) +
+  (club ? input(lang, 'requiredDiscipline', ['Discipline du grade exigé', 'اختصاص الدرجة المشترطة'], 'maxlength="80"') +
+    input(lang, 'requiredGrade', ['Grade exigé', 'الدرجة المشترطة'], 'maxlength="80"') : '');
+
 const menu = (lang: Language, manage: boolean, decide: boolean, club: boolean) => list([
   link(lang, '/activities', t(lang, ['Sections et groupes', 'الفروع والأفواج'])),
   manage ? link(lang, '/activities/offers', t(lang, ['Campagnes d’inscription', 'حملات التسجيل'])) : '',
@@ -152,8 +166,7 @@ export function homePage(lang: Language, recette: boolean, data: Data<typeof act
       input(lang, 'label', ['Nom du groupe', 'اسم الفوج'], 'required maxlength="120"') +
       input(lang, 'season', ['Saison', 'الموسم'], 'required maxlength="40"') +
       input(lang, 'level', ['Niveau', 'المستوى'], 'maxlength="80"') +
-      number(lang, 'minAge', ['Âge minimal', 'السن الأدنى']) + number(lang, 'maxAge', ['Âge maximal', 'السن الأقصى']) +
-      number(lang, 'capacity', ['Capacité', 'سعة الفوج']) + ref(lang), ['Créer le groupe', 'إنشاء الفوج']) : '') : '';
+      groupCriteria(lang, data.club) + ref(lang), ['Créer le groupe', 'إنشاء الفوج']) : '') : '';
   return page(lang, ['Activités', 'النشاطات'], notice(lang, error) +
     menu(lang, data.actor.manage, data.actor.decide, data.club) + heading(lang, ['Groupes', 'الأفواج']) + groups + forms,
   recette, back);
@@ -180,7 +193,14 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
   const assignForm = manage ? command(lang, 'assignment.start', back, hidden('groupId', String(data.group.id)) +
     select(lang, 'personId', ['Personne', 'الشخص'], data.persons) +
     select(lang, 'role', ['Rôle', 'الصفة'], ['member', 'coach'].map((role) => ({ id: role, label: t(lang, states[role]!) }))) +
-    reference(lang, 'assign'), ['Affecter au groupe', 'تعيين في الفوج']) : '';
+    (data.group.age_rule === 'indicative'
+      ? input(lang, 'derogationReference', ['Motif de dérogation d’âge (si nécessaire)', 'سبب استثناء السن (عند الحاجة)'], 'maxlength="120"')
+      : '') +
+    reference(lang, 'assign'), ['Affecter au groupe', 'تعيين في الفوج']) +
+    `<details><summary>${t(lang, ['Enregistrer une date de naissance', 'تسجيل تاريخ ميلاد'])}</summary>` +
+    command(lang, 'person.birth-date', back, select(lang, 'personId', ['Personne', 'الشخص'], data.persons, undefined, 'birth-person') +
+      input(lang, 'birthDate', ['Date de naissance', 'تاريخ الميلاد'], 'type="date" required') + reference(lang, 'birth'),
+    ['Enregistrer la date', 'حفظ التاريخ']) + '</details>' : '';
   const sessions = list(data.sessions.map((session) => {
     const id = String(session.id);
     const line = local(session.starts_at) + ' – ' + local(session.ends_at) + ' · ' + esc(String(session.place)) +
@@ -280,7 +300,9 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
   ].filter(Boolean));
   const documents = list(data.documents.map((document) => {
     const piece = data.pieces.find((item) => item.code === document.code);
-    return `<a href="/activities/documents/${document.id}">${esc(piece ? t(lang, [piece.fr, piece.ar]) : String(document.code))}</a> · ` +
+    const name = esc(piece ? t(lang, [piece.fr, piece.ar]) : String(document.code));
+    return (document.purged_at ? name + ' · ' + t(lang, ['Contenu purgé', 'تم حذف المحتوى'])
+      : `<a href="/activities/documents/${document.id}">${name}</a>`) + ' · ' +
       `<bdi dir="ltr">${esc(String(document.mime))} · ${Math.ceil(Number(document.size) / 1024)} KiB · ${local(document.uploaded_at)}</bdi>`;
   }), empty(lang));
   const history = list(data.events.map((event) => local(event.occurred_at) + ' · ' + label(lang, states, event.state) +
@@ -291,7 +313,9 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
   const persons = [{ id: 'new', label: t(lang, ['Créer une nouvelle fiche', 'إنشاء بطاقة جديدة']) }, ...data.persons];
   const decisions = ['submitted', 'needs-info', 'waitlisted'].includes(String(file.state))
     ? heading(lang, ['Accepter', 'قبول']) + command(lang, 'application.accept', back, hiddenId +
-      select(lang, 'personId', ['Rattacher à la fiche', 'ربط بالبطاقة'], persons) + reference(lang, 'accept'),
+      select(lang, 'personId', ['Rattacher à la fiche', 'ربط بالبطاقة'], persons) +
+      input(lang, 'distinctReference', ['Vérification d’homonymie (si une fiche semblable existe)',
+        'التحقق من تشابه الأسماء (عند وجود بطاقة مشابهة)'], 'maxlength="120"') + reference(lang, 'accept'),
     ['Accepter le dossier', 'قبول الملف']) +
     heading(lang, ['Demander un complément', 'طلب استكمال']) +
     command(lang, 'application.request-info', back, hiddenId + message('info'), ['Envoyer la demande', 'إرسال الطلب']) +
@@ -304,6 +328,18 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
       command(lang, 'application.reject', back, hiddenId + message('release') + reference(lang, 'release'),
         ['Refuser le dossier et libérer la place', 'رفض الملف وتحرير المكان'])
     : '';
+  const minor = ageOn(String(file.birth_date), civilToday()) < civilMajority;
+  const verification = !minor || !['submitted', 'needs-info', 'waitlisted'].includes(String(file.state)) ? ''
+    : heading(lang, ['Représentation du mineur', 'تمثيل القاصر']) + (file.representation_verified_at
+      ? '<p>' + t(lang, ['Vérifiée', 'تم التحقق']) + ' · ' + local(file.representation_verified_at) + '</p>'
+      : command(lang, 'application.verify-representation', back, hiddenId +
+        input(lang, 'representationReference', ['Preuve de représentation', 'إثبات التمثيل'], 'required maxlength="120"') +
+        input(lang, 'authorizationReference', ['Autorisation parentale ou du représentant', 'ترخيص الولي أو الممثل'],
+          'required maxlength="120"'), ['Enregistrer la vérification', 'حفظ التحقق']));
+  const purge = ['rejected', 'withdrawn'].includes(String(file.state)) && data.documents.some((item) => !item.purged_at)
+    ? `<details><summary>${t(lang, ['Purger les pièces', 'حذف محتوى الوثائق'])}</summary>` +
+      command(lang, 'application.purge-documents', back, hiddenId + reference(lang, 'purge'),
+        ['Confirmer la purge définitive', 'تأكيد الحذف النهائي']) + '</details>' : '';
   const proof = Boolean(file.fee_required) || file.kind === 'membership' && data.club;
   const confirm = file.state === 'accepted'
     ? heading(lang, ['Confirmer', 'تأكيد']) +
@@ -316,7 +352,8 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
   return page(lang, [esc(String(file.applicant_name)), esc(String(file.applicant_name))], notice(lang, error) +
     '<p>' + link(lang, '/activities/applications', t(lang, ['Retour aux dossiers', 'العودة إلى الملفات'])) + '</p>' +
     `<p>${title(lang, file)} · <strong>${label(lang, states, file.state)}</strong></p>` + facts +
-    heading(lang, ['Pièces', 'الوثائق']) + documents + heading(lang, ['Historique', 'السجل']) + history + decisions + confirm + release,
+    heading(lang, ['Pièces', 'الوثائق']) + documents + purge + heading(lang, ['Historique', 'السجل']) + history + verification +
+    decisions + confirm + release,
   recette, back);
 }
 
