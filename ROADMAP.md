@@ -244,7 +244,7 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 | N3-04 (lien inscription–finance) | Non commencé sur cette branche |
 | Intégration | Branche `lot-3/activites`, dépendante de la PR #5 ; audit attendu |
 
-Détail : [lot 3](docs/architecture/lot-3-activites.md).
+Détail : [lot 3](docs/architecture/lot-3-activites.md) et [consolidation après audit](docs/architecture/lot-3-consolidation.md) (N3-05 traité en partie, N3-04 au lot 4).
 
 ## Administration des règles — première tranche (26 décembre 2026)
 

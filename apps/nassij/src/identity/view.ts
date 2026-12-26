@@ -1,5 +1,6 @@
 import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
+import type { Suspicion } from './civil.ts';
 import type { personalView, reviewQueue } from './families.ts';
 
 const states: Record<string, Text> = {
@@ -104,13 +105,33 @@ export function reviewPage(lang: Language, recette: boolean, queue: Awaited<Retu
   recette, '/identity/review');
 }
 
+// Two records that may be one person: a manager who is concerned by neither decides. Nothing is merged.
+function duplicates(lang: Language, suspected: Suspicion[]) {
+  if (!suspected.length) return '';
+  const born = (value: string | null) => value ? dateLine(value)
+    : t(lang, ['naissance inconnue', 'تاريخ الميلاد غير معروف']);
+  const forms = suspected.map((pair, index) => action(lang, '/identity/management', hidden('action', 'identity.match') +
+    hidden('personId', pair.first.id) + hidden('otherPersonId', pair.second.id) +
+    `<p>${esc(pair.first.name)} · ${born(pair.first.birthDate)}<br>${esc(pair.second.name)} · ${born(pair.second.birthDate)}</p>` +
+    select(lang, 'verdict', ['Conclusion', 'الخلاصة'], [
+      { id: 'distinct', label: t(lang, ['Deux personnes différentes', 'شخصان مختلفان']) },
+      { id: 'same', label: t(lang, ['La même personne', 'الشخص نفسه']) },
+    ], undefined, 'verdict-' + index) +
+    ref(lang).replace('name="reference"', `name="reference" id="match-${index}"`) +
+    button(lang, ['Enregistrer la conclusion', 'حفظ الخلاصة']))).join('');
+  return '<h2>' + t(lang, ['Doublons possibles', 'بطاقات قد تكون مكررة']) + '</h2>' + forms;
+}
+
 export function managementPage(lang: Language, recette: boolean, people: { id: string; name: string }[],
-  permission: { people: boolean; membership: boolean; family: boolean }, error?: string, invite?: string) {
+  permission: { people: boolean; membership: boolean; family: boolean }, suspected: Suspicion[], error?: string,
+  invite?: string) {
   const selection = people.map((person) => ({ id: person.id, label: person.name }));
   const body = `<p><a href="/identity?lang=${lang}">${t(lang, ['Mon dossier', 'ملفي'])}</a></p>` + notice(lang, error) +
     (invite ? `<p>${t(lang, ['Invitation à transmettre par un canal privé.', 'أرسل الدعوة عبر قناة خاصة.'])} <code dir="ltr">${esc(invite)}</code></p>` : '') +
     (permission.people ? action(lang, '/identity/management', hidden('action', 'person.create') +
       field(lang, 'name', ['Nom du dossier', 'اسم الملف'], 'required maxlength="120"') +
+      field(lang, 'distinctReference', ['Vérification d’homonymie (si une fiche porte déjà ce nom)',
+        'التحقق من تشابه الأسماء (إذا وجدت بطاقة بالاسم نفسه)'], 'maxlength="120" id="create-distinct"') +
       ref(lang) + button(lang, ['Créer le dossier', 'إنشاء الملف'])) : '') +
     (permission.people && selection.length ? action(lang, '/identity/management', hidden('action', 'account.invite') +
       select(lang, 'invite-personId', ['Personne à inviter', 'الشخص المدعو'], selection) +
@@ -126,6 +147,7 @@ export function managementPage(lang: Language, recette: boolean, people: { id: s
       ref(lang) + button(lang, ['Enregistrer', 'حفظ'])) : '') +
     (permission.family ? action(lang, '/identity/management', hidden('action', 'family.create') +
       field(lang, 'name', ['Nom de la famille', 'اسم الأسرة'], 'required maxlength="120"') +
-      ref(lang) + button(lang, ['Créer l’espace familial', 'إنشاء مساحة الأسرة'])) : '');
+      ref(lang) + button(lang, ['Créer l’espace familial', 'إنشاء مساحة الأسرة'])) : '') +
+    duplicates(lang, suspected);
   return page(lang, ['Gestion des dossiers', 'إدارة الملفات'], body, recette, '/identity/management');
 }

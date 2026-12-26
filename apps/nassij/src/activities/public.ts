@@ -1,4 +1,5 @@
 // Unauthenticated registration: a household receives a code; only its holder reads or completes its files.
+import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
@@ -25,10 +26,30 @@ function sniff(data: Buffer) {
   if (!found) throw new RequestError(422, 'DOCUMENT_TYPE_REFUSED');
   if (data.length > maxFileBytes) throw new RequestError(413, 'DOCUMENT_TOO_LARGE');
   // A guard against scripted or self-launching PDF files, not an antivirus: compressed content is not inspected.
-  if (found[0] === 'application/pdf' && /\/(JavaScript|JS|Launch|EmbeddedFile|RichMedia|XFA)(?![A-Za-z])/.test(data.toString('latin1'))) {
+  // PDF names may spell any character as #xx, which must not hide an active one.
+  if (found[0] === 'application/pdf' && /\/(JavaScript|JS|Launch|EmbeddedFile|RichMedia|XFA|SubmitForm|ImportData)(?![A-Za-z])/
+    .test(data.toString('latin1').replace(/#([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))))) {
     throw new RequestError(422, 'DOCUMENT_ACTIVE_CONTENT');
   }
   return found[0];
+}
+
+const scanOne = (command: string, data: Buffer) => new Promise<number | null>((resolve) => {
+  const child = spawn(command, ['-'], { stdio: ['pipe', 'ignore', 'ignore'], timeout: 30_000 });
+  child.on('error', () => resolve(null));
+  child.on('close', resolve);
+  // A scanner that stops reading early still answers with its exit code.
+  child.stdin.on('error', () => undefined);
+  child.stdin.end(data);
+});
+// The configured antivirus is consulted before anything is stored: 0 is clean, 1 infected, anything else refuses too.
+async function scanUploads(config: AssociationConfig, uploads: readonly Upload[]) {
+  if (!config.documentScanner) return;
+  for (const upload of uploads) {
+    const status = await scanOne(config.documentScanner, upload.data);
+    if (status === 1) throw new RequestError(422, 'DOCUMENT_INFECTED');
+    if (status !== 0) throw new RequestError(503, 'DOCUMENT_SCAN_UNAVAILABLE');
+  }
 }
 
 const applicant = z.object({
@@ -104,6 +125,7 @@ export async function submitApplication(
   if (ageOn(birthDate, today) < civilMajority && !(person.data.representativeName && person.data.representativeRelation)) {
     throw new RequestError(422, 'REPRESENTATIVE_REQUIRED');
   }
+  await scanUploads(config, uploads);
   return transaction(pool, async (db) => {
     const context = await requireMutationContext(db, config);
     const offer = await requireOpenOffer(db, context, offerId);
@@ -196,6 +218,7 @@ export async function completeApplication(
   input: { action: 'reply' | 'withdraw'; message?: string }, uploads: readonly Upload[],
 ) {
   const message = z.string().trim().max(1000).parse(input.message ?? '');
+  if (input.action === 'reply') await scanUploads(config, uploads);
   return transaction(pool, async (db) => {
     const context = await requireMutationContext(db, config);
     const household = await requireHousehold(db, token);

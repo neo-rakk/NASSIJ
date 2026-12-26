@@ -15,6 +15,8 @@ const table = (name: string, order = 'id') => [name, `SELECT * FROM ${name} ORDE
 const activityRecords = [
   table('activity_section'), table('activity_group'), table('activity_assignment'), table('activity_session'),
   table('activity_attendance', 'session_id,person_id'), table('activity_offer'), table('activity_grade'),
+  table('activity_qualification'), table('person_civil', 'person_id'), table('person_civil_history'),
+  table('identity_match', 'person_a,person_b'),
   ['registration_household', 'SELECT id,email,phone,created_at FROM registration_household ORDER BY id'],
   table('registration_application'), table('registration_event'),
   ['registration_document',
