@@ -2,6 +2,9 @@ import { decodeProtectedHeader, importSPKI } from 'jose';
 import { z } from 'zod';
 import { readLicenceV1, environmentSchema } from '../../../packages/contracts/src/licence-v1.ts';
 import { readLicenceV2 } from '../../../packages/contracts/src/licence-v2.ts';
+import { readLease } from '../../../packages/contracts/src/licence-v3.ts';
+import { canonicalDomain } from '../../../packages/contracts/src/domain.ts';
+import type { Edition } from '../../../packages/contracts/src/editions.ts';
 import { fingerprint, publicationHeader } from './publisher.ts';
 
 const licenceIdSet = z.array(z.uuid()).max(10000).refine((ids) => new Set(ids).size === ids.length);
@@ -37,12 +40,19 @@ type Config = {
   installationId: string;
   keys: ReadonlyMap<string, CryptoKey>;
   trust?: Trust;
+  // Needed by leases only: the declared public origin and the thumbprint of the local instance key.
+  origin?: string;
+  instanceKey?: string;
 };
 async function readLegacy(token: string, config: Config, keys: ReadonlyMap<string, CryptoKey>) {
   const { claims, kid } = await readLicenceV1(token, config.installationId, config.mode, keys);
   return { ...claims, kid };
 }
-type Verified = Awaited<ReturnType<typeof readLegacy>> | Awaited<ReturnType<typeof readLicenceV2>>;
+export type Verified = Awaited<ReturnType<typeof readLegacy>> | Awaited<ReturnType<typeof readLicenceV2>> |
+  Awaited<ReturnType<typeof readLease>>;
+
+// Historical licences (versions 1 and 2) never carried an edition: they open the common functions only.
+export const editionOf = (claims: Verified): Edition => claims.version === 3 ? claims.edition : 'essentiel';
 
 export async function assessLicence(token: string | undefined, config: Config, instant = new Date()) {
   if (!token) return { state: 'unactivated' } as const;
@@ -52,9 +62,12 @@ export async function assessLicence(token: string | undefined, config: Config, i
   let claims: Verified;
   try {
     const header = decodeProtectedHeader(token);
-    claims = header.typ === 'nassij-licence-v2+jwt'
-      ? await readLicenceV2(token, config.installationId, config.mode, keys)
+    claims = header.typ === 'nassij-lease-v3+jwt' ? await readLease(token, config.installationId, config.mode, keys)
+      : header.typ === 'nassij-licence-v2+jwt' ? await readLicenceV2(token, config.installationId, config.mode, keys)
       : await readLegacy(token, config, keys);
+    // A lease copied to another domain or another instance opens nothing.
+    if (claims.version === 3 && (claims.instanceKey !== config.instanceKey || !config.origin ||
+      canonicalDomain(config.origin, config.mode === 'recette') !== claims.domain)) return { state: 'invalid' } as const;
     const window = trust?.issueWindows.get(claims.kid);
     if (!Number.isFinite(now) || (config.mode === 'production' && (!window ||
       claims.iat < window.firstIssue || (window.lastIssue !== undefined && claims.iat > window.lastIssue)))) {
@@ -72,6 +85,6 @@ export async function assessLicence(token: string | undefined, config: Config, i
     return { state: claims.version === 2 && claims.graceUntil !== undefined &&
       now < claims.graceUntil ? 'grace' : 'expired', claims } as const;
   }
-  return { state: claims.version === 2 && claims.warnAt !== undefined &&
+  return { state: claims.version !== 1 && claims.warnAt !== undefined &&
     now >= claims.warnAt ? 'expiring' : 'valid', claims } as const;
 }

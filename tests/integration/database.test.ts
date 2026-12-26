@@ -16,9 +16,11 @@ import { createConnection } from 'mysql2/promise';
 import { test } from 'node:test';
 import { createAssociationApp } from '../../apps/nassij/src/app.ts';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
+import { ensureInstanceKey } from '../../apps/nassij/src/instance.ts';
 import { civilToday, listProfiles } from '../../apps/nassij/src/profile.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 import { verifyLicence } from '../../packages/contracts/src/licence-v1.ts';
+import { signLease } from '../../packages/contracts/src/licence-v3.ts';
 import { signLicenceV2 } from '../../packages/contracts/src/licence-v2.ts';
 import { licenceTrust } from '../../apps/nassij/src/licensing.ts';
 import { operateGovernance } from '../../apps/nassij/src/governance/commands.ts';
@@ -248,7 +250,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
     for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql', '004-identity.sql', '005-identity-consolidation.sql',
       '006-governance.sql', '007-governance-consolidation.sql', '008-notice-receipt.sql', '009-office-effect.sql', '010-deferred-office-requeue.sql',
       '011-started-office-neutralisation.sql',
-      '012-activities.sql', '013-rule-proposals.sql', '014-finance.sql']) {
+      '012-activities.sql', '013-rule-proposals.sql', '014-finance.sql', '018-editions.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -391,6 +393,16 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
     assert.equal((await exportRequest(retiredApp)).statusCode, 401);
   });
 
+  // Clubs are served by NASSIJ Pro only: their fixtures receive a recette lease bound to the test instance.
+  async function proLease(id: string) {
+    const response = await issuer.inject({
+      method: 'POST', url: '/api/v3/recette/leases', headers: { authorization: 'Bearer ' + issueSecret },
+      payload: { installationId: id, edition: 'pro', domain: origin, instanceKey: (await ensureInstanceKey(storage)).thumbprint },
+    });
+    assert.equal(response.statusCode, 201, response.body);
+    return response.json<{ token: string }>().token;
+  }
+
   for (const [index, scenario] of scenarios.entries()) {
     await t.test('installation et contrôle d’accès — ' + scenario.legalName, async (sub) => {
       const appDb = await provision(sub, 'profil' + index);
@@ -398,7 +410,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
       await seedRecetteProfiles(appDb.pool, 'recette');
       const id = randomUUID();
       const setupSecret = secret();
-      const token = await issue(id);
+      const token = scenario.profile?.startsWith('csa-') ? await proLease(id) : await issue(id);
       const config = { mode: 'recette' as const, origin, installationId: id, setupSecret, keys, privateStorage: storage };
       const app = await createAssociationApp(appDb.pool, config, { appRoot: root, migrations: nassijMigrations });
       sub.after(() => app.close());
@@ -410,6 +422,10 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
       const install = (payload: unknown, requestHeaders = headers) =>
         app.inject({ method: 'POST', url: '/api/v1/installation', headers: requestHeaders, payload: JSON.stringify(payload) });
       const jsonHeaders = { ...headers, 'content-type': 'application/json' };
+      if (scenario.profile?.startsWith('csa-')) {
+        // The legal profile never unlocks Pro: a historical or Essentiel licence does not install a club.
+        assert.equal((await install({ ...data, licence: await issue(id) }, jsonHeaders)).json().error, 'LICENCE_EDITION_INCOMPATIBLE');
+      }
 
       if (index === 0) {
         assert.equal((await install(data, { ...jsonHeaders, origin: 'https://other.example.invalid' })).statusCode, 403);
@@ -565,10 +581,14 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
       await seedRecetteProfiles(appDb.pool, 'recette');
       const id = randomUUID();
       const now = Math.floor(Date.now() / 1000);
-      const sign = (expiry: number) => signLicenceV2({
-        version: 2, installationId: id, sub: id, jti: randomUUID(), environment: 'recette',
-        iss: 'urn:nassij:licences:recette', aud: 'nassij-installation', iat: now - 120, nbf: now - 120, exp: expiry, options: [],
-      }, privateKey, keyId);
+      const instanceKey = (await ensureInstanceKey(storage)).thumbprint;
+      const common = { installationId: id, sub: id, environment: 'recette' as const,
+        iss: 'urn:nassij:licences:recette', aud: 'nassij-installation' as const, iat: now - 120, nbf: now - 120 };
+      // Clubs hold a Pro lease; the association keeps a historical licence, which opens the common functions.
+      const sign = (expiry: number) => sport ? signLease({
+        ...common, version: 3, jti: randomUUID(), exp: expiry, titleId: randomUUID(), holderId: randomUUID(), edition: 'pro',
+        term: 'annual', titleUntil: expiry, softwareVersion: '0.1.0', domain: '127.0.0.1', instanceKey, generation: 1,
+      }, privateKey, keyId) : signLicenceV2({ ...common, version: 2, jti: randomUUID(), exp: expiry, options: [] }, privateKey, keyId);
       const config = { mode: 'recette' as const, origin: 'http://127.0.0.1:' + await freePort(), installationId: id,
         setupSecret: secret(), keys, privateStorage: storage, identityKey: randomBytes(32) };
       const app = await createAssociationApp(appDb.pool, config, { appRoot: root, migrations: nassijMigrations });

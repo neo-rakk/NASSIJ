@@ -1,0 +1,272 @@
+// Commercial register and activation by domain, on real MariaDB. Customers, domains and references are fictive.
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import { generateKeyPair, SignJWT } from 'jose';
+import { createConnection } from 'mysql2/promise';
+import type { RowDataPacket } from 'mysql2/promise';
+import { releaseTitle, revokeTitle } from '../../apps/licence-server/src/activation.ts';
+import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
+import { confirmPayment } from '../../apps/licence-server/src/register.ts';
+import { activate, release, renew } from '../../apps/nassij/src/activate.ts';
+import type { Store } from '../../apps/nassij/src/activate.ts';
+import { createAssociationApp } from '../../apps/nassij/src/app.ts';
+import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { requireMutationContext } from '../../apps/nassij/src/identity/context.ts';
+import { ensureInstanceKey } from '../../apps/nassij/src/instance.ts';
+import { applyLicence } from '../../apps/nassij/src/records.ts';
+import { assessLicence } from '../../apps/nassij/src/licensing.ts';
+import { signLease } from '../../packages/contracts/src/licence-v3.ts';
+import { migrate, openDatabase, transaction } from '../../packages/shared/src/database.ts';
+import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
+import { baseInstallation } from '../scenarios.ts';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const nassijMigrations = new URL('../../apps/nassij/migrations/', import.meta.url);
+const licenceMigrations = new URL('../../apps/licence-server/migrations/', import.meta.url);
+const secret = () => randomBytes(24).toString('hex');
+const password = 'mot de passe fictif de recette';
+
+test('licences : offres, titres, activation par domaine, baux, libération et révocation', { timeout: 180_000 }, async (t) => {
+  const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
+  const port = Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306);
+  const rootPassword = process.env.NASSIJ_TEST_DB_PASSWORD;
+  assert.ok(rootPassword, 'NASSIJ_TEST_DB_PASSWORD is required for the dedicated test server');
+  const admin = await createConnection({ host, port, user: process.env.NASSIJ_TEST_DB_USER ?? 'root', password: rootPassword });
+  const cleanup: Array<() => Promise<unknown>> = [() => admin.end()];
+  t.after(async () => {
+    for (const step of cleanup.reverse()) await step();
+  });
+  const storage = await mkdtemp(join(tmpdir(), 'nassij-activation-test-'));
+  cleanup.push(() => rm(storage, { recursive: true, force: true }));
+  const suffix = randomBytes(5).toString('hex');
+
+  async function database(label: string) {
+    const name = 'nassij_' + suffix + '_' + label;
+    const user = 'ac_' + suffix + '_' + label;
+    const accountPassword = secret();
+    await admin.query('CREATE DATABASE `' + name + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    await admin.query(`CREATE USER '${user}'@'%' IDENTIFIED BY ?`, [accountPassword]);
+    await admin.query('GRANT ALL ON `' + name + "`.* TO '" + user + "'@'%'");
+    const pool = openDatabase({ host, port, database: name, user, password: accountPassword });
+    cleanup.push(async () => {
+      await pool.end();
+      await admin.query('DROP DATABASE IF EXISTS `' + name + '`');
+      await admin.query(`DROP USER IF EXISTS '${user}'@'%'`);
+    });
+    return pool;
+  }
+
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA', { extractable: true });
+  const keyId = 'recette-activation';
+  const commercial = await database('lic');
+  await migrate(commercial, 'licence', licenceMigrations);
+
+  // The domain proof reads the instance that the fictive DNS names, instead of going out on the network.
+  const sites = new Map<string, Awaited<ReturnType<typeof createAssociationApp>>>();
+  const issuer = await createLicenceApp(commercial, { mode: 'recette', keyId, privateKey, issueSecret: secret() }, licenceMigrations, {
+    verifyDomain: async (domain, challenge) => {
+      const site = sites.get(domain);
+      return site && (await site.inject('/.well-known/nassij-activation/' + challenge)).body;
+    },
+  });
+  cleanup.push(() => issuer.close());
+  const server = await issuer.listen({ host: '127.0.0.1', port: 0 });
+
+  let caller = 0;
+  // One address per call: the per-address rate limit is not what is tested here.
+  const call = async (method: 'GET' | 'POST', url: string, payload?: object, token?: string) => {
+    const response = await issuer.inject({ method, url, payload, remoteAddress: '10.0.' + (++caller >> 8) + '.' + (caller & 255),
+      headers: token ? { authorization: 'Bearer ' + token } : {} });
+    return { status: response.statusCode, body: response.json<Record<string, string>>() };
+  };
+
+  async function customer(nature: string, email: string) {
+    const created = await call('POST', '/api/v1/customers', { organisationName: 'Client fictif ' + email, nature, email, password });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const session = await call('POST', '/api/v1/customer/session', { email, password });
+    assert.equal(session.status, 200);
+    const token = session.body.token!;
+    const order = (offer: string) => call('POST', '/api/v1/customer/orders', { offer, acceptedTerms: 'recette-1' }, token);
+    const key = async (titleId: string) => {
+      const issued = await call('POST', '/api/v1/customer/titles/' + titleId + '/key', undefined, token);
+      assert.equal(issued.status, 200, JSON.stringify(issued.body));
+      return issued.body.licenceKey!;
+    };
+    return { id: created.body.id!, token, order, key };
+  }
+  const association = await customer('association', 'a@example.invalid');
+  const club = await customer('csa-unisport', 'b@example.invalid');
+  const other = await customer('association', 'c@example.invalid');
+
+  await t.test('offres : gratuite automatique et unique, Pro après paiement rapproché, CSA sans offre gratuite', async () => {
+    assert.equal((await club.order('essentiel')).body.error, 'OFFER_NOT_ELIGIBLE');
+    assert.equal((await association.order('pro-perpetual')).body.error, 'OFFER_NOT_AVAILABLE');
+    assert.equal((await call('POST', '/api/v1/customer/orders', { offer: 'essentiel', acceptedTerms: 'autre' }, association.token))
+      .body.error, 'TERMS_NOT_ACCEPTED');
+    assert.equal((await call('GET', '/api/v1/customer')).status, 401);
+  });
+  const free = (await association.order('essentiel')).body.titleId!;
+  assert.equal((await association.order('essentiel')).body.titleId, free);
+  const pending = (await club.order('pro-annual')).body;
+  assert.equal(pending.state, 'pending-payment');
+  assert.equal(pending.titleId, undefined);
+  const paid = { orderId: pending.orderId!, reference: 'VIR-FICTIF-1', operator: 'recette' };
+  const pro = (await confirmPayment(commercial, paid)).titleId;
+  await assert.rejects(confirmPayment(commercial, paid), /REQUEST_STATE_CONFLICT/);
+  const second = (await other.order('pro-annual')).body.orderId!;
+  await assert.rejects(confirmPayment(commercial, { ...paid, orderId: second }), /PAYMENT_ALREADY_USED/);
+  const otherTitle = (await other.order('essentiel')).body.titleId!;
+
+  async function instance(domain: string, label: string) {
+    const privateStorage = join(storage, label);
+    await mkdir(privateStorage, { mode: 0o700 });
+    const config: AssociationConfig = { mode: 'recette', origin: 'https://' + domain, installationId: randomUUID(),
+      setupSecret: secret(), privateStorage, keys: new Map([[keyId, publicKey]]) };
+    let held: Awaited<ReturnType<Store['read']>>;
+    const store: Store = { read: async () => held, write: async (value) => { held = value; } };
+    return { config, store };
+  }
+  async function serve(pool: ReturnType<typeof openDatabase>, config: AssociationConfig) {
+    const app = await createAssociationApp(pool, config, { appRoot: root, migrations: nassijMigrations });
+    cleanup.push(() => app.close());
+    sites.set(new URL(config.origin).hostname, app);
+    return app;
+  }
+
+  const data = await database('data');
+  await migrate(data, 'nassij', nassijMigrations);
+  await seedRecetteProfiles(data, 'recette');
+  const main = await instance('club.example.dz', 'main');
+  const app = await serve(data, main.config);
+  const key = await association.key(free);
+  const mutate = () => transaction(data, (db) => requireMutationContext(db, main.config));
+  const activation = () => activate(data, main.config, main.store, { server, licenceKey: key });
+  const signed = async (purpose: string, privateStorage: string, activationId: string) =>
+    new SignJWT({ activationId }).setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
+      .setAudience(purpose).setIssuedAt().setJti(randomUUID()).sign((await ensureInstanceKey(privateStorage)).privateKey);
+
+  await t.test('activation avant installation : le bail ouvre l’assistant, et les modifications sont permises', async () => {
+    const before = await activation();
+    assert.equal(before.installed, false);
+    const setup = await app.inject({ method: 'POST', url: '/api/v1/installation',
+      headers: { origin: main.config.origin, 'x-nassij-setup': main.config.setupSecret },
+      payload: { ...baseInstallation, licence: 'lease' in before ? before.lease : '' } });
+    assert.equal(setup.statusCode, 201, setup.body);
+    await mutate();
+    assert.deepEqual(await renew(data, main.config, main.store), { installed: true });
+  });
+
+  const spare = await database('spare');
+  await migrate(spare, 'nassij', nassijMigrations);
+
+  await t.test('un titre et un domaine n’ont qu’une activation ; le domaine doit être prouvé', async () => {
+    const elsewhere = await instance('autre.example.dz', 'elsewhere');
+    await serve(spare, elsewhere.config);
+    await assert.rejects(activate(spare, elsewhere.config, elsewhere.store, { server, licenceKey: key }), /ACTIVATION_IN_USE/);
+    const squatter = await instance('club.example.dz', 'squatter');
+    await assert.rejects(activate(spare, squatter.config, squatter.store, { server, licenceKey: await other.key(otherTitle) }),
+      /ACTIVATION_IN_USE/);
+    const unreachable = await instance('introuvable.example.dz', 'unreachable');
+    await assert.rejects(activate(spare, unreachable.config, unreachable.store, { server, licenceKey: await other.key(otherTitle) }),
+      /DOMAIN_NOT_PROVED/);
+  });
+
+  await t.test('deux activations simultanées d’un même titre : une seule aboutit', async () => {
+    const licenceKey = await club.key(pro);
+    const rivals = [await instance('un.example.dz', 'one'), await instance('deux.example.dz', 'two')];
+    for (const rival of rivals) await serve(spare, rival.config);
+    const results = await Promise.allSettled(rivals.map((rival) =>
+      activate(spare, rival.config, rival.store, { server, licenceKey })));
+    assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1, JSON.stringify(results));
+    const [rows] = await commercial.query<(RowDataPacket & { total: number })[]>(
+      "SELECT COUNT(*) total FROM activation WHERE title_id=? AND state='active'", [pro]);
+    assert.equal(Number(rows[0]!.total), 1);
+  });
+
+  await t.test('requête d’instance : usage unique et clé de l’instance exigée', async () => {
+    const { activationId } = (await main.store.read())!;
+    const request = await signed('renew', main.config.privateStorage, activationId);
+    assert.equal((await call('POST', '/api/v1/leases', { request })).status, 200);
+    assert.equal((await call('POST', '/api/v1/leases', { request })).body.error, 'REQUEST_REPLAYED');
+    const forged = await signed('renew', join(storage, 'squatter'), activationId);
+    assert.equal((await call('POST', '/api/v1/leases', { request: forged })).body.error, 'INSTANCE_PROOF_DENIED');
+    const misdirected = await signed('release', main.config.privateStorage, activationId);
+    assert.equal((await call('POST', '/api/v1/leases', { request: misdirected })).body.error, 'INSTANCE_PROOF_DENIED');
+    assert.equal((await call('POST', '/api/v1/customer/titles/' + free + '/release', { reason: 'tentative' }, club.token))
+      .body.error, 'NOT_FOUND');
+  });
+
+  await t.test('libération : l’instance cesse de modifier, l’export reste, la même instance peut reprendre', async () => {
+    await release(data, main.config, main.store);
+    await assert.rejects(mutate(), /LICENCE_MUTATIONS_UNAVAILABLE/);
+    await assert.rejects(renew(data, main.config, main.store), /ACTIVATION_RELEASED/);
+    const login = await app.inject({ method: 'POST', url: '/login', headers: { origin: main.config.origin },
+      payload: { email: baseInstallation.email, password: baseInstallation.password } });
+    const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+    const exported = await app.inject({ method: 'POST', url: '/private/export', headers: { origin: main.config.origin, cookie } });
+    assert.equal(exported.statusCode, 200, exported.body);
+    // Another server under the same domain holds another key: it is a transfer and waits for the leases to end.
+    const replacement = await instance('club.example.dz', 'replacement');
+    replacement.config.installationId = main.config.installationId;
+    await assert.rejects(activate(spare, replacement.config, replacement.store, { server, licenceKey: key }), /RELEASE_PENDING/);
+    assert.deepEqual(await activation(), { installed: true });
+    await mutate();
+  });
+
+  await t.test('nouveau domaine : attend la fin des baux signés, puis reprend les mêmes données', async () => {
+    await releaseTitle(commercial, free, { customer: association.id }, 'changement de domaine fictif');
+    const former = main.config.origin;
+    main.config.origin = 'https://nouveau.example.dz';
+    sites.set('nouveau.example.dz', app);
+    await assert.rejects(activation(), /RELEASE_PENDING/);
+    await commercial.execute('UPDATE activation SET lease_until=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE title_id=?', [free]);
+
+    // A lease of another holder never replaces the title in place, even once the old lease is bound elsewhere.
+    const now = Math.floor(Date.now() / 1000);
+    const foreign = await signLease({ version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette',
+      aud: 'nassij-installation', sub: main.config.installationId, installationId: main.config.installationId,
+      jti: randomUUID(), iat: now, nbf: now, exp: now + 3600, titleId: randomUUID(), holderId: randomUUID(),
+      edition: 'essentiel', term: 'annual', titleUntil: now + 3600, softwareVersion: '0.1.0', domain: 'nouveau.example.dz',
+      instanceKey: main.config.instanceKey!, generation: 1 }, privateKey, keyId);
+    const assessed = await assessLicence(foreign, main.config);
+    assert.ok(assessed.state === 'valid' || assessed.state === 'expiring');
+    await assert.rejects(transaction(data, async (db) => {
+      const [rows] = await db.query<(RowDataPacket & { licence_id: string; licence_token: string })[]>(
+        'SELECT licence_id,licence_token FROM installation WHERE singleton=1 FOR UPDATE');
+      await applyLicence(db, main.config, foreign, assessed.claims, rows[0]!);
+    }), /LICENCE_RENEWAL_CONFLICT/);
+
+    assert.deepEqual(await activation(), { installed: true });
+    await mutate();
+    assert.notEqual(former, main.config.origin);
+  });
+
+  await t.test('bail expiré, horloge reculée et titre révoqué', async () => {
+    await data.query('UPDATE installation SET seen_at=UTC_TIMESTAMP(3)+INTERVAL 3 DAY WHERE singleton=1');
+    await assert.rejects(mutate(), /LICENCE_CLOCK_ROLLBACK/);
+    await data.query('UPDATE installation SET seen_at=UTC_TIMESTAMP(3) WHERE singleton=1');
+    await revokeTitle(commercial, { titleId: free, operator: 'recette', reason: 'motif fictif' });
+    await assert.rejects(renew(data, main.config, main.store), /TITLE_REVOKED/);
+    // Revocation is not instantaneous: the lease already signed runs to its end.
+    await mutate();
+    const now = Math.floor(Date.now() / 1000) - 7200;
+    const expired = await signLease({ version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette',
+      aud: 'nassij-installation', sub: main.config.installationId, installationId: main.config.installationId,
+      jti: randomUUID(), iat: now, nbf: now, exp: now + 3600, titleId: free, holderId: association.id,
+      edition: 'essentiel', term: 'annual', titleUntil: now + 3600, softwareVersion: '0.1.0', domain: 'nouveau.example.dz',
+      instanceKey: main.config.instanceKey!, generation: 9 }, privateKey, keyId);
+    await data.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [expired]);
+    await assert.rejects(mutate(), /LICENCE_MUTATIONS_UNAVAILABLE/);
+  });
+
+  await t.test('historique du client', async () => {
+    const history = await call('GET', '/api/v1/customer', undefined, association.token);
+    assert.equal(history.status, 200);
+    assert.match(JSON.stringify(history.body), /club\.example\.dz.*nouveau\.example\.dz/);
+  });
+});

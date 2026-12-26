@@ -92,3 +92,7 @@ Les clauses de base sont rédigées dans [COMMERCIAL-002](COMMERCIAL-002.md), sa
 ## Consolidation du lot 0
 
 Les services différenciés du contrat sont séparés du socle, des obligations de profil et des choix internes. La disponibilité d'un service commercial ne modifie aucun contrôle légal. Voir [classification](../architecture/ADR-002-classification.md).
+
+## Hébergement en Algérie (rappel du 26 décembre 2026)
+
+NASSIJ est destiné exclusivement à des installations hébergées en Algérie. Cette mention figure dans le catalogue servi par le serveur de licences ; elle devra figurer dans le parcours client et les conditions de vente avant toute commercialisation.

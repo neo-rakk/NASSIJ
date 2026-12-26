@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from './config.ts';
-import { assessLicence } from './licensing.ts';
+import { readLease } from '../../../packages/contracts/src/licence-v3.ts';
+import { assessLicence, editionOf } from './licensing.ts';
+import type { Verified } from './licensing.ts';
+import { editionServes } from '../../../packages/contracts/src/editions.ts';
+import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { publisherCheckpoint } from './publisher.ts';
 import { requireTechnicalAdmin } from './session.ts';
 
@@ -16,22 +20,50 @@ export async function renewLicence(pool: Pool, config: AssociationConfig, token:
     const actor = await requireTechnicalAdmin(db, token, Boolean(config.identityKey));
     await db.query('SELECT singleton FROM installation_guard WHERE singleton=1 FOR UPDATE');
     if (config.mode === 'production') await publisherCheckpoint(db, 'nassij-licence-trust-v1', config.trust, false);
-    const [rows] = await db.query<(RowDataPacket & { licence_id: string })[]>(
-      'SELECT licence_id FROM installation WHERE singleton=1 FOR UPDATE',
+    const [rows] = await db.query<(RowDataPacket & Current)[]>(
+      'SELECT licence_id,licence_token FROM installation WHERE singleton=1 FOR UPDATE',
     );
     const result = await assessLicence(parsed.data.licence, config);
     if (result.state !== 'valid' && result.state !== 'expiring') throw new RequestError(422, 'LICENCE_INVALID');
-    const claims = result.claims;
-    if (claims.version !== 2 || claims.change?.kind !== 'renewal' ||
-      claims.change.previousLicenceId !== rows[0]?.licence_id) throw new RequestError(409, 'LICENCE_RENEWAL_CONFLICT');
-    const [applied] = await db.execute<RowDataPacket[]>('SELECT id FROM licence_history WHERE id=?', [claims.jti]);
-    if (applied.length) throw new RequestError(409, 'LICENCE_RENEWAL_CONFLICT');
-    await db.execute('INSERT INTO licence_history (id,installation_id,replaces_id,action) VALUES (?,?,?,?)',
-      [claims.jti, config.installationId, claims.change.previousLicenceId, 'renewed']);
-    await db.execute('UPDATE installation SET licence_id=?,licence_token=? WHERE singleton=1',
-      [claims.jti, parsed.data.licence]);
+    await applyLicence(db, config, parsed.data.licence, result.claims, rows[0]!);
     await db.execute('INSERT INTO audit_event (account_id,action) VALUES (?,?)', [actor, 'licence.renewed']);
   });
+}
+
+type Current = { licence_id: string; licence_token: string };
+
+async function heldLease(token: string, config: AssociationConfig) {
+  const keys = config.mode === 'production' ? config.trust?.keys ?? new Map<string, CryptoKey>() : config.keys;
+  return readLease(token, config.installationId, config.mode, keys).catch(() => undefined);
+}
+
+// A version 2 renewal names the licence it replaces. A lease follows its title: never older, never a silent downgrade.
+async function assertSuccessor(config: AssociationConfig, claims: Verified, current: Current) {
+  if (claims.version === 2) {
+    if (claims.change?.kind === 'renewal' && claims.change.previousLicenceId === current.licence_id) return;
+  } else if (claims.version === 3) {
+    // Read without the domain and key binding: after a move the lease in place no longer matches the instance.
+    const held = await heldLease(current.licence_token, config);
+    const downgrade = held?.edition === 'pro' && claims.edition !== 'pro';
+    if (!downgrade && (!held || held.holderId === claims.holderId && claims.iat >= held.iat &&
+      (held.titleId !== claims.titleId || claims.generation >= held.generation))) return;
+  }
+  throw new RequestError(409, 'LICENCE_RENEWAL_CONFLICT');
+}
+
+export async function applyLicence(
+  db: PoolConnection, config: AssociationConfig, token: string, claims: Verified, current: Current,
+) {
+  await assertSuccessor(config, claims, current);
+  const [nature] = await db.query<(RowDataPacket & { nature: Nature })[]>(
+    'SELECT p.nature FROM organisation o JOIN regulatory_profile p ON p.code=o.profile_code');
+  if (!editionServes(editionOf(claims), nature[0]!.nature)) throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');
+  const [applied] = await db.execute<RowDataPacket[]>('SELECT id FROM licence_history WHERE id=?', [claims.jti]);
+  if (applied.length) throw new RequestError(409, 'LICENCE_RENEWAL_CONFLICT');
+  await db.execute('INSERT INTO licence_history (id,installation_id,replaces_id,action) VALUES (?,?,?,?)',
+    [claims.jti, config.installationId, current.licence_id, 'renewed']);
+  await db.execute('UPDATE installation SET licence_id=?,licence_token=?,released_at=NULL WHERE singleton=1',
+    [claims.jti, token]);
 }
 
 export async function collectBaseRecords(db: PoolConnection) {

@@ -21,5 +21,7 @@ export async function licenceConfig() {
   const keyId = z.string().regex(/^recette-[A-Za-z0-9_-]{1,45}$/).parse(e.LICENCE_RECETTE_KEY_ID);
   const privateKey = await importPKCS8(z.string().min(1).parse(e.LICENCE_RECETTE_PRIVATE_KEY), 'EdDSA');
   const issueSecret = z.string().min(32).max(256).parse(e.LICENCE_RECETTE_ISSUE_SECRET);
-  return { mode, keyId, privateKey, issueSecret } as const;
+  // Maximum time an installation that lost contact keeps working: the length of the last lease it received.
+  const leaseSeconds = z.coerce.number().int().min(1).max(90).parse(e.LICENCE_LEASE_DAYS ?? 30) * 86400;
+  return { mode, keyId, privateKey, issueSecret, leaseSeconds } as const;
 }

@@ -125,6 +125,8 @@ const errors: Record<string, Text> = {
   PROFILE_INCONSISTENT: ['Vérifiez la portée, l’objet, les références et les disciplines.', 'تحقق من النطاق والغرض والمراجع والتخصصات.'],
   PROFILE_FEATURE_FORBIDDEN: ['Le profil interdit une fonction demandée.', 'الملف يمنع إحدى الوظائف المطلوبة.'],
   PROFILE_FEATURE_REQUIRED: ['Une fonction obligatoire du profil doit être renseignée.', 'يجب استكمال وظيفة إلزامية للملف.'],
+  LICENCE_EDITION_INCOMPATIBLE: ['Ce profil exige une licence NASSIJ Pro.', 'هذا الملف يتطلب رخصة NASSIJ Pro.'],
+  LICENCE_CLOCK_ROLLBACK: ['L’horloge du serveur est en retard. Corrigez-la.', 'ساعة الخادم متأخرة. يجب تصحيحها.'],
   LICENCE_RENEWAL_CONFLICT: ['Ce renouvellement ne correspond pas à la licence enregistrée.', 'هذا التجديد لا يطابق الرخصة المسجلة.'],
   RATE_LIMITED: ['Réessayez dans une minute.', 'أعد المحاولة بعد دقيقة.'],
   CAPABILITY_UNAVAILABLE: ['Une fonction demandée est indisponible pour ce profil ou cette licence.', 'إحدى الوظائف المطلوبة غير متاحة لهذا الملف أو لهذه الرخصة.'],

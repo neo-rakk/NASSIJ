@@ -64,3 +64,7 @@ Portail client : édition, titre masqué, version acquise, statut et périodes, 
 ## 8. Insertion dans la feuille de route
 
 Le contrat de licence v2 et ADR-003/004 sont historiques et actuellement hors ligne : l'évolution versionnée du contrat, du modèle des droits d'édition, du titre d'achat, de la liaison au domaine et des baux est une adaptation transversale à auditer avant mise à disposition commerciale. Ne pas détourner les champs existants ni transformer les licences historiques de recette en droits réels. Définir migration et compatibilité, transition des installations existantes, durées et preuves ; intégrer la vérification côté serveur dès la fondation des modules, puis portail/activation/transfert complets au lot 6 ; recette réelle au lot 7. Les lots déjà audités ne sont pas déclarés conformes rétroactivement à cette nouvelle cible. Aucun code, paiement, ancre réelle ou déploiement par la présente décision.
+
+## Réalisation au 26 décembre 2026
+
+Première tranche en recette : contrat v3, activation avec preuve HTTPS du domaine, baux, libération, reprise et révocation. Choix, délai maximal hors ligne, limites et points non réalisés : [ADR-006](../architecture/ADR-006-activation-baux.md). Les scénarios A01 à A12 ne sont pas tous couverts.

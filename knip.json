@@ -1,4 +1,4 @@
 {
-  "entry": ["apps/*/src/{main,migrate}.ts", "apps/nassij/src/identity/operate.ts", "scripts/*.ts", "tests/**/*.test.ts"],
+  "entry": ["apps/*/src/{main,migrate}.ts", "apps/nassij/src/identity/operate.ts", "apps/nassij/src/licence.ts", "apps/licence-server/src/operate.ts", "scripts/*.ts", "tests/**/*.test.ts"],
   "project": ["apps/**/*.ts", "packages/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
 }

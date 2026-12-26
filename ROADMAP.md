@@ -251,3 +251,16 @@ Consultation sourcée, proposition, approbation et application tracée des param
 ## Lot 4 — Finance, première tranche (26 décembre 2026)
 
 Créances, règlements non monétaires, dépenses, fonds affectés, journal et balance sur `lot-4/finance` ; audit attendu. Plan comptable, fiscalité, cosignature, budget et états officiels **ouverts**. Détail : [lot 4](docs/architecture/lot-4-finance.md).
+
+## Fondations commerciales et serveur de licences (26 décembre 2026)
+
+| Point | État |
+| --- | --- |
+| Matrice consolidée Gratuit / Pro (EDITIONS-001 §6) | Développé, en attente d'audit |
+| Moteur central d'éditions et contrôle serveur CSA = Pro | Testé, en attente d'audit |
+| Contrat v3, activation par domaine, baux, libération, révocation | Testé en recette, en attente d'audit |
+| Comptes, commandes, rapprochement manuel (API) | Testé en recette, en attente d'audit |
+| Pages web client et éditeur, distributions, support, MFA, notifications | Non commencé |
+| Renouvellement planifié, clés de production, essai sur hébergement cPanel | Non commencé |
+
+Branche `socle/editions-activation`, dépendante de `lot-4/finance`. Détail : [ADR-006](docs/architecture/ADR-006-activation-baux.md).

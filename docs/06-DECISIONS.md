@@ -146,3 +146,11 @@ Partie double en centimes, aucun plan de comptes inventé, règlements acquis se
 ## D-037 — Périmètre et impartialité des réexamens
 
 Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur chaque organe concerné, et sur les familles pour une décision familiale. Une personne intéressée (titulaire, participant au vote, candidat, auteur de l'acte, membre ou représentant concerné) ne peut pas l'examiner. Un acte non confirmé posé sur une décision ou sa réunion suspend son exécution. Il s'agit d'une règle de prudence de NASSIJ, et non d'une obligation légale qualifiée.
+
+## D-038 — Contrat de licence v3 et activation par domaine
+
+26 décembre 2026, fil de développement, en application de D-OFFRE-004 à 006 et D-ACTIVATION-001. Baux de 30 jours par défaut (1 à 90), un titre actif par instance et domaine, preuve HTTPS, transfert après la fin des baux sauf reprise par la même instance. Les licences v1 et v2 valent édition commune. Détail et limites : [ADR-006](architecture/ADR-006-activation-baux.md). Durée de bail modifiable par le porteur ; à auditer.
+
+## D-039 — Paiement : rapprochement manuel seulement
+
+26 décembre 2026. Tant qu'aucun prestataire n'est retenu, une commande Pro n'est honorée qu'après confirmation par l'éditeur avec une référence de paiement unique. Aucun paiement en ligne n'est simulé. L'offre définitive reste fermée à la vente.

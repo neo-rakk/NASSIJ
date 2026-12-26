@@ -92,3 +92,22 @@ La durée Essentiel et les prix Pro sont fixés par D-OFFRE-004 dans [COM-LICENC
 
 
 **Complément validé D-OFFRE-006 / D-ACTIVATION-001 :** [ACTIVATION-001](ACTIVATION-001.md) s'applique aux trois offres ; aucun second domaine/instance actif avec un même titre. Le droit d'achat définitif n'expire pas commercialement, contrairement au bail d'exploitation renouvelable gratuitement. La politique d'accès aux données et la recette transverse demeurent inchangées.
+
+## 6. Référence consolidée Gratuit / Pro
+
+« NASSIJ Gratuit » (mandat du 26 décembre 2026) désigne l'édition **Essentiel** de ce document. Les fonctions sont au catalogue ci-dessus ; ce tableau réunit les conditions. Il ne crée aucune restriction nouvelle.
+
+| Sujet | Gratuit (Essentiel) | Pro annuel | Pro Achat définitif |
+| --- | --- | --- | --- |
+| Prix | 0 DZD, 12 mois, renouvellement gratuit | 35 000 DZD par an | 250 000 DZD une fois |
+| Qui | associations de droit commun éligibles | associations et CSA | associations et CSA |
+| Profils | `association-*` | tous les profils pris en charge | tous les profils pris en charge |
+| Classes ouvertes | C | C, P, et S pour les CSA | C, P, et S pour les CSA |
+| Permissions locales | toujours exigées, à l'identique | idem | idem |
+| Dépendances métier | une fonction P ou S s'appuie sur la fonction C de son domaine (ED-019 sur ED-013 à 017, ED-039 sur ED-035) | idem | idem |
+| Conditions réglementaires | profil qualifié ; une obligation impérative n'est jamais payante | idem ; Pro n'autorise rien qu'un profil interdit | idem ; vente fermée tant que la qualification juridique n'est pas faite |
+| Expiration | plus de modification après le bail ; lecture et export conservés ; renouvellement ouvert 60 jours avant | idem ; aucun repli automatique vers Gratuit | pas d'échéance commerciale ; baux renouvelés gratuitement |
+| Migration | montée vers Pro sans réinstallation ni perte | pas de rétrogradation automatique | droit de changer de domaine ou de serveur selon ACTIVATION-001 |
+| Domaine | un seul actif | un seul actif | un seul actif |
+
+Moteur central : `packages/contracts/src/editions.ts` (classe de chaque ED et `featureAvailable`). **Appliqué aujourd'hui côté serveur : l'édition admise selon le profil** (installation, mutations, application d'un bail, commandes et activations). Aucune fonction P ou S distincte n'est encore livrée ; chacune devra interroger ce moteur à sa livraison. La séparation actuelle des grades et catégories sportives par profil ne dépend pas encore de l'édition au-delà de l'obligation Pro des CSA.

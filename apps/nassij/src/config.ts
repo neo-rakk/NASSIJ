@@ -2,6 +2,7 @@ import { importSPKI } from 'jose';
 import { z } from 'zod';
 import { databaseConfig } from '../../../packages/shared/src/database.ts';
 import { isIP } from 'node:net';
+import { readInstanceKey } from './instance.ts';
 import { licenceTrust } from './licensing.ts';
 import { regulatoryPublication } from './regulatory.ts';
 import type { GovernanceConstraint } from './regulatory.ts';
@@ -32,6 +33,8 @@ export type AssociationConfig = {
   recetteConstraints?: readonly GovernanceConstraint[];
   proxyPeers?: ReadonlySet<string>;
   identityKey?: Buffer;
+  // Thumbprint of the local instance key; leases name it.
+  instanceKey?: string;
 };
 
 function parseIdentityKey(value: string | undefined) {
@@ -64,6 +67,7 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
     proxyPeers: new Set((e.NASSIJ_TRUSTED_PROXY_IPS ?? '').split(',').map((ip) => ip.trim()).filter(Boolean)
       .map((ip) => z.string().refine((candidate) => isIP(candidate) !== 0).parse(ip))),
   };
+  config.instanceKey = (await readInstanceKey(config.privateStorage))?.thumbprint;
   if (mode === 'production') {
     if (e.NASSIJ_LICENCE_PUBLIC_KEYS !== undefined) throw new Error('LOCAL_LICENCE_KEYS_FORBIDDEN');
     if (e.NASSIJ_TRUST_FILE) config.trust = await licenceTrust(await readEditorFile(e.NASSIJ_TRUST_FILE, 'nassij-licence-trust-v1'));
