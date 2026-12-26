@@ -48,6 +48,23 @@ Créer un compte non privilégié, extraire dans `/srv/nassij/app`, préparer la
 
 Le paquet de recette se configure comme décrit dans [l'exploitation](lot-0-exploitation.md) ; `LICENCE_TRUSTED_PROXY_IPS` déclare le mandataire immédiat. En recette il n'écoute que sur la boucle locale. Son mode production reste fermé : il ne sert que `/health`.
 
+## Sauvegarder et restaurer
+
+La base contient les données, les pièces déposées et les comptes. La sauvegarde n'utilise que la connexion de l'application : aucun outil du serveur de base de données n'est requis. Le fichier est compressé et chiffré (AES-256-GCM, clé dérivée d'une phrase secrète d'au moins 15 caractères), créé en `0600` sans écraser un fichier existant.
+
+```sh
+export NASSIJ_BACKUP_PASSPHRASE='phrase secrète conservée à part'
+node --env-file="$NASSIJ_ENV_FILE" apps/nassij/src/backup.js save ~/sauvegardes/nassij-2026-12-26.nsb
+```
+
+Pour restaurer : préparer une base dédiée vide, installer **la même version** de l'application, renseigner la configuration d'origine (mêmes identifiant d'installation et clés), puis `backup.js restore <fichier>`. La restauration authentifie tout le fichier avant d'écrire, applique les migrations, remet les lignes dans une seule transaction et refuse une base déjà installée. Les sessions ouvertes et les liens à usage unique ne reviennent pas.
+
+Sont à conserver à part, hors de la sauvegarde : le fichier de configuration (clés des seconds facteurs et des NIN) et la phrase secrète. La clé d'instance et l'activation du dossier privé ne sont pas copiées, pour qu'une sauvegarde restaurée ailleurs ne duplique pas une activation : sur un nouveau serveur, libérer le domaine puis activer à nouveau. Après une restauration, revalider les publications de l'éditeur les plus récentes avant réouverture.
+
+Serveur de licences : mêmes commandes avec `apps/licence-server/src/backup.js` et `LICENCE_BACKUP_PASSPHRASE` ; sauvegarder à part ses clés et le dossier des distributions.
+
+Planification : ajouter la commande à cron avec un nom de fichier daté, et copier le résultat hors du serveur, en Algérie.
+
 ## Non couvert par cette procédure
 
-Mise à jour d'une installation existante, sauvegarde et restauration outillées : tranches suivantes du même chantier.
+Mise à jour d'une installation existante outillée : tranche suivante. Restauration sur un hébergement réel : non essayée.
