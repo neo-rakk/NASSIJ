@@ -9,9 +9,16 @@ import { identityArchive } from './archive.ts';
 import { beginEnrolment, completeEnrolment } from './enrol.ts';
 import { mutateFamily, personalView, reviewQueue } from './families.ts';
 import { operatePeople } from './people.ts';
+import { identityIndex } from './civil.ts';
 import { enrolPage, managementPage, memberPage, reviewPage } from './view.ts';
 
 const form = z.record(z.string(), z.string());
+
+async function suspectedDuplicates(pool: Pool) {
+  const [organisations] = await pool.query<(RowDataPacket & { id: string })[]>('SELECT id FROM organisation');
+  if (!organisations[0]) return [];
+  return (await identityIndex(pool, organisations[0].id)).suspected.slice(0, 20);
+}
 function formBody(data: unknown) {
   const parsed = form.safeParse(data);
   if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
@@ -53,7 +60,8 @@ export function registerIdentity(
       ? await pool.query<(RowDataPacket & { id: string; name: string })[]>(
         'SELECT id,name FROM identity_person ORDER BY name,id LIMIT 100',
       ) : [[]];
-    return managementPage(language(request.query), recette, people, access, err(request), invite);
+    const suspected = access.people ? await suspectedDuplicates(pool) : [];
+    return managementPage(language(request.query), recette, people, access, suspected, err(request), invite);
   };
 
   app.get('/identity/enrol', async (request, reply) =>

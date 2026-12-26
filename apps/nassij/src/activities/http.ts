@@ -140,11 +140,11 @@ export async function registerActivities(
   app.get('/activities/offers', async (request, reply) =>
     show(reply, offersAdminPage(language(request.query), recette, await offerAdmin(pool, session(request)), err(request))));
   app.get('/activities/applications', async (request, reply) =>
-    show(reply, queuePage(language(request.query), recette, await applicationQueue(pool, session(request)), err(request))));
+    show(reply, queuePage(language(request.query), recette, await applicationQueue(pool, config, session(request)), err(request))));
   app.get('/activities/applications/:id', async (request, reply) => show(reply, applicationPage(language(request.query),
-    recette, await applicationDetail(pool, session(request), param(request)), err(request))));
+    recette, await applicationDetail(pool, config, session(request), param(request)), err(request))));
   app.get('/activities/documents/:id', async (request, reply) => {
-    const file = await applicationDocument(pool, session(request), param(request));
+    const file = await applicationDocument(pool, config, session(request), param(request));
     return reply.type(file.mime).header('content-disposition',
       `attachment; filename="${file.code}.${file.mime.split('/')[1]}"`).send(file.content);
   });

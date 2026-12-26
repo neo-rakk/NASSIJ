@@ -9,6 +9,7 @@ import { authorizeDecision, coversPermission, individualActor, liveGrants, refer
 import type { Database, DecisionBasis } from './access.ts';
 import { familyScopes, hasFamilyConflict, recordRepresentation, representationProof, representationStillValid,
   authorisedFamilyMembers } from './representation.ts';
+import { identityIndex } from './civil.ts';
 import { journalIdentity, requireMutationContext } from './context.ts';
 import { transitionRequest } from './workflow.ts';
 import type { WorkflowState } from './workflow.ts';
@@ -35,6 +36,18 @@ async function currentLink(db: Database, person: string) {
   return links[0];
 }
 
+// Deciding a case that concerns oneself, under any record one may be, is a conflict of interest.
+async function concernsActor(db: Database, own: ReadonlySet<string>, row: Case) {
+  if (own.has(row.person_id) || own.has(row.submitted_by)) return true;
+  for (const record of own) if (await hasFamilyConflict(db, row.person_id, record, row)) return true;
+  return false;
+}
+const ownRecords = async (db: Database, person: string) => {
+  const [organisations] = await db.execute<(RowDataPacket & { organisation_id: string })[]>(
+    'SELECT organisation_id FROM identity_person WHERE id=?', [person]);
+  return (await identityIndex(db, organisations[0]!.organisation_id)).expand([person]);
+};
+
 async function requesterStillAuthorized(db: Database, row: Case, grants?: Awaited<ReturnType<typeof liveGrants>>) {
   if (row.to_family_id && !coversPermission(grants ?? await liveGrants(db, row.submitted_by), 'family.request', [row.to_family_id])) {
     return false;
@@ -56,7 +69,7 @@ async function approvalStillValid(db: Database, row: Case) {
   const payload = approval[0]?.basis;
   const saved: unknown = typeof payload === 'string' ? JSON.parse(payload) : payload;
   return await revalidateDecision(db, saved, row.decided_by, 'family.decide', familyScopes(row)) &&
-    !await hasFamilyConflict(db, row.person_id, row.decided_by, row);
+    !await concernsActor(db, await ownRecords(db, row.decided_by), row);
 }
 
 export async function mutateFamily(pool: Pool, config: AssociationConfig, session: string | undefined, body: unknown) {
@@ -113,8 +126,7 @@ export async function mutateFamily(pool: Pool, config: AssociationConfig, sessio
       if (row.submitted_by !== actor.personId) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
       await requireCurrentRequester(db, row);
     } else {
-      if (actor.personId === row.person_id || actor.personId === row.submitted_by ||
-        await hasFamilyConflict(db, row.person_id, actor.personId, row)) {
+      if (await concernsActor(db, await ownRecords(db, actor.personId), row)) {
         throw new RequestError(403, 'FAMILY_CONFLICT_OF_INTEREST');
       }
       basis = await authorizeDecision(db, actor.personId, 'family.decide', familyScopes(row));
@@ -217,10 +229,9 @@ export async function reviewQueue(pool: Pool, session: string | undefined) {
        WHERE r.state IN ('submitted','needs-info','approved') ORDER BY r.submitted_at,r.id`,
     );
     const visible = [];
+    const own = await ownRecords(db, actor.personId);
     for (const row of rows) {
-      if (row.person_id === actor.personId || row.submitted_by === actor.personId ||
-        !coversPermission(reviewer, 'family.decide', familyScopes(row)) ||
-        await hasFamilyConflict(db, row.person_id, actor.personId, row)) continue;
+      if (!coversPermission(reviewer, 'family.decide', familyScopes(row)) || await concernsActor(db, own, row)) continue;
       const representationValid = await requesterStillAuthorized(db, row);
       const reviewRequired = row.state === 'approved' && (!representationValid || !await approvalStillValid(db, row));
       const { id, state, name, from_name, to_name, submitted_at, reason_ref, effective_at } = row;
