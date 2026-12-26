@@ -229,6 +229,63 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   await h.represent(ward, duplicate, wardHome, 'pay');
   await refused(president, debt(ward, '10'), 'DECIDER_CONFLICT');
 
+  // What finance expects from the identity engine, so that a change there cannot open a decision or a record.
+  const decider = await user('decideur-cercle', 'finance.approve', 'finance.record');
+  const homeOfDecider = await h.create('family.create', 'Foyer du décideur');
+  await link(decider.personId, homeOfDecider);
+  const namedDebt = (personId: string, label: string) => ({ ...debt(personId, '10'), label });
+  const allowed = async (personId: string) => ok(decider, debt(personId, '10'));
+  const blocked = async (personId: string) => refused(decider, debt(personId, '10'), 'DECIDER_CONFLICT');
+  const ownPage = async () => (await h.call('/finance/mine', 'GET', undefined, decider.cookie)).body;
+  // Household: concerned while the link lasts, and never a right to read.
+  const housemate = await h.create('person.create', 'Colocataire Du Foyer');
+  await link(housemate, homeOfDecider);
+  await ok(treasurer, namedDebt(housemate, 'Dette du foyer'));
+  await blocked(housemate);
+  assert.doesNotMatch(await ownPage(), /Dette du foyer/);
+  await pool.execute('UPDATE family_link SET ended_at=UTC_TIMESTAMP(3) WHERE person_id=?', [housemate]);
+  await allowed(housemate);
+  // Who pays for the decider is concerned too, until the authority is revoked.
+  const sponsor = await h.create('person.create', 'Répondant Du Décideur');
+  const sponsoring = await h.represent(decider.personId, sponsor, homeOfDecider, 'pay');
+  await blocked(sponsor);
+  await pool.execute('UPDATE family_authority SET revoked_at=UTC_TIMESTAMP(3) WHERE id=?', [sponsoring]);
+  await allowed(sponsor);
+  // A child now adult: representation recorded in minority no longer opens the record, but money stays refused.
+  const grown = await h.create('person.create', 'Ancien Mineur');
+  const grownHome = await h.create('family.create', 'Foyer de l’ancien mineur');
+  await link(grown, grownHome);
+  const inMinority = await h.represent(grown, decider.personId, grownHome);
+  await h.represent(grown, decider.personId, grownHome, 'consult');
+  await ok(treasurer, namedDebt(grown, 'Dette du majeur'));
+  assert.match(await ownPage(), /Dette du majeur/);
+  const yearsAgo = (years: number) => String(Number(year) - years) + '-01-01';
+  await pool.execute('INSERT INTO person_civil (person_id,birth_date,reference) VALUES (?,?,?)',
+    [grown, yearsAgo(21), reference]);
+  await pool.execute('UPDATE family_authority SET starts_at=? WHERE person_id=?', [yearsAgo(4), grown]);
+  assert.doesNotMatch(await ownPage(), /Dette du majeur/);
+  await blocked(grown);
+  // Payment responsibility is not ended by age: the payer still sees what they pay.
+  const paying = await h.represent(grown, decider.personId, grownHome, 'pay');
+  assert.match(await ownPage(), /Dette du majeur/);
+  await pool.execute('UPDATE family_authority SET revoked_at=UTC_TIMESTAMP(3) WHERE id IN (?,?)', [paying, inMinority]);
+  assert.doesNotMatch(await ownPage(), /Dette du majeur/);
+  await allowed(grown);
+  // Records: one person while nobody has told them apart or once confirmed, followed from one to the next.
+  const namesake = async (name: string) => String((await h.local({ action: 'person.create', name, reference,
+    distinctReference: reference }) as { id: string }).id);
+  const alike = await namesake('cercle-decideur');
+  await blocked(alike);
+  const same = (personId: string, otherPersonId: string, verdict: 'same' | 'distinct') =>
+    h.local({ action: 'identity.match', personId, otherPersonId, verdict, reference });
+  await same(decider.personId, alike, 'distinct');
+  await allowed(alike);
+  const chained = await h.create('person.create', 'Deuxième Fiche Liée');
+  const third = await h.create('person.create', 'Troisième Fiche Liée');
+  await same(decider.personId, chained, 'same');
+  await same(chained, third, 'same');
+  await blocked(third);
+
   // N4-04: credit note, refund of the excess in three steps, reminder and rescheduling without penalty.
   const stage = await ok(treasurer, { ...debt(child, '100'), kind: 'stage', label: 'Stage fictif' });
   const paidStage = await ok(treasurer, payment('VIR-STAGE', [[stage, '100']]));
