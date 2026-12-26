@@ -9,6 +9,7 @@ import { licenceTrust } from './licensing.ts';
 import { regulatoryPublication } from './regulatory.ts';
 import type { GovernanceConstraint } from './regulatory.ts';
 import type { NinKeys } from './identity/nin-vault.ts';
+import type { Mail } from '../../../packages/shared/src/mail.ts';
 import { readEditorFile } from './publisher.ts';
 import { readMode, readOrigin } from '../../../packages/shared/src/runtime.ts';
 
@@ -45,6 +46,8 @@ export type AssociationConfig = {
   documentQuotaBytes?: number;
   // Antivirus command reading a file on its standard input, such as clamdscan. Without it no file is scanned.
   documentScanner?: string;
+  // The server's sendmail-compatible command. Without it, messages are only read after signing in.
+  mail?: Mail;
   // Local keys protecting national identification numbers. Without them none is collected.
   ninKeys?: NinKeys;
 };
@@ -97,6 +100,10 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
   }
   if (e.NASSIJ_DOCUMENT_SCANNER !== undefined) {
     config.documentScanner = z.string().refine(isAbsolute).parse(e.NASSIJ_DOCUMENT_SCANNER);
+  }
+  if (e.NASSIJ_MAIL_COMMAND !== undefined) {
+    config.mail = { command: z.string().refine(isAbsolute).parse(e.NASSIJ_MAIL_COMMAND),
+      from: z.email().max(254).parse(e.NASSIJ_MAIL_FROM) };
   }
   if (e.NASSIJ_NIN_KEYS !== undefined) config.ninKeys = parseNinKeys(e.NASSIJ_NIN_KEYS, e.NASSIJ_NIN_ACTIVE_KEY);
   if (mode === 'production') {

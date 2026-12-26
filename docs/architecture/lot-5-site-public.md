@@ -27,7 +27,7 @@ Les deux s'attribuent par mandat, comme les autres. Chaque changement est journa
 ## Limites
 
 - Audiences « familles », « membres d'une section » et « interne » non faites.
-- Pas encore de formulaire de contact, d'envoi de courriels ni de notifications : seconde tranche (migration `024`).
+- Formulaire de contact, messages et notifications : voir [lot-5-communication](lot-5-communication.md).
 - Un seul texte de présentation d'accueil ; pas de blocs librement ordonnés, d'agenda ni de pièces jointes aux articles.
 - Images gardées telles quelles (pas de redimensionnement) ; description de l'image d'accueil et du logo traitée comme décorative.
 - Droit à l'image et traitement des données de mineurs à qualifier avant production ; relecture arabe humaine à faire.

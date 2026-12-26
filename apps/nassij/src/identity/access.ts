@@ -6,7 +6,7 @@ import { requireSession } from '../session.ts';
 export const permission = z.enum([
   'people.manage', 'membership.manage', 'family.manage', 'family.request', 'family.decide',
   'access.delegate', 'archives.read', 'activities.manage', 'registration.decide', 'finance.read', 'finance.record', 'finance.approve', 'governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify',
-  'site.edit', 'site.publish',
+  'site.edit', 'site.publish', 'communication.send',
 ]);
 export const organPermissions = ['governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify'] as const;
 export type Permission = z.infer<typeof permission>;

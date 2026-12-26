@@ -65,6 +65,10 @@ Serveur de licences : mêmes commandes avec `apps/licence-server/src/backup.js` 
 
 Planification : ajouter la commande à cron avec un nom de fichier daté, et copier le résultat hors du serveur, en Algérie.
 
+## Courriels
+
+Facultatifs : voir [lot-5-communication](lot-5-communication.md#courriel) pour les variables `NASSIJ_MAIL_COMMAND` et `NASSIJ_MAIL_FROM` et la ligne cron.
+
 ## Mettre à jour une installation
 
 1. Télécharger l'archive et son manifeste depuis le portail, puis contrôler : `node --env-file="$NASSIJ_ENV_FILE" apps/nassij/src/licence.js verify-package <archive> <manifeste>`.

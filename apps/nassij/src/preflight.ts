@@ -44,6 +44,9 @@ export async function prepareInstallation(input: { envFile: string; storage: str
     '#NASSIJ_TRUST_FILE=',
     '#NASSIJ_REGULATORY_FILE=',
     '#NASSIJ_LICENCE_SERVER=',
+    '# Commande d’envoi du serveur (compatible sendmail) et adresse d’expédition. Sans elles, aucun courriel.',
+    '#NASSIJ_MAIL_COMMAND=/usr/sbin/sendmail',
+    '#NASSIJ_MAIL_FROM=',
     '',
   ].join('\n');
   // Exclusive creation: an existing file holds keys that may already protect data.
