@@ -87,6 +87,14 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
   assert.match(after.output, /OK\s+migrations/);
   assert.doesNotMatch(after.output, /ÉCHEC/);
 
+  // The delivered commands back the instance up and restore it, while nothing is installed in it yet.
+  const save = join(folder, 'instance.nsb');
+  const backup = (command: string) => run(process.execPath, ['--env-file=' + envFile, 'apps/nassij/src/backup.js', command, save],
+    { cwd: app, env: { PATH: process.env.PATH, NASSIJ_BACKUP_PASSPHRASE: 'phrase fictive de sauvegarde' } });
+  assert.match((await backup('save')).stdout, /Sauvegarde écrite/);
+  assert.match((await backup('restore')).stdout, /Restauration terminée/);
+  assert.equal((await check()).status, 0);
+
   // Passenger loads the entry file with require(); it must start from that.
   const server = spawn(process.execPath, ['-e', "require('./app.cjs')"], { cwd: app, env: environment });
   let log = '';
