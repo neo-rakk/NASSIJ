@@ -311,6 +311,51 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal((await rows('SELECT status FROM activity_attendance WHERE session_id=?', planned))[0]!.status, 'excused');
   await refused(coach, { action: 'group.archive', groupId: juniors, reference }, 'IDENTITY_ACCESS_DENIED');
 
+  // Dashboard: each person in charge sees what their rights cover, and nothing else.
+  const [, soon, ended] = (await rows('SELECT id FROM activity_session WHERE group_id=? ORDER BY starts_at', juniors))
+    .map((row) => String(row.id));
+  await pool.execute(`UPDATE activity_session SET starts_at=UTC_TIMESTAMP(3)+INTERVAL 2 DAY,
+    ends_at=UTC_TIMESTAMP(3)+INTERVAL 49 HOUR WHERE id=?`, [soon!]);
+  await pool.execute(
+    'UPDATE activity_session SET starts_at=UTC_TIMESTAMP(3),ends_at=UTC_TIMESTAMP(3)+INTERVAL 1000 MICROSECOND WHERE id=?', [ended!]);
+  const expiry = (person: string, label: string, validUntil: string) => pool.execute(
+    `INSERT INTO activity_qualification (id,person_id,kind,label,valid_until,reference) VALUES (UUID(),?,'condition',?,?,?)`,
+    [person, label, validUntil, reference]);
+  await expiry(child, 'Certificat échu', dayOf(-day));
+  await expiry(child, 'Certificat renouvelé', dayOf(-day));
+  await expiry(child, 'Certificat renouvelé', dayOf(300 * day));
+  type Listed = { rows: Record<string, unknown>[]; total: number };
+  const board = async (who: User) => {
+    const response = await h.call('/api/v1/dashboard', 'GET', undefined, who.cookie);
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json() as { activity?: { upcoming: Listed; unrecorded: Listed };
+      management?: { renewals: Listed; closing: Listed };
+      applications?: { states: { state: string; total: number }[] }; governance: Listed };
+  };
+  assert.equal((await h.call('/api/v1/dashboard', 'GET')).statusCode, 401);
+  assert.equal((await h.call('/dashboard', 'GET')).statusCode, 401);
+  const nothing = await board(stranger);
+  assert.deepEqual([nothing.activity, nothing.management, nothing.applications, nothing.governance.total],
+    [undefined, undefined, undefined, 0]);
+  const coached = await board(coach);
+  assert.deepEqual(coached.activity!.unrecorded.rows.map((row) => row.id), [ended]);
+  assert.deepEqual(coached.activity!.upcoming.rows.map((row) => row.id), [planned, soon]);
+  assert.deepEqual([coached.management, coached.applications], [undefined, undefined]);
+  const managed = await board(manager);
+  assert.deepEqual(managed.management!.renewals.rows.map((row) => row.label), ['Certificat échu']);
+  assert.ok(managed.management!.closing.total > 0);
+  assert.equal(managed.applications, undefined);
+  const registering = await board(secretary);
+  assert.deepEqual([registering.activity, registering.management], [undefined, undefined]);
+  const [submitted] = await rows("SELECT COUNT(*) AS n FROM registration_application WHERE state='submitted'");
+  assert.equal(registering.applications!.states.find((row) => row.state === 'submitted')?.total ?? 0, submitted!.n);
+  // A recorded roll call leaves the list.
+  await ok(coach, { ...attendance, sessionId: ended!, entries: [{ personId: child, status: 'present' }] });
+  assert.equal((await board(coach)).activity!.unrecorded.total, 0);
+  const arabic = await h.call('/dashboard?lang=ar', 'GET', undefined, manager.cookie);
+  assert.equal(arabic.statusCode, 200);
+  assert.match(arabic.body, /لوحة المتابعة/);
+
   // Grades and grade examinations exist for sports clubs only.
   const grade = { action: 'grade.record', personId: child, discipline: 'Discipline fictive', grade: 'Premier degré',
     awardedOn: dayOf(0), authority: 'Autorité fictive', reference };
@@ -632,10 +677,11 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
         await context.close();
       };
       await inspect(undefined, ['/inscriptions', '/inscriptions/' + children, '/inscriptions/suivi']);
-      await inspect(manager.cookie, ['/activities', '/activities/groups/' + juniors, '/activities/offers',
+      await inspect(coach.cookie, ['/dashboard']);
+      await inspect(manager.cookie, ['/dashboard', '/activities', '/activities/groups/' + juniors, '/activities/offers',
         '/activities/mine', ...(sport ? ['/activities/grades'] : [])]);
       await inspect(registrar.cookie, ['/identity/identifiers', '/identity/management']);
-      await inspect(secretary.cookie, ['/activities/applications', '/activities/applications/' + one,
+      await inspect(secretary.cookie, ['/dashboard', '/activities/applications', '/activities/applications/' + one,
         '/activities/applications/' + candidate]);
     }
     // The public form works as a person uses it, file included.

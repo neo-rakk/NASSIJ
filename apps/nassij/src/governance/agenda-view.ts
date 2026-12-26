@@ -26,7 +26,7 @@ const states: Record<AgendaState, Text> = {
 };
 const back = (lang: Language) => `<p><a href="/governance?lang=${lang}">${t(lang, ['Retour à la gouvernance', 'العودة إلى الحوكمة'])}</a></p>`;
 
-function line(lang: Language, item: AgendaItem) {
+export function agendaLine(lang: Language, item: AgendaItem) {
   const detail = item.detail === null ? ''
     : ' · ' + esc(item.detail in parameterNames ? t(lang, parameterNames[item.detail as Parameter]) : item.detail);
   return `<li><strong>${t(lang, states[item.state])}</strong> · <a href="${item.href}?lang=${lang}">${t(lang, kinds[item.kind])}</a><br>
@@ -35,7 +35,7 @@ function line(lang: Language, item: AgendaItem) {
 
 type Agenda = Awaited<ReturnType<typeof governanceAgenda>>;
 export function agendaPage(lang: Language, recette: boolean, data: Agenda, error?: string) {
-  const list = data.items.length ? '<ul>' + data.items.map((item) => line(lang, item)).join('') + '</ul>'
+  const list = data.items.length ? '<ul>' + data.items.map((item) => agendaLine(lang, item)).join('') + '</ul>'
     : '<p>' + t(lang, ['Rien à signaler.', 'لا يوجد ما يذكر.']) + '</p>';
   return page(lang, ['Échéances et alertes', 'الآجال والتنبيهات'], notice(lang, error) + back(lang) +
     '<p>' + t(lang, [`Rappel ${data.lead} jours avant une échéance ; alerte après ${data.patience} jours sans traitement. Aucun message n’est envoyé et rien ne s’applique tout seul.`,
