@@ -67,6 +67,20 @@ Typecheck, lint, knip, build, `npm audit` (0 vulnérabilité), 29 tests unitaire
 
 Clés et cérémonie de production (dont la clé de continuité), envoi réel de courriels, paiement en ligne, essai sur cPanel réel, scénarios A01 à A12 non tous couverts, fonctions Pro à développer.
 
+## Registre P2/P3
+
+Passe P0/P1 du 26 décembre 2026 (relecture du serveur de licences et du raccordement de l'instance, sans audit indépendant) : aucun P0 ni P1 relevé. Points à traiter avant ouverture de la production, qui reste fermée.
+
+| Gravité | Point |
+| --- | --- |
+| P2 | Le serveur de licences ne déclare aucun relais de confiance : derrière un mandataire, toutes les connexions partagent une adresse et les limites d'essais peuvent bloquer des tiers. À régler avec l'hébergement. |
+| P2 | La révocation d'un titre gratuit n'empêche pas le compte d'en commander un nouveau ; après expiration, l'ancien titre et le nouveau peuvent tous deux rester actifs. Règle à fixer par le porteur. |
+| P2 | Une adresse non vérifiée permet à un tiers de créer le compte et d'y enrôler son second facteur ; le titulaire réel doit passer par un opérateur. |
+| P2 | La confirmation du mot de passe en session (client et éditeur) n'est limitée que par la limite de débit de la route. |
+| P3 | L'inscription révèle qu'une adresse a déjà un compte et n'est limitée que par adresse réseau. |
+| P3 | Un Pro annuel échu ne reçoit pas le remplacement d'une version retirée qu'il avait obtenue. |
+| P3 | Liste de confiance : la séparation des clés de continuité compare le texte des clés publiques, pas leur matériel. |
+
 ## Ordre de fusion recommandé
 
 L'ordre d'intégration est tenu par le fil d'intégration ; #10 après audit indépendant et accord du porteur.
