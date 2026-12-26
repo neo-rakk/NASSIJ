@@ -132,3 +132,17 @@ export async function admissionBlock(db: Database, organisation: string, person:
     index.verdictOf(row.person_a, row.person_b) === undefined);
   return disputed || open ? 'NIN_COLLISION_UNRESOLVED' as const : undefined;
 }
+
+// Whether some of these records may be one person counted twice: confirmed duplicates, or a shared number that nobody
+// has settled. Records that merely share a name are not concerned.
+export async function countedTwice(db: Database, organisation: string, persons: readonly string[]) {
+  const index = await identityIndex(db, organisation);
+  const listed = new Set(persons);
+  if (persons.some((person) => [...index.sameAs(person)].some((other) => other !== person && listed.has(other)))) {
+    return true;
+  }
+  const [collisions] = await db.execute<(RowDataPacket & { person_a: string; person_b: string })[]>(
+    'SELECT person_a,person_b FROM identity_collision');
+  return collisions.some((row) => listed.has(row.person_a) && listed.has(row.person_b) &&
+    index.verdictOf(row.person_a, row.person_b) === undefined);
+}

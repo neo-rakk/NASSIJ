@@ -65,3 +65,7 @@ Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fic
 ## Implémentation du lot 1
 
 Le changement de famille conserve le dossier personne et ses adhésions. Il passe par une demande et une décision humaine distincte avant application. La représentation et la possibilité de payer sont enregistrées séparément. Aucune somme, dette ou opération n’est créée dans ce lot. Voir [le lot 1](../architecture/lot-1-identite.md).
+
+## Comptes familiaux et admission
+
+Chaque membre d'un compte familial est admis et affecté sur sa propre fiche. L'accord d'un adulte ne vaut pas pour un autre adulte, et un litige d'identité ne s'étend pas au reste du foyer ([IDENTITE-001](IDENTITE-001.md)).

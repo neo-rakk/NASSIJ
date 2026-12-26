@@ -1,7 +1,7 @@
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 
 const numbers = ['minAge', 'maxAge', 'capacity', 'weeks', 'days'];
-const booleans = ['membersOnly', 'feeRequired', 'membersRequired'];
+const booleans = ['membersOnly', 'feeRequired', 'membersRequired', 'enrolmentRequired'];
 const lines = (value: string) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
 // One definition per line. Questions: code, French, Arabic, type, mandatory. Pieces: code, French, Arabic, mandatory, category.

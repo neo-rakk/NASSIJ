@@ -47,7 +47,7 @@ async function staff(db: PoolConnection, session: string | undefined) {
 }
 
 const groupList = `SELECT g.id,g.label,g.season,g.level,g.min_age,g.max_age,g.capacity,g.archived_at,s.label AS section,
-  g.age_rule,g.required_discipline,g.required_grade,g.members_required,g.required_category,g.required_level,
+  g.age_rule,g.required_discipline,g.required_grade,g.members_required,g.enrolment_required,g.required_category,g.required_level,
   g.required_conditions,
   (SELECT COUNT(*) FROM activity_assignment a WHERE a.group_id=g.id AND a.role='member' AND a.ended_at IS NULL) AS members
   FROM activity_group g JOIN activity_section s ON s.id=g.section_id`;
