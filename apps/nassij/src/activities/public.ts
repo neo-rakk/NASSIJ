@@ -13,7 +13,8 @@ import type { Context } from '../identity/context.ts';
 import { ageOn, civilMajority } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
 import { assertAge, documentList, fieldList, json, seatsTaken } from './rules.ts';
-import { activePolicy } from '../identity/nin.ts';
+import { activePolicy, assertSeen, eraseNumber, hasGround, recordGround } from '../identity/nin.ts';
+import { representationChangedSince } from '../identity/representation.ts';
 import { normaliseNin, requireKeys, seal } from '../identity/nin-vault.ts';
 
 export type Upload = { code: string; data: Buffer };
@@ -134,7 +135,7 @@ export async function submitApplication(
     applicant: form.nin ? normaliseNin(form.nin) : undefined,
     representative: form.representativeNin && person.data.representativeName
       ? normaliseNin(form.representativeNin) : undefined,
-    consent: form.ninConsent === 'yes',
+    consent: form.ninConsent === 'yes', version: Number(form.ninPolicyVersion),
   };
   if (identifiers.applicant && identifiers.applicant === identifiers.representative) {
     throw new RequestError(422, 'NIN_REPRESENTATIVE_SAME');
@@ -197,13 +198,13 @@ export async function submitApplication(
 
 // Kept sealed with the file and compared only when it is decided: the public answer never tells whether it is known.
 async function storeIdentifiers(db: PoolConnection, config: AssociationConfig, organisation: string, application: string,
-  identifiers: { applicant: string | undefined; representative: string | undefined; consent: boolean },
+  identifiers: { applicant: string | undefined; representative: string | undefined; consent: boolean; version: number },
   representative: string | undefined) {
   const entries = (['applicant', 'representative'] as const).filter((subject) => identifiers[subject]);
   if (!entries.length) return;
   const keys = requireKeys(config.ninKeys);
   const policy = await activePolicy(db, organisation);
-  if (!policy) throw new RequestError(409, 'NIN_COLLECTION_NOT_AUTHORIZED');
+  assertSeen(policy, identifiers.version);
   if (policy.basis === 'consent' && !identifiers.consent) throw new RequestError(409, 'NIN_CONSENT_REQUIRED');
   for (const subject of entries) {
     const sealed = seal(keys, identifiers[subject]!, application + ':' + subject);
@@ -211,17 +212,28 @@ async function storeIdentifiers(db: PoolConnection, config: AssociationConfig, o
       'INSERT INTO registration_identifier (application_id,subject,key_id,sealed,policy_version) VALUES (?,?,?,?,?)',
       [application, subject, sealed.keyId, sealed.sealed, policy.version]);
   }
-  if (policy.basis === 'consent') {
-    await db.execute(
-      `INSERT INTO identity_consent (id,organisation_id,application_id,policy_version,given_by,giver_name)
-       VALUES (?,?,?,?,?,?)`,
-      [randomUUID(), organisation, application, policy.version, representative ? 'representative' : 'self',
-        representative ?? null]);
+  // One ground per person concerned: each can be withdrawn without the other.
+  for (const subject of entries) {
+    await recordGround(db, organisation, policy, { application, subject,
+      givenBy: subject === 'applicant' && representative ? 'representative' : 'self',
+      ...(representative ? { giverName: representative } : {}) });
   }
 }
 
-// Withdrawn by whoever holds the household code, as easily as it was given.
-export async function withdrawConsent(pool: Pool, config: AssociationConfig, token: string, applicationId: string) {
+// A family code proves who filed, not who represents the person today.
+async function codeStillRepresents(db: PoolConnection, application: string) {
+  const [rows] = await db.execute<(RowDataPacket & { birth_date: string; submitted_at: string; person_id: string | null })[]>(
+    `SELECT COALESCE(c.birth_date,a.birth_date) AS birth_date,a.submitted_at,a.person_id FROM registration_application a
+     LEFT JOIN person_civil c ON c.person_id=a.person_id WHERE a.id=?`, [application]);
+  const file = rows[0]!;
+  const minorThen = ageOn(file.birth_date, file.submitted_at.slice(0, 10)) < civilMajority;
+  if (minorThen && ageOn(file.birth_date, civilToday()) >= civilMajority) return false;
+  return !file.person_id || !await representationChangedSince(db, file.person_id, file.submitted_at);
+}
+
+// Withdrawn by whoever holds the household code, as easily as it was given, whatever the purpose in force today.
+export async function withdrawConsent(pool: Pool, config: AssociationConfig, token: string, applicationId: string,
+  subject: 'applicant' | 'representative') {
   return transaction(pool, async (db) => {
     const context = await requireSecurityContext(db, config);
     const household = await requireHousehold(db, token);
@@ -230,21 +242,26 @@ export async function withdrawConsent(pool: Pool, config: AssociationConfig, tok
       [applicationId, household.id]);
     const file = rows[0];
     if (!file) throw new RequestError(404, 'NOT_FOUND');
-    if ((await activePolicy(db, context.organisationId))?.basis === 'legal') throw new RequestError(409, 'NIN_LEGAL_BASIS');
-    const [given] = await db.execute<RowDataPacket[]>(
-      'SELECT id FROM identity_consent WHERE application_id=? AND withdrawn_at IS NULL', [file.id]);
-    if (!given.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-    await db.execute('DELETE FROM registration_identifier WHERE application_id=?', [file.id]);
-    await db.execute('UPDATE identity_consent SET withdrawn_at=UTC_TIMESTAMP(3) WHERE application_id=? AND withdrawn_at IS NULL',
-      [file.id]);
-    // The number copied to the record goes with it, unless another consent still covers it.
-    if (file.person_id) {
-      await db.execute(
-        `DELETE FROM identity_nin WHERE person_id=? AND NOT EXISTS
-           (SELECT 1 FROM identity_consent c WHERE c.person_id=? AND c.withdrawn_at IS NULL)`,
-        [file.person_id, file.person_id]);
+    if (subject === 'applicant' && !await codeStillRepresents(db, file.id)) {
+      throw new RequestError(403, 'REPRESENTATION_LAPSED');
     }
-    await journalIdentity(db, context, { action: 'consent.withdraw', subject: file.id });
+    const [given] = await db.execute<(RowDataPacket & { basis: string })[]>(
+      'SELECT basis FROM identity_consent WHERE application_id=? AND subject=? AND withdrawn_at IS NULL', [file.id, subject]);
+    if (!given.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    if (!given.some((row) => row.basis === 'consent')) throw new RequestError(409, 'NIN_LEGAL_BASIS');
+    await db.execute(
+      `UPDATE identity_consent SET withdrawn_at=UTC_TIMESTAMP(3)
+       WHERE application_id=? AND subject=? AND basis='consent' AND withdrawn_at IS NULL`, [file.id, subject]);
+    const [left] = await db.execute<RowDataPacket[]>(
+      'SELECT id FROM identity_consent WHERE application_id=? AND subject=? AND withdrawn_at IS NULL', [file.id, subject]);
+    if (!left.length) {
+      await db.execute('DELETE FROM registration_identifier WHERE application_id=? AND subject=?', [file.id, subject]);
+    }
+    // The number copied to the record goes with it, unless another ground still justifies it.
+    if (subject === 'applicant' && file.person_id && !await hasGround(db, file.person_id)) {
+      await eraseNumber(db, file.person_id);
+    }
+    await journalIdentity(db, context, { action: 'consent.withdraw.' + subject, subject: file.id });
     return { done: true };
   });
 }
@@ -266,7 +283,7 @@ async function requireHousehold(db: PoolConnection, token: string) {
 
 export type Followed = {
   id: string; name: string; offer: { fr: string; ar: string }; state: string; documents: { code: string; fr: string; ar: string }[];
-  consented: boolean;
+  consented: ('applicant' | 'representative')[]; lapsed: boolean;
   events: { state: string; message: string | null; at: string }[];
 };
 
@@ -282,11 +299,13 @@ export async function followHousehold(pool: Pool, token: string): Promise<Follow
     for (const file of files) {
       const [events] = await db.execute<(RowDataPacket & { state: string; message: string | null; occurred_at: string })[]>(
         'SELECT state,message,occurred_at FROM registration_event WHERE application_id=? ORDER BY id', [file.id]);
-      const [consents] = await db.execute<RowDataPacket[]>(
-        'SELECT id FROM identity_consent WHERE application_id=? AND withdrawn_at IS NULL', [file.id]);
-      followed.push({ consented: consents.length > 0, id: file.id, name: file.applicant_name, offer: { fr: file.title_fr, ar: file.title_ar },
+      const [consents] = await db.execute<(RowDataPacket & { subject: 'applicant' | 'representative' })[]>(
+        `SELECT DISTINCT subject FROM identity_consent
+         WHERE application_id=? AND basis='consent' AND withdrawn_at IS NULL ORDER BY subject`, [file.id]);
+      const lapsed = !await codeStillRepresents(db, file.id);
+      followed.push({ lapsed, consented: consents.map((row) => row.subject), id: file.id, name: file.applicant_name, offer: { fr: file.title_fr, ar: file.title_ar },
         state: file.state, documents: documentList.parse(json(file.documents)),
-        events: events.map((event) => ({ state: event.state, message: event.message, at: event.occurred_at })) });
+        events: (lapsed ? [] : events).map((event) => ({ state: event.state, message: event.message, at: event.occurred_at })) });
     }
     return followed;
   });
@@ -307,6 +326,7 @@ export async function completeApplication(
        WHERE a.id=? AND a.household_id=? FOR UPDATE`, [applicationId, household.id]);
     const file = rows[0];
     if (!file) throw new RequestError(404, 'NOT_FOUND');
+    if (!await codeStillRepresents(db, file.id)) throw new RequestError(403, 'REPRESENTATION_LAPSED');
     const allowed = input.action === 'reply' ? ['needs-info'] : ['submitted', 'needs-info', 'waitlisted', 'accepted'];
     if (!allowed.includes(file.state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
     if (input.action === 'reply') {

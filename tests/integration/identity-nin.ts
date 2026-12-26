@@ -9,6 +9,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
 import { interestSet } from '../../apps/nassij/src/identity/civil.ts';
+import { ninProcessing } from '../../apps/nassij/src/identity/processing.ts';
 import { operateIdentifiers } from '../../apps/nassij/src/identity/nin.ts';
 import { open } from '../../apps/nassij/src/identity/nin-vault.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
@@ -52,8 +53,11 @@ export async function identifierScenarios(tools: Tools) {
   const stateOf = async (person: string) => (await rows('SELECT state FROM identity_nin WHERE person_id=?', person))[0]?.state;
   const first = await user('titulaire-un');
   const second = await user('titulaire-deux');
+  const versionNow = async () =>
+    Number((await rows('SELECT MAX(version) AS v FROM identity_nin_policy WHERE retired_at IS NULL'))[0]!.v);
+  let version = 0;
   const declare = (who: User, value: string, extra: Body = {}) =>
-    ({ action: 'nin.record', personId: who.personId, nin: value, consent: 'yes', reference, ...extra });
+    ({ action: 'nin.record', personId: who.personId, nin: value, consent: 'yes', policyVersion: version, reference, ...extra });
 
   // Without a key or a recorded purpose nothing is collected: the record stays provisional.
   delete config.ninKeys;
@@ -61,12 +65,14 @@ export async function identifierScenarios(tools: Tools) {
   const oldKey = randomBytes(32);
   config.ninKeys = { active: 'k1', keys: new Map([['k1', oldKey]]) };
   await denied(first, declare(first, numbers.parent), 'NIN_COLLECTION_NOT_AUTHORIZED');
-  const refusedPublic = await submit('/inscriptions/' + children, answer('Enfant Sans Base', { nin: numbers.child }), piece);
+  const refusedPublic = await submit('/inscriptions/' + children, answer('Enfant Sans Base', { nin: numbers.child, ninPolicyVersion: '1' }), piece);
   assert.match(refusedPublic.body, /Aucune finalité/);
   const policy = { action: 'nin.policy', basis: 'consent', purposeFr: 'Éviter deux dossiers pour une même personne.',
-    purposeAr: 'تفادي ملفين لنفس الشخص.', reference };
+    purposeAr: 'تفادي ملفين لنفس الشخص.', purposes: ['identification', 'duplicates'], reference };
   await denied(first, policy, 'IDENTITY_ACCESS_DENIED');
+  await denied(registrar, { ...policy, purposes: ['advertising'] }, 'INVALID_INPUT');
   await done(registrar, policy);
+  version = await versionNow();
   const formPage = await app.inject({ url: '/inscriptions/' + children });
   assert.match(formPage.body, /name="representativeNin"/);
   assert.doesNotMatch(formPage.body, /name="ninConsent" value="yes" checked/);
@@ -120,11 +126,11 @@ export async function identifierScenarios(tools: Tools) {
   await rejectsSame();
   async function rejectsSame() {
     const same = await submit('/inscriptions/' + children,
-      answer('Enfant Même', { nin: numbers.child, representativeNin: numbers.child, ninConsent: 'yes' }), piece);
+      answer('Enfant Même', { nin: numbers.child, representativeNin: numbers.child, ninConsent: 'yes', ninPolicyVersion: String(version) }), piece);
     assert.match(same.body, /le même numéro/);
   }
   const filed = await submit('/inscriptions/' + children,
-    answer('Enfant Numéroté', { nin: numbers.child, representativeNin: numbers.parent, ninConsent: 'yes' }), piece);
+    answer('Enfant Numéroté', { nin: numbers.child, representativeNin: numbers.parent, ninConsent: 'yes', ninPolicyVersion: String(version) }), piece);
   assert.equal(filed.statusCode, 201, filed.body);
   const applicationOf = async (name: string) =>
     String((await rows('SELECT id FROM registration_application WHERE applicant_name=?', name))[0]!.id);
@@ -138,7 +144,7 @@ export async function identifierScenarios(tools: Tools) {
 
   // Re-registration under another name: the verified number brings back the same record, never a second one.
   const again = await submit('/inscriptions/' + children,
-    answer('Autre Orthographe', { nin: numbers.child, ninConsent: 'yes' }), piece);
+    answer('Autre Orthographe', { nin: numbers.child, ninConsent: 'yes', ninPolicyVersion: String(version) }), piece);
   assert.equal(again.statusCode, 201);
   const repeat = await applicationOf('Autre Orthographe');
   await verifiedFile(repeat);
@@ -167,7 +173,7 @@ export async function identifierScenarios(tools: Tools) {
   assert.equal((await rows('SELECT id FROM identity_consent WHERE person_id=? AND withdrawn_at IS NOT NULL',
     second.personId)).length, 1);
   const tracked = await submit('/inscriptions/' + children,
-    answer('Enfant Retrait', { nin: numbers.other.replace(/^1/, '2'), ninConsent: 'yes' }), piece);
+    answer('Enfant Retrait', { nin: numbers.other.replace(/^1/, '2'), ninConsent: 'yes', ninPolicyVersion: String(version) }), piece);
   const withdrawn = await app.inject({ method: 'POST', url: '/inscriptions/suivi', headers: { origin: config.origin },
     payload: { token: codeIn(tracked.body) } });
   assert.match(withdrawn.body, /withdraw-consent/);
@@ -188,7 +194,204 @@ export async function identifierScenarios(tools: Tools) {
   await done(fourth, declare(fourth, numbers.parent));
   assert.equal(await stateOf(fourth.personId), 'contested');
 
+  await auditScenarios({ ...tools, children, rows, nin, done, denied, stateOf, declare, versionNow, policy });
   await restoredBackup(pool, config);
+}
+
+type Scenario = Tools & {
+  children: string; policy: Body;
+  rows(sql: string, ...values: string[]): Promise<RowDataPacket[]>;
+  nin(who: User | undefined, command: Body): PromiseLike<{ statusCode: number; body: string }>;
+  done(who: User, command: Body): Promise<{ state: string }>;
+  denied(who: User, command: Body, error: string): Promise<void>;
+  stateOf(person: string): Promise<unknown>;
+  declare(who: User, value: string, extra?: Body): Body;
+  versionNow(): Promise<number>;
+};
+
+// The five findings of the independent audit of 26 December 2026, N3-07 to N3-11.
+async function auditScenarios(t: Scenario) {
+  const { app, pool, config, h, user, ok, refused, submit, codeIn, children, answer, manager, secretary, registrar, piece,
+    rows, done, denied, stateOf, versionNow, policy } = t;
+  let version = await versionNow();
+  const declare = (who: User, value: string, extra: Body = {}) =>
+    t.declare(who, value, { policyVersion: version, ...extra });
+  const organisation = String((await rows('SELECT id FROM organisation'))[0]!.id);
+  const grounds = async (person: string) => (await rows(
+    'SELECT id FROM identity_consent WHERE person_id=? AND withdrawn_at IS NULL', person)).map((row) => String(row.id));
+  const publish = async (extra: Body) => {
+    await done(registrar, { ...policy, ...extra });
+    version = await versionNow();
+  };
+  const applicationOf = async (name: string) =>
+    String((await rows('SELECT id FROM registration_application WHERE applicant_name=?', name))[0]!.id);
+  const file = async (name: string, extra: Record<string, string> = {}) => {
+    const response = await submit('/inscriptions/' + children, answer(name, extra), piece);
+    assert.equal(response.statusCode, 201, response.body);
+    const id = await applicationOf(name);
+    await ok(secretary, { action: 'application.verify-representation', applicationId: id,
+      representationReference: reference, authorizationReference: reference });
+    return { id, code: codeIn(response.body) };
+  };
+  const withNumber = (nin: string) => ({ nin, ninConsent: 'yes', ninPolicyVersion: String(version) });
+  const accept = (id: string, extra: Body = {}) =>
+    ({ action: 'application.accept', applicationId: id, personId: 'new', reference, ...extra });
+  const confirm = (id: string) => ({ action: 'application.confirm', applicationId: id, reference });
+  const number = (n: number) => String(n).padStart(18, '0');
+
+  // N3-07: the agreement is bound to the text displayed; a change between opening and sending is refused.
+  const opened = await app.inject({ url: '/inscriptions/' + children });
+  assert.match(opened.body, new RegExp('name="ninPolicyVersion" value="' + version + '"'));
+  const stale = withNumber(number(701));
+  const holder = await user('audit-version');
+  const oldCommand = declare(holder, number(702));
+  await publish({ purposeFr: 'Texte corrigé sans changement de finalité.', change: 'editorial' });
+  const late = await submit('/inscriptions/' + children, answer('Enfant Texte Ancien', stale), piece);
+  assert.match(late.body, /a changé/);
+  assert.equal((await rows("SELECT id FROM registration_application WHERE applicant_name='Enfant Texte Ancien'")).length, 0);
+  await denied(holder, oldCommand, 'NIN_POLICY_CHANGED');
+  await done(holder, declare(holder, number(702)));
+  const mine = async (who: User) => (await h.call('/identity/identifiers', 'GET', undefined, who.cookie)).body;
+  await publish({ change: 'editorial' });
+  assert.doesNotMatch(await mine(holder), /value="nin.consent"/);
+  await publish({ purposes: ['identification', 'conflict-of-interest'], change: 'editorial' });
+  assert.match(await mine(holder), /value="nin.consent"/);
+  await denied(holder, { action: 'nin.consent', personId: holder.personId, consent: 'yes', policyVersion: version - 1,
+    reference }, 'NIN_POLICY_CHANGED');
+  await done(holder, { action: 'nin.consent', personId: holder.personId, consent: 'yes', policyVersion: version, reference });
+  assert.doesNotMatch(await mine(holder), /value="nin.consent"/);
+  const history = await ninProcessing(pool, organisation);
+  assert.equal(history.current?.qualification, 'unqualified');
+  assert.equal(history.current?.consentVersion, version);
+  assert.ok(history.history.length >= 4);
+  const traced = await rows(
+    `SELECT p.purpose_fr,p.purposes,c.given_at,c.account_id FROM identity_consent c JOIN identity_nin_policy p
+     ON p.version=c.policy_version WHERE c.person_id=?`, holder.personId);
+  assert.equal(traced.length, 2);
+  assert.ok(traced.every((row) => row.purpose_fr && row.purposes && row.given_at && row.account_id === holder.accountId));
+
+  // N3-08: each agreement is withdrawn on its own; what another ground still justifies is kept.
+  const [older, newer] = await grounds(holder.personId);
+  assert.equal((await done(holder, { action: 'nin.withdraw', personId: holder.personId, consentId: older, reference })).state,
+    'retained');
+  assert.equal(await stateOf(holder.personId), 'declared');
+  assert.equal((await done(holder, { action: 'nin.withdraw', personId: holder.personId, consentId: newer, reference })).state,
+    'absent');
+  assert.equal(await stateOf(holder.personId), undefined);
+  const separate = await file('Enfant Deux Accords', { ...withNumber(number(801)), representativeNin: number(802) });
+  const follow = async (code: string) => (await app.inject({ method: 'POST', url: '/inscriptions/suivi',
+    headers: { origin: config.origin }, payload: { token: code } })).body;
+  const act = (code: string, id: string, action: string) =>
+    submit('/inscriptions/suivi/dossier', { token: code, applicationId: id, action });
+  const identifiers = async (id: string) => (await rows(
+    'SELECT subject FROM registration_identifier WHERE application_id=? ORDER BY subject', id)).map((row) => row.subject);
+  assert.equal((await act(separate.code, separate.id, 'withdraw-representative-consent')).statusCode, 200);
+  assert.deepEqual(await identifiers(separate.id), ['applicant']);
+  assert.match(await follow(separate.code), /value="withdraw-consent"/);
+  // The purpose moves to a legal basis: the agreement given earlier can still be withdrawn, licence expired or not.
+  const before = await user('audit-base');
+  await done(before, declare(before, number(803)));
+  await publish({ basis: 'legal', purposeFr: 'Obligation fictive de recette, à qualifier.' });
+  const [installation] = await rows('SELECT licence_token FROM installation');
+  await pool.execute("UPDATE installation SET licence_token='invalide' WHERE singleton=1");
+  assert.equal((await done(before, { action: 'nin.withdraw', personId: before.personId, reference })).state, 'absent');
+  assert.equal((await act(separate.code, separate.id, 'withdraw-consent')).statusCode, 200);
+  assert.deepEqual(await identifiers(separate.id), []);
+  await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [String(installation!.licence_token)]);
+  const legal = await user('audit-obligation');
+  await done(registrar, declare(legal, number(804)));
+  await denied(legal, { action: 'nin.withdraw', personId: legal.personId, reference }, 'NIN_LEGAL_BASIS');
+  await publish({});
+
+  // N3-09: the family code no longer acts once the person is of age or the representation has changed.
+  const grown = await file('Enfant Devenu Majeur');
+  await pool.execute('UPDATE registration_application SET birth_date=?,submitted_at=UTC_TIMESTAMP(3)-INTERVAL 2 YEAR WHERE id=?',
+    [civilToday(new Date(Date.now() - 20 * 365.25 * 86_400_000)), grown.id]);
+  const lapsed = await follow(grown.code);
+  assert.match(lapsed, /ne prouve plus la représentation/);
+  assert.doesNotMatch(lapsed, /value="withdraw"/);
+  assert.match((await act(grown.code, grown.id, 'withdraw')).body, /ne prouve plus/);
+  assert.equal((await rows('SELECT state FROM registration_application WHERE id=?', grown.id))[0]!.state, 'submitted');
+  const ward = await file('Enfant Représenté');
+  const child = (await ok(secretary, accept(ward.id))).personId;
+  const family = await h.create('family.create', 'Famille Audit');
+  const [linkRequest, link] = [randomUUID(), randomUUID()];
+  await pool.execute(
+    `INSERT INTO family_request (id,version,person_id,to_family_id,submitted_by,state,reason_ref,applied_at)
+     VALUES (?,1,?,?,?,'applied','RECETTE',UTC_TIMESTAMP(3))`, [linkRequest, child, family, manager.personId]);
+  await pool.execute('INSERT INTO family_link (id,person_id,family_id,request_id,started_at) VALUES (?,?,?,?,UTC_TIMESTAMP(3))',
+    [link, child, family, linkRequest]);
+  const parent = await user('audit-parent');
+  const authority = await h.represent(child, parent.personId, family);
+  await h.local({ action: 'authority.withdraw', authorityId: authority, reference });
+  // The withdrawal closed their sessions; signed in again, they still represent nobody.
+  const back = { ...parent, cookie: await h.fixtureSession(parent.accountId) };
+  await denied(back, declare({ ...back, personId: child }, number(901)), 'IDENTITY_ACCESS_DENIED');
+  assert.match((await act(ward.code, ward.id, 'withdraw')).body, /ne prouve plus/);
+  await refused(secretary, confirm(ward.id), 'REPRESENTATION_UNVERIFIED');
+  await ok(secretary, { action: 'application.verify-representation', applicationId: ward.id,
+    representationReference: reference, authorizationReference: reference });
+  await ok(secretary, confirm(ward.id));
+
+  // N3-10: a number still disputed stops the admission; no written reference lifts it.
+  const declared = await user('audit-titulaire');
+  await done(declared, declare(declared, number(1001)));
+  const disputed = await file('Enfant Litige', withNumber(number(1001)));
+  await refused(secretary, accept(disputed.id), 'NIN_MATCH');
+  const contested = (await ok(secretary, accept(disputed.id, { distinctReference: reference }))).personId;
+  assert.equal(await stateOf(contested), 'contested');
+  await refused(secretary, confirm(disputed.id), 'NIN_COLLISION_UNRESOLVED');
+  await h.mandate(registrar.personId, 'membership.manage');
+  const admit = await h.call('/api/v1/identity/administration', 'POST', { action: 'membership.admit', personId: contested,
+    distinctReference: reference, reference }, registrar.cookie);
+  assert.equal(admit.json().error, 'NIN_COLLISION_UNRESOLVED', admit.body);
+  const settle = await h.call('/api/v1/identity/administration', 'POST', { action: 'identity.match', personId: contested,
+    otherPersonId: declared.personId, verdict: 'distinct', reference }, registrar.cookie);
+  assert.equal(settle.statusCode, 200, settle.body);
+  await refused(secretary, confirm(disputed.id), 'NIN_COLLISION_UNRESOLVED');
+  // The holder had typed it wrongly: contesting frees the number for the person it belongs to.
+  await done(registrar, { action: 'nin.contest', personId: declared.personId, reference });
+  await publish({ basis: 'legal' });
+  await done(registrar, declare({ ...registrar, personId: contested }, number(1001)));
+  assert.equal(await stateOf(contested), 'declared');
+  await publish({});
+  await ok(secretary, confirm(disputed.id));
+  // A file whose holder is someone the decider pays or represents, or themselves, is not theirs to decide.
+  await done(secretary, declare(secretary, number(1002)));
+  const sent = await submit('/inscriptions/' + children, answer('Enfant Du Décideur', withNumber(number(1002))), piece);
+  assert.equal(sent.statusCode, 201, sent.body);
+  const own = await applicationOf('Enfant Du Décideur');
+  await refused(secretary, { action: 'application.verify-representation', applicationId: own,
+    representationReference: reference, authorizationReference: reference }, 'DECIDER_CONFLICT');
+  await refused(secretary, accept(own, { distinctReference: reference }), 'DECIDER_CONFLICT');
+
+  // N3-11: a whole group of linked records is checked, through chains and cycles.
+  const [a, b, c, d] = await Promise.all(['audit-a', 'audit-b', 'audit-c', 'audit-d'].map(user));
+  const match = async (x: User, y: User, verdict: string) => (await h.call('/api/v1/identity/administration', 'POST',
+    { action: 'identity.match', personId: x.personId, otherPersonId: y.personId, verdict, reference }, registrar.cookie))
+    .json() as { error?: string };
+  const verify = (who: User, nin: string) => ({ action: 'nin.verify', personId: who.personId, nin, reference });
+  await done(a!, declare(a!, number(1101)));
+  await done(c!, declare(c!, number(1103)));
+  await done(registrar, verify(a!, number(1101)));
+  await done(registrar, verify(c!, number(1103)));
+  assert.equal((await match(a!, b!, 'same')).error, undefined);
+  assert.equal((await match(b!, c!, 'same')).error, 'VERDICT_CONTRADICTION');
+  assert.equal((await match(b!, d!, 'same')).error, undefined);
+  assert.equal((await match(d!, a!, 'same')).error, undefined);
+  assert.equal((await match(a!, d!, 'distinct')).error, 'VERDICT_CONTRADICTION');
+  await done(d!, declare(d!, number(1104)));
+  await denied(registrar, verify(d!, number(1104)), 'VERDICT_CONTRADICTION');
+  assert.equal(await stateOf(d!.personId), 'declared');
+
+  // A missing key is named, never guessed around.
+  const keys = config.ninKeys!;
+  config.ninKeys = { active: 'k9', keys: new Map([['k9', randomBytes(32)]]) };
+  const diagnosis = await operateIdentifiers(pool, config, { action: 'nin.diagnose', reference },
+    { channel: 'local', evidence: 'RECETTE-OPERATEUR' }) as { missing: string[] };
+  assert.deepEqual(diagnosis.missing, ['k2']);
+  await denied(a!, declare(a!, number(1105)), 'NIN_STATE_CONFLICT');
+  config.ninKeys = keys;
 }
 
 // A backup taken with the standard tool restores pieces bit for bit and numbers readable only with the local keys.

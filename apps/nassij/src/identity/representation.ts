@@ -72,3 +72,12 @@ export async function authorisedFamilyMembers(db: Database, agent: string) {
   return rows.map(({ id, name, family, canRepresent, canConsult }) =>
     ({ id, name, family, canRepresent: Boolean(canRepresent), canConsult: Boolean(canConsult) }));
 }
+
+// A representation recorded for this person ended or was withdrawn after that instant: a change of family, a
+// separation, a replacement or a withdrawal. Whatever rested on it has to be checked again.
+export async function representationChangedSince(db: Database, person: string, since: string) {
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT id FROM family_authority WHERE person_id=? AND kind='represent'
+     AND (revoked_at>? OR revoked_at IS NULL AND ends_at>? AND ends_at<=UTC_TIMESTAMP(3)) LIMIT 1`, [person, since, since]);
+  return rows.length > 0;
+}
