@@ -3,7 +3,8 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
-import { permission, reference, requirePerson, revokePersonSessions, sqlTime } from '../identity/access.ts';
+import { coversOrgan, liveGrants, permission, reference, requirePerson, revokePersonSessions, sqlTime }
+  from '../identity/access.ts';
 import { identityIndex } from '../identity/civil.ts';
 import { insertGrant } from '../identity/people.ts';
 import { fingerprint } from '../publisher.ts';
@@ -19,6 +20,8 @@ import { findFramework, frameworkRules, functionRule, json, organRule, requireFr
   from './framework.ts';
 import type { FrameworkRules, FunctionRule } from './framework.ts';
 import { triggerObligations } from './obligations.ts';
+import { parameters, readParameter, withParameter } from './parameters.ts';
+import type { Parameter } from './parameters.ts';
 import { canonical, fromSql } from './rules.ts';
 
 const id = z.uuid();
@@ -26,6 +29,13 @@ const code = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
 const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('framework.record'), effectiveFrom: z.iso.date(), rules: z.unknown(), reference,
     appliesToPending: z.enum(['keep', 'review']).default('keep') }),
+  z.strictObject({ action: z.literal('rule.propose'), organCode: code, functionCode: code.optional(),
+    parameter: z.enum(parameters), value: z.string().trim().min(1).max(20), resolutionId: id, effectiveFrom: z.iso.date(),
+    justification: z.string().trim().min(1).max(1000), reference }),
+  z.strictObject({ action: z.literal('rule.decide'), proposalId: id, outcome: z.enum(['approved', 'rejected']), reference }),
+  z.strictObject({ action: z.literal('rule.apply'), proposalId: id, reference }),
+  z.strictObject({ action: z.literal('rule.take-effect'), proposalId: id, reference }),
+  z.strictObject({ action: z.literal('rule.cancel'), proposalId: id, reference }),
   z.strictObject({ action: z.literal('resolution.review'), resolutionId: id, reference,
     findings: z.string().trim().min(1).max(1000) }),
   z.strictObject({ action: z.literal('office.take-effect'), officeId: id, reference, reviewReference: reference.optional() }),
@@ -55,7 +65,8 @@ type Of<A extends Command['action']> = Extract<Command, { action: A }>;
 
 // Rules and permission grants rest on documents checked outside the application, as lot 1 mandates do.
 function localOnly(command: Command) {
-  return command.action === 'framework.record' || command.action === 'resolution.invalidate' ||
+  return command.action === 'framework.record' || command.action === 'rule.apply' ||
+    command.action === 'resolution.invalidate' ||
     command.action === 'resolution.review' ||
     command.action === 'office.review' && command.outcome === 'access-restored' ||
     command.action === 'office.record' && (Boolean(command.permissions?.length) || command.basis === 'existing');
@@ -89,18 +100,22 @@ async function recordFramework(operation: Operation, command: Of<'framework.reco
   }
   assertQualified(config, operation, parsed.data);
   const constraints = assertCompliant(operation, parsed.data, 'GOVERNANCE_CONSTRAINT_VIOLATION');
-  const [last] = await db.execute<(RowDataPacket & { version: number; effective_from: string })[]>(
-    'SELECT version,effective_from FROM governance_framework WHERE organisation_id=? ORDER BY version DESC LIMIT 1',
-    [context.organisationId],
+  // Nothing statutory is left to apply by itself: a later date goes through a proposal and a human validation.
+  if (command.effectiveFrom > operation.today) throw new RequestError(422, 'GOVERNANCE_SCHEDULE_FORBIDDEN');
+  const [last] = await db.execute<(RowDataPacket & { version: number | null; effective_from: string | null })[]>(
+    `SELECT MAX(version) AS version,MAX(IF(effect_state='effective',effective_from,NULL)) AS effective_from
+     FROM governance_framework WHERE organisation_id=?`, [context.organisationId],
   );
-  if (last[0] && command.effectiveFrom < last[0].effective_from) throw new RequestError(422, 'INVALID_DATE_RANGE');
+  if (last[0]?.effective_from && command.effectiveFrom < last[0].effective_from) {
+    throw new RequestError(422, 'INVALID_DATE_RANGE');
+  }
   const [used] = await db.execute<(RowDataPacket & { code: string })[]>(
     'SELECT DISTINCT code FROM governance_organ WHERE organisation_id=?', [context.organisationId],
   );
   if (used.some((organ) => !parsed.data.organs.some((item) => item.code === organ.code))) {
     throw new RequestError(409, 'GOVERNANCE_RULE_UNKNOWN');
   }
-  const version = (last[0]?.version ?? 0) + 1;
+  const version = Number(last[0]?.version ?? 0) + 1;
   await db.execute(
     `INSERT INTO governance_framework
       (organisation_id,version,reference,effective_from,rules,digest,profile_code,profile_version,constraints_snapshot,
@@ -111,6 +126,183 @@ async function recordFramework(operation: Operation, command: Of<'framework.reco
   );
   await operation.log('governance.framework', context.organisationId, command.reference);
   return { version };
+}
+
+// A statutory change rests on an adopted decision of the assembly, evidenced by its approved minutes.
+async function requireAssemblyDecision(operation: Operation, resolutionId: string) {
+  const { db, context } = operation;
+  const [rows] = await db.execute<(RowDataPacket & { meeting_id: string; code: string; invalid: number; approved: number })[]>(
+    `SELECT m.id AS meeting_id,o.code,
+       EXISTS(SELECT 1 FROM governance_invalidation i WHERE i.resolution_id=r.id) AS invalid,
+       EXISTS(SELECT 1 FROM governance_minutes x WHERE x.meeting_id=m.id AND x.state='approved') AS approved
+     FROM governance_resolution r JOIN governance_meeting m ON m.id=r.meeting_id
+     JOIN governance_organ o ON o.id=m.organ_id WHERE r.id=? AND r.outcome='adopted' AND o.organisation_id=? FOR UPDATE`,
+    [resolutionId, context.organisationId],
+  );
+  const decision = rows[0];
+  const current = await requireFramework(db, context.organisationId, operation.today);
+  if (!decision || decision.invalid || !decision.approved ||
+    organRule(current.rules, decision.code).kind !== 'assembly') throw new RequestError(409, 'DECISION_REQUIRED');
+  await assertDecisionEvidence(db, decision.meeting_id, resolutionId);
+  await assertReviewed(db, 'resolution', resolutionId);
+  return current;
+}
+
+async function latestVersion(operation: Operation) {
+  const [rows] = await operation.db.execute<(RowDataPacket & { version: number | null })[]>(
+    "SELECT MAX(version) AS version FROM governance_framework WHERE organisation_id=? AND effect_state='effective'",
+    [operation.context.organisationId],
+  );
+  return rows[0]!.version;
+}
+
+async function proposeRule(operation: Operation, command: Of<'rule.propose'>) {
+  const { db, context, actor } = operation;
+  await operation.require('governance.manage');
+  const current = await requireAssemblyDecision(operation, command.resolutionId);
+  // A version already scheduled would be silently overridden by a change computed from today's rules.
+  if (await latestVersion(operation) !== current.version) throw new RequestError(409, 'GOVERNANCE_REVIEW_REQUIRED');
+  if (command.effectiveFrom < operation.today) throw new RequestError(422, 'INVALID_DATE_RANGE');
+  const functionCode = command.functionCode ?? null;
+  const previous = readParameter(current.rules, command.organCode, functionCode, command.parameter);
+  const next = withParameter(current.rules, command.organCode, functionCode, command.parameter, command.value);
+  if (!frameworkRules.safeParse(next).success) throw new RequestError(422, 'GOVERNANCE_FRAMEWORK_INVALID');
+  assertCompliant(operation, next, 'GOVERNANCE_CONSTRAINT_VIOLATION');
+  if (previous === undefined || previous === command.value) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  const proposal = randomUUID();
+  await db.execute(
+    `INSERT INTO governance_proposal (id,organisation_id,base_version,organ_code,function_code,parameter,previous_value,
+       value,justification,resolution_id,effective_from,proposed_account,reference) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [proposal, context.organisationId, current.version, command.organCode, functionCode, command.parameter, previous,
+      command.value, command.justification, command.resolutionId, command.effectiveFrom, actor?.accountId ?? null,
+      command.reference],
+  );
+  await operation.log('governance.rule-proposed', proposal, command.reference);
+  return { id: proposal };
+}
+
+type Proposal = RowDataPacket & {
+  base_version: number; organ_code: string; function_code: string | null; parameter: Parameter; previous_value: string;
+  value: string; resolution_id: string; effective_from: string; state: string; proposed_account: string | null;
+  decided_account: string | null; proposed_at: string; decided_at: string;
+};
+async function requireProposal(operation: Operation, proposal: string, ...states: string[]) {
+  const [rows] = await operation.db.execute<Proposal[]>(
+    `SELECT base_version,organ_code,function_code,parameter,previous_value,value,resolution_id,effective_from,state,
+       proposed_account,decided_account,decided_at FROM governance_proposal WHERE id=? AND organisation_id=? FOR UPDATE`,
+    [proposal, operation.context.organisationId],
+  );
+  if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+  if (!states.includes(rows[0].state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  return rows[0];
+}
+
+const sameTarget = 'organisation_id=? AND organ_code=? AND function_code<=>? AND parameter=?';
+const targetOf = (operation: Operation, proposal: Proposal) =>
+  [operation.context.organisationId, proposal.organ_code, proposal.function_code, proposal.parameter];
+
+async function decideRule(operation: Operation, command: Of<'rule.decide'>) {
+  const { db, actor } = operation;
+  await operation.require('governance.manage');
+  const proposal = await requireProposal(operation, command.proposalId, 'submitted');
+  if (actor && proposal.proposed_account === actor.accountId) throw new RequestError(403, 'DECIDER_CONFLICT');
+  if (command.outcome === 'approved') await requireAssemblyDecision(operation, proposal.resolution_id);
+  await db.execute('UPDATE governance_proposal SET state=?,decided_account=?,decided_at=UTC_TIMESTAMP(3) WHERE id=?',
+    [command.outcome, actor?.accountId ?? null, command.proposalId]);
+  await operation.log('governance.rule-' + command.outcome, command.proposalId, command.reference);
+  return { done: true };
+}
+
+// An approval given by someone who has since lost the right does not carry a change that has not taken effect.
+async function assertApprovalHolds(operation: Operation, proposal: Proposal) {
+  if (!proposal.decided_account) return;
+  const [rows] = await operation.db.execute<(RowDataPacket & { person_id: string })[]>(
+    `SELECT p.person_id FROM account a JOIN account_person p ON p.account_id=a.id WHERE a.id=? AND a.enabled=1`,
+    [proposal.decided_account],
+  );
+  if (!rows[0] || !coversOrgan(await liveGrants(operation.db, rows[0].person_id), 'governance.manage')) {
+    throw new RequestError(409, 'APPROVAL_LAPSED');
+  }
+}
+
+// Everything the change rests on is read again on the day it is used: source decision, rules, limits and rights.
+async function reexamine(operation: Operation, proposalId: string, proposal: Proposal) {
+  const { db } = operation;
+  const current = await requireAssemblyDecision(operation, proposal.resolution_id);
+  await assertApprovalHolds(operation, proposal);
+  const [newer] = await db.execute<RowDataPacket[]>(
+    `SELECT id FROM governance_proposal WHERE ${sameTarget} AND id<>? AND state IN ('approved','scheduled','applied')
+     AND decided_at>(SELECT decided_at FROM governance_proposal WHERE id=?) LIMIT 1`,
+    [...targetOf(operation, proposal), proposalId, proposalId],
+  );
+  if (newer.length) throw new RequestError(409, 'DECISION_SUPERSEDED');
+  // Statutes recorded anew since the proposal, or another value in force, mean the assembly decided on something else.
+  const [rewritten] = await db.execute<RowDataPacket[]>(
+    `SELECT f.version FROM governance_framework f WHERE f.organisation_id=? AND f.version>? AND f.effect_state='effective'
+     AND NOT EXISTS(SELECT 1 FROM governance_proposal p
+       WHERE p.organisation_id=f.organisation_id AND p.applied_version=f.version) LIMIT 1`,
+    [operation.context.organisationId, proposal.base_version],
+  );
+  if (rewritten.length || await latestVersion(operation) !== current.version ||
+    readParameter(current.rules, proposal.organ_code, proposal.function_code, proposal.parameter) !== proposal.previous_value) {
+    throw new RequestError(409, 'GOVERNANCE_REVIEW_REQUIRED');
+  }
+  return current;
+}
+
+async function putIntoEffect(operation: Operation, proposalId: string, proposal: Proposal, evidence: string,
+  effectiveFrom: string) {
+  const { db, actor } = operation;
+  const current = await reexamine(operation, proposalId, proposal);
+  const result = await recordFramework(operation, {
+    action: 'framework.record', effectiveFrom, reference: evidence, appliesToPending: 'review',
+    rules: withParameter(current.rules, proposal.organ_code, proposal.function_code, proposal.parameter, proposal.value),
+  });
+  await db.execute(
+    `UPDATE governance_proposal SET state='applied',applied_version=?,effected_account=?,effected_at=UTC_TIMESTAMP(3)
+     WHERE id=?`, [result.version, actor?.accountId ?? null, proposalId]);
+  await db.execute(
+    `UPDATE governance_proposal SET state='superseded' WHERE ${sameTarget} AND id<>?
+     AND state IN ('approved','scheduled')`, [...targetOf(operation, proposal), proposalId]);
+  return result;
+}
+
+// The operator registers an approved change once its documents are checked. A later date only schedules it.
+async function applyRule(operation: Operation, command: Of<'rule.apply'>) {
+  const proposal = await requireProposal(operation, command.proposalId, 'approved');
+  if (proposal.effective_from < operation.today) throw new RequestError(422, 'INVALID_DATE_RANGE');
+  if (proposal.effective_from > operation.today) {
+    await reexamine(operation, command.proposalId, proposal);
+    await operation.db.execute(
+      "UPDATE governance_proposal SET state='scheduled',scheduled_at=UTC_TIMESTAMP(3) WHERE id=?", [command.proposalId]);
+    await operation.log('governance.rule-scheduled', command.proposalId, command.reference);
+    return { done: true };
+  }
+  const result = await putIntoEffect(operation, command.proposalId, proposal, command.reference, operation.today);
+  await operation.log('governance.rule-applied', command.proposalId, command.reference);
+  return result;
+}
+
+// NC-01: on or after its date, a person re-examines a scheduled change and validates it, or nothing changes.
+async function takeRuleEffect(operation: Operation, command: Of<'rule.take-effect'>) {
+  const { actor } = operation;
+  await operation.require('governance.manage');
+  const proposal = await requireProposal(operation, command.proposalId, 'scheduled');
+  if (actor && proposal.proposed_account === actor.accountId) throw new RequestError(403, 'DECIDER_CONFLICT');
+  if (proposal.effective_from > operation.today) throw new RequestError(409, 'RULE_NOT_DUE');
+  // The version starts the day it is validated: nothing that happened in between is read again.
+  const result = await putIntoEffect(operation, command.proposalId, proposal, command.reference, operation.today);
+  await operation.log('governance.rule-effective', command.proposalId, command.reference);
+  return result;
+}
+
+// Ending a change that has not taken effect removes no right and stays possible at any time.
+async function cancelRule(operation: Operation, command: Of<'rule.cancel'>) {
+  await operation.require('governance.manage');
+  await requireProposal(operation, command.proposalId, 'submitted', 'approved', 'scheduled');
+  await operation.db.execute("UPDATE governance_proposal SET state='cancelled' WHERE id=?", [command.proposalId]);
+  await operation.log('governance.rule-cancelled', command.proposalId, command.reference);
+  return { done: true };
 }
 
 async function addMember(operation: Operation, command: Of<'member.add'>) {
@@ -526,13 +718,18 @@ export async function operateGovernance(pool: Pool, config: AssociationConfig, i
   const command = parsed.data;
   if (channel.channel === 'http' && localOnly(command)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   const restrictive = command.action === 'office.end' || command.action === 'member.end' ||
-    command.action === 'resolution.invalidate' ||
+    command.action === 'resolution.invalidate' || command.action === 'rule.cancel' ||
     command.action === 'office.review' && command.outcome === 'access-suspended';
   return governed(pool, config, channel, restrictive, async (operation): Promise<
     { id: string } | { version: number } | { ended: boolean } | { done: boolean } | { prepared: boolean } | { received: boolean }
   > => {
     switch (command.action) {
       case 'framework.record': return recordFramework(operation, command);
+      case 'rule.propose': return proposeRule(operation, command);
+      case 'rule.decide': return decideRule(operation, command);
+      case 'rule.apply': return applyRule(operation, command);
+      case 'rule.take-effect': return takeRuleEffect(operation, command);
+      case 'rule.cancel': return cancelRule(operation, command);
       case 'organ.create': return createOrgan(operation, command);
       case 'member.add': return addMember(operation, command);
       case 'member.end': return endMember(operation, command);

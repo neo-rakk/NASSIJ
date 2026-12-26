@@ -136,6 +136,10 @@ La migration 011 ferme les droits de tout mandat différé commencé sans vérif
 
 Le dépôt public ne crée ni compte, ni personne, ni adhésion ; un code de suivi aléatoire sert au dossier familial. L’acceptation, la confirmation, l’adhésion, l’affectation, le paiement et le grade restent distincts. Une cotisation est un justificatif déclaré, jamais un encaissement simulé. Le lot est développé avant l’audit final du lot 2, sur une branche dépendante, à la demande du porteur. Voir [lot 3](architecture/lot-3-activites.md) et ses points à qualifier.
 
+## D-035 — Modification des paramètres statutaires
+
+Une modification se propose sur une résolution adoptée par l’assemblée, s’approuve par une seconde personne et s’applique par l’opérateur, qui crée une nouvelle version du référentiel existant. Les limites publiées restent verrouillées. Voir [administration des règles](architecture/configuration-regles.md).
+
 ## D-037 — Périmètre et impartialité des réexamens
 
 Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur chaque organe concerné, et sur les familles pour une décision familiale. Une personne intéressée (titulaire, participant au vote, candidat, auteur de l'acte, membre ou représentant concerné) ne peut pas l'examiner. Un acte non confirmé posé sur une décision ou sa réunion suspend son exécution. Il s'agit d'une règle de prudence de NASSIJ, et non d'une obligation légale qualifiée.
@@ -179,3 +183,27 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 ## D-049 — Représentation revérifiée, litiges bloquants, cohérence du groupe (N3-09 à N3-11)
 
 26 décembre 2026. Le code de suivi prouve un dépôt, pas la représentation actuelle : il n'agit plus sur le dossier d'une personne devenue majeure ou après la fin d'une représentation enregistrée. Une représentation vérifiée puis modifiée doit être revérifiée avant confirmation. Aucune confirmation d'inscription ni d'adhésion tant qu'un numéro est en litige ; une référence écrite ne lève pas ce blocage. Les rapprochements sont contrôlés sur tout le groupe : au plus un numéro vérifié, aucune paire déclarée distincte.
+
+## D-050 — Aucune règle statutaire programmée ne s'applique seule
+
+26 décembre 2026, mandat NC-01. Une date future ne crée qu'une proposition programmée ; une personne habilitée la valide à échéance après réexamen. `framework.record` refuse une date future : un référentiel entier s'enregistre à sa date.
+
+## D-051 — Approbation caduque
+
+Une approbation dont l'auteur n'est plus habilité ne porte pas une règle non encore entrée en vigueur. C'est une règle de prudence de NASSIJ, et non une obligation légale qualifiée.
+
+## D-052 — Hiérarchie des règles
+
+Mandat NC-02 : loi impérative, réglementation publiée, libertés statutaires, décisions d'assemblée, administration ordinaire, technique. Seuls les paramètres réellement lus par l'application sont présentés ; l'absence de limite publiée ne vaut pas autorisation.
+
+## D-053 — Quotas de pièces jointes
+
+Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota d'installation que l'on peut abaisser sous le plafond fixé par l'opérateur. Détail : [administration des règles](architecture/configuration-regles.md).
+
+## D-054 — Rappels à la consultation, sans envoi
+
+26 décembre 2026. Les échéances et alertes sont calculées quand une personne habilitée les consulte : ni envoi, ni tâche de fond, ni application automatique. Aucun service payant ni messagerie supposés.
+
+## D-055 — Délais de rappel
+
+Préférence du produit, et non délai légal : rappel 30 jours avant une échéance (1 à 180) et alerte après 14 jours sans traitement (1 à 90), réglables par la gouvernance. Ils ne reportent aucune échéance.

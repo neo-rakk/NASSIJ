@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS governance_proposal (
+  id CHAR(36) PRIMARY KEY,
+  organisation_id CHAR(36) NOT NULL,
+  base_version INT UNSIGNED NOT NULL,
+  organ_code VARCHAR(40) NOT NULL,
+  function_code VARCHAR(40),
+  parameter VARCHAR(30) NOT NULL,
+  previous_value VARCHAR(20) NOT NULL,
+  value VARCHAR(20) NOT NULL,
+  justification VARCHAR(1000) NOT NULL,
+  resolution_id CHAR(36) NOT NULL,
+  effective_from DATE NOT NULL,
+  state ENUM('submitted','approved','rejected','applied') NOT NULL DEFAULT 'submitted',
+  proposed_account CHAR(36),
+  proposed_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  decided_account CHAR(36),
+  decided_at DATETIME(3),
+  reference VARCHAR(120) NOT NULL,
+  applied_version INT UNSIGNED,
+  CONSTRAINT proposal_org FOREIGN KEY (organisation_id) REFERENCES organisation(id),
+  CONSTRAINT proposal_resolution FOREIGN KEY (resolution_id) REFERENCES governance_resolution(id)
+) ENGINE=InnoDB;

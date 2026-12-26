@@ -4,14 +4,19 @@ import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { language } from '../view.ts';
+import { governanceAgenda } from './agenda.ts';
+import { agendaPage, historyPage } from './agenda-view.ts';
 import { operateGovernance } from './commands.ts';
 import { formCommand } from './form.ts';
+import { frameworkHistory } from './history.ts';
 import { operateMeeting } from './meetings.ts';
+import { rulesPage } from './rules-view.ts';
 import { meetingPage, organPage, organsPage, workspacePage } from './view.ts';
-import { decisionDossier, meetingDetail, officerWorkspace, organDetail, organDirectory } from './workspace.ts';
+import { decisionDossier, meetingDetail, officerWorkspace, organDetail, organDirectory,
+  ruleRegister } from './workspace.ts';
 
 const form = z.record(z.string(), z.string());
-const returnPath = /^\/governance(?:\/(?:organs|meetings)(?:\/[0-9a-f-]{36})?)?$/;
+const returnPath = /^\/governance(?:\/(?:organs|meetings)(?:\/[0-9a-f-]{36})?|\/rules)?$/;
 const identifier = z.object({ id: z.uuid() });
 
 export function registerGovernance(
@@ -33,8 +38,25 @@ export function registerGovernance(
   };
   const html = 'text/html; charset=utf-8';
 
-  app.get('/governance', async (request, reply) => reply.type(html).send(
-    workspacePage(language(request.query), recette, await officerWorkspace(pool, session(request)), err(request))));
+  app.get('/governance', async (request, reply) => {
+    const lang = language(request.query);
+    const workspace = await officerWorkspace(pool, session(request));
+    const agenda = await governanceAgenda(pool, config, session(request), lang, workspace);
+    const alerts = agenda.items.filter((item) => item.state !== 'planned').length;
+    return reply.type(html).send(workspacePage(lang, recette, workspace, alerts, err(request)));
+  });
+  app.get('/governance/agenda', async (request, reply) => {
+    const lang = language(request.query);
+    return reply.type(html).send(
+      agendaPage(lang, recette, await governanceAgenda(pool, config, session(request), lang), err(request)));
+  });
+  app.get('/governance/history', async (request, reply) => reply.type(html).send(
+    historyPage(language(request.query), recette, await frameworkHistory(pool, session(request)))));
+  app.get('/api/v1/governance/agenda', async (request) =>
+    governanceAgenda(pool, config, session(request), language(request.query)));
+  app.get('/api/v1/governance/history', async (request) => frameworkHistory(pool, session(request)));
+  app.get('/governance/rules', async (request, reply) => reply.type(html).send(
+    rulesPage(language(request.query), recette, await ruleRegister(pool, config, session(request)), err(request))));
   app.get('/governance/organs', async (request, reply) => reply.type(html).send(
     organsPage(language(request.query), recette, await organDirectory(pool, session(request)), err(request))));
   app.get('/governance/organs/:id', async (request, reply) => reply.type(html).send(

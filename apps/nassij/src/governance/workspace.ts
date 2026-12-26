@@ -14,6 +14,7 @@ import { attributionsOf, findFramework, frameworkVersion, json } from './framewo
 import type { Framework } from './framework.ts';
 import { attendanceCount, requireMeeting, reviewReason } from './meetings.ts';
 import { addMonths, fromSql } from './rules.ts';
+import type { Parameter } from './parameters.ts';
 
 type Bilingual = { fr: string; ar: string };
 type OfficeRow = RowDataPacket & {
@@ -66,6 +67,38 @@ function functionRule(framework: Framework | undefined, organ: string, code: str
   return framework?.rules.organs.find((item) => item.code === organ)?.functions.find((item) => item.code === code);
 }
 
+// Rules in force, their sources and limits, proposed changes and the history of versions.
+export async function ruleRegister(pool: Pool, config: AssociationConfig, session: string | undefined) {
+  const { actor, organisation, framework, can } = await viewer(pool, session);
+  if (!can('governance.read') && !can('governance.manage')) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  const [profiles] = await pool.query<(RowDataPacket & { profile_code: string; profile_version: number })[]>(
+    'SELECT profile_code,profile_version FROM organisation');
+  const [versions] = await pool.query<(RowDataPacket & {
+    version: number; effective_from: string; reference: string; effect_state: string;
+  })[]>(
+    'SELECT version,effective_from,reference,effect_state FROM governance_framework WHERE organisation_id=? ORDER BY version DESC LIMIT 100',
+    [organisation]);
+  const [proposals] = await pool.query<(RowDataPacket & {
+    id: string; organ_code: string; function_code: string | null; parameter: Parameter; previous_value: string; value: string;
+    justification: string; effective_from: string; state: string; proposed_account: string | null; decision: string;
+    applied_version: number | null; proposed_at: string; decided_at: string | null;
+  })[]>(
+    `SELECT p.id,p.organ_code,p.function_code,p.parameter,p.previous_value,p.value,p.justification,p.effective_from,p.state,
+       p.proposed_account,p.applied_version,p.proposed_at,p.decided_at,r.text AS decision FROM governance_proposal p
+     JOIN governance_resolution r ON r.id=p.resolution_id WHERE p.organisation_id=? ORDER BY p.proposed_at DESC LIMIT 100`,
+    [organisation]);
+  const [decisions] = await pool.query<(RowDataPacket & { id: string; code: string; text: string })[]>(
+    `SELECT r.id,o.code,r.text FROM governance_resolution r JOIN governance_meeting m ON m.id=r.meeting_id
+     JOIN governance_organ o ON o.id=m.organ_id WHERE o.organisation_id=? AND r.outcome='adopted'
+     AND EXISTS(SELECT 1 FROM governance_minutes x WHERE x.meeting_id=m.id AND x.state='approved')
+     AND NOT EXISTS(SELECT 1 FROM governance_invalidation i WHERE i.resolution_id=r.id)
+     ORDER BY r.recorded_at DESC LIMIT 200`, [organisation]);
+  const assemblies = new Set(framework?.rules.organs.filter((item) => item.kind === 'assembly').map((item) => item.code));
+  const context = { profile: profiles[0]!.profile_code, version: profiles[0]!.profile_version };
+  return { account: actor.accountId, today: civilToday(), manage: can('governance.manage'), framework, versions, proposals,
+    decisions: decisions.filter((item) => assemblies.has(item.code)), constraints: knownConstraints(config, context) };
+}
+
 export async function officerWorkspace(pool: Pool, session: string | undefined) {
   const { actor, organisation, framework, can } = await viewer(pool, session);
   const [mine] = await pool.query<OfficeRow[]>(
@@ -104,15 +137,18 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
   const awaiting = running.filter((row) => row.effect_pending && fromSql(row.starts_at) <= now &&
     can('governance.manage', row.organ_id) && row.person_id !== actor.personId).map((row) => ({
     id: row.id, organ: row.organ_label, label: functionRule(framework, row.organ_code, row.function_code)?.label,
-    person: row.person_name,
+    person: row.person_name, startsAt: row.starts_at,
   }));
+  // Terms of one's own functions, and of those one manages, so that renewals are prepared in time.
+  const ending = running.filter((row) => row.person_id === actor.personId || can('governance.manage', row.organ_id))
+    .map((row) => ({ organ: row.organ_label, person: row.person_name, endsAt: row.ends_at }));
 
   // Acts resting on a mandate that was never verified, still to be examined or contested.
   const [open] = await pool.query<(RowDataPacket & {
     office_id: string; subject_type: DependencyType; subject_id: string; finding: string | null; organ_id: string;
-    organ_label: string; person_id: string; person_name: string; detail: string | null;
+    organ_label: string; person_id: string; person_name: string; detail: string | null; detected_at: string;
   })[]>(
-    `SELECT d.office_id,d.subject_type,d.subject_id,d.finding,f.organ_id,o.label AS organ_label,f.person_id,
+    `SELECT d.office_id,d.subject_type,d.subject_id,d.finding,d.detected_at,f.organ_id,o.label AS organ_label,f.person_id,
        p.name AS person_name,CASE d.subject_type
          WHEN 'office' THEN (SELECT CONCAT(x.name,' · ',y.function_code) FROM governance_office y
            JOIN identity_person x ON x.id=y.person_id WHERE y.id=d.subject_id)
@@ -135,7 +171,8 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
         perimeter.family && !coversPermission(grants, 'family.decide', perimeter.family.scopes) ||
         await interested(db, perimeter, actor)) continue;
       found.push({ officeId: row.office_id, type: row.subject_type, subjectId: row.subject_id,
-        contested: row.finding === 'contested', organ: row.organ_label, person: row.person_name, detail: row.detail });
+        contested: row.finding === 'contested', organ: row.organ_label, person: row.person_name, detail: row.detail,
+        detectedAt: row.detected_at });
     }
     return found;
   });
@@ -196,7 +233,7 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
         mission: rule?.mission, code: office.function_code, endsAt: office.ends_at,
         suspended: Boolean(office.access_suspended_at), pending: Boolean(office.effect_pending) };
     }),
-    obligations, reviews, awaiting, dependencies, upcoming, documents, toPrepare: toPrepare.map((row) => ({
+    obligations, reviews, awaiting, ending, dependencies, upcoming, documents, toPrepare: toPrepare.map((row) => ({
       id: row.id, organ: row.organ_label, label: functionRule(framework, row.organ_code, row.function_code)?.label,
       code: row.function_code,
     })), toReceive, cadence, manager, framework: framework && { version: framework.version, reference: framework.reference },
