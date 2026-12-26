@@ -4,7 +4,7 @@ import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from './config.ts';
 import { readLease } from '../../../packages/contracts/src/licence-v3.ts';
-import { assessLicence, editionOf } from './licensing.ts';
+import { assessLicence, editionOf, editorKeys } from './licensing.ts';
 import type { Verified } from './licensing.ts';
 import { editionServes } from '../../../packages/contracts/src/editions.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
@@ -21,7 +21,7 @@ export async function renewLicence(pool: Pool, config: AssociationConfig, token:
     await db.query('SELECT singleton FROM installation_guard WHERE singleton=1 FOR UPDATE');
     if (config.mode === 'production') await publisherCheckpoint(db, 'nassij-licence-trust-v1', config.trust, false);
     const [rows] = await db.query<(RowDataPacket & Current)[]>(
-      'SELECT licence_id,licence_token FROM installation WHERE singleton=1 FOR UPDATE',
+      'SELECT licence_id,licence_token,released_at FROM installation WHERE singleton=1 FOR UPDATE',
     );
     const result = await assessLicence(parsed.data.licence, config);
     if (result.state !== 'valid' && result.state !== 'expiring') throw new RequestError(422, 'LICENCE_INVALID');
@@ -30,11 +30,10 @@ export async function renewLicence(pool: Pool, config: AssociationConfig, token:
   });
 }
 
-type Current = { licence_id: string; licence_token: string };
+type Current = { licence_id: string; licence_token: string; released_at?: string | null };
 
 async function heldLease(token: string, config: AssociationConfig) {
-  const keys = config.mode === 'production' ? config.trust?.keys ?? new Map<string, CryptoKey>() : config.keys;
-  return readLease(token, config.installationId, config.mode, keys).catch(() => undefined);
+  return readLease(token, config.installationId, config.mode, editorKeys(config)).catch(() => undefined);
 }
 
 // A version 2 renewal names the licence it replaces. A lease follows its title: never older, never a silent downgrade.
@@ -55,6 +54,9 @@ export async function applyLicence(
   db: PoolConnection, config: AssociationConfig, token: string, claims: Verified, current: Current,
 ) {
   await assertSuccessor(config, claims, current);
+  // A withdrawn instance is reopened only by a lease signed after the withdrawal.
+  const stopped = current.released_at ? Math.floor(Date.parse(current.released_at.replace(' ', 'T') + 'Z') / 1000) : 0;
+  if (claims.iat < stopped) throw new RequestError(409, 'LICENCE_RENEWAL_CONFLICT');
   const [nature] = await db.query<(RowDataPacket & { nature: Nature })[]>(
     'SELECT p.nature FROM organisation o JOIN regulatory_profile p ON p.code=o.profile_code');
   if (!editionServes(editionOf(claims), nature[0]!.nature)) throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');

@@ -31,7 +31,7 @@ export async function createLicenceApp(pool: Pool, config: Config, migrations: U
   // Production stays closed: no publisher key ceremony, terms or payment provider has been qualified.
   if (config.mode === 'recette') {
     registerCommerce(app, pool, { privateKey: config.privateKey, keyId: config.keyId,
-      leaseSeconds: config.leaseSeconds ?? 30 * 86400, verifyDomain: options.verifyDomain ?? fetchDomainProof },
+      leaseSeconds: config.leaseSeconds ?? 7 * 86400, verifyDomain: options.verifyDomain ?? fetchDomainProof },
     { termsVersion: 'recette-1', offerUnqualified: false });
     // Recette only: a lease without customer, order or domain proof, for tests of the instance alone.
     app.post('/api/v3/recette/leases', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {

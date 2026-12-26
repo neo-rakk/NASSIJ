@@ -9,10 +9,10 @@ import { test } from 'node:test';
 import { generateKeyPair, SignJWT } from 'jose';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
-import { releaseTitle, revokeTitle } from '../../apps/licence-server/src/activation.ts';
+import { forceRelease, revokeTitle } from '../../apps/licence-server/src/activation.ts';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
 import { confirmPayment } from '../../apps/licence-server/src/register.ts';
-import { activate, release, renew } from '../../apps/nassij/src/activate.ts';
+import { activate, autoRenew, release, renew } from '../../apps/nassij/src/activate.ts';
 import type { Store } from '../../apps/nassij/src/activate.ts';
 import { createAssociationApp } from '../../apps/nassij/src/app.ts';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
@@ -158,7 +158,22 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
       payload: { ...baseInstallation, licence: 'lease' in before ? before.lease : '' } });
     assert.equal(setup.statusCode, 201, setup.body);
     await mutate();
-    assert.deepEqual(await renew(data, main.config, main.store), { installed: true });
+    const renewed = await renew(data, main.config, main.store);
+    assert.ok('leaseUntil' in renewed);
+    // Seven days by default; the commercial end of the title is a different, later date.
+    const days = (date: string) => (Date.parse(date) - Date.now()) / 86_400_000;
+    assert.ok(days(renewed.leaseUntil!) > 6.9 && days(renewed.leaseUntil!) <= 7);
+    assert.ok(days(renewed.titleUntil!) > 360);
+  });
+
+  await t.test('renouvellement automatique toutes les 24 heures, tolérant aux pannes du serveur', async () => {
+    const hours = (count: number) => new Date(Date.now() + count * 3_600_000);
+    assert.equal(await autoRenew(data, main.config, main.store), 'current');
+    assert.equal(await autoRenew(data, main.config, main.store, hours(25)), 'renewed');
+    const held = (await main.store.read())!;
+    const down: Store = { read: async () => ({ ...held, server: 'http://127.0.0.1:1' }), write: async () => {} };
+    assert.equal(await autoRenew(data, main.config, down, hours(60)), 'unreachable');
+    await mutate();
   });
 
   const spare = await database('spare');
@@ -201,31 +216,28 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
       .body.error, 'NOT_FOUND');
   });
 
-  await t.test('libération : l’instance cesse de modifier, l’export reste, la même instance peut reprendre', async () => {
-    await release(data, main.config, main.store);
-    await assert.rejects(mutate(), /LICENCE_MUTATIONS_UNAVAILABLE/);
-    await assert.rejects(renew(data, main.config, main.store), /ACTIVATION_RELEASED/);
+  const portalRelease = () => call('POST', '/api/v1/customer/titles/' + free + '/release', { reason: 'demande fictive' },
+    association.token);
+  const exportStillWorks = async () => {
     const login = await app.inject({ method: 'POST', url: '/login', headers: { origin: main.config.origin },
       payload: { email: baseInstallation.email, password: baseInstallation.password } });
     const cookie = String(login.headers['set-cookie']).split(';')[0]!;
     const exported = await app.inject({ method: 'POST', url: '/private/export', headers: { origin: main.config.origin, cookie } });
     assert.equal(exported.statusCode, 200, exported.body);
-    // Another server under the same domain holds another key: it is a transfer and waits for the leases to end.
-    const replacement = await instance('club.example.dz', 'replacement');
-    replacement.config.installationId = main.config.installationId;
-    await assert.rejects(activate(spare, replacement.config, replacement.store, { server, licenceKey: key }), /RELEASE_PENDING/);
-    assert.deepEqual(await activation(), { installed: true });
-    await mutate();
-  });
+  };
+  const move = async (domain: string) => {
+    main.config.origin = 'https://' + domain;
+    sites.set(domain, app);
+  };
 
-  await t.test('nouveau domaine : attend la fin des baux signés, puis reprend les mêmes données', async () => {
-    await releaseTitle(commercial, free, { customer: association.id }, 'changement de domaine fictif');
-    const former = main.config.origin;
-    main.config.origin = 'https://nouveau.example.dz';
-    sites.set('nouveau.example.dz', app);
-    await assert.rejects(activation(), /RELEASE_PENDING/);
-    await commercial.execute('UPDATE activation SET lease_until=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE title_id=?', [free]);
-
+  await t.test('libération par l’instance : désactivation signée, le nouveau domaine est ouvert aussitôt', async () => {
+    await release(data, main.config, main.store);
+    await assert.rejects(mutate(), /LICENCE_MUTATIONS_UNAVAILABLE/);
+    // A released instance never renews itself back.
+    assert.deepEqual(await renew(data, main.config, main.store), { stopped: 'released' });
+    await assert.rejects(mutate(), /LICENCE_MUTATIONS_UNAVAILABLE/);
+    await exportStillWorks();
+    await move('nouveau.example.dz');
     // A lease of another holder never replaces the title in place, even once the old lease is bound elsewhere.
     const now = Math.floor(Date.now() / 1000);
     const foreign = await signLease({ version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette',
@@ -240,27 +252,59 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
         'SELECT licence_id,licence_token FROM installation WHERE singleton=1 FOR UPDATE');
       await applyLicence(db, main.config, foreign, assessed.claims, rows[0]!);
     }), /LICENCE_RENEWAL_CONFLICT/);
-
-    assert.deepEqual(await activation(), { installed: true });
+    assert.deepEqual(Object.keys(await activation()).includes('leaseUntil'), true);
     await mutate();
-    assert.notEqual(former, main.config.origin);
   });
 
-  await t.test('bail expiré, horloge reculée et titre révoqué', async () => {
+  await t.test('libération depuis le portail : attente, puis désactivation accusée par l’instance connectée', async () => {
+    assert.equal((await portalRelease()).status, 200);
+    const replacement = await instance('nouveau.example.dz', 'replacement');
+    const elsewhere = () => activate(spare, replacement.config, replacement.store, { server, licenceKey: key });
+    await assert.rejects(elsewhere(), /RELEASE_PENDING/);
+    // The old installation has not been told yet: it keeps its lease until it connects or the lease ends.
+    await mutate();
+    assert.equal(await autoRenew(data, main.config, main.store, new Date(Date.now() + 25 * 3_600_000)), 'stopped');
+    await assert.rejects(mutate(), /LICENCE_MUTATIONS_UNAVAILABLE/);
+    await exportStillWorks();
+    await serve(spare, replacement.config);
+    assert.ok('lease' in await elsewhere());
+    sites.set('nouveau.example.dz', app);
+    // This one will never answer again: released from the portal without any receipt.
+    assert.equal((await portalRelease()).status, 200);
+  });
+
+  await t.test('installation injoignable : attente de la fin du bail, ou procédure exceptionnelle journalisée', async () => {
+    await assert.rejects(activation(), /RELEASE_PENDING/);
+    const forced = { titleId: free, operator: 'exploitant-fictif', reason: 'serveur détruit, déclaration fictive',
+      evidence: 'RECETTE-DOSSIER-1' };
+    await forceRelease(commercial, forced);
+    const [events] = await commercial.query<(RowDataPacket & { detail: unknown; actor: string })[]>(
+      "SELECT actor,detail FROM commerce_event WHERE action='activation.forced-release' AND subject_id=?", [free]);
+    assert.equal(events[0]?.actor, 'exploitant-fictif');
+    assert.match(JSON.stringify(events[0]?.detail), /RECETTE-DOSSIER-1/);
+    assert.ok('leaseUntil' in await activation());
+    await mutate();
+  });
+
+  await t.test('titre révoqué : appliqué dès la réception, horloge reculée et bail expiré refusés', async () => {
     await data.query('UPDATE installation SET seen_at=UTC_TIMESTAMP(3)+INTERVAL 3 DAY WHERE singleton=1');
     await assert.rejects(mutate(), /LICENCE_CLOCK_ROLLBACK/);
     await data.query('UPDATE installation SET seen_at=UTC_TIMESTAMP(3) WHERE singleton=1');
+    const [held] = await data.query<(RowDataPacket & { licence_token: string })[]>('SELECT licence_token FROM installation');
     await revokeTitle(commercial, { titleId: free, operator: 'recette', reason: 'motif fictif' });
-    await assert.rejects(renew(data, main.config, main.store), /TITLE_REVOKED/);
-    // Revocation is not instantaneous: the lease already signed runs to its end.
+    // Nothing is instantaneous for an instance that has not connected yet.
     await mutate();
+    assert.deepEqual(await renew(data, main.config, main.store), { stopped: 'revoked' });
+    await assert.rejects(mutate(), /LICENCE_MUTATIONS_UNAVAILABLE/);
+    await exportStillWorks();
     const now = Math.floor(Date.now() / 1000) - 7200;
     const expired = await signLease({ version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette',
       aud: 'nassij-installation', sub: main.config.installationId, installationId: main.config.installationId,
       jti: randomUUID(), iat: now, nbf: now, exp: now + 3600, titleId: free, holderId: association.id,
       edition: 'essentiel', term: 'annual', titleUntil: now + 3600, softwareVersion: '0.1.0', domain: 'nouveau.example.dz',
       instanceKey: main.config.instanceKey!, generation: 9 }, privateKey, keyId);
-    await data.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [expired]);
+    assert.ok(held[0]!.licence_token);
+    await data.execute('UPDATE installation SET licence_token=?,released_at=NULL WHERE singleton=1', [expired]);
     await assert.rejects(mutate(), /LICENCE_MUTATIONS_UNAVAILABLE/);
   });
 

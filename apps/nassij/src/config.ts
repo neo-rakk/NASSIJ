@@ -2,6 +2,7 @@ import { importSPKI } from 'jose';
 import { z } from 'zod';
 import { databaseConfig } from '../../../packages/shared/src/database.ts';
 import { isIP } from 'node:net';
+import { readFile } from 'node:fs/promises';
 import { readInstanceKey } from './instance.ts';
 import { licenceTrust } from './licensing.ts';
 import { regulatoryPublication } from './regulatory.ts';
@@ -35,6 +36,8 @@ export type AssociationConfig = {
   identityKey?: Buffer;
   // Thumbprint of the local instance key; leases name it.
   instanceKey?: string;
+  // Signed continuity declaration of the publisher, if its licence service has stopped.
+  continuity?: string;
   // Total size of registration documents this installation accepts.
   documentQuotaBytes?: number;
 };
@@ -70,6 +73,7 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
       .map((ip) => z.string().refine((candidate) => isIP(candidate) !== 0).parse(ip))),
   };
   config.instanceKey = (await readInstanceKey(config.privateStorage))?.thumbprint;
+  if (e.NASSIJ_CONTINUITY_FILE) config.continuity = (await readFile(e.NASSIJ_CONTINUITY_FILE, 'utf8')).trim();
   if (e.NASSIJ_DOCUMENT_QUOTA_MB !== undefined) {
     config.documentQuotaBytes = z.coerce.number().int().min(1).max(100_000).parse(e.NASSIJ_DOCUMENT_QUOTA_MB) * 1024 * 1024;
   }

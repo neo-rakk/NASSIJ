@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { generateKeyPair } from 'jose';
+import { exportPKCS8, generateKeyPair } from 'jose';
 import { publicAddress } from '../apps/licence-server/src/domain-proof.ts';
 import { assessLicence, editionOf } from '../apps/nassij/src/licensing.ts';
 import { canonicalDomain } from '../packages/contracts/src/domain.ts';
 import { editionServes, featureAvailable } from '../packages/contracts/src/editions.ts';
-import { signLease } from '../packages/contracts/src/licence-v3.ts';
+import { signContinuity, signLease, signNotice, readNotice } from '../packages/contracts/src/licence-v3.ts';
+import { licenceConfig } from '../apps/licence-server/src/config.ts';
 import type { LeaseClaims } from '../packages/contracts/src/licence-v3.ts';
 
 test('un domaine a une seule écriture, les adresses et les hôtes locaux sont refusés', () => {
@@ -57,7 +58,7 @@ test('bail v3 : borné, lié au domaine et à la clé de l’instance, jamais pr
     domain: 'club.example.dz', instanceKey, generation: 1 };
   const sign = (extra: Partial<LeaseClaims>) => signLease({ ...claims, ...extra }, privateKey, 'recette-unit');
   // A perpetual title still receives only bounded leases.
-  await assert.rejects(sign({ exp: now + 91 * 86400 }));
+  await assert.rejects(sign({ exp: now + 30 * 86400 + 1 }));
   await assert.rejects(sign({ titleUntil: now + 86400 }));
   await assert.rejects(sign({ term: 'annual' }));
   await assert.rejects(sign({ term: 'annual', titleUntil: now + 10 }));
@@ -74,4 +75,53 @@ test('bail v3 : borné, lié au domaine et à la clé de l’instance, jamais pr
     { instanceKey: undefined }, { installationId: randomUUID() }]) {
     assert.equal((await assessLicence(token, { ...config, ...other })).state, 'invalid', JSON.stringify(other));
   }
+});
+
+test('durée du bail : réglée sur le seul serveur éditeur, 7 jours par défaut, de 1 à 30', async () => {
+  const { privateKey } = await generateKeyPair('EdDSA', { extractable: true });
+  const env = { LICENCE_MODE: 'recette', LICENCE_RECETTE_KEY_ID: 'recette-unit',
+    LICENCE_RECETTE_PRIVATE_KEY: await exportPKCS8(privateKey), LICENCE_RECETTE_ISSUE_SECRET: 's'.repeat(32) };
+  const days = async (value?: string) => {
+    const config = await licenceConfig({ ...env, LICENCE_LEASE_DAYS: value });
+    return config.mode === 'recette' ? config.leaseSeconds / 86400 : undefined;
+  };
+  assert.equal(await days(), 7);
+  assert.equal(await days('1'), 1);
+  assert.equal(await days('30'), 30);
+  for (const refused of ['0', '31', '1.5', 'x']) await assert.rejects(days(refused), refused);
+});
+
+test('avis de retrait et continuité : signés par l’éditeur, sans effet sur une autre instance', async () => {
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA', { extractable: true });
+  const stranger = await generateKeyPair('EdDSA', { extractable: true });
+  const keys = new Map([['recette-unit', publicKey]]);
+  const id = randomUUID();
+  const now = Math.floor(Date.now() / 1000);
+  const common = { version: 3 as const, environment: 'recette' as const, iss: 'urn:nassij:licences:recette',
+    aud: 'nassij-installation' as const, iat: now - 100, jti: randomUUID() };
+  const notice = await signNotice({ ...common, sub: id, installationId: id, titleId: randomUUID(), kind: 'revoked' },
+    privateKey, 'recette-unit');
+  assert.equal((await readNotice(notice, id, 'recette', keys)).kind, 'revoked');
+  await assert.rejects(readNotice(notice, randomUUID(), 'recette', keys));
+  await assert.rejects(readNotice(notice, id, 'recette', new Map([['recette-unit', stranger.publicKey]])));
+
+  const instanceKey = 'k'.repeat(43);
+  const titleId = randomUUID();
+  const lease = (term: 'annual' | 'perpetual') => signLease({ ...common, sub: id, installationId: id, nbf: now - 100,
+    exp: now - 50, titleId, holderId: randomUUID(), edition: 'pro', term,
+    titleUntil: term === 'annual' ? now - 50 : undefined, softwareVersion: '0.1.0', domain: 'club.example.dz',
+    instanceKey, generation: 1 }, privateKey, 'recette-unit');
+  const declare = (excludedTitles: string[], key = privateKey) => signContinuity({ ...common, excludedTitles }, key, 'recette-unit');
+  const config = { mode: 'recette' as const, installationId: id, keys, instanceKey, origin: 'https://ailleurs.example.dz' };
+  const perpetual = await lease('perpetual');
+  const state = async (token: string, continuity?: string, extra: object = {}) =>
+    (await assessLicence(token, { ...config, continuity, ...extra })).state;
+  // Without a declaration an expired or moved lease opens nothing.
+  assert.equal(await state(perpetual), 'invalid');
+  // After the editor's definitive cessation, a purchased title keeps working, including on a new domain.
+  assert.equal(await state(perpetual, await declare([])), 'valid');
+  assert.equal(await state(await lease('annual'), await declare([])), 'invalid');
+  assert.notEqual(await state(perpetual, await declare([titleId])), 'valid');
+  assert.notEqual(await state(perpetual, await declare([], stranger.privateKey)), 'valid');
+  assert.notEqual(await state(perpetual, await declare([]), { instanceKey: 'z'.repeat(43) }), 'valid');
 });

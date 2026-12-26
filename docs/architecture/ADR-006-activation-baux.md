@@ -4,7 +4,7 @@
 
 ## Contrat version 3
 
-Un bail (`nassij-lease-v3+jwt`, EdDSA) porte le titre, le titulaire opaque, l'édition (`essentiel`, `pro`), la durée du titre (`annual`, `perpetual`), la version acquise, l'installation, le domaine canonique, l'empreinte de la clé locale de l'instance et la génération. Il dure au plus 90 jours et ne dépasse jamais la fin d'un titre annuel. Un titre définitif n'a pas d'échéance commerciale mais reçoit lui aussi des baux bornés. Une licence v1 ou v2 reste lisible et n'ouvre que les fonctions communes : aucun droit Pro implicite.
+Un bail (`nassij-lease-v3+jwt`, EdDSA) porte le titre, le titulaire opaque, l'édition (`essentiel`, `pro`), la durée du titre (`annual`, `perpetual`), la version acquise, l'installation, le domaine canonique, l'empreinte de la clé locale de l'instance et la génération. Il dure au plus 30 jours et ne dépasse jamais la fin d'un titre annuel. Un titre définitif n'a pas d'échéance commerciale mais reçoit lui aussi des baux bornés. Une licence v1 ou v2 reste lisible et n'ouvre que les fonctions communes : aucun droit Pro implicite.
 
 ## Qui décide quoi
 
@@ -27,19 +27,50 @@ Le profil n'ouvre jamais Pro ; Pro ne lève aucune règle. Un CSA sans Pro ne pe
 
 Le domaine est ramené à une seule écriture : minuscules, punycode, sans point final, sans `www.`, port ignoré, HTTPS obligatoire, adresses IP et noms sans point refusés. Les requêtes suivantes sont signées par la clé de l'instance, valables cinq minutes et à usage unique. Aucun en-tête du client ou d'un proxy n'est pris pour preuve.
 
-## Hors ligne, libération et délai maximal
+## Deux durées distinctes
 
-- L'instance vérifie seule la signature, l'installation, le domaine déclaré, la clé et les bornes. Une panne de nassij.com n'arrête rien avant la fin du bail.
-- Durée du bail : 30 jours par défaut, réglable de 1 à 90 (`LICENCE_LEASE_DAYS`). Le renouvellement (`licence.js renew`) est à planifier chaque jour par cron ; rien ne le planifie encore automatiquement.
-- **Délai maximal hors ligne** : après une révocation ou une libération faite depuis le portail ou par l'éditeur, une instance peut continuer à modifier jusqu'à la fin du dernier bail signé, soit au plus la durée de bail configurée. La révocation n'est pas instantanée.
-- Libération depuis l'instance : elle cesse d'abord de modifier, puis prévient le serveur.
-- Un nouveau domaine ou un nouveau serveur (autre clé) attend la fin de tous les baux signés (`RELEASE_PENDING`). Seule la même instance (même installation, même clé) peut reprendre aussitôt le même domaine, car aucun second détenteur n'apparaît.
-- Sans bail valide : aucune modification ; lecture, audit, export et récupération restent. Aucune donnée n'est effacée ni chiffrée.
+| | Durée commerciale de la licence | Durée technique du bail |
+| --- | --- | --- |
+| Nature | droit acquis : abonnement annuel ou usage permanent | preuve d'exploitation à renouveler |
+| Fin | échéance du titre annuel ; aucune pour l'usage permanent | 7 jours par défaut, 1 à 30, jamais au-delà du titre |
+| Réglée par | la commande et le paiement | le seul serveur éditeur (`LICENCE_LEASE_DAYS`) |
+
+La fin d'un bail ne met pas fin à la licence. Aucun réglage, fichier ou écran de l'installation ne prolonge un bail.
+
+## Renouvellement, hors ligne et révocation
+
+- L'application renouvelle elle-même : elle vérifie chaque heure si 24 heures ont passé depuis le dernier renouvellement. Aucun cron ni worker permanent n'est requis ; `licence.js renew` reste disponible. Sur un hébergement qui arrête le processus au repos (Passenger), la vérification a lieu à chaque démarrage.
+- Une indisponibilité du serveur de licences est tolérée jusqu'à la fin du dernier bail, avec une nouvelle tentative au plus toutes les heures. L'avertissement apparaît quand il reste deux jours.
+- Une installation connectée reçoit à son renouvellement un **avis signé** de révocation ou de libération et cesse aussitôt de modifier. Seul un message signé par l'éditeur l'arrête ; une réponse falsifiée ou une panne ne l'arrête pas.
+- **Délai maximal d'application** : 24 heures environ pour une installation connectée ; pour une installation coupée du serveur, la fin du dernier bail, soit au plus la durée configurée (7 jours par défaut).
+- Sans bail valide ou après un avis : aucune modification ; lecture, audit, export et récupération restent. Aucune donnée n'est effacée ni chiffrée.
 - Horloge reculée de plus d'un jour par rapport à la dernière date vue : modifications refusées.
+
+## Libération d'un domaine
+
+Une nouvelle activation (autre domaine, autre serveur ou autre clé) est refusée (`RELEASE_PENDING`) tant que l'ancienne installation n'a pas été désactivée de manière vérifiable ou que son dernier bail n'a pas expiré.
+
+- **Désactivation vérifiable** : une libération signée par la clé de l'ancienne instance, après qu'elle a cessé de modifier. C'est le cas de la libération lancée depuis l'installation, et de l'accusé renvoyé après une libération faite depuis le portail. La nouvelle activation est alors possible aussitôt.
+- **Sans preuve** (installation détruite ou injoignable) : attente de la fin du bail.
+- **Procédure exceptionnelle** : commande éditeur `title.force-release`, avec opérateur, motif et référence de la preuve détenue, inscrite au journal (`activation.forced-release`) avec la date de fin du bail abandonné. Elle n'arrête pas une ancienne installation restée hors ligne.
+- La même installation avec la même clé peut reprendre aussitôt le même domaine, car aucun second détenteur n'apparaît.
+- Une installation libérée ne se réactive pas seule : il faut une nouvelle activation, avec un bail signé après la libération.
+
+Cette règle remplace, sur décision du porteur, l'exigence d'ACTIVATION-001 §5 d'attendre l'expiration même après une preuve locale de désactivation. Risque accepté : la preuve vaut pour la distribution intacte ; une copie de la base et de la clé gardée hors ligne continue jusqu'à la fin de son bail.
+
+## Continuité des licences à usage permanent
+
+Si le service de licences cesse définitivement, l'éditeur publie une **déclaration de continuité** signée (`nassij-continuity-v3+jwt`), avec la liste des titres exclus (révoqués). L'installation la lit dans le fichier désigné par `NASSIJ_CONTINUITY_FILE`. Elle n'agit que sur un bail à usage permanent, sur la même installation et la même clé d'instance ; ce bail reste alors valable sans échéance, y compris sous un autre domaine. Les révocations de la liste de confiance et une libération enregistrée continuent de s'appliquer. Les abonnements annuels ne sont pas concernés.
+
+À arrêter avant toute vente : qui détient la clé de signature de continuité et sous quel séquestre, quelle condition juridique déclenche sa publication, et comment les clients la reçoivent. Aucune commande de l'éditeur ne produit encore cette déclaration. La levée de la liaison au domaine est un choix de ce document, à confirmer par le porteur.
+
+## Domaine du service
+
+Le domaine envisagé est nassij.org (nassij.com est indisponible). Aucun domaine n'est codé : le serveur est donné à l'activation ou par `NASSIJ_LICENCE_SERVER`, puis mémorisé à côté de la clé d'instance. Changer de domaine du service demande aujourd'hui de relancer l'activation.
 
 ## Limites
 
-L'administrateur d'un serveur peut modifier le code, l'horloge ou recopier la clé et la base. Le mécanisme garantit seulement que l'éditeur ne signe pas deux baux pour deux détenteurs sur des périodes qui se chevauchent, pour la distribution intacte.
+L'administrateur d'un serveur peut modifier le code, l'horloge ou recopier la clé et la base. Le mécanisme garantit seulement que l'éditeur ne signe pas de bail à un second détenteur tant que le premier n'a pas prouvé son arrêt ni vu son bail expirer, hors procédure exceptionnelle, pour la distribution intacte.
 
 ## Non réalisé
 

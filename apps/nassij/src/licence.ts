@@ -1,26 +1,16 @@
-// node apps/nassij/src/licence.js activate <server> (key on standard input) | renew | release
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+// node apps/nassij/src/licence.js activate [server, or NASSIJ_LICENCE_SERVER] (key on standard input) | renew | release
 import { openDatabase } from '../../../packages/shared/src/database.ts';
 import { verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
-import { activate, activationFile, release, renew } from './activate.ts';
-import type { Store } from './activate.ts';
+import { activate, activationStore, release, renew } from './activate.ts';
 import { associationConfig, associationDatabase } from './config.ts';
 import { fileURLToPath } from 'node:url';
 
 let pool: ReturnType<typeof openDatabase> | undefined;
 try {
-  const [command, server] = process.argv.slice(2);
+  const [command, server = process.env.NASSIJ_LICENCE_SERVER] = process.argv.slice(2);
   const config = await associationConfig();
   await verifyPrivateStorage(config.privateStorage, fileURLToPath(new URL('../../../', import.meta.url)));
-  const path = join(config.privateStorage, 'activation.json');
-  const store: Store = {
-    read: async () => {
-      const source = await readFile(path, 'utf8').catch(() => undefined);
-      return source === undefined ? undefined : activationFile.parse(JSON.parse(source));
-    },
-    write: (value) => writeFile(path, JSON.stringify(value), { mode: 0o600 }),
-  };
+  const store = activationStore(config.privateStorage);
   pool = openDatabase(associationDatabase());
   if (command === 'activate' && server) {
     const chunks: Buffer[] = [];

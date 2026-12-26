@@ -1,5 +1,5 @@
 // ACTIVATION-001 — one title, one active installation and domain. Leases are bounded; a released domain frees the
-// title only once every lease already signed for it has run out.
+// title once the old installation has proved it stopped, or once every lease signed for it has run out.
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { calculateJwkThumbprint, decodeJwt, importJWK, jwtVerify } from 'jose';
@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { canonicalDomain } from '../../../packages/contracts/src/domain.ts';
 import { editionServes } from '../../../packages/contracts/src/editions.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
-import { signLease } from '../../../packages/contracts/src/licence-v3.ts';
+import { signLease, signNotice } from '../../../packages/contracts/src/licence-v3.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import type { ProofFetcher } from './domain-proof.ts';
@@ -44,7 +44,7 @@ async function assertFree(db: PoolConnection, title: string, { domain, installat
   const [others] = await db.execute<Activation[]>(
     `SELECT state FROM activation
      WHERE (title_id=? OR domain=?)
-       AND (state='active' OR state='released' AND lease_until>UTC_TIMESTAMP(3)
+       AND (state='active' OR state='released' AND lease_until>UTC_TIMESTAMP(3) AND release_confirmed_at IS NULL
          AND NOT (title_id=? AND domain=? AND installation_id=? AND thumbprint=?))`,
     [title, domain, title, domain, installation, thumbprint]);
   for (const other of others) {
@@ -128,7 +128,8 @@ async function lease(db: PoolConnection, issuer: Issuer, title: Title, activatio
   const token = await signLease({
     version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette', aud: 'nassij-installation',
     sub: activation.installation_id, installationId: activation.installation_id, jti, iat: now, nbf: now, exp,
-    warnAt: Math.max(now, exp - 7 * 86400) < exp ? Math.max(now, exp - 7 * 86400) : undefined,
+    // Daily renewals: two days left means they have been failing.
+    warnAt: exp - Math.min(2 * 86400, Math.ceil((exp - now) / 2)),
     titleId: title.id, holderId: title.customer_id, edition: title.edition, term: title.term, titleUntil,
     softwareVersion: title.software_version, domain: activation.domain, instanceKey: activation.thumbprint, generation,
   }, issuer.privateKey, issuer.keyId);
@@ -138,7 +139,8 @@ async function lease(db: PoolConnection, issuer: Issuer, title: Title, activatio
     [exp, exp, activation.id]);
   await record(db, title.id, 'lease.issued', 'instance:' + activation.thumbprint,
     { jti, generation, until: new Date(exp * 1000).toISOString() });
-  return { token, leaseUntil: new Date(exp * 1000).toISOString() };
+  return { token, leaseUntil: new Date(exp * 1000).toISOString(),
+    titleUntil: titleUntil ? new Date(titleUntil * 1000).toISOString() : undefined };
 }
 
 async function lockedTitle(db: PoolConnection, id: string) {
@@ -173,8 +175,18 @@ export async function confirmActivation(pool: Pool, issuer: Issuer, body: unknow
   });
 }
 
+// A connected installation learns here that it was withdrawn, in a message it can verify.
 export async function renewLease(pool: Pool, issuer: Issuer, body: unknown) {
-  return renew(pool, issuer, await instanceRequest(pool, 'renew', body));
+  const signed = await instanceRequest(pool, 'renew', body);
+  const [rows] = await pool.execute<(RowDataPacket & { state: string; revoked_at: string | null })[]>(
+    'SELECT a.state,t.revoked_at FROM activation a JOIN title t ON t.id=a.title_id WHERE a.id=?', [signed.id]);
+  const kind = rows[0]!.revoked_at ? 'revoked' as const : rows[0]!.state === 'released' ? 'released' as const : undefined;
+  if (!kind) return renew(pool, issuer, signed);
+  return { notice: await signNotice({
+    version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette', aud: 'nassij-installation',
+    sub: signed.installation_id, installationId: signed.installation_id, jti: randomUUID(), iat: seconds(new Date()),
+    titleId: signed.title_id, kind,
+  }, issuer.privateKey, issuer.keyId) };
 }
 
 async function renew(pool: Pool, issuer: Issuer, signed: Activation) {
@@ -194,13 +206,38 @@ async function release(db: PoolConnection, activation: Activation, actor: string
   return { released: true, availableFrom: activation.lease_until ? instant(activation.lease_until).toISOString() : undefined };
 }
 
+// Signed by the instance after it stopped changing data: its own release, or the receipt of a portal release.
 export async function releaseByInstance(pool: Pool, body: unknown) {
   const signed = await instanceRequest(pool, 'release', body);
   return transaction(pool, async (db) => {
     await lockedTitle(db, signed.title_id);
-    const [rows] = await db.execute<Activation[]>("SELECT * FROM activation WHERE id=? AND state='active' FOR UPDATE", [signed.id]);
-    if (!rows[0]) throw new RequestError(409, 'ACTIVATION_RELEASED');
-    return release(db, rows[0], 'instance:' + signed.thumbprint, 'instance');
+    const [rows] = await db.execute<Activation[]>('SELECT * FROM activation WHERE id=? FOR UPDATE', [signed.id]);
+    const current = rows[0];
+    if (!current || current.state === 'pending') throw new RequestError(409, 'ACTIVATION_RELEASED');
+    if (current.state === 'active') await release(db, current, 'instance:' + signed.thumbprint, 'instance');
+    await db.execute(
+      'UPDATE activation SET release_confirmed_at=COALESCE(release_confirmed_at,UTC_TIMESTAMP(3)) WHERE id=?', [signed.id]);
+    await record(db, signed.title_id, 'activation.deactivation-proved', 'instance:' + signed.thumbprint);
+    return { released: true };
+  });
+}
+
+// Exceptional publisher procedure: the old installation cannot answer (destroyed, lost) and waiting is not possible.
+export async function forceRelease(pool: Pool, input: { titleId: string; operator: string; reason: string; evidence: string }) {
+  return transaction(pool, async (db) => {
+    await lockedTitle(db, input.titleId);
+    const [rows] = await db.execute<Activation[]>(
+      `SELECT * FROM activation WHERE title_id=? AND (state='active'
+         OR state='released' AND release_confirmed_at IS NULL AND lease_until>UTC_TIMESTAMP(3)) FOR UPDATE`, [input.titleId]);
+    if (!rows.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    for (const current of rows) {
+      if (current.state === 'active') await release(db, current, input.operator, input.reason);
+      await db.execute('UPDATE activation SET release_confirmed_at=UTC_TIMESTAMP(3) WHERE id=?', [current.id]);
+      await record(db, input.titleId, 'activation.forced-release', input.operator,
+        { domain: current.domain, reason: input.reason, evidence: input.evidence,
+          leaseUntil: current.lease_until ? instant(current.lease_until).toISOString() : null });
+    }
+    return { released: true };
   });
 }
 

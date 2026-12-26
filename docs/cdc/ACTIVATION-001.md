@@ -68,3 +68,5 @@ Le contrat de licence v2 et ADR-003/004 sont historiques et actuellement hors li
 ## Réalisation au 26 décembre 2026
 
 Première tranche en recette : contrat v3, activation avec preuve HTTPS du domaine, baux, libération, reprise et révocation. Choix, délai maximal hors ligne, limites et points non réalisés : [ADR-006](../architecture/ADR-006-activation-baux.md). Les scénarios A01 à A12 ne sont pas tous couverts.
+
+**Décision du porteur (D-070), même jour.** Bail de 7 jours, renouvelé toutes les 24 heures, réglable de 1 à 30 jours par le seul éditeur. Au §5, une désactivation vérifiable de l'ancienne installation ouvre la nouvelle activation sans attendre la fin du bail ; à défaut l'attente demeure, avec une exception éditeur journalisée. Une stratégie de continuité est prévue pour l'usage permanent. Domaine envisagé : nassij.org, configurable.

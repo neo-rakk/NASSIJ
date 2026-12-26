@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { canonicalDomain } from './domain.ts';
 import { environmentSchema } from './licence-v1.ts';
 
-const maximumLeaseSeconds = 90 * 86400;
+const maximumLeaseSeconds = 30 * 86400;
 const type = 'nassij-lease-v3+jwt';
 const unix = z.int().nonnegative().max(253402300799);
 export const editionSchema = z.enum(['essentiel', 'pro']);
@@ -50,18 +50,64 @@ export async function signLease(claims: LeaseClaims, key: CryptoKey, kid: string
   return new SignJWT(data).setProtectedHeader({ alg: 'EdDSA', kid, typ: type }).sign(key);
 }
 
-export async function readLease(token: string, instance: string, environment: z.infer<typeof environmentSchema>,
+async function read(token: string, expected: string, environment: z.infer<typeof environmentSchema>,
   keys: ReadonlyMap<string, CryptoKey>) {
   const { payload, protectedHeader } = await compactVerify(token, (header) => {
     const kid = header.kid;
-    if (header.typ !== type || !kid || !keyPattern.test(kid) || !kid.startsWith(environment + '-')) {
+    if (header.typ !== expected || !kid || !keyPattern.test(kid) || !kid.startsWith(environment + '-')) {
       throw new Error('INVALID_LICENCE_HEADER');
     }
     const key = keys.get(kid);
     if (!key) throw new Error('UNKNOWN_LICENCE_KEY');
     return key;
   }, { algorithms: ['EdDSA'] });
-  const data = claimsV3.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload)));
+  return { payload: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload)) as unknown,
+    kid: z.string().parse(protectedHeader.kid) };
+}
+
+export async function readLease(token: string, instance: string, environment: z.infer<typeof environmentSchema>,
+  keys: ReadonlyMap<string, CryptoKey>) {
+  const { payload, kid } = await read(token, type, environment, keys);
+  const data = claimsV3.parse(payload);
   if (data.installationId !== instance || data.environment !== environment) throw new Error('INVALID_LICENCE_BINDING');
-  return { ...data, kid: z.string().parse(protectedHeader.kid) };
+  return { ...data, kid };
+}
+
+const editorMessage = {
+  version: z.literal(3), environment: environmentSchema, jti: z.uuid(), iss: z.string(),
+  aud: z.literal('nassij-installation'), iat: unix,
+};
+const fromEditor = (value: { iss: string; environment: string }) => value.iss === 'urn:nassij:licences:' + value.environment;
+
+// Withdrawal of one installation (revoked title, or release decided on the portal), applied as soon as received.
+const noticeType = 'nassij-notice-v3+jwt';
+const notice = z.strictObject({
+  ...editorMessage, sub: z.uuid(), installationId: z.uuid(), titleId: z.uuid(), kind: z.enum(['revoked', 'released']),
+}).refine((value) => value.sub === value.installationId && fromEditor(value));
+
+// Declared once, when the licence service stops for good: purchased (perpetual) titles keep working without it.
+const continuityType = 'nassij-continuity-v3+jwt';
+const continuity = z.strictObject({ ...editorMessage, excludedTitles: z.array(z.uuid()).max(10_000) }).refine(fromEditor);
+
+async function sign(data: { environment: string }, typ: string, key: CryptoKey, kid: string) {
+  if (!keyPattern.test(kid) || !kid.startsWith(data.environment + '-')) throw new Error('INVALID_LICENCE_KEY');
+  return new SignJWT(data).setProtectedHeader({ alg: 'EdDSA', kid, typ }).sign(key);
+}
+export const signNotice = async (claims: z.input<typeof notice>, key: CryptoKey, kid: string) =>
+  sign(notice.parse(claims), noticeType, key, kid);
+export const signContinuity = async (claims: z.input<typeof continuity>, key: CryptoKey, kid: string) =>
+  sign(continuity.parse(claims), continuityType, key, kid);
+
+export async function readNotice(token: string, instance: string, environment: z.infer<typeof environmentSchema>,
+  keys: ReadonlyMap<string, CryptoKey>) {
+  const data = notice.parse((await read(token, noticeType, environment, keys)).payload);
+  if (data.installationId !== instance || data.environment !== environment) throw new Error('INVALID_LICENCE_BINDING');
+  return data;
+}
+
+export async function readContinuity(token: string, environment: z.infer<typeof environmentSchema>,
+  keys: ReadonlyMap<string, CryptoKey>) {
+  const data = continuity.parse((await read(token, continuityType, environment, keys)).payload);
+  if (data.environment !== environment) throw new Error('INVALID_LICENCE_BINDING');
+  return data;
 }

@@ -10,6 +10,7 @@ import { requireMigrations } from '../../../packages/shared/src/database.ts';
 import { createHttpApp, RequestError, verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from './config.ts';
 import { civilToday, listProfiles } from './profile.ts';
+import { activationStore, autoRenew } from './activate.ts';
 import { ensureInstanceKey, readChallenge } from './instance.ts';
 import { bindInstallationMode, installed, setup } from './setup.ts';
 import { login, logout, readSession, requireSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
@@ -179,6 +180,13 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     const accent = rows[0]?.accent ?? '';
     return reply.type('text/css; charset=utf-8').send(/^#[\da-f]{6}$/i.test(accent) ? ':root{--accent:' + accent + '}' : '');
   });
+  // Lease renewal needs no cron and no permanent worker: the running server checks hourly whether a day has passed.
+  const renewals = activationStore(config.privateStorage);
+  const renewIfDue = () => void autoRenew(pool, config, renewals)
+    .catch(() => app.log.error({ code: 'LICENCE_RENEWAL_FAILED' }));
+  const timer = setInterval(renewIfDue, 3_600_000).unref();
+  app.addHook('onReady', async () => renewIfDue());
+  app.addHook('onClose', async () => clearInterval(timer));
   registerIdentity(app, pool, config, token, requireOrigin);
   registerGovernance(app, pool, config, token, requireOrigin);
   registerFinance(app, pool, config, token, requireOrigin);

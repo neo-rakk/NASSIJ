@@ -149,7 +149,7 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 
 ## D-038 — Contrat de licence v3 et activation par domaine
 
-26 décembre 2026, fil de développement, en application de D-OFFRE-004 à 006 et D-ACTIVATION-001. Baux de 30 jours par défaut (1 à 90), un titre actif par instance et domaine, preuve HTTPS, transfert après la fin des baux sauf reprise par la même instance. Les licences v1 et v2 valent édition commune. Détail et limites : [ADR-006](architecture/ADR-006-activation-baux.md). Durée de bail modifiable par le porteur ; à auditer.
+26 décembre 2026, fil de développement, en application de D-OFFRE-004 à 006 et D-ACTIVATION-001. Baux de 30 jours par défaut (1 à 90), un titre actif par instance et domaine, preuve HTTPS, transfert après la fin des baux sauf reprise par la même instance. Les licences v1 et v2 valent édition commune. Détail et limites : [ADR-006](architecture/ADR-006-activation-baux.md). La durée des baux et la règle de libération sont remplacées par D-070.
 
 ## D-039 — Paiement : rapprochement manuel seulement
 
@@ -158,3 +158,7 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 ## D-040 — Contrôles d'admission : doublons, critères, mineurs et pièces
 
 26 décembre 2026, après audit (N3-01 à N3-05). Majorité civile retenue à 19 ans (code civil, article 40), à confirmer par la relecture juridique. Critères de groupe obligatoires par défaut ; l'âge seul peut être déclaré indicatif. Doublons : détection et décision humaine motivée, jamais de fusion automatique. Quotas de stockage par défaut modifiables. Détail : [lot 3](architecture/lot-3-activites.md).
+
+## D-070 — Bail d'activation, libération et continuité
+
+26 décembre 2026, décision du porteur. Bail de 7 jours par défaut, renouvelé automatiquement toutes les 24 heures, réglable de 1 à 30 jours par le seul serveur éditeur ; aucune prolongation locale ; indisponibilités temporaires tolérées ; révocation appliquée dès réception. Après libération d'un domaine, pas de nouvelle activation avant désactivation vérifiée ou expiration du bail ; exception éditeur contrôlée et journalisée. Durée commerciale et durée du bail sont distinctes. Continuité à prévoir pour l'usage permanent si le service cesse. Domaine envisagé : nassij.org, jamais codé en dur ; les mentions antérieures de nassij.com comme vitrine (D-021, D-023) sont à lire ainsi. Réalisation et points ouverts : [ADR-006](architecture/ADR-006-activation-baux.md).
