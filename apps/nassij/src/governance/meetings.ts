@@ -14,6 +14,8 @@ import { attributionsOf, frameworkVersion, functionRule, json, meetingRules, org
 import type { Framework } from './framework.ts';
 import { addObligation, triggerObligations } from './obligations.ts';
 import { countedTwice } from '../identity/civil.ts';
+import { personRecords } from './persons.ts';
+import type { PersonRecords } from './persons.ts';
 import { addDays, electedCandidates, fromSql, quorumMet, voteOutcome } from './rules.ts';
 
 const id = z.uuid();
@@ -91,15 +93,17 @@ async function electors(db: PoolConnection, meeting: string) {
   return rows;
 }
 
-export function attendanceCount(list: readonly { voting: number; attendance: string | null }[]) {
+export function attendanceCount(
+  list: readonly { person_id: string; voting: number; attendance: string | null }[], persons: PersonRecords,
+) {
   const voting = list.filter((entry) => entry.voting);
-  return { electors: voting.length,
-    represented: voting.filter((entry) => entry.attendance === 'present' || entry.attendance === 'proxy').length };
+  const count = (entries: typeof voting) => new Set(entries.map((entry) => persons.key(entry.person_id))).size;
+  return { electors: count(voting),
+    represented: count(voting.filter((entry) => entry.attendance === 'present' || entry.attendance === 'proxy')) };
 }
 
-function hasQuorum(meeting: Meeting, list: readonly Elector[]) {
+function hasQuorum(meeting: Meeting, count: ReturnType<typeof attendanceCount>) {
   const rules = meetingRules.parse(json(meeting.rules));
-  const count = attendanceCount(list);
   const second = meeting.previous_id ? rules.secondCall : undefined;
   return quorumMet(count.represented, count.electors, second?.quorum ?? rules.quorum, Boolean(second?.quorumWaived));
 }
@@ -434,6 +438,10 @@ async function attributionTarget(
   if (new Set(candidates.map((entry) => entry.personId)).size !== candidates.length) {
     throw new RequestError(422, 'INVALID_INPUT');
   }
+  // Two records of one person would give them two candidacies or two seats.
+  if (await countedTwice(db, context.organisationId, candidates.map((entry) => entry.personId))) {
+    throw new RequestError(409, 'DUPLICATE_SUSPECTED');
+  }
   for (const entry of candidates) {
     await requirePerson(db, context.organisationId, entry.personId);
     if ((await eligibilityIssues(db, context.organisationId, rule, organ, entry.personId)).length ||
@@ -449,7 +457,8 @@ async function resolve(operation: Operation, meeting: Meeting, command: Of<'meet
   const rules = meetingRules.parse(json(meeting.rules));
   const framework = await frameworkVersion(db, context.organisationId, meeting.framework_version);
   const list = await electors(db, meeting.id);
-  if (!hasQuorum(meeting, list)) throw new RequestError(409, 'QUORUM_NOT_MET');
+  const count = attendanceCount(list, await personRecords(db, context.organisationId));
+  if (!hasQuorum(meeting, count)) throw new RequestError(409, 'QUORUM_NOT_MET');
   await assertOneVoicePerPerson(operation, list);
   const item = agendaSchema.parse(json(meeting.agenda))[command.position - 1];
   if (!item || item.kind === 'information' || (item.kind === 'election') !== Boolean(command.election) ||
@@ -457,7 +466,6 @@ async function resolve(operation: Operation, meeting: Meeting, command: Of<'meet
   if (rules.secretKinds.includes(item.kind) && command.method !== 'secret') {
     throw new RequestError(422, 'SECRET_BALLOT_REQUIRED');
   }
-  const count = attendanceCount(list);
   let outcome: 'adopted' | 'rejected' | 'inconclusive';
   let attributed: { mode: 'election' | 'designation'; organ: string; function: string; candidates: readonly Candidate[] } | undefined;
   let elected: string[] | undefined;
@@ -540,7 +548,8 @@ async function meetingObligations(operation: Operation, meeting: Meeting, trigge
 async function close(operation: Operation, meeting: Meeting) {
   expect(meeting, 'open');
   const { db } = operation;
-  const met = hasQuorum(meeting, await electors(db, meeting.id));
+  const persons = await personRecords(db, operation.context.organisationId);
+  const met = hasQuorum(meeting, attendanceCount(await electors(db, meeting.id), persons));
   await db.execute("UPDATE governance_meeting SET state='closed',quorum_met=?,closed_at=UTC_TIMESTAMP(3) WHERE id=?",
     [met, meeting.id]);
   if (met) await meetingObligations(operation, meeting, 'meeting.closed');

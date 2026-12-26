@@ -631,6 +631,41 @@ export async function governanceAudit(
   await ok(manager, { action: 'meeting.close', meetingId: posted });
   await record();
 
+  // One person is never counted twice, even when two records are linked after they took their seats.
+  const newRecord = async (name: string) =>
+    (await h.local({ action: 'person.create', name, distinctReference: reference, reference }) as { id: string }).id;
+  const verdict = (personId: string, otherPersonId: string, value: 'same' | 'distinct') => operatePeople(pool, config,
+    { action: 'identity.match', personId, otherPersonId, verdict: value, reference }, operator);
+  const sectionD = await organ('section', 'Section D');
+  const alpha = await newRecord('Recette Alpha');
+  const beta = await newRecord('Recette Beta');
+  const gamma = await newRecord('Recette Gamma');
+  const delta = await newRecord('Recette Delta');
+  const records = [alpha, beta, gamma, delta];
+  for (const personId of records) {
+    await ok(manager, { action: 'member.add', organId: sectionD, personId, category: 'membre', reference });
+  }
+  const counting = await create(sectionD, ['decision']);
+  await ok(manager, { action: 'meeting.convene', meetingId: counting });
+  await ok(manager, { action: 'meeting.notice', meetingId: counting, channel: 'hand', reference, personIds: records });
+  await elapse(pool, counting);
+  await ok(manager, { action: 'meeting.open', meetingId: counting });
+  await verdict(alpha, beta, 'same');
+  // Two records present for one person are one presence among three people, not two among four.
+  await ok(manager, { action: 'meeting.attendance', meetingId: counting, reference, entries: records.map((personId) =>
+    ({ personId, status: personId === alpha || personId === beta ? 'present' : 'absent' })) });
+  await refused(manager, vote(counting, { method: 'open', votesFor: 1 }), 'QUORUM_NOT_MET');
+  assert.equal((await ok(manager, { action: 'meeting.close', meetingId: counting })).quorumMet, false);
+  assert.equal((await rows('SELECT id FROM governance_member WHERE organ_id=? AND ended_at IS NULL', sectionD)).length, 4);
+  const both = await hold(ag, ['election']);
+  await refused(manager, vote(both, { election: { organ: 'section', function: 'chef', organId: sectionD, seats: 1,
+    tallies: [{ personId: alpha, votes: 2 }, { personId: beta, votes: 1 }] } }), 'DUPLICATE_SUSPECTED');
+  await ok(manager, { action: 'meeting.close', meetingId: both });
+  // Nobody records a function for themselves through a second record.
+  const myself = await newRecord('Recette Epsilon');
+  await verdict(manager.personId, myself, 'same');
+  await refused(manager, { ...office(sectionD, manager, 'chef', 'election'), personId: myself }, 'IDENTITY_ACCESS_DENIED');
+
   // N2-12 — a decision produces an act only while its approved evidence is complete and unchanged.
   const sectionC = await organ('section', 'Section C');
   await join(sectionC, 'membre', president, secretary, treasurer);
