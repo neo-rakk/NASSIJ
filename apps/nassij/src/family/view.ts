@@ -82,10 +82,12 @@ function memberBlock(lang: Language, data: Space, person: Member) {
     ? `<p>${t(lang, ['Présences : ', 'الحضور : '])}${activity.present}/${activity.recorded}</p>` : '';
   const money = list((account?.debts ?? []).map((debt) => esc(String(debt.label)) + ' · <bdi dir="ltr">' + dinars(Number(debt.due)) + '</bdi>' +
     ' · ' + t(lang, ['réglé ', 'مسدد ']) + '<bdi dir="ltr">' + dinars(Number(debt.paid)) + '</bdi> · ' + t(lang, ['échéance ', 'الأجل ']) +
-    day(String(debt.due_on))));
+    day(String(debt.due_on)) + (Number(debt.pending)
+      ? ' · ' + t(lang, ['en cours de contrôle ', 'قيد المراقبة ']) + '<bdi dir="ltr">' + dinars(Number(debt.pending)) + '</bdi>' : '')));
   const receipts = list((account?.receipts ?? []).map((receipt) =>
     `<a href="/finance/receipt/${esc(String(receipt.id))}?lang=${lang}">${t(lang, ['Reçu du ', 'وصل بتاريخ '])}${day(String(receipt.received_on))}` +
-    `<span class="sr-only"> · ${esc(person.name)}</span></a>`));
+    `<span class="sr-only"> · ${esc(person.name)}</span></a>` +
+    (receipt.state === 'reversed' ? ' · ' + t(lang, ['Contrepassé', 'ملغى بقيد عكسي']) : '')));
   return `<section class="panel"><h2>${esc(person.name)}</h2><p>${rights}` +
     (person.family ? ' · ' + t(lang, ['Famille ', 'أسرة ']) + esc(person.family) : '') + '</p>' +
     (memberships ? heading(lang, ['Adhésions', 'العضويات']) + memberships : '') +

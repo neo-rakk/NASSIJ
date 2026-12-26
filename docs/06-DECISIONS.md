@@ -328,6 +328,13 @@ Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; h
 
 26 décembre 2026, chantier D, modalités proposées par le développement, à auditer au jalon. Sauvegarde logique chiffrée faite avec la connexion de l'application, sans outil du serveur SQL, restaurable seulement par la même version dans une base non installée, après authentification complète du fichier. Les sessions et liens à usage unique ne sont pas restaurés ; la configuration secrète, la clé d'instance et l'activation restent hors de la sauvegarde. Détail : [installation](architecture/installation.md).
 
+## D-090 — Tarifs et montant des créances
+
+- Un tarif est proposé par une personne et approuvé par une autre, pour une nature de créance ou pour une campagne précise, qui l’emporte sur la nature. Les tarifs remplacés restent dans l’historique ; les créances déjà constatées gardent leur montant.
+- Une créance qui conditionne une adhésion ou une inscription est soit au tarif en vigueur, soit hors tarif avec un montant approuvé par une autre personne que son auteur. Un écart à un tarif exige un motif, journalisé. Sans tarif configuré, le montant saisi attend aussi cette approbation : l’absence de règle ne vaut pas autorisation.
+- L’organisation peut déclarer la cotisation d’adhésion toujours exigée ; sinon elle l’est pour les CSA et là où une offre ou campagne payante la prévoit.
+- Un règlement qui ne tient plus après la décision est signalé aux finances ; aucun droit n’est retiré automatiquement.
+
 ## D-095 — Espace famille : droits par personne et dossier désigné
 
 26 décembre 2026, chantier C, modalités proposées par le développement, à auditer au jalon. L'espace famille n'affiche et ne permet que ce que le droit détenu à l'instant sur chaque personne autorise : représentation, consultation ou paiement, sans que l'un entraîne les autres. Un dossier déposé depuis un compte désigne la personne concernée ; il ne peut être accepté ni sur une autre fiche ni en créant une nouvelle. La limite de dossiers d'un compte court sur un an. Aucune règle juridique nouvelle n'en découle. Détail : [FAMILLE-001](cdc/FAMILLE-001.md).

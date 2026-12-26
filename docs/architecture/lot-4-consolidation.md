@@ -73,4 +73,6 @@ Non couvert : la collision de NIN non vérifiés (N3-10), qui relève du moteur 
 | `membership.admit` hors dossier | créance d’adhésion de la personne, rapprochée ou exonérée, non déjà utilisée (migration 021) | déclaré, partiel, réutilisation après radiation |
 | Affectation ou transfert dans un groupe à inscription payante | dossier confirmé pour ce groupe, règlement toujours valable | affectation et transfert refusés |
 
-**Réserves (P2)** : le montant d’une créance saisie à la main n’est contrôlé par aucun tarif ; hors CSA, « cotisation obligatoire » se déduit des campagnes d’adhésion, faute de réglage explicite ; les affectations existantes ne sont pas réexaminées ; un règlement contrepassé après admission ne produit qu’une alerte, et pour les seules créances liées à un dossier ; l’enregistrement d’une qualification n’est pas un passage de grade payant.
+**Depuis la migration `022` (D-090)** : tarifs approuvés à deux, montant hors tarif ou sans tarif approuvé par une seconde personne (`AMOUNT_NOT_APPROVED`), cotisation exigible par réglage, et liste aux finances des adhésions et affectations sans règlement valable. Les créances antérieures à `022` gardent leur sens.
+
+**Réserves (P2)** : cette liste n’a pas de traitement guidé et une affectation confirmée sous une autre fiche de la même personne peut y figurer à tort ; un tarif se remplace mais ne se retire pas (P3) ; l’enregistrement d’une qualification n’est pas un passage de grade payant.

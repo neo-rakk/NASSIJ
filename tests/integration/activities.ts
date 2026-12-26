@@ -108,6 +108,9 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     await refused(secretary, confirmation, 'PAYMENT_REQUIRED');
     const receivableId = await money(treasurer, { action: 'application.invoice', applicationId, amount: '2000',
       dueOn: year + '-12-31', receivableAccountId: debtors, revenueAccountId: revenue });
+    // No tariff is configured here: the amount waits for a second person before it can open anything.
+    await refused(secretary, confirmation, 'AMOUNT_NOT_APPROVED');
+    await money(controller, { action: 'receivable.approve-amount', receivableId, note: 'Montant décidé par le bureau' });
     await refused(secretary, confirmation, 'PAYMENT_NOT_VERIFIED');
     const paymentId = await money(treasurer, { action: 'payment.declare', payer: 'Adhérent fictif', method: 'ccp',
       externalReference: 'CCP-' + applicationId, receivedOn: civilToday(), bankAccountId: bank,
