@@ -74,4 +74,4 @@ La matrice de permissions de base est désormais [RBAC-001](RBAC-001.md).
 
 ## Identité, vote et nouvelles fonctions
 
-Une personne n'a qu'une voix : une convocation ou un vote est refusé si deux votants peuvent être la même personne. Un nouveau mandat attend la résolution d'un litige d'identité qui le concerne ; les mandats en cours ne sont pas suspendus pour ce seul motif ([IDENTITE-001](IDENTITE-001.md)).
+Une personne n'a qu'une voix : une convocation est refusée si deux votants peuvent être la même personne, et un vote est refusé si deux présents ou représentés peuvent l'être. Le traitement d'un doublon apparu en cours de réunion est fixé par D-056. Un nouveau mandat attend la résolution d'un litige d'identité qui le concerne ; les mandats en cours ne sont pas suspendus pour ce seul motif ([IDENTITE-001](IDENTITE-001.md)).

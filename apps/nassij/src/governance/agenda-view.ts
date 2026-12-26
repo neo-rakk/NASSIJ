@@ -18,6 +18,7 @@ const kinds: Record<AgendaKind, Text> = {
   minutes: ['Procès-verbal en attente', 'محضر في الانتظار'],
   dependency: ['Acte d’un mandat non vérifié à examiner', 'عمل مرتبط بعهدة غير متحقق منها يجب فحصه'],
   eligibility: ['Conditions de fonction à examiner', 'شروط وظيفة يجب فحصها'],
+  suspended: ['Décision suspendue : doublon à réexaminer', 'قرار معلق: تكرار يجب فحصه'],
 };
 const states: Record<AgendaState, Text> = {
   overdue: ['En retard', 'متأخرة'], action: ['À traiter', 'للمعالجة'],

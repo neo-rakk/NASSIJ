@@ -194,7 +194,10 @@ export function meetingPage(lang: Language, recette: boolean, data: Meeting, err
       ? elected.map((person) => esc(names.get(person) ?? person)).join('، ')
       : `<bdi dir="ltr">${item.votes_for} / ${item.votes_against} / ${item.abstentions}</bdi> ` +
         t(lang, ['pour / contre / abstentions', 'مع / ضد / ممتنع'])) +
-      (item.method === 'secret' ? ' · ' + word(lang, 'secret') : '');
+      (item.method === 'secret' ? ' · ' + word(lang, 'secret') : '') +
+      (data.suspended[item.id] === 'suspended' ? '<br><strong>' + t(lang, ['Suspendue : une personne a pu compter deux fois.',
+        'معلق: ربما احتُسب شخص مرتين.']) + '</strong>' : data.suspended[item.id] ? '<br>' + t(lang,
+        ['Recomptée et maintenue.', 'أعيد فرزه وأبقي عليه.']) : '');
   });
   const minutes = data.minutes.map((item) => `v${item.version} · ${item.state === 'approved' ? word(lang, 'approved') : word(lang, 'draft')}
     <p>${esc(item.body).replaceAll('\n', '<br>')}</p>${item.digest ? '<small class="digest" dir="ltr">SHA-256 ' + item.digest + '</small>' : ''}` +
@@ -297,7 +300,10 @@ export function meetingPage(lang: Language, recette: boolean, data: Meeting, err
   const review = data.review ? '<p class="notice">' + t(lang, ['Les règles ont changé ou ne sont plus applicables : réexamen requis.',
     'تغيرت القواعد أو لم تعد قابلة للتطبيق: يلزم إعادة الفحص.']) + '</p>' : '';
   if (data.review && data.certify) tools += command(lang, 'meeting.review', back, id + ref(lang), ['Enregistrer le réexamen', 'تسجيل إعادة الفحص']);
-  return page(lang, ['Réunion', 'الاجتماع'], notice(lang, error) + review + '<p>' + link(lang, '/governance/organs/' + data.organId,
+  const duplicate = data.duplicate && (data.manage || data.record || data.certify) ? '<p class="notice">' + t(lang,
+    ['Deux fiches de votants désignent ou peuvent désigner la même personne : elle compte une fois. Vérifiez les fiches, puis régularisez avant toute nouvelle convocation.',
+      'بطاقتان لمصوتين تخصان أو قد تخصان الشخص نفسه: يحتسب مرة واحدة. تحققوا من البطاقتين ثم سووا الوضعية قبل أي استدعاء جديد.']) + '</p>' : '';
+  return page(lang, ['Réunion', 'الاجتماع'], notice(lang, error) + review + duplicate + '<p>' + link(lang, '/governance/organs/' + data.organId,
     t(lang, ['Retour à l’organe', 'العودة إلى الجهاز'])) + '</p><p>' + moment(data.scheduledAt) + ' · ' + esc(data.place) + ' · ' +
     word(lang, data.kind) + ' · ' + word(lang, data.state) + (data.secondCall ? ' · ' + t(lang, ['Seconde convocation', 'استدعاء ثان']) : '') +
     '</p><p>' + t(lang, ['Votants présents ou représentés', 'المصوتون الحاضرون أو الممثلون']) + ' <bdi dir="ltr">' +

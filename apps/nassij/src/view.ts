@@ -82,6 +82,8 @@ const errors: Record<string, Text> = {
   ENROLMENT_REQUIRED: ['Ce groupe exige une inscription confirmée.', 'يشترط هذا الفوج تسجيلاً مؤكداً.'],
   REPRESENTATION_UNVERIFIED: ['La représentation et l’autorisation du mineur ne sont pas vérifiées.',
     'لم يتم التحقق من تمثيل القاصر والترخيص الأبوي.'],
+  DECISION_SUSPENDED: ['Décision suspendue : une même personne a pu compter deux fois. Réexaminez-la ou prenez-la de nouveau.',
+    'القرار معلق: ربما احتُسب الشخص نفسه مرتين. أعيدوا فحصه أو اتخذوه من جديد.'],
   DUPLICATE_SUSPECTED: ['Une fiche semblable existe : rattachez le dossier ou indiquez la vérification faite.',
     'توجد بطاقة مشابهة: اربط الملف بها أو اذكر التحقق المنجز.'],
   DOCUMENT_ACTIVE_CONTENT: ['Ce PDF contient un contenu actif et ne peut pas être accepté.',

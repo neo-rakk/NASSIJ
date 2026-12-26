@@ -211,3 +211,14 @@ Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota 
 ## D-055 — Délais de rappel
 
 Préférence du produit, et non délai légal : rappel 30 jours avant une échéance (1 à 180) et alerte après 14 jours sans traitement (1 à 90), réglables par la gouvernance. Ils ne reportent aucune échéance.
+
+## D-056 — Doublon confirmé pendant une réunion
+
+26 décembre 2026, mandat du porteur (§4.2). Une personne compte une fois dans le quorum, à la clôture aussi, et dans la limite de procurations. La liste des convoqués, les présences et les votes enregistrés ne sont jamais réécrits.
+
+- Vote : refusé tant que deux dossiers d'une même personne sont présents ou représentés. Avant le premier vote, la feuille de présence se corrige ; après, la séance est close et une nouvelle réunion est convoquée, une fois le siège en double terminé.
+- Décisions déjà prises avec la double présence : suspendues. Aucun mandat, changement de règle ou exécution ne s'appuie sur elles. Elles sont signalées sur la réunion et dans le tableau des alertes.
+- Levée : les deux dossiers sont déclarés distincts ; ou un réexamen documenté par l'opérateur (`resolution.recount`), permis seulement si le résultat et le quorum restent acquis en retirant toutes les voix en trop de ce qui a été adopté. Sinon la décision est invalidée et reprise.
+- Les mandats déjà enregistrés restent inchangés.
+
+Lecture à confirmer par les statuts de chaque organisation : le logiciel ne décide pas seul qu'une décision est nulle.
