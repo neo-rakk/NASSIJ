@@ -28,6 +28,14 @@ La version créée prend effet le jour de la validation, sans rétroactivité. `
 
 `/configuration` présente, du plus fort au plus faible : loi impérative, réglementation publiée, libertés statutaires, décisions d'assemblée, administration ordinaire, technique. Les deux premiers niveaux et le dernier sont en lecture seule, y compris par l'API (`CONFIGURATION_LOCKED`). Un paramètre statutaire est refusé ici (`DECISION_REQUIRED`). L'administration ordinaire (`activities.manage`) règle les quotas de pièces jointes par foyer (10 à 200 Mo) et pour l'installation (sous le plafond `NASSIJ_DOCUMENT_QUOTA_MB` de l'opérateur) ; chaque changement est versionné, référencé, journalisé et exporté avec les archives.
 
+## Échéances, rappels et historique
+
+`/governance/agenda` classe ce qui attend une personne : en retard, à traiter, bientôt, prévu. Sources : règles programmées ou sans décision, approbations non enregistrées ou dépassées, obligations, fins de mandat, prises d'effet à vérifier, procès-verbaux, actes à réexaminer, conditions de fonction. Chacun ne voit que ce que ses droits et sa fonction lui ouvrent. L'espace de responsable signale le nombre d'éléments à suivre.
+
+Les rappels sont affichés à la consultation : aucun message n'est envoyé, aucune tâche de fond n'est requise et la lecture ne change rien. Les deux délais (rappel 30 jours, alerte 14 jours par défaut) sont une préférence réglable par `governance.manage` dans `/configuration` ; ils ne déplacent aucune échéance, et une date passée reste en retard.
+
+`/governance/history` liste les versions du référentiel : dates d'effet et d'enregistrement, référence, profil et publication réglementaires, nombre de limites imposées, décision citée et valeurs changées.
+
 ## Paramètres couverts
 
 Préavis ordinaire et extraordinaire, quorum, procurations, délai de seconde convocation, durée de mandat et nombre de sièges.
@@ -37,4 +45,4 @@ Préavis ordinaire et extraordinaire, quorum, procurations, délai de seconde co
 - L'enregistrement d'une proposition approuvée reste local (`rule.apply`) : CONFIG-REGLES-001 demande que l'opérateur exécute après preuve. La validation à la date d'effet est faite par l'organisation.
 - La majorité requise pour modifier des statuts n'est pas qualifiée : l'application exige une résolution adoptée par l'assemblée, sans affirmer que sa majorité suffit.
 - L'application ne compare pas le texte de la résolution à la valeur proposée : c'est le rôle de la personne qui approuve, qui voit les deux.
-- Restent à faire : versions des statuts et annexes, préférences (C) comme la charte, rappel des règles arrivées à échéance.
+- Restent à faire : versions des statuts et annexes, préférences (C) comme la charte, envoi des rappels hors de l'application.

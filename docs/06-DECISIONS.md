@@ -174,3 +174,11 @@ Mandat NC-02 : loi impérative, réglementation publiée, libertés statutaires,
 ## D-053 — Quotas de pièces jointes
 
 Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota d'installation que l'on peut abaisser sous le plafond fixé par l'opérateur. Détail : [administration des règles](architecture/configuration-regles.md).
+
+## D-054 — Rappels à la consultation, sans envoi
+
+26 décembre 2026. Les échéances et alertes sont calculées quand une personne habilitée les consulte : ni envoi, ni tâche de fond, ni application automatique. Aucun service payant ni messagerie supposés.
+
+## D-055 — Délais de rappel
+
+Préférence du produit, et non délai légal : rappel 30 jours avant une échéance (1 à 180) et alerte après 14 jours sans traitement (1 à 90), réglables par la gouvernance. Ils ne reportent aucune échéance.

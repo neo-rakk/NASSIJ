@@ -7,7 +7,7 @@ import type { Parameter } from './parameters.ts';
 import type { ruleRegister } from './workspace.ts';
 
 type Data = Awaited<ReturnType<typeof ruleRegister>>;
-const names: Record<Parameter, Text> = {
+export const parameterNames: Record<Parameter, Text> = {
   'notice-ordinary-days': ['Préavis de réunion ordinaire (jours)', 'أجل استدعاء الاجتماع العادي (بالأيام)'],
   'notice-extraordinary-days': ['Préavis de réunion extraordinaire (jours)', 'أجل استدعاء الاجتماع الاستثنائي (بالأيام)'],
   quorum: ['Quorum (fraction)', 'النصاب (كسر)'],
@@ -57,7 +57,7 @@ export function rulesPage(lang: Language, recette: boolean, data: Data, error?: 
         const source = sources.get(sourceCode)!;
         const status = source.verification === 'verified' ? t(lang, ['source vérifiée', 'مرجع مؤهل'])
           : t(lang, ['à qualifier', 'يجب التأهيل']);
-        const label = (owner ? owner + ' · ' : '') + t(lang, names[parameter]);
+        const label = (owner ? owner + ' · ' : '') + t(lang, parameterNames[parameter]);
         choices.push({ id: [organ.code, functionCode ?? '', parameter].join('.'), label: organ.label[lang] + ' · ' + label });
         lines.push(`<li><strong>${esc(label)}</strong> : <bdi dir="ltr">${esc(value)}</bdi><br>
           <bdi>${esc(source.citation)} · ${esc(article)}</bdi> · ${status}<br>${limits(lang, data, organ.kind, functionCode, parameter)}</li>`);
@@ -83,7 +83,7 @@ export function rulesPage(lang: Language, recette: boolean, data: Data, error?: 
       (['submitted', 'approved', 'scheduled'].includes(item.state) ? form('rule.cancel', ['Annuler', 'إلغاء']) : '');
     const organ = framework.rules.organs.find((entry) => entry.code === item.organ_code);
     return `<li><strong>${esc(organ?.label[lang] ?? item.organ_code)}${item.function_code ? ' · ' + esc(item.function_code) : ''} ·
-      ${t(lang, names[item.parameter])}</strong> : <bdi dir="ltr">${esc(item.previous_value)} → ${esc(item.value)}</bdi><br>
+      ${t(lang, parameterNames[item.parameter])}</strong> : <bdi dir="ltr">${esc(item.previous_value)} → ${esc(item.value)}</bdi><br>
       ${t(lang, states[item.state]!)} · ${t(lang, ['effet', 'تاريخ السريان'])} ${dateLine(item.effective_from)}<br>
       ${t(lang, ['Motif', 'المبرر'])} : ${esc(item.justification)}<br>${t(lang, ['Décision citée', 'القرار المستند إليه'])} : ${esc(item.decision)}<br>
       <code dir="ltr">${esc(item.id)}</code>${decide}</li>`;
@@ -107,5 +107,6 @@ export function rulesPage(lang: Language, recette: boolean, data: Data, error?: 
     '<p>' + t(lang, ['Les limites publiées priment sur les statuts. « À qualifier » signifie qu’aucune conformité n’est affirmée.',
       'تسمو الحدود المنشورة على القانون الأساسي. «يجب التأهيل» تعني أنه لا يتم إثبات أي مطابقة.']) + '</p>' + sections +
     '<h2>' + t(lang, ['Modifications proposées', 'التعديلات المقترحة']) + '</h2><ul>' + proposals + '</ul>' + propose +
-    '<h2>' + t(lang, ['Historique des versions', 'سجل النسخ']) + '</h2><ul>' + history + '</ul>', recette, route);
+    '<h2>' + t(lang, ['Historique des versions', 'سجل النسخ']) + '</h2><ul>' + history + '</ul>' +
+    `<p><a href="/governance/history?lang=${lang}">${t(lang, ['Comparer les versions', 'مقارنة النسخ'])}</a></p>`, recette, route);
 }
