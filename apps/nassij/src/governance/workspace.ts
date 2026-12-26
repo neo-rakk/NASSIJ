@@ -7,7 +7,7 @@ import type { Permission } from '../identity/access.ts';
 import { civilToday } from '../profile.ts';
 import { knownConstraints } from './constraints.ts';
 import { readDossier } from './dossier.ts';
-import { eligibilityIssues } from './eligibility.ts';
+import { eligibilityIssues, exercisable } from './eligibility.ts';
 import { attributionsOf, findFramework, frameworkVersion, json } from './framework.ts';
 import type { Framework } from './framework.ts';
 import { attendanceCount, requireMeeting, reviewReason } from './meetings.ts';
@@ -74,9 +74,11 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
     obligationSelect + ' WHERE b.organisation_id=? ORDER BY b.state,b.due_at,b.id LIMIT 500', [organisation],
   );
   const manager = can('governance.manage');
+  // Holding a function opens nothing while its access is suspended; the mandate itself stays listed.
+  const active = mine.filter(exercisable);
   const obligations = rows.map(obligation).filter((item) =>
     manager || item.organId !== null && (can('governance.manage', item.organId) ||
-      current.some((office) => office.organ_id === item.organId && office.function_code === item.function)));
+      active.some((office) => office.organ_id === item.organId && office.function_code === item.function)));
   // Offices whose holder no longer meets the recorded conditions wait for an explicit human decision.
   const [running] = await pool.query<OfficeRow[]>(
     officeSelect + ` WHERE o.organisation_id=? AND f.ended_at IS NULL AND f.ends_at>UTC_TIMESTAMP(3)`, [organisation],
@@ -125,9 +127,10 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
      WHERE o.organisation_id=?`, [organisation],
   );
   const prepared = new Set(handovers.map((row) => row.office_id));
-  const toPrepare = mine.filter((row) => (row.ended_at || fromSql(row.ends_at) <= now) && !prepared.has(row.id));
+  const toPrepare = mine.filter((row) => (row.ended_at || fromSql(row.ends_at) <= now) && !row.access_suspended_at &&
+    !prepared.has(row.id));
   const toReceive = handovers.flatMap((row) => {
-    const incoming = current.find((office) => office.organ_id === row.organ_id &&
+    const incoming = active.find((office) => office.organ_id === row.organ_id &&
       office.function_code === row.function_code && office.id !== row.office_id);
     return !row.received_at && incoming
       ? [{ officeId: row.office_id, incomingId: incoming.id, from: row.person_name, items: row.items }] : [];
@@ -135,7 +138,7 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
 
   // Indicators only: the software never declares an organisation non-compliant.
   const cadence: { organ: string; expected: number; months: number; held: number }[] = [];
-  for (const organ of new Map(current.map((office) => [office.organ_id, office])).values()) {
+  for (const organ of new Map(active.map((office) => [office.organ_id, office])).values()) {
     const rule = framework?.rules.organs.find((item) => item.code === organ.organ_code)?.meetings.cadence;
     if (!rule) continue;
     const since = addMonths(now, -rule.months);
@@ -147,7 +150,8 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
     offices: current.map((office) => {
       const rule = functionRule(framework, office.organ_code, office.function_code);
       return { id: office.id, organ: office.organ_label, organId: office.organ_id, label: rule?.label,
-        mission: rule?.mission, code: office.function_code, endsAt: office.ends_at };
+        mission: rule?.mission, code: office.function_code, endsAt: office.ends_at,
+        suspended: Boolean(office.access_suspended_at) };
     }),
     obligations, reviews, upcoming, documents, toPrepare: toPrepare.map((row) => ({
       id: row.id, organ: row.organ_label, label: functionRule(framework, row.organ_code, row.function_code)?.label,
@@ -198,9 +202,8 @@ export async function organDetail(pool: Pool, session: string | undefined, organ
   );
   // The offices whose holder may take an individual designation, for the signed-in holder only.
   const deciders = await pool.query<OfficeRow[]>(
-    officeSelect + ` WHERE o.organisation_id=? AND f.person_id=? AND f.ended_at IS NULL
-     AND f.starts_at<=UTC_TIMESTAMP(3) AND f.ends_at>UTC_TIMESTAMP(3)`, [organisation, actor.personId],
-  ).then(([rows]) => rows);
+    officeSelect + ' WHERE o.organisation_id=? AND f.person_id=?', [organisation, actor.personId],
+  ).then(([rows]) => rows.filter(exercisable));
   const now = new Date();
   const vacancies = (rule?.functions ?? []).map((entry) => ({ label: entry.label, missing: entry.seats - offices.filter((office) =>
     office.function_code === entry.code && !office.ended_at && fromSql(office.ends_at) > now).length }))
@@ -237,9 +240,10 @@ export async function meetingDetail(
     const meeting = await requireMeeting(db, organisation, meetingId);
     const [electors] = await db.query<(RowDataPacket & {
       person_id: string; name: string; category: string; voting: number; notice_at: string | null;
+      notice_sent_at: string | null; notice_received_at: string | null;
       acknowledged_at: string | null; attendance: 'present' | 'proxy' | 'absent' | null; proxy_holder: string | null;
     })[]>(
-      `SELECT e.person_id,p.name,e.category,e.voting,e.notice_at,e.acknowledged_at,e.attendance,e.proxy_holder
+      `SELECT e.person_id,p.name,e.category,e.voting,e.notice_at,e.notice_sent_at,e.notice_received_at,e.acknowledged_at,e.attendance,e.proxy_holder
        FROM governance_elector e JOIN identity_person p ON p.id=e.person_id WHERE e.meeting_id=? ORDER BY p.name`,
       [meetingId],
     );

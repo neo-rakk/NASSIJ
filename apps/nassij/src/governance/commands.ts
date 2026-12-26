@@ -9,7 +9,9 @@ import { fingerprint } from '../publisher.ts';
 import { knownConstraints, qualifiedConstraints, violations } from './constraints.ts';
 import { governed, organInstances, requireOrganRecord } from './context.ts';
 import type { Channel, Operation, Organ } from './context.ts';
-import { applyEligibility, eligibilityIssues, suspendOfficeAccess } from './eligibility.ts';
+import { assertDecisionEvidence, decisionEvidence, recordsDigest } from './dossier.ts';
+import { applyEligibility, eligibilityIssues, exercisable, running, suspendOfficeAccess }
+  from './eligibility.ts';
 import { attributionsOf, findFramework, frameworkRules, frameworkVersion, functionRule, json, organRule,
   requireFramework, singleInstance } from './framework.ts';
 import type { Framework, FrameworkRules, FunctionRule } from './framework.ts';
@@ -21,6 +23,8 @@ const code = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
 const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('framework.record'), effectiveFrom: z.iso.date(), rules: z.unknown(), reference,
     appliesToPending: z.enum(['keep', 'review']).default('keep') }),
+  z.strictObject({ action: z.literal('resolution.review'), resolutionId: id, reference,
+    findings: z.string().trim().min(1).max(1000) }),
   z.strictObject({ action: z.literal('organ.create'), code, label: z.string().trim().min(1).max(120), reference }),
   z.strictObject({ action: z.literal('member.add'), organId: id, personId: id, category: code, reference }),
   z.strictObject({ action: z.literal('member.end'), memberId: id, reference }),
@@ -45,6 +49,7 @@ type Of<A extends Command['action']> = Extract<Command, { action: A }>;
 // Rules and permission grants rest on documents checked outside the application, as lot 1 mandates do.
 function localOnly(command: Command) {
   return command.action === 'framework.record' || command.action === 'resolution.invalidate' ||
+    command.action === 'resolution.review' ||
     command.action === 'office.review' && command.outcome === 'access-restored' ||
     command.action === 'office.record' && (Boolean(command.permissions?.length) || command.basis === 'existing');
 }
@@ -62,9 +67,6 @@ async function requireOffice(db: PoolConnection, organisation: string, office: s
   if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
   return rows[0];
 }
-
-const running = (office: Office) => !office.ended_at && fromSql(office.starts_at) <= new Date() &&
-  fromSql(office.ends_at) > new Date();
 
 function assertQualified(config: AssociationConfig, operation: Operation, rules: FrameworkRules) {
   if (config.mode !== 'production') return;
@@ -161,7 +163,7 @@ async function endMember(operation: Operation, command: Of<'member.end'>) {
   if (offices.length) throw new RequestError(409, 'OFFICE_ACTIVE');
   await db.execute('UPDATE governance_member SET ended_at=UTC_TIMESTAMP(3),end_reference=? WHERE id=?',
     [command.reference, command.memberId]);
-  await applyEligibility(db, context.organisationId, member.person_id, command.reference);
+  await applyEligibility(db, context, operation.actor?.accountId, member.person_id, command.reference);
   await revokePersonSessions(db, member.person_id);
   await operation.log('governance.member-ended', command.memberId, command.reference);
   return { ended: true };
@@ -232,7 +234,7 @@ async function requireDecision(
     );
     if (later.length) throw new RequestError(409, 'DECISION_SUPERSEDED');
   }
-  return decided;
+  return { decided, meetingId: decision.meeting_id };
 }
 
 // An individual designation is taken by the current holder of the competent office, in the right instance.
@@ -243,7 +245,7 @@ async function requireDecider(operation: Operation, command: Of<'office.record'>
   const ways = command.basis === 'interim' ? rule.interimBy ?? [] : attributionsOf(rule);
   const competent = ways.some((way) => way.mode === 'designation' && way.officer?.organ === office.organ_code &&
     way.officer.function === office.function_code && (office.organ_code !== organ.code || office.organ_id === organ.id));
-  if (!competent || !running(office) || office.access_suspended_at || office.person_id === command.personId ||
+  if (!competent || !exercisable(office) || office.person_id === command.personId ||
     actor && actor.personId !== office.person_id) throw new RequestError(409, 'ORGAN_NOT_COMPETENT');
   operation.note(office.id);
 }
@@ -332,6 +334,7 @@ async function recordOffice(operation: Operation, command: Of<'office.record'>) 
   const substitute = command.basis === 'interim' || command.basis === 'replacement';
   if (substitute !== Boolean(command.replacesId)) throw new RequestError(422, 'INVALID_INPUT');
   let decided: string | undefined;
+  let meetingId: string | undefined;
   if (command.basis === 'existing') {
     await assertHistorical(command, organ);
   } else {
@@ -343,7 +346,9 @@ async function recordOffice(operation: Operation, command: Of<'office.record'>) 
     if (Boolean(command.resolutionId) === Boolean(command.decidedByOfficeId)) {
       throw new RequestError(409, 'DECISION_REQUIRED');
     }
-    if (command.resolutionId) decided = await requireDecision(operation, command, organ, rule, framework);
+    if (command.resolutionId) {
+      ({ decided, meetingId } = await requireDecision(operation, command, organ, rule, framework));
+    }
     else await requireDecider(operation, command, organ, rule);
     // A decision taken before a seat became vacant cannot fill it.
     if (vacant && decided && decided < civilDate(vacant)) throw new RequestError(409, 'DECISION_DATE_MISMATCH');
@@ -351,6 +356,8 @@ async function recordOffice(operation: Operation, command: Of<'office.record'>) 
       rule.eligibility?.attestation && !command.eligibilityReference) throw new RequestError(409, 'NOT_ELIGIBLE');
   }
   await assertSeats(db, command, organ, rule);
+  // Last gate before the decision produces an act: its evidence is still there and unchanged.
+  const evidence = meetingId ? await assertDecisionEvidence(db, meetingId, command.resolutionId!) : undefined;
   const office = randomUUID();
   await db.execute(
     `INSERT INTO governance_office
@@ -374,7 +381,8 @@ async function recordOffice(operation: Operation, command: Of<'office.record'>) 
     await triggerObligations(db, framework, constraints, { organisationId: context.organisationId, trigger: 'office.changed',
       organ, triggerType: 'office.started', triggerId: office, occurredAt: starts });
   }
-  await operation.log('governance.office-recorded', office, command.reference);
+  await operation.log('governance.office-recorded', office, command.reference,
+    evidence ? { decisionEvidence: evidence } : undefined);
   return { id: office };
 }
 
@@ -412,11 +420,16 @@ async function reviewOffice(operation: Operation, command: Of<'office.review'>) 
   await operation.require('governance.manage', office.organ_id);
   if (actor?.personId === office.person_id) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   if (office.ended_at) throw new RequestError(409, 'OFFICE_ENDED');
+  let details: Record<string, unknown> | undefined;
+  let refused: string[] | undefined;
   if (command.outcome === 'access-suspended') {
-    await suspendOfficeAccess(db, office, command.reference);
+    if (office.access_suspended_at) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    details = { cause: ['decision'], revoked: await suspendOfficeAccess(db, office, command.reference) };
   } else if (command.outcome === 'access-restored') {
     if (!office.access_suspended_at) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    if (fromSql(office.ends_at) <= new Date()) throw new RequestError(409, 'OFFICE_ENDED');
     const framework = await requireFramework(db, context.organisationId, today);
+    assertCompliant(operation, framework.rules, 'GOVERNANCE_REVIEW_REQUIRED');
     const rule = functionRule(framework.rules, office.organ_code, office.function_code);
     const organ = { id: office.organ_id, code: office.organ_code };
     if ((await eligibilityIssues(db, context.organisationId, rule, organ, office.person_id)).length) {
@@ -427,10 +440,20 @@ async function reviewOffice(operation: Operation, command: Of<'office.review'>) 
       permission: string; organ_id: string | null; function_label: string; starts_at: string; ends_at: string;
     })[]>(
       `SELECT g.permission,g.organ_id,g.function_label,g.starts_at,g.ends_at FROM identity_grant g
-       JOIN governance_office_grant l ON l.grant_id=g.id WHERE l.office_id=? AND g.revoked_at>=?`,
+       JOIN governance_office_grant l ON l.grant_id=g.id
+       WHERE l.office_id=? AND g.revoked_at>=? AND g.ends_at>UTC_TIMESTAMP(3)`,
       [office.id, office.access_suspended_at],
     );
+    // Only what the rules in force still allow for this function comes back, never more widely than before.
+    const restored: string[] = [];
+    refused = [];
     for (const entry of grants) {
+      const allowed = rule.permissions.find((item) => item.permission === entry.permission);
+      if (!allowed || allowed.scope === 'organ' && entry.organ_id === null) {
+        refused.push(entry.permission);
+        continue;
+      }
+      restored.push(entry.permission);
       const grant = randomUUID();
       await insertGrant(db, { id: grant, personId: office.person_id, parent: null, functionLabel: entry.function_label,
         permission: entry.permission, familyId: null, organId: entry.organ_id, startsAt: entry.starts_at,
@@ -438,17 +461,21 @@ async function reviewOffice(operation: Operation, command: Of<'office.review'>) 
       await db.execute('INSERT INTO governance_office_grant VALUES (?,?)', [office.id, grant]);
     }
     await db.execute('UPDATE governance_office SET access_suspended_at=NULL,suspension_reference=NULL WHERE id=?', [office.id]);
+    details = { frameworkVersion: framework.version, restored, refused };
   }
   await db.execute('UPDATE governance_office SET review_reference=? WHERE id=?', [command.reference, office.id]);
-  await operation.log('governance.office-' + command.outcome, office.id, command.reference);
-  return { done: true };
+  await operation.log('governance.office-' + command.outcome, office.id, command.reference, details);
+  return { done: true, ...(refused ? { refused } : {}) };
 }
 
-type ObligationRecord = RowDataPacket & { organ_code: string; function_code: string; organ_id: string | null; state: string };
+type ObligationRecord = RowDataPacket & {
+  organ_code: string; function_code: string; organ_id: string | null; state: string;
+  trigger_type: string; trigger_id: string;
+};
 
 async function requireObligation(db: PoolConnection, organisation: string, obligation: string) {
   const [rows] = await db.execute<ObligationRecord[]>(
-    `SELECT organ_code,function_code,organ_id,state FROM governance_obligation
+    `SELECT organ_code,function_code,organ_id,state,trigger_type,trigger_id FROM governance_obligation
      WHERE id=? AND organisation_id=? FOR UPDATE`, [obligation, organisation],
   );
   if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
@@ -468,6 +495,37 @@ async function assignObligation(operation: Operation, command: Of<'obligation.as
   return { done: true };
 }
 
+// Executing a decision needs it to be final, not invalidated and still provable.
+async function executable(operation: Operation, resolutionId: string) {
+  const { db } = operation;
+  const [rows] = await db.execute<(RowDataPacket & { meeting_id: string; approved: number; invalid: number })[]>(
+    `SELECT r.meeting_id,EXISTS(SELECT 1 FROM governance_invalidation i WHERE i.resolution_id=r.id) AS invalid,
+      EXISTS(SELECT 1 FROM governance_minutes x WHERE x.meeting_id=r.meeting_id AND x.state='approved') AS approved
+     FROM governance_resolution r WHERE r.id=?`, [resolutionId],
+  );
+  const decision = rows[0];
+  if (!decision || decision.invalid || !decision.approved) throw new RequestError(409, 'DECISION_NOT_FINAL');
+  return assertDecisionEvidence(db, decision.meeting_id, resolutionId);
+}
+
+// A decision approved before evidence files existed is re-examined on documents, without rebuilding any.
+async function reviewDecision(operation: Operation, command: Of<'resolution.review'>) {
+  const { db, context } = operation;
+  const [rows] = await db.execute<(RowDataPacket & { meeting_id: string })[]>(
+    `SELECT r.meeting_id FROM governance_resolution r JOIN governance_meeting m ON m.id=r.meeting_id
+     JOIN governance_organ o ON o.id=m.organ_id WHERE r.id=? AND o.organisation_id=? AND r.outcome='adopted' FOR UPDATE`,
+    [command.resolutionId, context.organisationId],
+  );
+  if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+  const status = (await decisionEvidence(db, rows[0].meeting_id, command.resolutionId)).status;
+  // Contradicting records are never cleared by a review: the decision is invalidated and taken again.
+  if (status === 'inconsistent') throw new RequestError(409, 'DECISION_EVIDENCE_INCONSISTENT');
+  if (status !== 'review-required') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  await operation.log('governance.resolution-reviewed', command.resolutionId, command.reference,
+    { recordsDigest: await recordsDigest(db, rows[0].meeting_id), findings: command.findings });
+  return { done: true };
+}
+
 async function completeObligation(operation: Operation, command: Of<'obligation.complete'>) {
   const { db, context, actor } = operation;
   const obligation = await requireObligation(db, context.organisationId, command.obligationId);
@@ -476,16 +534,18 @@ async function completeObligation(operation: Operation, command: Of<'obligation.
       'SELECT * FROM governance_office WHERE person_id=? AND organ_id=? AND function_code=? AND ended_at IS NULL',
       [actor.personId, obligation.organ_id, obligation.function_code],
     ) : [[]];
-    const office = held.find(running);
+    const office = held.find(exercisable);
     if (office) operation.note(office.id);
     else await operation.require('governance.manage', obligation.organ_id ?? undefined);
   }
   if (obligation.state !== 'pending') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  const evidence = obligation.trigger_type === 'resolution' ? await executable(operation, obligation.trigger_id) : undefined;
   await db.execute(
     `UPDATE governance_obligation SET state='done',evidence_ref=?,completed_account=?,completed_at=UTC_TIMESTAMP(3)
      WHERE id=?`, [command.evidence, actor?.accountId ?? null, command.obligationId],
   );
-  await operation.log('governance.obligation-done', command.obligationId, command.evidence);
+  await operation.log('governance.obligation-done', command.obligationId, command.evidence,
+    evidence ? { decisionEvidence: evidence } : undefined);
   return { done: true };
 }
 
@@ -493,8 +553,9 @@ async function handover(operation: Operation, command: Of<'handover.prepare'> | 
   const { db, context, actor } = operation;
   const office = await requireOffice(db, context.organisationId, command.officeId);
   if (command.action === 'handover.prepare') {
-    if (actor && actor.personId !== office.person_id) await operation.require('governance.manage', office.organ_id);
-    else operation.note(office.id);
+    if (actor && (actor.personId !== office.person_id || office.access_suspended_at)) {
+      await operation.require('governance.manage', office.organ_id);
+    } else operation.note(office.id);
     const [existing] = await db.execute<RowDataPacket[]>(
       'SELECT office_id FROM governance_handover WHERE office_id=?', [office.id],
     );
@@ -507,7 +568,9 @@ async function handover(operation: Operation, command: Of<'handover.prepare'> | 
   const incoming = await requireOffice(db, context.organisationId, command.incomingOfficeId);
   if (incoming.id === office.id || incoming.organ_id !== office.organ_id || incoming.function_code !== office.function_code ||
     incoming.ended_at || incoming.person_id === office.person_id) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  if (actor && actor.personId !== incoming.person_id) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  if (actor && (actor.personId !== incoming.person_id || incoming.access_suspended_at)) {
+    throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  }
   operation.note(incoming.id);
   const [pending] = await db.execute<RowDataPacket[]>(
     'SELECT office_id FROM governance_handover WHERE office_id=? AND received_at IS NULL FOR UPDATE', [office.id],
@@ -571,6 +634,7 @@ export async function operateGovernance(pool: Pool, config: AssociationConfig, i
       case 'office.end': return endOffice(operation, command);
       case 'office.review': return reviewOffice(operation, command);
       case 'resolution.invalidate': return invalidate(operation, command);
+      case 'resolution.review': return reviewDecision(operation, command);
       case 'obligation.assign': return assignObligation(operation, command);
       case 'obligation.complete': return completeObligation(operation, command);
       case 'handover.prepare':

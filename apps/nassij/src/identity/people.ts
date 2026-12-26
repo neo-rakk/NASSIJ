@@ -162,7 +162,7 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
         );
         if (!result.affectedRows) throw new RequestError(404, 'NOT_FOUND');
         // Only a function whose recorded rules require it loses its computer access here.
-        await applyEligibility(db, context.organisationId, command.personId, command.reference);
+        await applyEligibility(db, context, actor?.accountId, command.personId, command.reference);
         await revokePersonSessions(db, command.personId);
         await log(command.personId);
         return { ended: true };

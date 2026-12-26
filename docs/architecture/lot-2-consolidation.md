@@ -1,10 +1,10 @@
-# Lot 2 — Consolidation après audit indépendant (N2-04 à N2-09)
+# Lot 2 — Consolidation après audits indépendants (N2-04 à N2-12)
 
-Rapport destiné au prochain audit. Commit audité : `8a42fbaef1f458d324ce06db9cf1729b72bde566`. Corrections livrées sur la [PR #5](https://github.com/neo-rakk/NASSIJ/pull/5) ; [issue #4](https://github.com/neo-rakk/NASSIJ/issues/4). La PR n’est pas fusionnée et le lot 3 n’est pas ouvert.
+Rapport destiné au prochain audit. Commits audités : `8a42fbaef1f458d324ce06db9cf1729b72bde566` (N2-04 à N2-09), puis `ffcd69115369cc58a7c7248ab2ab74921b4c9bcd` (N2-10 à N2-12). Corrections livrées sur la [PR #5](https://github.com/neo-rakk/NASSIJ/pull/5) ; [issue #4](https://github.com/neo-rakk/NASSIJ/issues/4). La PR n’est pas fusionnée et le lot 3 n’est pas ouvert.
 
 ## Architecture retenue
 
-- Une migration additive, [007](../../apps/nassij/migrations/007-governance-consolidation.sql). Les migrations 001 à 006 sont inchangées. Aucune reprise de données : une preuve qui n’existait pas reste absente.
+- Deux migrations additives, [007](../../apps/nassij/migrations/007-governance-consolidation.sql) et [008](../../apps/nassij/migrations/008-notice-receipt.sql). Les migrations antérieures sont inchangées. Aucune reprise de données : une preuve qui n’existait pas reste absente.
 - Les moteurs des lots 0 et 1 sont réutilisés : publication signée de l’éditeur, habilitations à périmètre d’organe, journal `identity_event`, export d’archives.
 - Les contraintes impératives sont des données de la publication réglementaire (`governance.constraints`), jamais du code ni un fichier local. Ordre de priorité : contrainte légale ou réglementaire qualifiée, statuts, normes professionnelles, configuration locale.
 - La nouvelle permission `meeting.record` sépare la tenue de séance de la préparation (`meeting.manage`) et de la validation (`meeting.certify`).
@@ -64,6 +64,38 @@ Rapport destiné au prochain audit. Commit audité : `8a42fbaef1f458d324ce06db9c
 | Correction | Chaque opération enregistre le compte, les habilitations et les fonctions qui l’ont permise. L’approbation fige un dossier canonique `nassij.decision-dossier/1` (organe, versions, ordre du jour, électorat, preuves, présences, quorum, scrutins, décompte, opérations), dont le SHA-256 est inscrit au journal. `GET /api/v1/governance/meetings/:id/dossier?version=N` indique l’intégrité du fichier et sa cohérence avec les lignes actuelles. Une rectification est une nouvelle version motivée. Le scrutin secret ne conserve que des totaux |
 | Limite | Une empreinte n’est pas une signature qualifiée. Un administrateur de la base qui réécrit à la fois le dossier, son empreinte et le journal n’est pas détecté : il n’y a pas d’ancrage externe |
 
+### N2-10 — Suspension incomplète des droits liés à une fonction (haute)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Cause | Seules les habilitations étaient retirées ; le traitement d’une obligation et l’espace responsable ne regardaient que le mandat en cours |
+| Risque | Continuer d’agir au titre d’une fonction dont l’accès est suspendu |
+| Correction | Un contrôle unique, `exercisable` dans [eligibility.ts](../../apps/nassij/src/governance/eligibility.ts) : mandat en cours et accès non suspendu. Il couvre le traitement des obligations, leur consultation, la désignation individuelle, la réception et la préparation d’une passation, les indicateurs de réunion. Les droits personnels restent : ses mandats, ses convocations, la lecture confirmée |
+| Choix | Les conditions statutaires regardent le mandat légal (`running`) : présidence de séance pour la voix prépondérante, fonction ouvrant droit à un intérim. La suspension informatique ne les modifie pas |
+| Restauration | En local. Le référentiel en vigueur, les contraintes et l’éligibilité sont réévalués ; une permission retirée de la fonction, ou dont le périmètre est devenu plus étroit, n’est pas rendue et elle est inscrite comme refusée |
+| Historique | Suspension (fondement, permissions retirées) et restauration (version, permissions rendues et refusées) sont conservées, y compris pour la suspension automatique |
+
+### N2-11 — Réception différée d’une convocation (moyenne)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Cause | La condition `notice_at IS NULL` interdisait toute écriture après l’envoi |
+| Risque | Ne pas pouvoir ouvrir une réunion régulièrement convoquée quand le référentiel part de la réception |
+| Correction | `meeting.receipt` (`meeting.manage`) complète l’envoi sans le modifier, avec date, moyen et référence propres. La date suit l’envoi et précède sa saisie. Une preuve existante n’est pas écrasée |
+| Rectification | `meeting.notice-rectify` (`meeting.certify`), avant l’ouverture seulement, motif obligatoire ; les valeurs antérieures restent dans l’historique |
+| Limite | Après approbation du PV, les preuves sont figées : une réception arrivée plus tard ne peut plus être ajoutée |
+
+### N2-12 — Décision aux preuves incomplètes ou incohérentes (haute)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Cause | La création d’un mandat ne demandait qu’un PV approuvé |
+| Risque | Produire un mandat à partir de décomptes ou de preuves modifiés ou disparus |
+| Correction | Avant de créer un mandat ou de traiter l’exécution d’une décision : décision close avec quorum pour un mandat, PV approuvé, non invalidée, et chaque version approuvée dotée d’un dossier présent, à l’empreinte juste et concordant avec les données. Une rectification ne blanchit pas des données altérées. Les mandats déjà enregistrés ne changent pas |
+| Décision antérieure sans dossier | Refusée (`DECISION_EVIDENCE_MISSING`) jusqu’à un réexamen documenté, `resolution.review`, réservé à la commande locale. Il enregistre les pièces vérifiées et l’empreinte des données du jour, sans créer de dossier rétroactif. Toute modification ultérieure l’annule |
+| Incohérence | Aucun réexamen ne la lève : il faut invalider la décision et délibérer à nouveau |
+| Limite | Les preuves sont vérifiées à la création du mandat, y compris s’il prend effet plus tard ; aucun contrôle différé n’est exécuté à la date d’effet. Une empreinte n’est pas une signature qualifiée |
+
 ## Références réglementaires
 
 Loi 12-06, art. 18, 19 et 25 à 27 ([JORADP n° 02/2012](https://www.joradp.dz/FTP/JO-FRANCAIS/2012/F2012002.pdf)) ; décret exécutif 15-74, statut-type du CSA, art. 13 à 24, 26, 28 à 31, 36, 42 et 43 ([JORADP n° 11/2015](https://www.joradp.dz/FTP/jo-francais/2015/F2015011.pdf)). Ces textes ont été lus par transcription automatisée. **Ils ne sont pas qualifiés** et aucune contrainte de production n’en a été déduite.
@@ -72,9 +104,9 @@ Loi 12-06, art. 18, 19 et 25 à 27 ([JORADP n° 02/2012](https://www.joradp.dz/F
 
 | Périmètre | Fichier | Résultat |
 | --- | --- | --- |
-| Acceptation N2-04 à N2-09, CSA et association fictifs, deux commissions et deux sections | [governance-audit.ts](../../tests/integration/governance-audit.ts) | Réussi sur MariaDB réelle |
+| Acceptation N2-04 à N2-12, CSA et association fictifs, deux commissions et deux sections | [governance-audit.ts](../../tests/integration/governance-audit.ts) | Réussi sur MariaDB réelle |
 | Refus en production (source locale « vérifiée », publication sans qualification) | [database.test.ts](../../tests/integration/database.test.ts) | Réussi |
-| Reprise d’un schéma 006 rempli, sans preuve reconstituée | idem | Réussi |
+| Reprise d’un schéma 006 rempli jusqu’au schéma 008, sans preuve reconstituée | idem | Réussi |
 | Non-régression lots 0, 1 et 2 | `npm run test:db` | 16 sur 16 |
 | Contraintes, publication, représentation canonique | [governance.test.ts](../../tests/governance.test.ts), `npm test` | 18 sur 18 |
 | Écrans FR et arabe à 360 px, contrôle Axe WCAG 2.2 AA | les deux scénarios de gouvernance | Réussi |
@@ -87,6 +119,7 @@ Les scénarios antidatent des lignes en base pour simuler l’écoulement des d�
 ## Limites et réserves
 
 - Les délais de convocation et d’intérim sont comptés en jours de 24 heures écoulées.
+- `completeObligation` d’une décision exige désormais que le PV de la séance soit approuvé.
 - Une seule seconde convocation par réunion ; annulée, elle ne peut pas être recréée.
 - Le caractère définitif d’une décision repose sur le PV approuvé et l’invalidation manuelle ; il n’y a pas de circuit de recours.
 - Les PV approuvés avant cette migration n’ont pas de dossier (`DOSSIER_UNAVAILABLE`) ; les obligations anciennes ne sont rattachées à aucune instance.

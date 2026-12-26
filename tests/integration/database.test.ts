@@ -243,7 +243,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
     const [record] = await appDb.pool.query<RowDataPacket[]>("SELECT code FROM regulatory_profile WHERE code='prior-record'");
     assert.equal(record.length, 1);
     for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql', '004-identity.sql', '005-identity-consolidation.sql',
-      '006-governance.sql', '007-governance-consolidation.sql']) {
+      '006-governance.sql', '007-governance-consolidation.sql', '008-notice-receipt.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');

@@ -15,7 +15,7 @@ export type Operation = {
   require(action: Permission, organ?: string): Promise<void>;
   // Records a right that does not come from a grant, such as holding the responsible office.
   note(office: string): void;
-  log(action: string, subject: string, reference?: string): Promise<void>;
+  log(action: string, subject: string, reference?: string, details?: Record<string, unknown>): Promise<void>;
 };
 
 // Restrictive operations (ending a right) stay possible without a valid licence.
@@ -47,13 +47,13 @@ export async function governed<T>(
         if (!await holds(action, organ)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
       },
       note: (office) => { offices.push(office); },
-      async log(action, subject, proof) {
+      async log(action, subject, proof, details) {
         await journalIdentity(db, context, { actor: actor?.accountId, action, subject, reference: proof });
         await db.execute(
           `INSERT INTO governance_evidence (organisation_id,subject_id,action,account_id,basis,reference)
            VALUES (?,?,?,?,?,?)`,
           [context.organisationId, subject, action, actor?.accountId ?? null, JSON.stringify({
-            version: 1, person: actor?.personId ?? null, operator: operator ?? null, grants, offices,
+            version: 1, person: actor?.personId ?? null, operator: operator ?? null, grants, offices, ...details,
           }), proof ?? null],
         );
       },

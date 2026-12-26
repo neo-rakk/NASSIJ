@@ -24,6 +24,9 @@ const moment = (value: string) => dateLine(new Intl.DateTimeFormat('fr-DZ', {
   timeZone: 'Africa/Algiers', dateStyle: 'short', timeStyle: 'short',
 }).format(new Date(value.replace(' ', 'T') + 'Z')));
 const link = (lang: Language, href: string, label: string) => `<a href="${href}?lang=${lang}">${label}</a>`;
+const channels = (lang: Language) => [['hand', 'Remise en main propre', 'تسليم باليد'], ['post', 'Courrier', 'بريد'],
+  ['email', 'Courriel', 'بريد إلكتروني'], ['posting', 'Affichage', 'تعليق'], ['other', 'Autre', 'أخرى']]
+  .map(([key, fr, ar]) => ({ id: key!, label: lang === 'ar' ? ar! : fr! }));
 const heading = (lang: Language, text: Text) => '<h2>' + t(lang, text) + '</h2>';
 const list = (items: string[], empty: string) => items.length ? '<ul>' + items.map((item) => '<li>' + item + '</li>').join('') + '</ul>' : '<p>' + empty + '</p>';
 const none = (lang: Language) => t(lang, ['Rien à signaler.', 'لا يوجد ما يذكر.']);
@@ -42,7 +45,8 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
   const back = '/governance';
   const offices = data.offices.map((office) => `<strong>${local(lang, office.label, office.code)}</strong> · ${link(lang,
     '/governance/organs/' + office.organId, esc(office.organ))}<br>${local(lang, office.mission)}<br>
-    ${t(lang, ['Fin de mandat', 'نهاية العهدة'])} ${moment(office.endsAt)}`);
+    ${t(lang, ['Fin de mandat', 'نهاية العهدة'])} ${moment(office.endsAt)}` + (office.suspended
+    ? '<br>' + t(lang, ['Accès suspendu ; le mandat n’est pas juridiquement terminé.', 'الوصول معلق؛ العهدة لم تنته قانوناً.']) : ''));
   const obligations = data.obligations.map((item) => {
     const status = item.state === 'done' ? t(lang, ['Réalisée', 'منجزة'])
       : item.overdue ? t(lang, ['En retard', 'متأخرة']) : t(lang, ['À faire', 'للإنجاز']);
@@ -158,7 +162,9 @@ export function meetingPage(lang: Language, recette: boolean, data: Meeting, err
   const simple = (name: string, label: Text) => command(lang, name, back, id, label);
   const names = new Map(data.electors.map((entry) => [entry.person_id, entry.name]));
   const electors = data.electors.map((entry) => esc(entry.name) + (entry.voting ? '' : ' · ' + t(lang, ['Voix consultative', 'صوت استشاري'])) +
-    (entry.notice_at ? ' · ' + t(lang, ['Convocation transmise', 'تم إرسال الاستدعاء']) + ' ' + moment(entry.notice_at) : '') +
+    (entry.notice_at ? ' · ' + t(lang, ['Convocation transmise', 'تم إرسال الاستدعاء']) + ' ' +
+      moment(entry.notice_sent_at ?? entry.notice_at) : '') +
+    (entry.notice_received_at ? ' · ' + t(lang, ['Réception prouvée', 'الاستلام مثبت']) + ' ' + moment(entry.notice_received_at) : '') +
     (entry.acknowledged_at ? ' · ' + t(lang, ['Lecture confirmée', 'تأكيد الاطلاع']) : '') +
     (entry.attendance ? ' · ' + word(lang, entry.attendance) : ''));
   const agenda = data.agenda.map((item) => esc(item.title) + ' · ' + word(lang, item.kind));
@@ -185,13 +191,33 @@ export function meetingPage(lang: Language, recette: boolean, data: Meeting, err
     const pending = data.electors.filter((entry) => !entry.notice_at);
     if (pending.length) tools += heading(lang, ['Preuve de transmission', 'إثبات الإرسال']) + command(lang, 'meeting.notice', back, id +
       pending.map((entry) => `<div><label class="check"><input type="checkbox" name="notify_${entry.person_id}" value="1" checked> ${esc(entry.name)}</label></div>`).join('') +
-      select(lang, 'channel', ['Moyen', 'الوسيلة'], [['hand', 'Remise en main propre', 'تسليم باليد'], ['post', 'Courrier', 'بريد'],
-        ['email', 'Courriel', 'بريد إلكتروني'], ['posting', 'Affichage', 'تعليق'], ['other', 'Autre', 'أخرى']]
-        .map(([key, fr, ar]) => ({ id: key!, label: lang === 'ar' ? ar! : fr! }))) +
+      select(lang, 'channel', ['Moyen', 'الوسيلة'], channels(lang)) +
       field(lang, 'sentAt', ['Date réelle de transmission (vide : maintenant)', 'تاريخ الإرسال الفعلي (فارغ: الآن)'], 'type="datetime-local"') +
       field(lang, 'receivedAt', ['Date de réception, si elle est prouvée', 'تاريخ الاستلام إن ثبت'], 'type="datetime-local"') +
       ref(lang), ['Enregistrer', 'تسجيل']);
     tools += simple('meeting.open', ['Ouvrir la séance', 'افتتاح الجلسة']);
+  }
+  const sent = data.electors.filter((entry) => entry.notice_at);
+  const choices = (entries: typeof sent) => entries.map((entry) => ({ id: entry.person_id, label: entry.name }));
+  const unreceived = sent.filter((entry) => !entry.notice_received_at);
+  if (data.manage && unreceived.length && ['convened', 'open', 'closed'].includes(data.state) &&
+    !data.minutes.some((item) => item.state === 'approved')) {
+    tools += heading(lang, ['Compléter une preuve de réception', 'استكمال إثبات الاستلام']) + command(lang, 'meeting.receipt', back, id +
+      select(lang, 'personId', ['Destinataire', 'المرسل إليه'], choices(unreceived), undefined, 'receipt-person') +
+      field(lang, 'receivedAt', ['Date de réception prouvée', 'تاريخ الاستلام المثبت'], 'type="datetime-local" required') +
+      select(lang, 'channel', ['Moyen de preuve', 'وسيلة الإثبات'], channels(lang), undefined, 'receipt-channel') +
+      ref(lang), ['Enregistrer la réception', 'تسجيل الاستلام']);
+  }
+  if (data.certify && data.state === 'convened' && sent.length) {
+    tools += heading(lang, ['Corriger une erreur de saisie', 'تصحيح خطأ في الإدخال']) + command(lang, 'meeting.notice-rectify', back, id +
+      select(lang, 'personId', ['Destinataire', 'المرسل إليه'], choices(sent), undefined, 'rectify-person') +
+      field(lang, 'sentAt', ['Date d’envoi corrigée', 'تاريخ الإرسال المصحح'], 'type="datetime-local"') +
+      field(lang, 'receivedAt', ['Date de réception corrigée', 'تاريخ الاستلام المصحح'], 'type="datetime-local"') +
+      select(lang, 'withdraw', ['Ou retirer une preuve saisie par erreur', 'أو سحب إثبات أُدخل خطأً'], [
+        { id: 'receipt', label: t(lang, ['La réception', 'الاستلام']) },
+        { id: 'notice', label: t(lang, ['L’envoi et la réception', 'الإرسال والاستلام']) }], ['Non', 'لا']) +
+      field(lang, 'reason', ['Motif de la correction', 'سبب التصحيح'], 'required maxlength="300"') +
+      ref(lang), ['Enregistrer la correction', 'تسجيل التصحيح']);
   }
   if (data.record && data.state === 'open') {
     if (!data.resolutions.length) {

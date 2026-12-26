@@ -106,3 +106,7 @@ Le porteur a mandaté la reprise du projet et la réalisation du lot 2 après la
 ## D-030 — Consolidation du lot 2 après audit
 
 À la suite de l’audit indépendant de `8a42fba`, le porteur a mandaté la correction des anomalies N2-04 à N2-09. Les contraintes impératives de gouvernance proviennent de la publication réglementaire signée ; une qualification absente ferme l’activation réelle. Les décisions, obligations et droits désignent une instance d’organe. Une preuve absente n’est jamais reconstituée. Voir le [rapport de consolidation](architecture/lot-2-consolidation.md). La fusion de la PR #5 reste soumise à un audit favorable et à l’autorisation du porteur ; le lot 3 n’est pas ouvert.
+
+## D-031 — Consolidation finale du lot 2
+
+L’audit de `ffcd691` a confirmé N2-04 à N2-09 et demandé trois corrections ciblées. Une suspension d’accès neutralise tous les droits opérationnels tirés d’une fonction sans mettre fin au mandat. La réception d’une convocation se prouve après l’envoi sans le réécrire. Une décision collective ne produit un acte que si ses preuves sont présentes et concordantes ; une preuve manquante n’est jamais fabriquée. La fusion reste soumise à un nouvel audit et à l’autorisation du porteur.

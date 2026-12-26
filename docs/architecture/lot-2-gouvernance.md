@@ -30,6 +30,12 @@ npm run identity:operate  # JSON sur l’entrée standard
 
 La structure de `rules` est définie et contrôlée par [framework.ts](../../apps/nassij/src/governance/framework.ts). Les modèles de [recette](../../scripts/recette-governance.ts) sont fictifs et non qualifiés : ils ne doivent pas servir en production.
 
+Trois actes propres à la consolidation : `meeting.receipt` complète une preuve de réception, `meeting.notice-rectify` corrige une erreur de saisie avant l’ouverture, et `resolution.review` (commande locale) documente le réexamen d’une décision approuvée avant l’existence des dossiers de preuve :
+
+```text
+{"mode":"governance","operatorEvidence":"…","command":{"action":"resolution.review","resolutionId":"…","reference":"…","findings":"…"}}
+```
+
 ## Limites
 
 Les textes publiés au Journal officiel ont été lus par transcription automatisée ; leur qualification juridique reste à faire. NASSIJ ne tient pas de vote électronique opposable, ne signe pas au sens légal et ne remplace aucun organe ni aucune autorité.

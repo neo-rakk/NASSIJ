@@ -350,7 +350,8 @@ export async function governanceAudit(
     await pool.execute(`UPDATE governance_meeting SET scheduled_at=scheduled_at-INTERVAL ? DAY,
       convened_at=convened_at-INTERVAL ? DAY WHERE id=?`, [days, days, meetingId]);
     await pool.execute(`UPDATE governance_elector SET notice_at=notice_at-INTERVAL ? DAY,
-      notice_sent_at=notice_sent_at-INTERVAL ? DAY WHERE meeting_id=?`, [days, days, meetingId]);
+      notice_sent_at=notice_sent_at-INTERVAL ? DAY,notice_received_at=notice_received_at-INTERVAL ? DAY
+      WHERE meeting_id=?`, [days, days, days, meetingId]);
   };
   const tooSoon = await create(ag, ['decision'], 10);
   await refused(manager, { action: 'meeting.convene', meetingId: tooSoon }, 'NOTICE_PERIOD');
@@ -526,11 +527,181 @@ export async function governanceAudit(
   await refresh(...everyone);
   const archive = await identityArchive(pool, manager.cookie.split('=')[1]);
   assert.ok(archive.governance.dossier!.length >= 2 && archive.governance.evidence!.length > 0);
+  await h.mandate(approver.personId, 'meeting.certify');
+  await refresh(approver);
+
+  // N2-10 — a suspended holder keeps the mandate, and loses everything that holding it opened.
+  const suspendReview = (officeId: string, outcome: string) => ({ action: 'office.review', officeId, outcome, reference });
+  const pendingDuty = async (organId: string) => String((await rows(
+    "SELECT id FROM governance_obligation WHERE organ_id=? AND state='pending' AND trigger_type<>'resolution' LIMIT 1",
+    organId))[0]!.id);
+  const activeGrants = async (officeId: string) => (await rows(
+    `SELECT g.permission FROM identity_grant g JOIN governance_office_grant l ON l.grant_id=g.id
+     WHERE l.office_id=? AND g.revoked_at IS NULL ORDER BY g.permission`, officeId)).map((row) => String(row.permission));
+  await ok(manager, { action: 'meeting.close', meetingId: await hold(commissionA, ['decision']) });
+  const duty = await pendingDuty(commissionA);
+  await ok(manager, suspendReview(officeA, 'access-suspended'));
+  await refused(manager, suspendReview(officeA, 'access-suspended'), 'REQUEST_STATE_CONFLICT');
+  await refresh(chiefA);
+  await refused(chiefA, done(duty), 'IDENTITY_ACCESS_DENIED');
+  assert.ok((await workspace(chiefA)).obligations.every((item) => item.organId !== commissionA));
+  const [held] = await rows('SELECT ended_at FROM governance_office WHERE id=?', officeA);
+  assert.equal(held!.ended_at, null);
+  assert.deepEqual(await activeGrants(officeA), []);
+  await ok(manager, suspendReview(headA, 'access-suspended'));
+  await refused(manager, office(sectionA, secretary, 'adjoint', 'designation', { decidedByOfficeId: headA }),
+    'ORGAN_NOT_COMPETENT');
+  // The referential changes while access is suspended: only what it still allows comes back.
+  await record((next) => {
+    const role = fn(next, 'commission', 'responsable');
+    role.permissions = role.permissions.filter((item) => item.permission !== 'meeting.certify');
+  });
+  await refused(manager, suspendReview(officeA, 'access-restored'), 'IDENTITY_ACCESS_DENIED');
+  const restored = await local(suspendReview(officeA, 'access-restored')) as unknown as { refused: string[] };
+  assert.deepEqual(restored.refused, ['meeting.certify']);
+  assert.deepEqual(await activeGrants(officeA),
+    ['governance.manage', 'governance.read', 'meeting.manage', 'meeting.record']);
+  await refresh(chiefA);
+  await ok(chiefA, done(duty));
+  const history = await rows(
+    'SELECT action,basis,reference FROM governance_evidence WHERE subject_id=? ORDER BY id', officeA);
+  for (const action of ['governance.office-access-suspended', 'governance.office-access-restored']) {
+    assert.ok(history.some((row) => row.action === action && row.reference === reference), action);
+  }
+  assert.match(JSON.stringify(history.at(-1)!.basis), /meeting.certify/);
+  await record();
+
+  // N2-11 — the receipt proof is completed later, without touching the sending proof.
+  await record((next) => { meetingsOf(next, 'ag').noticeFrom = 'receipt'; });
+  const posted = await create(ag, ['decision'], 20);
+  await ok(manager, { action: 'meeting.convene', meetingId: posted });
+  const [firstElector, ...others] = seats.get(ag)!.map((who) => who.personId);
+  const receipt = (personId: string, receivedAt: string) =>
+    ({ action: 'meeting.receipt', meetingId: posted, personId, receivedAt, channel: 'post', reference: 'RECETTE-AR' });
+  await refused(manager, receipt(firstElector!, after(0)), 'NOTICE_PROOF_MISSING');
+  await notify(posted, ag, { reference: 'RECETTE-ENVOI' });
+  await advance(posted, 10);
+  const sending = async () => (await rows(
+    'SELECT notice_sent_at,notice_ref,notice_channel FROM governance_elector WHERE meeting_id=? AND person_id=?',
+    posted, firstElector!))[0];
+  const originalSending = await sending();
+  await refused(manager, receipt(firstElector!, after(-11)), 'NOTICE_DATE_INVALID');
+  await refused(manager, receipt(firstElector!, after(1)), 'NOTICE_DATE_INVALID');
+  await refused(secretary, receipt(firstElector!, after(-6)), 'IDENTITY_ACCESS_DENIED');
+  // Received 14 days before the meeting where 15 are required.
+  await ok(manager, receipt(firstElector!, after(-4)));
+  await refused(manager, receipt(firstElector!, after(-6)), 'NOTICE_ALREADY_RECORDED');
+  await refused(manager, { action: 'meeting.notice', meetingId: posted, channel: 'hand', reference, personIds: [firstElector] },
+    'NOTICE_ALREADY_RECORDED');
+  assert.deepEqual(await sending(), originalSending);
+  const concurrent = await Promise.all([send(manager, receipt(others[0]!, after(-6))), send(manager, receipt(others[0]!, after(-7)))]);
+  assert.deepEqual(concurrent.map((response) => response.statusCode).sort(), [200, 409]);
+  await pool.execute('UPDATE governance_meeting SET scheduled_at=UTC_TIMESTAMP(3)+INTERVAL 10 DAY WHERE id=?', [posted]);
+  for (const personId of others.slice(1)) await ok(manager, receipt(personId, after(-6)));
+  await advance(posted, 10);
+  await refused(manager, { action: 'meeting.open', meetingId: posted }, 'NOTICE_PERIOD');
+  const rectify = (extra: Body) =>
+    ({ action: 'meeting.notice-rectify', meetingId: posted, personId: firstElector, reference, reason: 'Erreur de saisie', ...extra });
+  await refused(approver, rectify({ reason: '', receivedAt: after(-16) }), 'INVALID_INPUT');
+  await refused(approver, rectify({ receivedAt: after(-30) }), 'NOTICE_DATE_INVALID');
+  await refused(secretary, rectify({ receivedAt: after(-16) }), 'IDENTITY_ACCESS_DENIED');
+  await ok(approver, rectify({ withdraw: 'receipt' }));
+  await refused(manager, { action: 'meeting.open', meetingId: posted }, 'NOTICE_PROOF_MISSING');
+  await ok(manager, receipt(firstElector!, after(-16)));
+  await ok(manager, { action: 'meeting.open', meetingId: posted });
+  await refused(approver, rectify({ receivedAt: after(-17) }), 'REQUEST_STATE_CONFLICT');
+  const trail = await rows('SELECT action,basis FROM governance_evidence WHERE subject_id=? ORDER BY id', posted);
+  assert.equal(trail.filter((row) => row.action === 'governance.meeting-receipt').length, seats.get(ag)!.length + 1);
+  assert.match(JSON.stringify(trail.find((row) => row.action === 'governance.meeting-notice-rectify')!.basis), /former/);
+  await ok(manager, { action: 'meeting.close', meetingId: posted });
+  await record();
+
+  // N2-12 — a decision produces an act only while its approved evidence is complete and unchanged.
+  const sectionC = await organ('section', 'Section C');
+  await join(sectionC, 'membre', president, secretary, treasurer);
+  const decide = () => elect('section', 'chef', secretary, { organId: sectionC });
+  const appoint = (resolutionId: string) => office(sectionC, secretary, 'chef', 'election', { resolutionId });
+  const sample = await decide();
+  const act = appoint(sample.id);
+  const broken = async (sql: string, undo: string, ...values: string[]) => {
+    await pool.execute(sql, values);
+    await refused(manager, act, 'DECISION_EVIDENCE_INCONSISTENT');
+    await pool.execute(undo, values);
+  };
+  await broken("UPDATE governance_dossier SET digest=REPEAT('0',64) WHERE meeting_id=?",
+    'UPDATE governance_dossier SET digest=SHA2(content,256) WHERE meeting_id=?', sample.meetingId);
+  await broken("UPDATE governance_resolution SET tallies=JSON_SET(tallies,'$[0].votes',9) WHERE id=?",
+    "UPDATE governance_resolution SET tallies=JSON_SET(tallies,'$[0].votes',3) WHERE id=?", sample.id);
+  await broken("UPDATE governance_elector SET notice_ref='ALTERE' WHERE meeting_id=?",
+    "UPDATE governance_elector SET notice_ref='RECETTE-AUDIT' WHERE meeting_id=?", sample.meetingId);
+  const [storedFile] = await rows('SELECT format,content,digest FROM governance_dossier WHERE meeting_id=?', sample.meetingId);
+  await pool.execute('DELETE FROM governance_dossier WHERE meeting_id=?', [sample.meetingId]);
+  await refused(manager, act, 'DECISION_EVIDENCE_INCONSISTENT');
+  await refused(manager, { action: 'resolution.review', resolutionId: sample.id, reference, findings: 'x' },
+    'IDENTITY_ACCESS_DENIED');
+  await assert.rejects(local({ action: 'resolution.review', resolutionId: sample.id, reference, findings: 'x' }),
+    /DECISION_EVIDENCE_INCONSISTENT/);
+  await pool.execute('INSERT INTO governance_dossier VALUES (?,1,?,?,?)',
+    [sample.meetingId, String(storedFile!.format), String(storedFile!.content), String(storedFile!.digest)]);
+  const appointed = (await ok(manager, act)).id;
+  await refused(manager, act, 'DECISION_ALREADY_USED');
+  const provenance = await rows(
+    "SELECT basis FROM governance_evidence WHERE subject_id=? AND action='governance.office-recorded'", appointed);
+  assert.match(JSON.stringify(provenance[0]!.basis), /verified/);
+  await end(appointed, 'error');
+
+  // A new approved version written over altered records does not launder them.
+  const laundered = await decide();
+  await pool.execute("UPDATE governance_resolution SET text='Altérée' WHERE id=?", [laundered.id]);
+  await ok(manager, { action: 'minutes.save', meetingId: laundered.meetingId, body: 'Rectifié', reason: 'Essai' });
+  await ok(approver, { action: 'minutes.approve', meetingId: laundered.meetingId, version: 2 });
+  await refused(manager, appoint(laundered.id), 'DECISION_EVIDENCE_INCONSISTENT');
+  await pool.execute("UPDATE governance_resolution SET text='Résolution fictive' WHERE id=?", [laundered.id]);
+  await refused(manager, appoint(laundered.id), 'DECISION_EVIDENCE_INCONSISTENT');
+  await local({ action: 'resolution.invalidate', resolutionId: laundered.id, reference });
+  await refused(manager, appoint(laundered.id), 'DECISION_NOT_FINAL');
+
+  // A decision approved before evidence files existed: documented re-examination, nothing rebuilt.
+  const legacy = await decide();
+  await pool.execute('DELETE FROM governance_dossier WHERE meeting_id=?', [legacy.meetingId]);
+  await pool.execute("DELETE FROM governance_evidence WHERE subject_id=? AND action='governance.minutes-approval'",
+    [legacy.meetingId]);
+  await refused(manager, appoint(legacy.id), 'DECISION_EVIDENCE_MISSING');
+  const reexamine = { action: 'resolution.review', resolutionId: legacy.id, reference: 'RECETTE-ARCHIVES',
+    findings: 'Procès-verbal signé et feuille de présence vérifiés' };
+  await local(reexamine);
+  await assert.rejects(local(reexamine), /REQUEST_STATE_CONFLICT/);
+  await pool.execute('UPDATE governance_resolution SET votes_for=8 WHERE id=?', [legacy.id]);
+  await refused(manager, appoint(legacy.id), 'DECISION_EVIDENCE_MISSING');
+  await pool.execute('UPDATE governance_resolution SET votes_for=0 WHERE id=?', [legacy.id]);
+  await ok(manager, appoint(legacy.id));
+  assert.equal((await rows('SELECT digest FROM governance_dossier WHERE meeting_id=?', legacy.meetingId)).length, 0);
+
+  // Carrying out a decision follows the same rule.
+  const session = await hold(bureau, ['decision']);
+  const task = (await ok(manager, vote(session, { method: 'open', votesFor: 4,
+    execution: { organ: 'bureau', function: 'secretaire', dueAt: after(10), evidence: 'Accusé fictif' } }))).id;
+  const taskId = String((await rows('SELECT id FROM governance_obligation WHERE trigger_id=?', task))[0]!.id);
+  await refused(manager, done(taskId), 'DECISION_NOT_FINAL');
+  await approve(session);
+  await pool.execute("UPDATE governance_resolution SET text='Altérée' WHERE id=?", [task]);
+  await refused(manager, done(taskId), 'DECISION_EVIDENCE_INCONSISTENT');
+  await pool.execute("UPDATE governance_resolution SET text='Résolution fictive' WHERE id=?", [task]);
+  await ok(manager, done(taskId));
+
+  // Re-examinations and suspensions stay in the export.
+  const exported = JSON.stringify((await identityArchive(pool, manager.cookie.split('=')[1])).governance.evidence);
+  for (const action of ['office-access-restored', 'meeting-notice-rectify', 'resolution-reviewed']) {
+    assert.match(exported, new RegExp('governance.' + action));
+  }
+
   // The new forms (decisions, notice dates, reviews) stay usable on a phone, in French and in Arabic.
   const open = await hold(ag, ['election', 'decision']);
   await operatePeople(pool, config, { action: 'membership.end', personId: chiefB.personId, reference }, operator);
   const draft = await create(commissionB, ['decision']);
   await ok(manager, { action: 'meeting.convene', meetingId: draft });
+  await ok(manager, { action: 'meeting.notice', meetingId: draft, channel: 'post', reference,
+    personIds: [seats.get(commissionB)![0]!.personId] });
   await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {

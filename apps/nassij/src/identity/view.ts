@@ -15,8 +15,9 @@ export const ref = (lang: Language) => field(lang, 'reference', ['Référence de
 const otp = (lang: Language) =>
   field(lang, 'otp', ['Code de l’application d’authentification', 'رمز تطبيق المصادقة'],
     'required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"');
-export const select = (lang: Language, name: string, label: Text, options: { id: string; label: string }[], blank?: Text) =>
-  `<div class="field"><label for="${name}">${t(lang, label)}</label><select id="${name}" name="${name}">
+export const select = (
+  lang: Language, name: string, label: Text, options: { id: string; label: string }[], blank?: Text, anchor = name,
+) => `<div class="field"><label for="${anchor}">${t(lang, label)}</label><select id="${anchor}" name="${name}">
     ${blank ? `<option value="">${t(lang, blank)}</option>` : ''}
     ${options.map((option) => `<option value="${esc(option.id)}">${esc(option.label)}</option>`).join('')}</select></div>`;
 

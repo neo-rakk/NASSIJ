@@ -28,6 +28,11 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('meeting.recall'), meetingId: id, scheduledAt: z.iso.datetime(),
     place: z.string().trim().min(1).max(200), reference }),
   z.strictObject({ action: z.literal('meeting.convene'), meetingId: id }),
+  z.strictObject({ action: z.literal('meeting.receipt'), meetingId: id, personId: id, receivedAt: z.iso.datetime(),
+    channel: z.enum(['hand', 'post', 'email', 'posting', 'other']), reference }),
+  z.strictObject({ action: z.literal('meeting.notice-rectify'), meetingId: id, personId: id, reference,
+    reason: z.string().trim().min(1).max(300), sentAt: z.iso.datetime().optional(), receivedAt: z.iso.datetime().optional(),
+    withdraw: z.enum(['receipt', 'notice']).optional() }),
   z.strictObject({ action: z.literal('meeting.review'), meetingId: id, reference }),
   z.strictObject({ action: z.literal('meeting.notice'), meetingId: id, personIds: z.array(id).min(1).max(2000),
     channel: z.enum(['hand', 'post', 'email', 'posting', 'other']), reference,
@@ -222,24 +227,115 @@ async function assertNotified(db: PoolConnection, meeting: Meeting) {
   }
 }
 
-async function notice(operation: Operation, meeting: Meeting, command: Of<'meeting.notice'>) {
-  expect(meeting, 'convened');
+type Proof = RowDataPacket & {
+  notice_at: string | null; notice_sent_at: string | null; notice_received_at: string | null;
+  notice_channel: string | null; notice_ref: string | null; notice_received_channel: string | null;
+  notice_received_ref: string | null;
+};
+
+async function requireProof(db: PoolConnection, meeting: string, person: string) {
+  const [rows] = await db.execute<Proof[]>(
+    `SELECT notice_at,notice_sent_at,notice_received_at,notice_channel,notice_ref,notice_received_channel,
+      notice_received_ref FROM governance_elector WHERE meeting_id=? AND person_id=? FOR UPDATE`, [meeting, person],
+  );
+  if (!rows[0]) throw new RequestError(409, 'NOT_ENTITLED');
+  return rows[0];
+}
+
+// A declared date never precedes the convocation, the sending, nor follows its recording.
+function assertNoticeDates(meeting: Meeting, sent: Date, received?: Date) {
   const now = new Date();
-  const sent = command.sentAt ? new Date(command.sentAt) : now;
-  const received = command.receivedAt ? new Date(command.receivedAt) : undefined;
-  // A declared date never precedes the convocation nor follows its recording.
   if (sent > now || sent < fromSql(meeting.convened_at!) || received && (received > now || received < sent)) {
     throw new RequestError(422, 'NOTICE_DATE_INVALID');
   }
-  for (const person of new Set(command.personIds)) {
-    const [result] = await operation.db.execute<ResultSetHeader>(
+}
+
+async function notice(operation: Operation, meeting: Meeting, command: Of<'meeting.notice'>) {
+  expect(meeting, 'convened');
+  const sent = command.sentAt ? new Date(command.sentAt) : new Date();
+  const received = command.receivedAt ? new Date(command.receivedAt) : undefined;
+  assertNoticeDates(meeting, sent, received);
+  const persons = [...new Set(command.personIds)];
+  for (const person of persons) {
+    if ((await requireProof(operation.db, meeting.id, person)).notice_at) {
+      throw new RequestError(409, 'NOTICE_ALREADY_RECORDED');
+    }
+    await operation.db.execute(
       `UPDATE governance_elector SET notice_at=UTC_TIMESTAMP(3),notice_sent_at=?,notice_received_at=?,
-       notice_channel=?,notice_ref=? WHERE meeting_id=? AND person_id=? AND notice_at IS NULL`,
+       notice_channel=?,notice_ref=? WHERE meeting_id=? AND person_id=?`,
       [sqlTime(sent.toISOString()), received ? sqlTime(received.toISOString()) : null, command.channel,
         command.reference, meeting.id, person],
     );
-    if (!result.affectedRows) throw new RequestError(409, 'NOT_ENTITLED');
   }
+  await operation.log('governance.meeting-notice', meeting.id, command.reference, { personIds: persons,
+    sentAt: sent.toISOString(), receivedAt: received?.toISOString() ?? null, channel: command.channel });
+  return { id: meeting.id };
+}
+
+// The proofs are frozen once minutes are approved on them.
+async function assertProofsOpen(db: PoolConnection, meeting: Meeting) {
+  const [rows] = await db.execute<RowDataPacket[]>(
+    "SELECT version FROM governance_minutes WHERE meeting_id=? AND state='approved' LIMIT 1", [meeting.id],
+  );
+  if (rows.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+}
+
+// Completes a sending proof with its receipt, days later if need be. Nothing already recorded changes.
+async function receipt(operation: Operation, meeting: Meeting, command: Of<'meeting.receipt'>) {
+  expect(meeting, 'convened', 'open', 'closed');
+  await assertProofsOpen(operation.db, meeting);
+  const proof = await requireProof(operation.db, meeting.id, command.personId);
+  const sent = proof.notice_sent_at ?? proof.notice_at;
+  if (!sent) throw new RequestError(409, 'NOTICE_PROOF_MISSING');
+  if (proof.notice_received_at) throw new RequestError(409, 'NOTICE_ALREADY_RECORDED');
+  const received = new Date(command.receivedAt);
+  assertNoticeDates(meeting, fromSql(sent), received);
+  await operation.db.execute(
+    `UPDATE governance_elector SET notice_received_at=?,notice_received_channel=?,notice_received_ref=?,
+     notice_received_recorded_at=UTC_TIMESTAMP(3) WHERE meeting_id=? AND person_id=?`,
+    [sqlTime(command.receivedAt), command.channel, command.reference, meeting.id, command.personId],
+  );
+  await operation.log('governance.meeting-receipt', meeting.id, command.reference,
+    { personId: command.personId, receivedAt: command.receivedAt, channel: command.channel });
+  return { id: meeting.id };
+}
+
+// An entry error is corrected before the meeting opens, with a reason; the former values stay in the history.
+async function rectifyNotice(operation: Operation, meeting: Meeting, command: Of<'meeting.notice-rectify'>) {
+  expect(meeting, 'convened');
+  const { db } = operation;
+  const proof = await requireProof(db, meeting.id, command.personId);
+  if (!proof.notice_at) throw new RequestError(409, 'NOTICE_PROOF_MISSING');
+  const changes = Boolean(command.sentAt) || Boolean(command.receivedAt);
+  if (changes === Boolean(command.withdraw)) throw new RequestError(422, 'INVALID_INPUT');
+  if (command.withdraw === 'notice') {
+    await db.execute(
+      `UPDATE governance_elector SET notice_at=NULL,notice_sent_at=NULL,notice_channel=NULL,notice_ref=NULL,
+       notice_received_at=NULL,notice_received_channel=NULL,notice_received_ref=NULL,notice_received_recorded_at=NULL
+       WHERE meeting_id=? AND person_id=?`, [meeting.id, command.personId],
+    );
+  } else if (command.withdraw === 'receipt') {
+    if (!proof.notice_received_at) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    await db.execute(
+      `UPDATE governance_elector SET notice_received_at=NULL,notice_received_channel=NULL,notice_received_ref=NULL,
+       notice_received_recorded_at=NULL WHERE meeting_id=? AND person_id=?`, [meeting.id, command.personId],
+    );
+  } else {
+    if (command.receivedAt && !proof.notice_received_at) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    const sent = command.sentAt ? new Date(command.sentAt) : fromSql(proof.notice_sent_at ?? proof.notice_at);
+    const received = command.receivedAt ? new Date(command.receivedAt)
+      : proof.notice_received_at ? fromSql(proof.notice_received_at) : undefined;
+    assertNoticeDates(meeting, sent, received);
+    await db.execute(
+      'UPDATE governance_elector SET notice_sent_at=?,notice_received_at=? WHERE meeting_id=? AND person_id=?',
+      [sqlTime(sent.toISOString()), received ? sqlTime(received.toISOString()) : null, meeting.id, command.personId],
+    );
+  }
+  await operation.log('governance.meeting-notice-rectify', meeting.id, command.reference, {
+    personId: command.personId, reason: command.reason, withdraw: command.withdraw ?? null,
+    sentAt: command.sentAt ?? null, receivedAt: command.receivedAt ?? null, former: { ...proof },
+  });
+  return { id: meeting.id };
 }
 
 async function convene(operation: Operation, meeting: Meeting) {
@@ -493,6 +589,7 @@ async function approveMinutes(operation: Operation, meeting: Meeting, version: n
 const permissions = {
   'meeting.recall': 'meeting.manage', 'meeting.convene': 'meeting.manage', 'meeting.notice': 'meeting.manage',
   'meeting.cancel': 'meeting.manage', 'meeting.open': 'meeting.manage', 'meeting.review': 'meeting.certify',
+  'meeting.receipt': 'meeting.manage', 'meeting.notice-rectify': 'meeting.certify',
   'meeting.attendance': 'meeting.record', 'meeting.resolve': 'meeting.record', 'meeting.close': 'meeting.record',
   'minutes.save': 'meeting.record', 'minutes.approve': 'meeting.certify',
 } as const;
@@ -532,7 +629,9 @@ export async function operateMeeting(pool: Pool, config: AssociationConfig, inpu
       case 'meeting.convene': await convene(operation, meeting); break;
       case 'meeting.review': await review(operation, meeting); break;
       case 'meeting.attendance': await attendance(operation, meeting, command); break;
-      case 'meeting.notice': await notice(operation, meeting, command); break;
+      case 'meeting.notice': return notice(operation, meeting, command);
+      case 'meeting.receipt': return receipt(operation, meeting, command);
+      case 'meeting.notice-rectify': return rectifyNotice(operation, meeting, command);
       case 'meeting.open': {
         expect(meeting, 'convened');
         await assertApplicable(operation, meeting);

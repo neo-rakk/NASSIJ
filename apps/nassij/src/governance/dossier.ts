@@ -1,6 +1,7 @@
 // Versioned evidence file of a collective decision. Its digest detects changes; it is not a qualified signature.
 import { createHash } from 'node:crypto';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { json } from './framework.ts';
 import { canonical } from './rules.ts';
 
@@ -27,12 +28,16 @@ export async function buildDossier(db: PoolConnection, meetingId: string, versio
      FROM governance_framework WHERE organisation_id=? AND version=?`,
     String(meeting!.organisationId), Number(meeting!.frameworkVersion),
   );
-  const electors = await rows(
+  const listed = await rows(
     `SELECT person_id AS personId,category,voting,notice_sent_at AS sentAt,notice_received_at AS receivedAt,
       notice_at AS recordedAt,notice_channel AS channel,notice_ref AS noticeReference,attendance,
-      proxy_holder AS proxyHolder,attendance_ref AS attendanceReference
+      proxy_holder AS proxyHolder,attendance_ref AS attendanceReference,notice_received_channel AS receiptChannel,
+      notice_received_ref AS receiptReference,notice_received_recorded_at AS receiptRecordedAt
      FROM governance_elector WHERE meeting_id=? ORDER BY person_id`, meetingId,
   );
+  // A receipt completed separately is covered; its absence leaves earlier evidence files unchanged.
+  const electors = listed.map((entry) => Object.fromEntries(Object.entries(entry)
+    .filter(([key, value]) => !key.startsWith('receipt') || value !== null)));
   const resolutions = await rows(
     `SELECT id,position,text,method,votes_for AS votesFor,votes_against AS votesAgainst,abstentions,
       casting_vote AS castingVote,mode,function_code AS functionCode,target_organ_id AS targetOrganId,tallies,eligibility,
@@ -87,4 +92,49 @@ export async function readDossier(db: PoolConnection, meetingId: string, version
   // The live records must still say what was approved.
   const consistent = await buildDossier(db, meetingId, version, evidenceUpTo) === stored.content;
   return { format: dossierFormat, digest: stored.digest, intact, consistent, content: stored.content };
+}
+
+export type EvidenceStatus = { status: 'verified' | 'reviewed'; digest: string } |
+  { status: 'inconsistent' | 'review-required' };
+
+// State of the records at the time of a re-examination. It is never presented as the original evidence.
+export async function recordsDigest(db: PoolConnection, meetingId: string) {
+  const [rows] = await db.execute<(RowDataPacket & { version: number })[]>(
+    "SELECT MAX(version) AS version FROM governance_minutes WHERE meeting_id=? AND state='approved'", [meetingId],
+  );
+  return sha256(await buildDossier(db, meetingId, rows[0]!.version, 0));
+}
+
+// Every approved version of the minutes must still be provable before a decision is acted upon.
+export async function decisionEvidence(db: PoolConnection, meetingId: string, resolutionId: string): Promise<EvidenceStatus> {
+  const [versions] = await db.execute<(RowDataPacket & { version: number; digest: string })[]>(
+    "SELECT version,digest FROM governance_minutes WHERE meeting_id=? AND state='approved' ORDER BY version", [meetingId],
+  );
+  let missing = 0;
+  for (const { version } of versions) {
+    const dossier = await readDossier(db, meetingId, version);
+    if (!dossier) missing += 1;
+    else if (!dossier.intact || !dossier.consistent) return { status: 'inconsistent' };
+  }
+  if (!missing) return { status: 'verified', digest: versions.at(-1)!.digest };
+  // An approval that built a file and no longer has it is a removal, not a historical gap.
+  const [built] = await db.execute<(RowDataPacket & { total: number })[]>(
+    "SELECT COUNT(*) AS total FROM governance_evidence WHERE subject_id=? AND action='governance.minutes-approval'",
+    [meetingId],
+  );
+  if (Number(built[0]!.total) > versions.length - missing) return { status: 'inconsistent' };
+  const [reviews] = await db.execute<(RowDataPacket & { basis: unknown })[]>(
+    `SELECT basis FROM governance_evidence WHERE subject_id=? AND action='governance.resolution-reviewed'
+     ORDER BY id DESC LIMIT 1`, [resolutionId],
+  );
+  const reviewed = reviews[0] ? (json(reviews[0].basis) as { recordsDigest: string }).recordsDigest : undefined;
+  return reviewed && reviewed === await recordsDigest(db, meetingId)
+    ? { status: 'reviewed', digest: reviewed } : { status: 'review-required' };
+}
+
+export async function assertDecisionEvidence(db: PoolConnection, meetingId: string, resolutionId: string) {
+  const evidence = await decisionEvidence(db, meetingId, resolutionId);
+  if (evidence.status === 'inconsistent') throw new RequestError(409, 'DECISION_EVIDENCE_INCONSISTENT');
+  if (evidence.status === 'review-required') throw new RequestError(409, 'DECISION_EVIDENCE_MISSING');
+  return evidence;
 }
