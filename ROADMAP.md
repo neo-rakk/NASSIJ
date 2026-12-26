@@ -296,7 +296,7 @@ PR #5, #7, #8, #9 et #10 intégrées dans `main` par commits de fusion, CI verte
 | Finance (lot 4) | créances, encaissements rapprochés, clôtures, règlement obligatoire, tarifs ([D-090](docs/06-DECISIONS.md)) | états officiels, fiscalité |
 | Éditions et licences (lot 6) | Gratuit/Pro, activation par domaine, portail client, espace éditeur, distributions signées | clés et paiement de production, fonctions Pro |
 | Administration et exploitation (B1) | tableau de bord des responsables `/dashboard` : échéances de gouvernance, dossiers, présences à saisir, séances, qualifications à renouveler, campagnes qui ferment | échéance et renouvellement des adhésions, espace par section, documents de l’association |
-| Documents et communication (lot 5) | rien | tout |
+| Documents et communication (lot 5) | site public, actualités, pages, charte, sections présentées ([détail](docs/architecture/lot-5-site-public.md)) | documents, courriels et notifications, audiences par section et famille |
 | Industrialisation (lot 7) | CI, MariaDB, navigateur, montée des migrations | installation réelle cPanel/VPS, mesures de ressources, recette multi-profils |
 
 ### Registre des anomalies
@@ -318,4 +318,4 @@ Qualification juridique, comptable et données personnelles (E01 à E03), héber
 
 ### Migrations
 
-Instance : `001` à `019`, `021` et `022` (`020` inutilisée) ; prochaine `023`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.
+Instance : `001` à `019` et `021` à `023` (`020` inutilisée) ; `024` réservée à la communication. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.

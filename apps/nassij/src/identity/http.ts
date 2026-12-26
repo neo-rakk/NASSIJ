@@ -53,6 +53,7 @@ export function registerIdentity(
       archive: allowed('archives.read'),
       finance: allowed('finance.read') || allowed('finance.record') || allowed('finance.approve'),
       activities: allowed('activities.manage') || allowed('registration.decide'),
+      site: allowed('site.edit') || allowed('site.publish'),
       people: allowed('people.manage'), membership: allowed('membership.manage'), family: allowed('family.manage'),
     };
   };

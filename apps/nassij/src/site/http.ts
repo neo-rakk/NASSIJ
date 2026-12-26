@@ -1,0 +1,135 @@
+import multipart from '@fastify/multipart';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { z } from 'zod';
+import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import type { AssociationConfig } from '../config.ts';
+import { language } from '../view.ts';
+import { communicationPage } from './admin-view.ts';
+import { addMedia, operateSite } from './commands.ts';
+import { siteCommand } from './form.ts';
+import { maxImageBytes } from './image.ts';
+import {
+  currentSettings, editorRegister, landing, mediaFile, menuPages, publishedPage, publishedSite, readPost, viewer,
+  visiblePosts,
+} from './queries.ts';
+import type { Site, Viewer } from './queries.ts';
+import { siteCss, themeCss } from './theme.ts';
+import { contentPage, landingPage, localised, newsPage, postPage } from './view.ts';
+import type { Shell } from './view.ts';
+
+const record = z.record(z.string(), z.string());
+const identifier = z.object({ id: z.uuid() });
+const html = 'text/html; charset=utf-8';
+// The only pages that show images: the rest of the application keeps refusing every one.
+const withImages = "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const perPage = 10;
+
+export async function registerSite(
+  app: FastifyInstance, pool: Pool, config: AssociationConfig, session: (request: FastifyRequest) => string | undefined,
+  origin: (request: FastifyRequest) => Promise<void>,
+) {
+  const recette = config.mode === 'recette';
+  const show = (reply: FastifyReply, content: string) =>
+    reply.header('content-security-policy', withImages).type(html).send(content);
+  const param = (request: FastifyRequest) => {
+    const parsed = identifier.safeParse(request.params);
+    if (!parsed.success) throw new RequestError(404, 'NOT_FOUND');
+    return parsed.data.id;
+  };
+  const shell = async (request: FastifyRequest, site: Site, reader?: Viewer): Promise<Shell> => ({
+    lang: language(request.query), recette, site, reader: reader ?? await viewer(pool, session(request)),
+    pages: await menuPages(pool),
+  });
+
+  app.get('/site/site.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(siteCss));
+  app.get('/site/theme.css', async (_request, reply) =>
+    reply.type('text/css; charset=utf-8').send(themeCss(await publishedSite(pool))));
+  app.get('/site/news', async (request, reply) => {
+    const site = await publishedSite(pool);
+    const page = z.object({ page: z.coerce.number().int().min(1).max(1000) }).safeParse(request.query).data?.page ?? 1;
+    const reader = await viewer(pool, session(request));
+    const posts = await visiblePosts(pool, reader, perPage + 1, (page - 1) * perPage);
+    return show(reply, newsPage(await shell(request, site, reader), posts.slice(0, perPage), page, posts.length > perPage));
+  });
+  app.get('/site/news/:id', async (request, reply) => {
+    const site = await publishedSite(pool);
+    const reader = await viewer(pool, session(request));
+    const post = await readPost(pool, reader, param(request));
+    const [media] = await pool.execute<(RowDataPacket & { alt_fr: string; alt_ar: string | null })[]>(
+      'SELECT alt_fr,alt_ar FROM site_media WHERE id=? AND removed_at IS NULL', [post.media_id ?? '']);
+    if (!media.length) post.media_id = null;
+    return show(reply, postPage(await shell(request, site, reader), post,
+      localised(language(request.query), media[0]?.alt_fr, media[0]?.alt_ar).text));
+  });
+  app.get('/site/pages/:slug', async (request, reply) => {
+    const site = await publishedSite(pool);
+    const slug = z.object({ slug: z.string().max(60) }).parse(request.params).slug;
+    const page = await publishedPage(pool, slug);
+    return show(reply, contentPage(await shell(request, site), page));
+  });
+  app.get('/site/media/:id', async (request, reply) => {
+    const file = await mediaFile(pool, await viewer(pool, session(request)), session(request), param(request));
+    return reply.type(file.mime).send(file.content);
+  });
+
+  app.get('/communication', async (request, reply) => {
+    const query = z.object({ post: z.uuid().optional(), page: z.uuid().optional(), error: z.string().max(50).optional() })
+      .safeParse(request.query).data ?? {};
+    return show(reply, communicationPage(language(request.query), recette,
+      await editorRegister(pool, session(request)), query, query.error));
+  });
+  const back = async (request: FastifyRequest, reply: FastifyReply, operation: () => Promise<unknown>) => {
+    let suffix = '';
+    try {
+      await operation();
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      suffix = '&error=' + error.code;
+    }
+    return reply.redirect('/communication?lang=' + language(request.query) + suffix, 303);
+  };
+  // Two long texts, percent-encoded Arabic included.
+  const submit = { preHandler: origin, bodyLimit: 256 * 1024, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
+  app.post('/communication/command', submit, async (request, reply) => back(request, reply, () => {
+    const parsed = record.safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
+    return operateSite(pool, config, siteCommand(parsed.data), session(request));
+  }));
+  app.post('/api/v1/site/commands', submit, async (request) => operateSite(pool, config, request.body, session(request)));
+
+  await app.register(async (scope) => {
+    await scope.register(multipart, { limits: { fileSize: maxImageBytes, files: 1, fields: 4, fieldSize: 1024, parts: 5 } });
+    scope.post('/communication/media', { preHandler: origin, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+      async (request, reply) => back(request, reply, async () => {
+        if (!request.isMultipart()) throw new RequestError(415, 'INVALID_INPUT');
+        const fields: Record<string, string> = {};
+        let file: Buffer | undefined;
+        try {
+          for await (const part of request.parts()) {
+            if (part.type === 'file') file = await part.toBuffer();
+            else if (typeof part.value === 'string') fields[part.fieldname] = part.value;
+          }
+        } catch (error) {
+          if ((error as { statusCode?: number }).statusCode === 413) throw new RequestError(413, 'DOCUMENT_TOO_LARGE');
+          throw error;
+        }
+        if (!file?.length) throw new RequestError(422, 'DOCUMENT_MISSING');
+        return addMedia(pool, config, fields, file, session(request));
+      }));
+  });
+}
+
+// "/" belongs to the public site once it is switched on; until then it stays the sign-in page.
+export async function homePage(
+  pool: Pool, config: AssociationConfig, token: string | undefined, query: unknown,
+) {
+  const site = await currentSettings(pool);
+  if (!site?.settings.enabled) return undefined;
+  const reader = await viewer(pool, token);
+  return {
+    csp: withImages,
+    html: landingPage({ lang: language(query), recette: config.mode === 'recette', site, reader, pages: await menuPages(pool) },
+      await landing(pool, reader)),
+  };
+}

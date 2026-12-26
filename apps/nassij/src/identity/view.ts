@@ -41,7 +41,7 @@ export function enrolPage(lang: Language, recette: boolean, code?: string, start
 }
 
 export function memberPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof personalView>>,
-  permissions: { review: boolean; manage: boolean; archive: boolean; activities: boolean; finance: boolean }, error?: string) {
+  permissions: { review: boolean; manage: boolean; archive: boolean; activities: boolean; finance: boolean; site: boolean }, error?: string) {
   const enrolments = data.memberships.map((item) =>
     `<li>${dateLine(item.effective_from)}${item.ended_at ? ' – ' + dateLine(item.ended_at) : ''}</li>`).join('');
   const represented = data.members.filter((person) => person.canRepresent);
@@ -61,6 +61,7 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
     permissions.finance ? `<a href="/finance?lang=${lang}">${t(lang, ['Finances', 'المالية'])}</a>` : '',
     permissions.activities ? `<a href="/activities?lang=${lang}">${t(lang, ['Activités et inscriptions', 'النشاطات والتسجيلات'])}</a>` : '',
     permissions.activities ? `<a href="/configuration?lang=${lang}">${t(lang, ['Configuration', 'الإعدادات'])}</a>` : '',
+    permissions.site ? `<a href="/communication?lang=${lang}">${t(lang, ['Site public et publications', 'الموقع العمومي والمنشورات'])}</a>` : '',
     permissions.review ? `<a href="/identity/review?lang=${lang}">${t(lang, ['Demandes à examiner', 'طلبات للمراجعة'])}</a>` : '',
     `<a href="/identity/identifiers?lang=${lang}">${t(lang, ['Numéro d’identification national', 'رقم التعريف الوطني'])}</a>`,
     permissions.manage ? `<a href="/identity/management?lang=${lang}">${t(lang, ['Gestion des dossiers', 'إدارة الملفات'])}</a>` : '',
