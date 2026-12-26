@@ -4,6 +4,13 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { collectBaseRecords } from '../records.ts';
 import { individualActor, reference, requireGrant } from './access.ts';
 
+const governanceTables = [
+  ['framework', 'organisation_id,version'], ['organ', 'id'], ['member', 'id'], ['office', 'id'],
+  ['office_grant', 'office_id,grant_id'], ['meeting', 'id'], ['elector', 'meeting_id,person_id'], ['resolution', 'id'],
+  ['minutes', 'meeting_id,version'], ['obligation', 'id'], ['handover', 'office_id'],
+  ['dependency', 'office_id,subject_type,subject_id'], ['evidence', 'id'], ['dossier', 'meeting_id,minutes_version'], ['invalidation', 'resolution_id'],
+] as const;
+
 export async function identityArchive(pool: Pool, session: string | undefined, incident?: string) {
   const evidence = incident === undefined ? undefined : reference.safeParse(incident);
   if (evidence && !evidence.success) throw new RequestError(422, 'INVALID_INPUT');
@@ -44,6 +51,11 @@ export async function identityArchive(pool: Pool, session: string | undefined, i
       transition_id: row.transition_id, basis: typeof row.basis === 'string' ? JSON.parse(row.basis) as unknown : row.basis,
     }));
     const [events] = await db.query<RowDataPacket[]>('SELECT * FROM identity_event ORDER BY id');
-    return { version: 1, base, persons, accounts, memberships, families, links, authorities, grants, requests, transitions, requestRepresentation, decisionEvidence, events };
+    const governance: Record<string, unknown[]> = {};
+    for (const [name, order] of governanceTables) {
+      const [rows] = await db.query<RowDataPacket[]>(`SELECT * FROM governance_${name} ORDER BY ${order}`);
+      governance[name] = rows;
+    }
+    return { version: 1, governance, base, persons, accounts, memberships, families, links, authorities, grants, requests, transitions, requestRepresentation, decisionEvidence, events };
   });
 }

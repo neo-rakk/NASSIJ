@@ -13,8 +13,8 @@ Identité unique, NIN et consentement validés par le porteur : [IDENTITE-001](d
 | P0 | Cadrage, CDC, Règle 0, socle fonctionnel | — | Documenté | docs/06-DECISIONS.md, CDC-DIRECTEUR, JURIDIQUE-001, RBAC-001, FINANCE-001 |
 | P1 | Préparation Codex : instructions, architecture, modèle conceptuel, tests, roadmap | P0 | Documenté | AGENTS, ARCHITECTURE, DATA-MODEL, TEST-STRATEGY, ROADMAP |
 | 0 | Socle et qualification technique | Autorisation code, P1, qualification des règles du lot | Terminé et audité (recette technique) | INSTALL-PROFIL, SOCLE, DEPLOIEMENT ; G0, T01, T21, T24 |
-| 1 | Identité, accès, adhérents/familles | 0 | Réalisé, en recette et en revue | RBAC, FAMILLE, WORKFLOW, SECURITE ; T02–T07 |
-| 2 | Gouvernance et accompagnement statutaire | 0,1 | Non lancé | ADMIN-GOUV, WORKFLOW, JURIDIQUE ; T03–T04,T16 |
+| 1 | Identité, accès, adhérents/familles | 0 | Terminé, audité et intégré (PR #3) | RBAC, FAMILLE, WORKFLOW, SECURITE ; T02–T07 |
+| 2 | Gouvernance et accompagnement statutaire | 0,1 | Réalisé, en recette, audit indépendant attendu | ADMIN-GOUV, WORKFLOW, JURIDIQUE ; T03–T04,T16 |
 | 3 | Organisation, groupes, activités et inscriptions | 0,1, socle workflow | Non lancé | GROUPES, INSCRIPTION ; T08–T10 |
 | 4 | Finance, comptabilité et recouvrement | 0,1,3, règles financières qualifiées | Non lancé | FINANCE, RBAC ; T05,T11–T14,T23 |
 | 5 | Site public, documents, communication | 0,1,3, services financiers pour inscription payante | Non lancé | WEB-PUBLIC, INSCRIPTION, SECURITE ; T09,T15,T22 |
@@ -173,3 +173,64 @@ La recette sur Node 22.24.0 et MariaDB 11.4 couvre dix tests unitaires et de con
 Voir le [rapport N1-07 à N1-09](docs/architecture/lot-1-consolidation.md) et la [migration 005](apps/nassij/migrations/005-identity-consolidation.sql) pour les fichiers, le traitement de reprise des historiques et les tests. La PR #3 reste soumise au nouvel audit indépendant et à l’autorisation explicite du porteur. Les portes E01–E07 et H01–H12 restent distinctes de la consolidation.
 
 Recette locale de consolidation sur Node 22.24.0 et MariaDB 11.4 : 10 tests unitaires et de contrat, 11 scénarios d’intégration (12 résultats avec la suite parente), cinq installations fictives, contrôles FR/AR RTL et démarrage indépendant des deux paquets. La migration 005 préserve les quatre migrations précédentes et les lignes historiques de la recette. L’audit npm ne signale aucune vulnérabilité connue et Gitleaks ne signale aucun secret.
+
+## 11. Clôture du lot 1
+
+La [PR #3](https://github.com/neo-rakk/NASSIJ/pull/3) a été fusionnée par le porteur après audit du commit `f5cf4d7`, au commit `9c9d573`, dont le contenu est identique à la base auditée. La [CI après fusion](https://github.com/neo-rakk/NASSIJ/actions/runs/51871026022) est réussie et [l’issue #2](https://github.com/neo-rakk/NASSIJ/issues/2) est close. Le tag `lot-1` sur `9c9d573` reste à pousser par le porteur : la politique de l’environnement de développement a refusé cet envoi.
+
+## 12. Lot 2 — Gouvernance associative
+
+Suivi dans [l’issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) et le [contrat de réalisation](docs/architecture/lot-2-gouvernance.md).
+
+| Sous-lot | Livré | Preuve |
+| --- | --- | --- |
+| 2.1 Référentiel statutaire | Règles versionnées, sourcées, refusées en production si non qualifiées | `tests/governance.test.ts` |
+| 2.2 Organes et composition | Organes, qualités votantes ou consultatives, historique | Intégration MariaDB, CSA et association |
+| 2.3 Fonctions et mandats | Terme, vacance, intérim, remplacement, habilitations explicites et révocation, passation | Idem, avec concurrence et délégation |
+| 2.4 Réunions | Convocation, liste figée, preuve de transmission, présence, procurations, quorum, seconde convocation | Idem |
+| 2.5 Résolutions et PV | Décompte, scrutin secret, élection, organe compétent, approbation par une seconde personne, empreinte | Idem |
+| 2.6 Espace responsable | Fonctions, obligations sourcées, échéances, documents attendus, passations, FR et AR | Axe et largeur 360 px sur Chromium |
+
+| Anomalie | Cause | Correction et critère d’acceptation |
+| --- | --- | --- |
+| N2-01 — Référence erronée dans ADMIN-GOUV-001 | La déclaration des changements sous 15 jours était rattachée à l’art.4 de l’annexe du décret 15-74 puis déplacée à tort en art.13 | Rétablie en art.4 de l’annexe (QJ-01, [JO n°11/2015, p.24](https://www.joradp.dz/FTP/jo-francais/2015/F2015011.pdf), colonne de gauche). Qualification juridique toujours requise |
+| N2-02 — Test d’enrôlement instable | Le code TOTP du pas précédent pouvait expirer au passage d’une frontière de 30 secondes | Les tests attendent le pas suivant près de la frontière. La fenêtre du serveur est inchangée |
+| N2-03 — Débordement à 360 px de la page de réunion | Empreinte et identifiants longs non sécables | Césure autorisée ; contrôle de largeur en français et en arabe |
+| N2-04 — Contournement des modes d’attribution | Désignation acceptée sans décision ; élection peu contrôlée | Modes et organe compétent par fonction ; décision définitive, éligibilité et non-réutilisation contrôlées |
+| N2-05 — Délais de convocation incomplets | Délai contrôlé à la préparation seulement | Délai vérifié sur la transmission ou la réception, et à l’ouverture |
+| N2-06 — Obligations réglementaires non protégées | Marquage local « vérifié » suffisant | Contraintes issues de la publication signée ; configuration contraire refusée |
+| N2-07 — Cohérence temporelle | Pas de règle pour les processus en cours lors d’un changement | Version conservée, réexamen explicite, aucune substitution silencieuse |
+| N2-08 — Isolation entre organes de même type | Organe désigné par son code | Identifiant d’instance pour décisions, obligations et droits |
+| N2-09 — Preuve et intégrité des PV | Empreinte limitée au texte et aux résolutions | Dossier probant canonique, vérifiable, et rectification historisée |
+| N2-10 — Suspension incomplète | Certaines opérations ignoraient la suspension | Un seul contrôle pour tous les droits tirés d’une fonction ; restauration réévaluée |
+| N2-11 — Réception non complétable | Aucune écriture possible après l’envoi | Réception ajoutée ensuite, envoi conservé, rectification motivée et tracée |
+| N2-12 — Décision exécutée sans preuve vérifiée | PV approuvé suffisant | Dossier présent et concordant exigé ; réexamen documenté ; aucun droit avant vérification à la date d’effet |
+| N2-13 — Prise d’effet sur une décision remplacée | La prise d’effet ne rejouait qu’une partie des contrôles de l’enregistrement | Un seul jeu de contrôles pour les deux moments ; décision remplacée, invalidée ou devenue inapplicable refusée, sans aucun droit |
+| N2-14 — Mandats différés antérieurs à la migration 009 | `effect_pending` initialisé à `FALSE` : leurs habilitations programmées s’ouvraient seules | Migration 010 : habilitations neutralisées sans suppression, mandat soumis à la vérification à sa date d’effet |
+
+Causes, risques, choix, tests et limites détaillés : [rapport de consolidation](docs/architecture/lot-2-consolidation.md).
+
+Au 26 décembre 2026, le tag `lot-1` est toujours absent du dépôt distant (seul `lot-0` y figure). Son envoi sur `9c9d573` revient au porteur.
+
+Différés, avec leur motif :
+
+- Catalogue des contraintes légales à qualifier et publier par l’éditeur : le mécanisme est livré, aucune publication réelle ne qualifie encore la gouvernance, qui reste donc fermée en production.
+- Interface sécurisée, accessible aux dirigeants non techniciens, pour configurer les statuts, attribuer les habilitations et déposer les preuves : ces actes restent réservés à la commande locale.
+- Aucune fin automatique des mandats à la fin d’une adhésion : la règle de chaque fonction demande un réexamen ou suspend l’accès informatique. La fin du mandat reste un acte explicite.
+- Commissions des finances, règlements intérieurs détaillés et pièces jointes aux PV : les fichiers relèvent du lot documentaire.
+- Notifications sortantes (courriel, SMS) : lot communication. La transmission est ici prouvée par sa référence.
+
+Restent ouverts avant tout usage réel : les réserves N1-05, la qualification juridique des référentiels (statut-type CSA, loi 12-06), la valeur des procurations et du vote prépondérant pour chaque profil, et la signature électronique.
+
+## Audit de synchronisation — 26 décembre 2026
+
+[Rapport d'audit](docs/architecture/lot-2-audit-synchronisation.md) : N2-13 confirmé sur relecture ciblée et CI du commit 224d159 ; N2-14 futur conforme en recette ; N2-15 bloquant (mandats différés déjà commencés non vérifiés) et QJ-01 (citation art.4, pas art.13) à corriger avant fusion de la PR #5. Nouveau référentiel main f832223 synchronisé, aucune modification de code. Matrice des éditions EDITIONS-001 et ACTIVATION-001 à intégrer dans l'évolution versionnée du contrat et les recettes des lots concernés ; centre de configuration CFG-01–13 à développer dans la tranche préalable/concomitante au lot 3. Pas de démarrage lot 3 ni production sans décision et preuves requises.
+
+## Clôture technique du lot 2 — N2-15 et QJ-01
+
+| Point | État |
+| --- | --- |
+| N2-15 — mandats différés commencés sans vérification | Corrigé (migration 011, examen des actes dépendants) ; preuves dans le [rapport de consolidation](docs/architecture/lot-2-consolidation.md) ; nouvel audit attendu |
+| N2-16 — périmètre et impartialité des réexamens | Corrigé et testé (D-037) ; en attente d'audit |
+| QJ-01 — citation art.4 de l’annexe du décret 15-74 | Corrigée ; qualification juridique toujours requise |
+| Fusion de la PR #5 | Non faite : audit indépendant favorable et autorisation du porteur requis |

@@ -1,0 +1,27 @@
+# Audit indépendant du lot 2 — synchronisation avec les directives du 26/12/2026
+
+PR #5, base de l'audit du code : `224d1593d27bb86a8e15f586f7c994194f2741c7`. Référentiel directeur synchronisé : main `f832223a7904d4278ea413824b7dbd47677a2adc`. Rapport utilisateur joint : version antérieure ffcd691, utilisé comme historique, pas comme preuve des corrections ultérieures. Relecture statique ciblée du dernier commit et tests correspondants ; CI [51884394120](https://github.com/neo-rakk/NASSIJ/actions/runs/51884394120) vérifiée avec succès sur ce commit. Aucun test local réexécuté dans cette session. Pas de fusion du lot 2 ni qualification de production.
+
+## Conclusions
+
+| ID | Verdict | Preuve/action |
+| --- | --- | --- |
+| N2-13 | Favorable sur code relu et scénarios CI | `attribution.ts` mutualise assertAttribution ; `commands.ts` l'appelle à recordOffice et takeEffect ; preuve de décision, remplacement, quorum/PV, compétence, sièges, éligibilité et règles actuelles. `eligibility.ts` running/exercisable refuse effect_pending ; `meetings.ts` chairPresent exclut effect_pending. Tests `governance-audit.ts` N2-13 à partir de L743. |
+| N2-14 (futur) | Favorable sur cas futur | Migration 010 marque pending et neutralise droits programmés et délégués, historique conservé ; test de reprise depuis 006–008 et interruption. |
+| N2-15 (bloquant) | Refus de clôture | Migration 010, dernier INSERT : mandat différé commencé avant migration, effect_checked_at NULL, effect_pending FALSE, droits actifs inchangés. Test governance-migration.ts conserve snapshot et pending=0 pour enteredUnverified. `running` et droit de voix prépondérante se fondent sur effect_pending=FALSE ; le mandat ancien reste utilisable. `office.take-effect` exige effect_pending=TRUE ; un simple journal n'ouvre pas de procédure de vérification. Contradiction D-031/D-032 et CFG-07. |
+| QJ-01 (bloquant documentaire) | Référence art.13 incorrecte | [JORADP n°11/2015, p.23–24](https://www.joradp.dz/FTP/jo-francais/2015/F2015011.pdf), p.24 colonne gauche : alinéa final de l'art.4, avant art.5 ; art.13 colonne droite énumère les organes. Corriger ADMIN-GOUV-001, références du rapport et fixtures/contraintes s'il y en a ; ne pas inventer nouvelle règle ni modifier le délai sans source. |
+| QJ-02/QJ-06/CFG | À suivre explicitement | Preuve de publication/opposabilité distincte de la décision et transmission ; centre de configuration d'administration à prévoir dans tranche préalable/concomitante lot 3 selon JURIDIQUE-SUIVI, sans dupliquer le moteur. Ne pas prétendre que l'interface existe. |
+
+## Correction N2-15 attendue
+
+- Ajouter migration 011 (ne pas réécrire 001–010) traitant les mandats différés déjà entrés en date mais jamais vérifiés, notamment ceux signalés `governance.office-effect-unverified` par 010 et tout cas identifiable avec date de création antérieure à prise d'effet sans preuve. Si historique insuffisant, circuit explicite d'instruction et état non vérifié pour cas concernés ; ne pas inventer preuve, ne pas révoquer les mandats juridiques valides de façon rétroactive. Séparer existence/état statutaire et exercice opérationnel dans NASSIJ.
+- Les droits directs, délégations, session/autorisation et opérations dépendant de la fonction, dont vote prépondérant/intérim/condition de compétence, doivent être neutralisés jusqu'à décision humaine habilitée et vérification complète. Ne pas révoquer les droits indépendants légitimes. Examiner les actes issus d'un mandat concerné et signaler les décisions dépendantes qui nécessitent réexamen, pas de suppression ni réécriture rétroactive. Restaurer uniquement après procédure contrôlée, jamais via simple levée de suspension, et ne pas réactiver des droits révoqués pour un motif autonome.
+- Recette migration 010→011, historique depuis 006–008, mandat différé actif et future, légitime non différé intact, mandat expiré/terminé historique préservé, droits directs/delegués et rôle de séance/intérim avant/après contrôle, décision remplacée/invalidée et référentiel modifié refusés, état visible par responsable, échec/réexécution/migration idempotente. Réexaminer le cas suspendu et les ambiguïtés des traces absentes. Aucun accès nouveau jusqu'au contrôle effectif, pas de reconstruction de preuve.
+
+## Alignement au nouveau main
+
+Les fichiers de cadrage de la PR #6 sont importés sans modification de code. D-029 à D-032 de la branche demeurent dans le registre, l'audit explicite le désaccord sur D-032. La gouvernance reste socle commun aux éditions (ED-013–017), spécialisation CSA réservée à Pro sans contournement juridique. Les décisions D-OFFRE-001…006 et D-ACTIVATION-001 imposent une évolution auditée et versionnée du contrat licence (édition/titre/bail) avant production ; ne pas improviser un champ de droits ou rétrograder le socle existant. Voir [EDITIONS-001](../cdc/EDITIONS-001.md), [ACTIVATION-001](../cdc/ACTIVATION-001.md), [JURIDIQUE-SUIVI](../cdc/JURIDIQUE-SUIVI.md), [CONFIG-REGLES-001](../cdc/CONFIG-REGLES-001.md) et [CDC-DIRECTEUR](../cdc/CDC-DIRECTEUR.md).
+
+Les autres écarts de qualification (QJ-03 bénéficiaires effectifs, QJ-04 finance, QJ-05 données personnelles, QJ-07 à QJ-10) restent suivis aux lots et portes indiqués. Aucune publication réelle, ancre, fiscalité, hébergement ou conformité commerciale n'est déclarée qualifiée.
+
+**Avis : non favorable à la fusion en l'état.** Corriger N2-15 et QJ-01 puis CI verte et nouvel audit ciblé ; attendre l'autorisation de fusion du porteur. Le lot 3 n'est pas ouvert par cette synchronisation.

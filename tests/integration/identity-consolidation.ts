@@ -14,7 +14,7 @@ import { previousStepTimestamp } from './totp.ts';
 
 type DatabaseConnection = { host: string; port: number; database: string; user: string; password: string };
 
-function harness(app: FastifyInstance, pool: Pool, config: AssociationConfig) {
+export function harness(app: FastifyInstance, pool: Pool, config: AssociationConfig) {
   const operator = { channel: 'local', evidence: 'RECETTE-OPERATEUR' } as const;
   const local = (body: object) => operatePeople(pool, config, body, operator);
   const reference = 'RECETTE-PREUVE';

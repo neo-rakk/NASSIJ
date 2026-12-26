@@ -32,3 +32,7 @@ Les membres votants sont déterminés par les statuts et la liste arrêtée ; le
 ## Implémentation du lot 1
 
 Les habilitations atomiques et datées sont exécutées côté serveur. Les mandats sont provisionnés à partir d’une preuve organisationnelle et les délégations restent bornées par leur mandat source. Les permissions couvrent le périmètre identité et famille. La matrice des pouvoirs collectifs et le périmètre section/groupe restent liés aux lots correspondants. Voir [le lot 1](../architecture/lot-1-identite.md).
+
+## Implémentation du lot 2
+
+Cinq permissions sont ajoutées : `governance.read`, `governance.manage`, `meeting.manage` (préparer et convoquer), `meeting.record` (tenir la séance et rédiger) et `meeting.certify` (approuver et réexaminer), attribuables à toute l’organisation ou à un seul organe. Une habilitation limitée à un organe ne satisfait jamais un contrôle global. La fin d’une fonction révoque ses habilitations, les délégations qui en dérivent et les sessions des personnes concernées. Voir [le lot 2](../architecture/lot-2-gouvernance.md).

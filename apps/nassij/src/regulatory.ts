@@ -14,6 +14,35 @@ const rule = z.strictObject({
   article: z.string().trim().min(1).max(120),
   proof: z.url({ protocol: /^https$/ }).max(300),
 });
+// Constraints that a signed publication imposes on an organisation's statutory framework.
+const organKind = z.enum(['assembly', 'executive', 'commission', 'section-bureau']);
+const fraction = z.strictObject({ num: z.int().min(1).max(100), den: z.int().min(1).max(100) })
+  .refine((value) => value.num <= value.den);
+const amount = z.int().min(0).max(1200);
+const grounding = { code: profileCode, source: profileCode, article: z.string().trim().min(1).max(120),
+  proof: z.url({ protocol: /^https$/ }).max(300) };
+const local = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
+const meetingTarget = { ...grounding, organ: organKind };
+const functionTarget = { ...meetingTarget, function: local };
+const governanceConstraint = z.discriminatedUnion('parameter', [
+  z.strictObject({ ...meetingTarget, parameter: z.literal('notice-ordinary-days'), min: amount }),
+  z.strictObject({ ...meetingTarget, parameter: z.literal('notice-extraordinary-days'), min: amount }),
+  z.strictObject({ ...meetingTarget, parameter: z.literal('quorum'), min: fraction }),
+  z.strictObject({ ...meetingTarget, parameter: z.literal('second-call-days'), max: amount }),
+  z.strictObject({ ...meetingTarget, parameter: z.literal('second-call-quorum-waiver'), forbidden: z.literal(true) }),
+  z.strictObject({ ...meetingTarget, parameter: z.literal('proxies'), max: amount }),
+  z.strictObject({ ...meetingTarget, parameter: z.literal('casting-vote'), forbidden: z.literal(true) }),
+  z.strictObject({ ...meetingTarget, parameter: z.literal('secret-ballot'), required: z.enum(['decision', 'accounts', 'election']) }),
+  z.strictObject({ ...meetingTarget, parameter: z.literal('meetings'), min: z.strictObject({ count: amount, months: amount }) }),
+  z.strictObject({ ...meetingTarget, parameter: z.literal('category-seats'), category: local, max: amount }),
+  z.strictObject({ ...functionTarget, parameter: z.literal('function'), required: z.literal(true) }),
+  z.strictObject({ ...functionTarget, parameter: z.literal('term-months'), min: amount.optional(), max: amount.optional() }),
+  z.strictObject({ ...functionTarget, parameter: z.literal('seats'), min: amount.optional(), max: amount.optional() }),
+  z.strictObject({ ...functionTarget, parameter: z.literal('interim-days'), max: amount }),
+  z.strictObject({ ...functionTarget, parameter: z.literal('attribution'), required: z.enum(['election', 'designation']) }),
+  z.strictObject({ ...meetingTarget, parameter: z.literal('obligation'), obligation: local, maxDelayDays: amount }),
+]);
+export type GovernanceConstraint = z.infer<typeof governanceConstraint>;
 const source = z.strictObject({ code: profileCode, citation: z.string().min(1).max(160), url: z.url({ protocol: /^https$/ }).max(300) });
 const profile = z.strictObject({
   code: profileCode,
@@ -28,6 +57,8 @@ const profile = z.strictObject({
   minDisciplines: z.int().min(0).max(30),
   maxDisciplines: z.int().min(0).max(30),
   rules: z.array(rule).min(1).max(80),
+  // Optional so that earlier publications keep their digest; governance needs it in production.
+  governance: z.strictObject({ constraints: z.array(governanceConstraint).max(300) }).optional(),
 }).superRefine((value, context) => {
   if (value.until && value.until <= value.from || value.minDisciplines > value.maxDisciplines ||
     value.nature === 'association' && value.territory === null) {
@@ -60,7 +91,7 @@ const schema = z.strictObject({
     const id = entry.code + ':' + entry.version;
     const last = lastByProfile.get(entry.code);
     if (versions.has(id) || (last && (!last.until || last.until > entry.from)) ||
-      entry.rules.some((item) => !sources.has(item.source))) {
+      [...entry.rules, ...entry.governance?.constraints ?? []].some((item) => !sources.has(item.source))) {
       context.addIssue({ code: 'custom', message: 'AMBIGUOUS_OR_UNSOURCED_PROFILE' });
     }
     versions.add(id);
@@ -71,7 +102,8 @@ const schema = z.strictObject({
 export function regulatoryPublication(payload: unknown) {
   const parsed = schema.parse(payload);
   const profiles = parsed.profiles.map((entry) => {
-    const snapshot = { ...entry, sources: parsed.sources.filter((item) => entry.rules.some((ref) => ref.source === item.code))
+    const cited = [...entry.rules, ...entry.governance?.constraints ?? []];
+    const snapshot = { ...entry, sources: parsed.sources.filter((item) => cited.some((ref) => ref.source === item.code))
       .sort((a, b) => a.code.localeCompare(b.code)) };
     return { ...snapshot, digest: fingerprint(snapshot) };
   });

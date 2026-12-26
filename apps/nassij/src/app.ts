@@ -13,6 +13,7 @@ import { civilToday, listProfiles } from './profile.ts';
 import { bindInstallationMode, installed, setup } from './setup.ts';
 import { login, logout, readSession, requireSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
 import { registerIdentity } from './identity/http.ts';
+import { registerGovernance } from './governance/http.ts';
 import { auditPage, consolePage, css, language, loginPage, setupPage, wizardScript } from './view.ts';
 
 type Config = AssociationConfig;
@@ -168,5 +169,6 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     return reply.type('text/css; charset=utf-8').send(/^#[\da-f]{6}$/i.test(accent) ? ':root{--accent:' + accent + '}' : '');
   });
   registerIdentity(app, pool, config, token, requireOrigin);
+  registerGovernance(app, pool, config, token, requireOrigin);
   return app;
 }

@@ -4,8 +4,9 @@ import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import type { AssociationConfig } from '../config.ts';
-import { dateRange, individualActor, liveGrants, permission, reference, requireFamily, requireGrant,
+import { dateRange, individualActor, liveGrants, organPermissions, permission, reference, requireFamily, requireGrant,
   requirePerson, revokePersonSessions, sqlTime } from './access.ts';
+import { applyEligibility } from '../governance/eligibility.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from './context.ts';
 import { issueInvitation, recoverAccount } from './enrol.ts';
 
@@ -14,7 +15,7 @@ const familyId = z.uuid();
 const name = z.string().trim().min(1).max(120);
 const email = z.email().max(254).transform((value) => value.toLowerCase());
 const grant = {
-  personId, permission, familyId: familyId.optional(), functionLabel: z.string().trim().min(1).max(100),
+  personId, permission, familyId: familyId.optional(), organId: z.uuid().optional(), functionLabel: z.string().trim().min(1).max(100),
   ...dateRange, reference,
 };
 const commands = z.discriminatedUnion('action', [
@@ -41,6 +42,26 @@ const capabilities = {
   'delegation.record': 'access.delegate', 'grant.withdraw': 'access.delegate',
 } as const;
 const localOnly = ['technical.enrol', 'mandate.record'];
+
+export async function insertGrant(db: PoolConnection, grant: {
+  id: string; personId: string; parent: string | null; functionLabel: string; permission: string;
+  familyId: string | null; organId: string | null; startsAt: string; endsAt: string; reference: string;
+}) {
+  await db.execute(
+    `INSERT INTO identity_grant
+      (id,person_id,kind,function_label,permission,family_id,parent_id,starts_at,ends_at,reference,organ_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    [grant.id, grant.personId, grant.parent ? 'delegation' : 'mandate', grant.functionLabel, grant.permission,
+      grant.familyId, grant.parent, grant.startsAt, grant.endsAt, grant.reference, grant.organId],
+  );
+}
+
+async function requireOrgan(db: PoolConnection, organisation: string, organ: string) {
+  const [rows] = await db.execute<RowDataPacket[]>(
+    'SELECT id FROM governance_organ WHERE id=? AND organisation_id=?', [organ, organisation],
+  );
+  if (!rows.length) throw new RequestError(404, 'NOT_FOUND');
+}
 
 async function affectedPerson(db: PoolConnection, account: string) {
   const [rows] = await db.execute<(RowDataPacket & { person_id: string })[]>(
@@ -140,6 +161,8 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
           'UPDATE identity_membership SET ended_at=UTC_TIMESTAMP(3) WHERE active_person=?', [command.personId],
         );
         if (!result.affectedRows) throw new RequestError(404, 'NOT_FOUND');
+        // Only a function whose recorded rules require it loses its computer access here.
+        await applyEligibility(db, context, actor?.accountId, command.personId, command.reference);
         await revokePersonSessions(db, command.personId);
         await log(command.personId);
         return { ended: true };
@@ -174,6 +197,11 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
       case 'mandate.record': {
         const id = randomUUID();
         let parent: string | null = null;
+        let organ = command.organId ?? null;
+        if (organ && (!(organPermissions as readonly string[]).includes(command.permission) || command.familyId)) {
+          throw new RequestError(422, 'INVALID_INPUT');
+        }
+        if (organ) await requireOrgan(db, context.organisationId, organ);
         if (command.action === 'delegation.record') {
           if (!actor || actor.personId === command.personId || ['access.delegate', 'archives.read'].includes(command.permission)) {
             throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
@@ -181,14 +209,16 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
           const source = (await liveGrants(db, actor.personId)).find((entry) => entry.id === command.mandateId);
           if (source?.kind !== 'mandate' || source.permission !== command.permission ||
             source.family_id && source.family_id !== command.familyId ||
+            source.organ_id && command.organId && source.organ_id !== command.organId ||
             source.starts_at > sqlTime(command.startsAt) || source.ends_at < sqlTime(command.endsAt)) {
             throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
           }
           parent = source.id;
+          organ = source.organ_id ?? organ;
         }
-        await db.execute('INSERT INTO identity_grant VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-          [id, command.personId, parent ? 'delegation' : 'mandate', command.functionLabel, command.permission,
-            command.familyId ?? null, parent, sqlTime(command.startsAt), sqlTime(command.endsAt), null, command.reference]);
+        await insertGrant(db, { id, personId: command.personId, parent, functionLabel: command.functionLabel,
+          permission: command.permission, familyId: command.familyId ?? null, organId: organ,
+          startsAt: sqlTime(command.startsAt), endsAt: sqlTime(command.endsAt), reference: command.reference });
         await log(command.personId, parent ?? id);
         return { id };
       }
