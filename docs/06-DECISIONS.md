@@ -130,3 +130,7 @@ La décision D-032 conserve l'historique de l'approche de la migration 010, mais
 ## D-033 — Neutralisation des mandats différés commencés sans vérification
 
 La migration 011 ferme les droits de tout mandat différé commencé sans vérification à sa date d’effet, sans terminer ni modifier le mandat. Un mandat sans trace d’enregistrement est traité de même. Les désignations qu’il a prises sont neutralisées en chaîne et, comme les voix prépondérantes qu’il a données, ne produisent plus d’acte avant un examen explicite. Aucune preuve n’est reconstituée. Cette décision remplace le maintien des droits prévu par D-032. La citation de la déclaration à quinze jours est rétablie en art. 4 de l’annexe du décret 15-74 (QJ-01).
+
+## D-037 — Périmètre et impartialité des réexamens
+
+Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur chaque organe concerné, et sur les familles pour une décision familiale. Une personne intéressée (titulaire, participant au vote, candidat, auteur de l'acte, membre ou représentant concerné) ne peut pas l'examiner. Un acte non confirmé posé sur une décision ou sa réunion suspend son exécution. Il s'agit d'une règle de prudence de NASSIJ, et non d'une obligation légale qualifiée.
