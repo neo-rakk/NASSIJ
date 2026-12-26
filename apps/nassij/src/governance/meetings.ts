@@ -16,6 +16,7 @@ import { addObligation, triggerObligations } from './obligations.ts';
 import { countedTwice } from '../identity/civil.ts';
 import { personRecords } from './persons.ts';
 import type { PersonRecords } from './persons.ts';
+import { sitting } from './recount.ts';
 import { addDays, electedCandidates, fromSql, quorumMet, voteOutcome } from './rules.ts';
 
 const id = z.uuid();
@@ -390,17 +391,26 @@ async function attendance(operation: Operation, meeting: Meeting, command: Of<'m
         meeting.id, entry.personId],
     );
   }
+  const persons = await personRecords(db, operation.context.organisationId);
   const [proxies] = await db.execute<(RowDataPacket & {
-    voting: number; holder_voting: number | null; holder_attendance: string | null; total: number;
+    person_id: string; proxy_holder: string; voting: number; holder_voting: number | null;
+    holder_attendance: string | null;
   })[]>(
-    `SELECT e.voting,h.voting AS holder_voting,h.attendance AS holder_attendance,
-       (SELECT COUNT(*) FROM governance_elector x WHERE x.meeting_id=e.meeting_id AND x.proxy_holder=e.proxy_holder) AS total
+    `SELECT e.person_id,e.proxy_holder,e.voting,h.voting AS holder_voting,h.attendance AS holder_attendance
      FROM governance_elector e LEFT JOIN governance_elector h
        ON h.meeting_id=e.meeting_id AND h.person_id=e.proxy_holder
      WHERE e.meeting_id=? AND e.attendance='proxy'`, [meeting.id],
   );
-  if (proxies.some((entry) => !entry.voting || !entry.holder_voting || entry.holder_attendance !== 'present' ||
-    Number(entry.total) > rules.maxProxiesPerHolder)) throw new RequestError(422, 'PROXY_INVALID');
+  // The limit is per person, whichever of their records holds the proxies.
+  const held = new Map<string, Set<string>>();
+  for (const entry of proxies) {
+    const holder = persons.key(entry.proxy_holder);
+    held.set(holder, (held.get(holder) ?? new Set()).add(persons.key(entry.person_id)));
+  }
+  if (proxies.some((entry) => !entry.voting || !entry.holder_voting || entry.holder_attendance !== 'present') ||
+    [...held.values()].some((principals) => principals.size > rules.maxProxiesPerHolder)) {
+    throw new RequestError(422, 'PROXY_INVALID');
+  }
 }
 
 async function chairPresent(db: PoolConnection, meeting: Meeting, chair: { organ: string; function: string }) {
@@ -459,7 +469,8 @@ async function resolve(operation: Operation, meeting: Meeting, command: Of<'meet
   const list = await electors(db, meeting.id);
   const count = attendanceCount(list, await personRecords(db, context.organisationId));
   if (!hasQuorum(meeting, count)) throw new RequestError(409, 'QUORUM_NOT_MET');
-  await assertOneVoicePerPerson(operation, list);
+  // Only those present or represented vote: a duplicate that does not sit changes the count, not the vote.
+  await assertOneVoicePerPerson(operation, list.filter((entry) => entry.attendance === 'present' || entry.attendance === 'proxy'));
   const item = agendaSchema.parse(json(meeting.agenda))[command.position - 1];
   if (!item || item.kind === 'information' || (item.kind === 'election') !== Boolean(command.election) ||
     command.designation && item.kind !== 'decision') throw new RequestError(422, 'INVALID_INPUT');
@@ -549,9 +560,14 @@ async function close(operation: Operation, meeting: Meeting) {
   expect(meeting, 'open');
   const { db } = operation;
   const persons = await personRecords(db, operation.context.organisationId);
-  const met = hasQuorum(meeting, attendanceCount(await electors(db, meeting.id), persons));
+  const counted = await sitting(db, meeting.id, persons);
+  const met = counted.quorum;
   await db.execute("UPDATE governance_meeting SET state='closed',quorum_met=?,closed_at=UTC_TIMESTAMP(3) WHERE id=?",
     [met, meeting.id]);
+  if (counted.doubled) {
+    await operation.log('governance.meeting-duplicate', meeting.id, undefined,
+      { doubled: counted.doubled, electors: counted.electors, represented: counted.represented, quorumMet: met });
+  }
   if (met) await meetingObligations(operation, meeting, 'meeting.closed');
   return { id: meeting.id, quorumMet: met };
 }

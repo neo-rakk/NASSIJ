@@ -65,4 +65,12 @@ Non couvert : la collision de NIN non vérifiés (N3-10), qui relève du moteur 
 
 À la confirmation d’un dossier, `admitMember` reçoit le dossier et relit dans les comptes le règlement rapproché (`assertApplicationSettled`) : aucune référence saisie ne remplace l’argent reçu.
 
-**Réserve** : l’admission enregistrée hors dossier (`membership.admit`) accepte toujours, pour un club, une référence de justificatif déclarée. La rattacher à une créance reste à décider.
+## Règlement obligatoire (D-068)
+
+| Voie | Contrôle | Test de non-contournement |
+| --- | --- | --- |
+| Confirmation d’un dossier (adhésion, activité, stage, formation, grade) | créance du dossier rapprochée ou exonérée | référence saisie refusée, non constaté, déclaré |
+| `membership.admit` hors dossier | créance d’adhésion de la personne, rapprochée ou exonérée, non déjà utilisée (migration 021) | déclaré, partiel, réutilisation après radiation |
+| Affectation ou transfert dans un groupe à inscription payante | dossier confirmé pour ce groupe, règlement toujours valable | affectation et transfert refusés |
+
+**Réserves (P2)** : le montant d’une créance saisie à la main n’est contrôlé par aucun tarif ; hors CSA, « cotisation obligatoire » se déduit des campagnes d’adhésion, faute de réglage explicite ; les affectations existantes ne sont pas réexaminées ; un règlement contrepassé après admission ne produit qu’une alerte, et pour les seules créances liées à un dossier ; l’enregistrement d’une qualification n’est pas un passage de grade payant.

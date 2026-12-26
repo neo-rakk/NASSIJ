@@ -248,3 +248,25 @@ Les états d’un exercice sont calculés à partir des écritures ; la classe e
 
 Un litige d’identité (numéro contesté, fiches non départagées) n’arrête ni encaissement, ni remboursement, ni correction, ni recouvrement : il n’écarte que les décideurs concernés. L’admission reste le seul verrou. À la facturation d’un dossier, une personne n’est pas facturée deux fois pour la même offre sur deux fiches **confirmées** identiques ; une ressemblance ne suffit pas.
 
+## D-056 — Doublon confirmé pendant une réunion
+
+26 décembre 2026, mandat du porteur (§4.2). Une personne compte une fois dans le quorum, à la clôture aussi, et dans la limite de procurations. La liste des convoqués, les présences et les votes enregistrés ne sont jamais réécrits.
+
+- Vote : refusé tant que deux dossiers d'une même personne sont présents ou représentés. Avant le premier vote, la feuille de présence se corrige ; après, la séance est close et une nouvelle réunion est convoquée, une fois le siège en double terminé.
+- Décisions déjà prises avec la double présence : suspendues. Aucun mandat, changement de règle ou exécution ne s'appuie sur elles. Elles sont signalées sur la réunion et dans le tableau des alertes.
+- Levée : les deux dossiers sont déclarés distincts ; ou un réexamen documenté par l'opérateur (`resolution.recount`), permis seulement si le résultat et le quorum restent acquis en retirant toutes les voix en trop de ce qui a été adopté. Sinon la décision est invalidée et reprise.
+- Les mandats déjà enregistrés restent inchangés.
+
+Lecture à confirmer par les statuts de chaque organisation : le logiciel ne décide pas seul qu'une décision est nulle.
+
+## D-068 — Règlement obligatoire : aucune voie de contournement
+
+Décision du porteur (26/12/2026), pour les associations comme pour les CSA, les inscriptions publiques comme les admissions administratives directes. Lorsqu’un règlement conditionne une admission ou une inscription définitive :
+
+- une référence de paiement seulement déclarée ne suffit pas : le règlement est enregistré et rapproché ;
+- une exonération est un avoir motivé, accordé par une personne habilitée autre que celle qui a créé la créance, et journalisé ;
+- un paiement partiel ne suffit que si une personne habilitée a autorisé, avec motif, le montant exigé d’abord (`receivable.terms`) ;
+- une activité gratuite n’exige rien ; l’instruction et l’acceptation du dossier précèdent le paiement.
+
+Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; hors CSA, l’admission directe tant qu’une campagne d’adhésion en vigueur est payante. Un règlement n’ouvre qu’une adhésion.
+
