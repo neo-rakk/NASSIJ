@@ -10,6 +10,8 @@ import { generateKeyPair } from 'jose';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
 import { chromium } from 'playwright-core';
+import { Secret, TOTP } from 'otpauth';
+import { createOperator, disableOperator } from '../../apps/licence-server/src/operator.ts';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
 import { publishDistribution, withdrawDistribution } from '../../apps/licence-server/src/distribution.ts';
 import { answerSupport } from '../../apps/licence-server/src/support.ts';
@@ -50,7 +52,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
   const distributions = join(files, 'distributions');
   await mkdir(distributions, { mode: 0o700 });
   const config = { mode: 'recette' as const, keyId: 'recette-portail', privateKey, issueSecret: randomBytes(24).toString('hex'),
-    origin: '', distributionDirectory: distributions };
+    origin: '', distributionDirectory: distributions, operatorKey: randomBytes(32) };
   // The origin is known only once the port is: it is read at each request.
   const app = await createLicenceApp(pool, config, licenceMigrations);
   cleanup.push(() => app.close());
@@ -210,6 +212,76 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
       payload: 'body=intrusion+fictive', headers: { origin, cookie: intruder, 'content-type': 'application/x-www-form-urlencoded' } });
     assert.match(String(refused.headers.location), /erreur=NOT_FOUND/);
     await login('portail@example.invalid');
+  });
+
+  await t.test('espace éditeur : double authentification, paiement, assistance, révocation journalisée', async () => {
+    const operatorPassword = 'phrase éditeur fictive de recette';
+    const created = await createOperator(pool, config.operatorKey, { email: 'editeur@example.invalid', password: operatorPassword });
+    const totp = new TOTP({ secret: Secret.fromBase32(created.secret), algorithm: 'SHA1', digits: 6, period: 30 });
+    const [stored] = await pool.query<(RowDataPacket & { factor: Buffer })[]>('SELECT factor FROM operator');
+    assert.ok(!stored[0]!.factor.includes(Buffer.from(Secret.fromBase32(created.secret).buffer)), 'secret chiffré au repos');
+
+    const enter = async (code: string) => {
+      await page.goto(origin + '/editeur/connexion');
+      await page.getByLabel('Courriel').fill('editeur@example.invalid');
+      await page.getByLabel('Mot de passe').fill(operatorPassword);
+      await page.getByLabel('Code à six chiffres').fill(code);
+      await page.getByRole('button', { name: 'Se connecter' }).click();
+    };
+    await page.goto(origin + '/editeur');
+    assert.match(page.url(), /\/editeur\/connexion/);
+    await enter(totp.generate({ timestamp: Date.now() - 3_600_000 }));
+    assert.match(await text(), /refusée/);
+    const code = totp.generate();
+    await enter(code);
+    assert.match(await text(), /Commandes à rapprocher/);
+    await accessible();
+    // A code serves once.
+    await context.clearCookies();
+    await enter(code);
+    assert.match(await text(), /refusée/);
+    await enter(totp.generate({ timestamp: Date.now() + 30_000 }));
+
+    await login('sanstitre@example.invalid');
+    await card('Nouvelle commande').getByLabel(/Pro annuel/).check();
+    await page.getByLabel(/J’accepte les conditions/).check();
+    await page.getByRole('button', { name: 'Commander' }).click();
+    await page.goto(origin + '/editeur');
+    const order = page.locator('article', { hasText: 'Organisation sans titre' }).filter({ hasText: '35' });
+    await order.getByLabel('Référence du paiement reçu').fill('RECU-FICTIF-EDITEUR');
+    await order.getByLabel('Votre mot de passe').fill('mauvais mot de passe fictif');
+    await order.getByRole('button', { name: 'Confirmer le paiement' }).click();
+    assert.match(await text(), /Mot de passe incorrect/);
+    await order.getByLabel('Référence du paiement reçu').fill('RECU-FICTIF-EDITEUR');
+    await order.getByLabel('Votre mot de passe').fill(operatorPassword);
+    await order.getByRole('button', { name: 'Confirmer le paiement' }).click();
+    assert.match(await text(), /Opération enregistrée/);
+
+    const request = page.locator('article', { hasText: 'Installation <b>fictive</b>' });
+    await request.getByLabel('Réponse').fill('Seconde réponse fictive.');
+    await request.getByRole('button', { name: 'Répondre' }).click();
+    assert.match(await text(), /Seconde réponse fictive/);
+
+    const title = page.locator('article', { hasText: 'Organisation sans titre' }).filter({ hasText: 'Licence' });
+    await title.locator('summary', { hasText: 'Révoquer' }).click();
+    await title.getByLabel('Motif de la révocation').fill('Essai fictif de révocation');
+    await title.getByLabel('Votre mot de passe pour révoquer').fill(operatorPassword);
+    await title.getByRole('button', { name: 'Révoquer la licence' }).click();
+    const [events] = await pool.query<(RowDataPacket & { actor: string })[]>(
+      "SELECT actor FROM commerce_event WHERE action IN ('order.payment-confirmed','title.revoked') ORDER BY id DESC LIMIT 2");
+    assert.deepEqual(events.map((event) => event.actor), ['editeur@example.invalid', 'editeur@example.invalid']);
+    await page.goto(origin + '/editeur?lang=ar');
+    assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+    await accessible();
+
+    // A customer session is not an editor session; a disabled operator loses theirs at once.
+    const cookies = await context.cookies();
+    const customerOnly = cookies.filter((value) => value.name === 'nassij_portal').map((v) => v.name + '=' + v.value).join('; ');
+    const denied = await app.inject({ method: 'GET', url: '/editeur', headers: { cookie: customerOnly } });
+    assert.equal(denied.statusCode, 303);
+    await disableOperator(pool, 'editeur@example.invalid');
+    await page.goto(origin + '/editeur');
+    assert.match(page.url(), /\/editeur\/connexion/);
   });
 
   await t.test('refus : autre origine, titre d’autrui, offre inéligible, session fermée', async () => {

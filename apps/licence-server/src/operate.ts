@@ -7,6 +7,7 @@ import { forceRelease, releaseTitle, revokeTitle } from './activation.ts';
 import { licenceConfig, licenceDatabase } from './config.ts';
 import { publishDistribution, withdrawDistribution } from './distribution.ts';
 import { answerSupport, closeSupport, supportThreads } from './support.ts';
+import { createOperator, disableOperator } from './operator.ts';
 import { confirmPayment } from './register.ts';
 
 const text = z.string().trim().min(3).max(120);
@@ -18,6 +19,8 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('title.revoke'), titleId: z.uuid(), reason: text, operator: text }),
   z.strictObject({ action: z.literal('distribution.publish'), file: z.string().min(1), version: text, operator: text }),
   z.strictObject({ action: z.literal('distribution.withdraw'), id: z.uuid(), reason: text, operator: text }),
+  z.strictObject({ action: z.literal('operator.create'), email: z.email().max(120), password: z.string().min(15).max(128) }),
+  z.strictObject({ action: z.literal('operator.disable'), email: z.email().max(120) }),
   z.strictObject({ action: z.literal('support.list') }),
   z.strictObject({ action: z.literal('support.answer'), requestId: z.uuid(), body: z.string().trim().min(3).max(4000),
     operator: text }),
@@ -30,6 +33,12 @@ async function publish(db: Pool, command: { file: string; version: string; opera
   return publishDistribution(db, config, config.distributionDirectory, command);
 }
 
+async function operator(db: Pool, command: { email: string; password: string }) {
+  const config = await licenceConfig();
+  if (config.mode !== 'recette' || !config.operatorKey) throw new RequestError(409, 'OPERATOR_KEY_REQUIRED');
+  return createOperator(db, config.operatorKey, command);
+}
+
 async function run(db: Pool, command: z.infer<typeof commands>) {
   switch (command.action) {
     case 'payment.confirm': return confirmPayment(db, command);
@@ -38,6 +47,8 @@ async function run(db: Pool, command: z.infer<typeof commands>) {
     case 'title.revoke': return revokeTitle(db, command);
     case 'distribution.publish': return publish(db, command);
     case 'distribution.withdraw': return withdrawDistribution(db, command);
+    case 'operator.create': return operator(db, command);
+    case 'operator.disable': return disableOperator(db, command.email);
     case 'support.list': return supportThreads(db);
     case 'support.answer': return answerSupport(db, command);
     case 'support.close': return closeSupport(db, command.requestId);

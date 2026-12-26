@@ -68,6 +68,10 @@ Si le service de licences cesse définitivement, l'éditeur publie une **déclar
 
 Servies par le serveur de licences, en français et en arabe, sans script : offres, inscription, connexion, licences (durée commerciale et bail affichés séparément), commandes, clé affichée une fois, renouvellement gratuit, libération. Session par cookie `HttpOnly`, `SameSite=Strict` (`Secure` en HTTPS) d'une heure ; tout formulaire d'une autre origine est refusé. La génération d'une clé et la libération redemandent le mot de passe : ce n'est pas une double authentification, qui reste à faire.
 
+## Espace éditeur
+
+Sous `/editeur`, présent seulement avec `LICENCE_ORIGIN` et `LICENCE_OPERATOR_KEY` : commandes à rapprocher, licences (libération, libération exceptionnelle, révocation), assistance, retrait de paquets. Double authentification et journal (D-072).
+
 ## Domaine du service
 
 Le domaine envisagé est nassij.org (nassij.com est indisponible). Aucun domaine n'est codé : le serveur est donné à l'activation ou par `NASSIJ_LICENCE_SERVER`, puis mémorisé à côté de la clé d'instance. Changer de domaine du service demande aujourd'hui de relancer l'activation.
@@ -78,4 +82,4 @@ L'administrateur d'un serveur peut modifier le code, l'horloge ou recopier la cl
 
 ## Non réalisé
 
-Espace web éditeur, MFA et notifications du titulaire, journal des tentatives refusées, adaptateur de paiement (seul le rapprochement manuel existe), cérémonie de clés de production (le serveur reste fermé en production), preuve DNS, vérification sur hébergement cPanel réel (notamment le passage de `/.well-known/` jusqu'à Node).
+MFA et notifications du titulaire, journal des tentatives refusées, adaptateur de paiement (seul le rapprochement manuel existe), cérémonie de clés de production (le serveur reste fermé en production), preuve DNS, vérification sur hébergement cPanel réel (notamment le passage de `/.well-known/` jusqu'à Node).

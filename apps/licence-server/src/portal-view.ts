@@ -3,15 +3,14 @@ import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { catalogue } from './register.ts';
 import type { Distribution } from './distribution.ts';
 import type { supportThreads } from './support.ts';
+import type { Language, Notice } from './web.ts';
 import type { customerAccount, customerHistory, Sale } from './register.ts';
 
-type Language = 'fr' | 'ar';
 type Text = readonly [string, string];
 type Offer = keyof typeof catalogue.offers;
 type History = Awaited<ReturnType<typeof customerHistory>>;
-type Notice = { erreur?: string; info?: 'compte' | 'liberation' | 'renouvellement' | 'commande' | 'assistance' };
 
-const offers: Record<Offer, Text> = {
+export const offers: Record<Offer, Text> = {
   essentiel: ['Gratuit', 'مجاني'],
   'pro-annual': ['Pro annuel', 'المحترف السنوي'],
   'pro-perpetual': ['Pro, achat définitif', 'المحترف، شراء نهائي'],
@@ -34,6 +33,10 @@ const errors: Record<string, Text> = {
   TITLE_REVOKED: ['Cette licence est révoquée.', 'هذه الرخصة ملغاة.'],
   ACTIVATION_RELEASED: ['Aucune installation active à libérer.', 'لا يوجد تثبيت نشط لتحريره.'],
   NOT_FOUND: ['Élément introuvable.', 'العنصر غير موجود.'],
+  OPERATOR_DENIED: ['Connexion refusée : courriel, mot de passe ou code.', 'رُفض الدخول: البريد أو كلمة المرور أو الرمز.'],
+  RATE_LIMITED: ['Trop d’essais : attendez un quart d’heure.', 'محاولات كثيرة: انتظروا ربع ساعة.'],
+  PAYMENT_ALREADY_USED: ['Cette référence de paiement a déjà servi.', 'مرجع الدفع مستعمل من قبل.'],
+  REQUEST_STATE_CONFLICT: ['L’état a changé : rechargez la page.', 'تغيرت الحالة: أعيدوا تحميل الصفحة.'],
   SUPPORT_LIMIT: ['Trop de demandes ouvertes : complétez l’une d’elles.', 'طلبات مفتوحة كثيرة: أكملوا إحداها.'],
 };
 const informations: Record<NonNullable<Notice['info']>, Text> = {
@@ -42,6 +45,7 @@ const informations: Record<NonNullable<Notice['info']>, Text> = {
   renouvellement: ['Licence renouvelée.', 'تم تجديد الرخصة.'],
   liberation: ['Libération enregistrée.', 'تم تسجيل التحرير.'],
   assistance: ['Message envoyé.', 'تم إرسال الرسالة.'],
+  operation: ['Opération enregistrée.', 'تم تسجيل العملية.'],
 };
 
 export const stylesheet = `body{font-family:system-ui,sans-serif;margin:0;color:#14201a;background:#fff;line-height:1.5}
@@ -57,15 +61,15 @@ output{display:block;font-family:monospace;font-size:1.1rem;padding:.75rem;backg
 .erreur{border-inline-start:.3rem solid #9b1c1c;padding:.5rem .75rem;background:#fdecec}
 .info{border-inline-start:.3rem solid #0b5d3b;padding:.5rem .75rem;background:#eef4f0}`;
 
-const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (char) =>
+export const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (char) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
-const t = (lang: Language, text: Text) => text[lang === 'fr' ? 0 : 1];
+export const t = (lang: Language, text: Text) => text[lang === 'fr' ? 0 : 1];
 const link = (lang: Language, path: string) => path + (lang === 'ar' ? '?lang=ar' : '');
-const day = (value: unknown) => '<bdi>' + esc(String(value).slice(0, 10)) + '</bdi>';
-const price = (lang: Language, value: number) =>
+export const day = (value: unknown) => '<bdi>' + esc(String(value).slice(0, 10)) + '</bdi>';
+export const price = (lang: Language, value: number) =>
   value === 0 ? t(lang, ['0 DZD', '0 دج']) : '<bdi>' + value.toLocaleString('fr-FR') + ' DZD</bdi>';
 
-function page(lang: Language, path: string, title: Text, body: string, notice: Notice = {}) {
+export function page(lang: Language, path: string, title: Text, body: string, notice: Notice = {}) {
   const other = lang === 'fr' ? 'ar' as const : 'fr' as const;
   const message = notice.erreur ? '<p class="erreur" role="alert">' +
       t(lang, errors[notice.erreur] ?? ['La demande a été refusée.', 'رُفض الطلب.']) + '</p>'
@@ -78,10 +82,10 @@ function page(lang: Language, path: string, title: Text, body: string, notice: N
 <main><h1>${t(lang, title)}</h1>${message}${body}</main></body></html>`;
 }
 
-const field = (lang: Language, id: string, label: Text, attributes: string) =>
+export const field = (lang: Language, id: string, label: Text, attributes: string) =>
   `<label for="${id}">${t(lang, label)}</label><input id="${id}" ${attributes} required>`;
-const button = (lang: Language, label: Text) => `<button type="submit">${t(lang, label)}</button>`;
-const send = (lang: Language, action: string, content: string) =>
+export const button = (lang: Language, label: Text) => `<button type="submit">${t(lang, label)}</button>`;
+export const send = (lang: Language, action: string, content: string) =>
   `<form method="post" action="${link(lang, action)}">${content}</form>`;
 
 export function home(lang: Language) {
@@ -185,7 +189,7 @@ function downloads(lang: Language, distributions: Distribution[]) {
  <p>SHA-256 : <bdi>${esc(item.sha256)}</bdi></p></li>`).join('') + '</ul></section>';
 }
 
-const area = (lang: Language, id: string, label: Text) =>
+export const area = (lang: Language, id: string, label: Text) =>
   `<label for="${id}">${t(lang, label)}</label><textarea id="${id}" name="body" rows="4" minlength="3" maxlength="4000" required></textarea>`;
 
 function support(lang: Language, threads: Awaited<ReturnType<typeof supportThreads>>) {

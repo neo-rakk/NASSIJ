@@ -167,3 +167,7 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 
 26 décembre 2026, choix du développement, à auditer. Un même paquet pour toutes les éditions (la licence fait l'édition). Publication par l'éditeur en ligne de commande, empreinte et manifeste signé ; téléchargement réservé aux comptes ayant un titre ni révoqué ni échu. Vérification avant mise à jour par `licence.js verify-package`. Assistance en texte seul, sans pièce jointe ni donnée d'adhérent, cinq demandes ouvertes au plus. À décider par le porteur : versions auxquelles un achat définitif donne droit (aujourd'hui toute version publiée), délais et niveaux de service.
 
+## D-072 — Espace web éditeur
+
+26 décembre 2026, choix du développement, à auditer. Comptes créés et désactivés seulement en ligne de commande sur le serveur ; mot de passe et code à usage unique obligatoires, secret chiffré par `LICENCE_OPERATOR_KEY` ; cinq essais par quart d'heure et par compte ; session de 30 minutes ; mot de passe redemandé pour paiement, libération, libération exceptionnelle, révocation et retrait d'un paquet ; chaque acte journalisé à l'adresse de l'opérateur. Publication d'un paquet : ligne de commande seulement. Non traités : rôles distincts entre opérateurs, double validation, restriction par adresse, et le risque qu'un tiers bloque un compte en multipliant les essais.
+

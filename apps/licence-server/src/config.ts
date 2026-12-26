@@ -26,5 +26,8 @@ export async function licenceConfig(e: NodeJS.ProcessEnv = process.env) {
   const origin = e.LICENCE_ORIGIN ? readOrigin(e.LICENCE_ORIGIN, mode) : undefined;
   // Private folder of the published packages, outside the application.
   const distributionDirectory = e.LICENCE_DISTRIBUTION_DIR || undefined;
-  return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin, distributionDirectory } as const;
+  // 32 bytes, base64url: encrypts the second factor of publisher accounts. Without it there is no publisher web area.
+  const operatorKey = e.LICENCE_OPERATOR_KEY
+    ? Buffer.from(z.string().regex(/^[A-Za-z0-9_-]{43}$/).parse(e.LICENCE_OPERATOR_KEY), 'base64url') : undefined;
+  return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin, distributionDirectory, operatorKey } as const;
 }
