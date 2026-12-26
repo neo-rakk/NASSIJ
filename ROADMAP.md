@@ -230,11 +230,10 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 
 | Point | État |
 | --- | --- |
-<<<<<<< HEAD
-| N2-15 — mandats différés commencés sans vérification | Corrigé (migration 011, examen des actes dépendants) ; preuves dans le [rapport de consolidation](docs/architecture/lot-2-consolidation.md) ; nouvel audit attendu |
-| N2-16 — périmètre et impartialité des réexamens | Corrigé et testé (D-037) ; en attente d'audit |
-| QJ-01 — citation art.4 de l’annexe du décret 15-74 | Corrigée ; qualification juridique toujours requise |
-| Fusion de la PR #5 | Non faite : audit indépendant favorable et autorisation du porteur requis |
+| N2-15 — mandats différés commencés sans vérification | Corrigé et intégré (migration 011, examen des actes dépendants) ; preuves dans le [rapport de consolidation](docs/architecture/lot-2-consolidation.md) |
+| N2-16 — périmètre et impartialité des réexamens | Corrigé, testé et intégré (D-037) ; avis d’audit favorable transmis par le porteur |
+| QJ-01 — citation art.4 de l’annexe du décret 15-74 | Corrigée et intégrée ; qualification juridique toujours requise |
+| Fusion de la PR #5 | Faite le 26 décembre 2026 sur autorisation du porteur, merge commit `f14e057c6e2ee065df400d9078ca3bb59201c612` |
 
 ## Lot 3 — Activités et inscriptions (26 décembre 2026)
 
@@ -250,11 +249,6 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 | Intégration | Branche `lot-3/activites`, dépendante de la PR #5 ; audit attendu |
 
 Détail : [lot 3](docs/architecture/lot-3-activites.md) et [consolidation après audit](docs/architecture/lot-3-consolidation.md) (N3-05 traité en partie, N3-04 au lot 4).
-=======
-| N2-15 — mandats différés commencés sans vérification | Corrigé et intégré (migration 011, examen des actes dépendants) ; preuves dans le [rapport de consolidation](docs/architecture/lot-2-consolidation.md) |
-| N2-16 — périmètre et impartialité des réexamens | Corrigé, testé et intégré (D-037) ; avis d’audit favorable transmis par le porteur |
-| QJ-01 — citation art.4 de l’annexe du décret 15-74 | Corrigée et intégrée ; qualification juridique toujours requise |
-| Fusion de la PR #5 | Faite le 26 décembre 2026 sur autorisation du porteur, merge commit `f14e057c6e2ee065df400d9078ca3bb59201c612` |
 
 ## 13. Consolidation de `main` — 26 décembre 2026
 
@@ -274,4 +268,3 @@ Les lots suivants sont intégrés un par un, dans l’ordre #7, #8, #9, #10, cha
 | NL-01 à NL-06 | PR #10 | En cours (migrations du serveur de licences 006 et 007 réservées) |
 
 Aucune de ces corrections non fusionnées n’est présente dans `main`.
->>>>>>> origin/main
