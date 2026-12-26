@@ -50,3 +50,13 @@ Commit de la correction : « feat(finance): conflits d'intérêts, fonds en déf
 5. CSA : cosignature à exiger dans le logiciel ou seulement sur les documents imprimés ; budget : comment lier l’approbation à la délibération de l’assemblée.
 6. Espèces, régie des menues dépenses (art. 34) et paiement en ligne : autorisations non qualifiées, restent bloqués.
 7. Durée de conservation des pièces et des livres.
+
+## Ce que la finance attend du moteur d’identité (audit de la PR #7)
+
+Vérifié par `tests/integration/finance.ts` sur le moteur actuel, à rejouer après les corrections N3-09 à N3-11 :
+
+- une fiche non départagée ou confirmée « même personne » (y compris de proche en proche) bloque la décision ; un verdict « distinct » la débloque ;
+- le foyer et ceux qui paient pour le décideur bloquent la décision, sans ouvrir la consultation ; la fin du lien ou la révocation débloque ;
+- à la majorité, la représentation née pendant la minorité n’ouvre plus le dossier mais continue de bloquer la décision ; le mandat de paiement reste.
+
+Non couvert : la collision de NIN non vérifiés (N3-10), qui relève du moteur ; la finance suit `expand`.

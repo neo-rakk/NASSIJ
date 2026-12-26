@@ -8,7 +8,7 @@ import { dateRange, individualActor, liveGrants, organPermissions, permission, r
   requirePerson, revokePersonSessions, sqlTime } from './access.ts';
 import { applyEligibility } from '../governance/eligibility.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from './context.ts';
-import { identityIndex, interestSet } from './civil.ts';
+import { admissionBlock, identityIndex, interestSet } from './civil.ts';
 import { issueInvitation, recoverAccount } from './enrol.ts';
 
 const personId = z.uuid();
@@ -201,6 +201,8 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
         const [rows] = await db.execute<RowDataPacket[]>('SELECT id FROM identity_membership WHERE active_person=?', [command.personId]);
         if (rows.length) throw new RequestError(409, 'MEMBERSHIP_EXISTS');
         await assertNoMemberDuplicate(db, context.organisationId, command.personId, Boolean(command.distinctReference));
+        const blocked = await admissionBlock(db, context.organisationId, command.personId);
+        if (blocked) throw new RequestError(409, blocked);
         const id = randomUUID();
         await db.execute('INSERT INTO identity_membership (id,person_id,effective_from,reference) VALUES (?,?,UTC_TIMESTAMP(3),?)',
           [id, command.personId, command.reference]);

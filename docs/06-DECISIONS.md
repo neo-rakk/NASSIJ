@@ -188,6 +188,14 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 
 26 décembre 2026 (N3-05). La structure enregistre, avec sa référence, une durée par catégorie (identité, médical, autorisation, autre). Sans règle, rien n'échoit. Remplace la variable `NASSIJ_DOCUMENT_RETENTION_DAYS` de D-043. La purge reste un acte humain.
 
+## D-048 — Accord lié au texte affiché, motifs distincts, retrait séparé (N3-07, N3-08)
+
+26 décembre 2026. Chaque finalité versionnée porte une base juridique, des finalités prises dans une liste fermée et un texte français et arabe. La saisie renvoie la version affichée ; toute autre version en vigueur est refusée. Un changement substantiel redemande l'accord, un changement rédactionnel ne le peut pas si la base ou les finalités changent. Chaque motif (accord ou obligation) est une ligne distincte par personne concernée. Le retrait vise un accord, quelle que soit la finalité en vigueur et même sous licence expirée ; le numéro n'est supprimé que si aucun autre motif ne le justifie.
+
+## D-049 — Représentation revérifiée, litiges bloquants, cohérence du groupe (N3-09 à N3-11)
+
+26 décembre 2026. Le code de suivi prouve un dépôt, pas la représentation actuelle : il n'agit plus sur le dossier d'une personne devenue majeure ou après la fin d'une représentation enregistrée. Une représentation vérifiée puis modifiée doit être revérifiée avant confirmation. Aucune confirmation d'inscription ni d'adhésion tant qu'un numéro est en litige ; une référence écrite ne lève pas ce blocage. Les rapprochements sont contrôlés sur tout le groupe : au plus un numéro vérifié, aucune paire déclarée distincte.
+
 ## D-050 — Aucune règle statutaire programmée ne s'applique seule
 
 26 décembre 2026, mandat NC-01. Une date future ne crée qu'une proposition programmée ; une personne habilitée la valide à échéance après réexamen. `framework.record` refuse une date future : un référentiel entier s'enregistre à sa date.
