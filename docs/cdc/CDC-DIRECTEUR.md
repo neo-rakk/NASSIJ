@@ -20,6 +20,7 @@ Plateforme autonome pour une seule association ou CSA algérien, multisections, 
 Dépendances : lots 0 et 1 avant moteurs spécialisés, moteur workflow avant actes sensibles, identité/inscription avant finance, contrat licence et infrastructure dès socle ; serveur licence développé en parallèle logique avec les contrats partagés lorsque le code est autorisé. Aucun lot ne doit contourner les obligations juridiques même en démo ; données de recette fictives, cas juridiques clairement identifiés.
 
 ## Invariants
+- Identité permanente par personne et NIN personnel vérifié comme référence prioritaire lorsque licite et disponible ; moteur commun des deux éditions, consentement et rapprochement contrôlés, aucune remontée au serveur de licences : [IDENTITE-001](IDENTITE-001.md) (D-IDENTITE-001).
 - Données locales, aucune dépendance au portail central pour opérations autorisées par licence valide, pas de serveur externe payant supplémentaire obligatoire. Deux applications indépendantes ; mêmes contrats et un référentiel de versions.
 - Configuration plutôt que forks : aucun cas particulier EGCSO ou MIHWAR codé en dur. Les moteurs transversaux sont réutilisés, aucun module incompatible avec le profil ne s'active. La licence commerciale n'ôte pas les contrôles réglementaires.
 - Identité, adhésion, inscription, personne, représentant, payeur, créance, mandat et groupe distincts ; pas de perte d'historique.
