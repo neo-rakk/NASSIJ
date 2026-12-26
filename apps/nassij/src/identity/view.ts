@@ -41,7 +41,7 @@ export function enrolPage(lang: Language, recette: boolean, code?: string, start
 }
 
 export function memberPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof personalView>>,
-  permissions: { review: boolean; manage: boolean; archive: boolean; activities: boolean }, error?: string) {
+  permissions: { review: boolean; manage: boolean; archive: boolean; activities: boolean; finance: boolean }, error?: string) {
   const enrolments = data.memberships.map((item) =>
     `<li>${dateLine(item.effective_from)}${item.ended_at ? ' – ' + dateLine(item.ended_at) : ''}</li>`).join('');
   const represented = data.members.filter((person) => person.canRepresent);
@@ -56,6 +56,8 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
   const links = [
     `<a href="/governance?lang=${lang}">${t(lang, ['Gouvernance : mon espace', 'الحوكمة: فضائي'])}</a>`,
     `<a href="/activities/mine?lang=${lang}">${t(lang, ['Mes activités', 'نشاطاتي'])}</a>`,
+    `<a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a>`,
+    permissions.finance ? `<a href="/finance?lang=${lang}">${t(lang, ['Finances', 'المالية'])}</a>` : '',
     permissions.activities ? `<a href="/activities?lang=${lang}">${t(lang, ['Activités et inscriptions', 'النشاطات والتسجيلات'])}</a>` : '',
     permissions.activities ? `<a href="/configuration?lang=${lang}">${t(lang, ['Configuration', 'الإعدادات'])}</a>` : '',
     permissions.review ? `<a href="/identity/review?lang=${lang}">${t(lang, ['Demandes à examiner', 'طلبات للمراجعة'])}</a>` : '',
@@ -146,8 +148,6 @@ export function managementPage(lang: Language, recette: boolean, people: { id: s
         { id: 'membership.admit', label: t(lang, ['Enregistrer une adhésion', 'تسجيل عضوية']) },
         { id: 'membership.end', label: t(lang, ['Clore une adhésion', 'إنهاء عضوية']) },
       ]) + select(lang, 'membership-personId', ['Personne adhérente', 'الشخص العضو'], selection) +
-      field(lang, 'paymentReference', ['Justificatif de cotisation (admission dans un club sportif)',
-        'إثبات دفع الاشتراك (للانخراط في نادٍ رياضي)'], 'maxlength="120"') +
       ref(lang) + button(lang, ['Enregistrer', 'حفظ'])) : '') +
     (permission.family ? action(lang, '/identity/management', hidden('action', 'family.create') +
       field(lang, 'name', ['Nom de la famille', 'اسم الأسرة'], 'required maxlength="120"') +

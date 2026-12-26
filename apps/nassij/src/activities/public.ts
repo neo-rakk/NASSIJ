@@ -24,7 +24,7 @@ const signatures: [string, number[]][] = [
   ['image/jpeg', [0xff, 0xd8, 0xff]],
 ];
 // The type is read from the content; the name and declared type of the browser are not kept.
-function sniff(data: Buffer) {
+export function sniff(data: Buffer) {
   const found = signatures.find(([, bytes]) => bytes.every((byte, index) => data[index] === byte));
   if (!found) throw new RequestError(422, 'DOCUMENT_TYPE_REFUSED');
   if (data.length > maxFileBytes) throw new RequestError(413, 'DOCUMENT_TOO_LARGE');
@@ -46,7 +46,7 @@ const scanOne = (command: string, data: Buffer) => new Promise<number | null>((r
   child.stdin.end(data);
 });
 // The configured antivirus is consulted before anything is stored: 0 is clean, 1 infected, anything else refuses too.
-async function scanUploads(config: AssociationConfig, uploads: readonly Upload[]) {
+export async function scanUploads(config: AssociationConfig, uploads: readonly Upload[]) {
   if (!config.documentScanner) return;
   for (const upload of uploads) {
     const status = await scanOne(config.documentScanner, upload.data);
@@ -88,7 +88,7 @@ async function assertQuota(db: PoolConnection, config: AssociationConfig, applic
   const [organisations] = await db.query<(RowDataPacket & { id: string })[]>('SELECT id FROM organisation');
   const quota = await quotaBytes(db, config, organisations[0]!.id);
   const [used] = await db.execute<(RowDataPacket & { total: string; household: string })[]>(
-    `SELECT COALESCE(SUM(d.size),0) AS total,
+    `SELECT COALESCE(SUM(d.size),0)+(SELECT COALESCE(SUM(size),0) FROM finance_document) AS total,
        COALESCE(SUM(IF(a.household_id=(SELECT household_id FROM registration_application WHERE id=?),d.size,0)),0) AS household
      FROM registration_document d JOIN registration_application a ON a.id=d.application_id WHERE d.purged_at IS NULL`,
     [application]);

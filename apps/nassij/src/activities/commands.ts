@@ -11,6 +11,7 @@ import { admitMember } from '../identity/admission.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
+import { assertApplicationSettled, assertGroupFee } from '../finance/fees.ts';
 import { civilToday } from '../profile.ts';
 import { ageRefusals, documentCategory, documentList, fieldList, isSportsClub, offerKind, seatsTaken, unmetCriteria } from './rules.ts';
 import type { ApplicationState, GroupCriteria } from './rules.ts';
@@ -65,7 +66,7 @@ const commands = z.discriminatedUnion('action', [
     distinctReference: reference.optional(), reference }),
   z.strictObject({ action: z.literal('application.verify-representation'), applicationId: id,
     representationReference: reference, authorizationReference: reference }),
-  z.strictObject({ action: z.literal('application.confirm'), applicationId: id, paymentReference: reference.optional(),
+  z.strictObject({ action: z.literal('application.confirm'), applicationId: id,
     derogationReference: reference.optional(), reference }),
   z.strictObject({ action: z.literal('application.purge-documents'), applicationId: id,
     scope: z.enum(['all', 'due']).default('all'), reference }),
@@ -145,6 +146,8 @@ async function assertAssignable(
   const unmet = (await unmetCriteria(db, group, person, enrolled))
     .filter((code) => !(group.age_rule === 'indicative' && derogation && ageRefusals.includes(code)));
   if (unmet[0]) throw new RequestError(409, unmet[0]);
+  // A confirmed file is checked with its own debt; any other way into a charged group is checked here.
+  if (!enrolled) await assertGroupFee(db, context.organisationId, group.id, person);
 }
 
 async function requireMember(operation: Operation, person: string) {
@@ -453,21 +456,17 @@ async function confirm(operation: Operation, command: Of<'application.confirm'>)
   const blocked = await admissionBlock(db, context.organisationId, application.person_id);
   if (blocked) throw new RequestError(409, blocked);
   const club = isSportsClub(context.profile);
-  // A club member also pays the annual fee: the proof is declared here, the finance lot will verify it.
-  if ((application.fee_required || application.kind === 'membership' && club) && !command.paymentReference) {
-    throw new RequestError(409, 'PAYMENT_PROOF_REQUIRED');
-  }
+  // N3-04: a paying offer, or joining a club, needs money reconciled by the finance controls.
+  if (application.fee_required || application.kind === 'membership' && club) await assertApplicationSettled(db, application.id);
   if (application.kind === 'membership') {
     await admitMember(db, context, {
-      person: application.person_id, reference: command.reference, paymentReference: command.paymentReference,
+      person: application.person_id, reference: command.reference, application: application.id,
       decider: { person: operation.personId, account: operation.accountId },
       representationVerified: Boolean(application.representation_verified_at),
     });
   }
   // The membership that opened this offer at acceptance may have ended since.
   if (application.members_only) await requireMember(operation, application.person_id);
-  await db.execute('UPDATE registration_application SET payment_reference=? WHERE id=?',
-    [command.paymentReference ?? null, application.id]);
   if (application.group_id) {
     const group = await requireGroup(operation, application.group_id);
     const [member] = await db.execute<RowDataPacket[]>(

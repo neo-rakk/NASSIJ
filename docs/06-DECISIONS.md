@@ -140,6 +140,10 @@ Le dépôt public ne crée ni compte, ni personne, ni adhésion ; un code de sui
 
 Une modification se propose sur une résolution adoptée par l’assemblée, s’approuve par une seconde personne et s’applique par l’opérateur, qui crée une nouvelle version du référentiel existant. Les limites publiées restent verrouillées. Voir [administration des règles](architecture/configuration-regles.md).
 
+## D-036 — Finance : première tranche
+
+Partie double en centimes, aucun plan de comptes inventé, règlements acquis seulement après rapprochement par une autre personne, espèces et paiement en ligne absents, créances individuelles. La cosignature CSA et les états officiels restent à faire et à qualifier. Voir [lot 4](architecture/lot-4-finance.md).
+
 ## D-037 — Périmètre et impartialité des réexamens
 
 Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur chaque organe concerné, et sur les familles pour une décision familiale. Une personne intéressée (titulaire, participant au vote, candidat, auteur de l'acte, membre ou représentant concerné) ne peut pas l'examiner. Un acte non confirmé posé sur une décision ou sa réunion suspend son exécution. Il s'agit d'une règle de prudence de NASSIJ, et non d'une obligation légale qualifiée.
@@ -212,6 +216,38 @@ Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota 
 
 Préférence du produit, et non délai légal : rappel 30 jours avant une échéance (1 à 180) et alerte après 14 jours sans traitement (1 à 90), réglables par la gouvernance. Ils ne reportent aucune échéance.
 
+## D-060 — Intéressés d'une décision financière
+
+26 décembre 2026 (N4-01). Sont concernés : la personne, son foyer, les personnes qu'elle représente ou pour qui elle paie, celles qui la représentent ou paient pour elle, et les fiches non distinguées des précédentes. Un payeur ou bénéficiaire saisi en texte est aussi rapproché par le nom. Qui a déclaré ne valide pas, qui a demandé n'autorise pas, qui a autorisé ne paie pas. Règle de prudence de NASSIJ, non une obligation légale qualifiée.
+
+## D-061 — Fonds affecté en déficit
+
+26 décembre 2026 (N4-02). Une correction est toujours enregistrée, même si elle met un fonds en déficit. Le déficit est signalé et bloque les nouvelles demandes et autorisations sur ce fonds jusqu'à une nouvelle recette affectée ou une couverture par des ressources non affectées, approuvée par une seconde personne.
+
+## D-062 — Écritures manuelles
+
+26 décembre 2026 (N4-03). Quatre natures (reprise d'ouverture, frais ou intérêts bancaires, reclassement, régularisation), pièce obligatoire et validation par une autre personne. Elles ne touchent ni les comptes de créances ni les fonds affectés.
+
+## D-063 — Encaissement avant confirmation d'inscription
+
+26 décembre 2026 (N3-04). Pour une offre payante ou une adhésion à un CSA, la confirmation exige une créance liée au dossier et entièrement couverte par des règlements rapprochés ; une référence déclarée ne suffit pas. Une exonération passe par un avoir motivé d'une seconde personne. Chaque dossier est indépendant.
+
+## D-064 — Cycles de créances et budget
+
+26 décembre 2026 (N4-04). Annulation partielle ou totale par avoir ; remboursement du trop-perçu en trois étapes comme une dépense ; relance et report d'échéance sans pénalité ni suspension ; une ligne de budget approuvée plafonne les autorisations sur le même compte et la même section. Détail : [consolidation du lot 4](architecture/lot-4-consolidation.md).
+
+## D-065 — Une seconde personne, pas un second compte
+
+La séparation instruction / validation compare les personnes : les fiches rapprochées ou non départagées comptent pour une seule, y compris pour leurs liens de représentation, de paiement et de foyer.
+
+## D-066 — États de travail
+
+Les états d’un exercice sont calculés à partir des écritures ; la classe est le premier chiffre du compte, qui doit concorder avec la nature du compte. Ils ne valent ni certification ni format légal. Pour un club, les deux signatures manuscrites prévues par le décret 15-74 (art. 34) sont réservées sur la page, sans être simulées.
+
+## D-067 — Argent et litige d’identité
+
+Un litige d’identité (numéro contesté, fiches non départagées) n’arrête ni encaissement, ni remboursement, ni correction, ni recouvrement : il n’écarte que les décideurs concernés. L’admission reste le seul verrou. À la facturation d’un dossier, une personne n’est pas facturée deux fois pour la même offre sur deux fiches **confirmées** identiques ; une ressemblance ne suffit pas.
+
 ## D-056 — Doublon confirmé pendant une réunion
 
 26 décembre 2026, mandat du porteur (§4.2). Une personne compte une fois dans le quorum, à la clôture aussi, et dans la limite de procurations. La liste des convoqués, les présences et les votes enregistrés ne sont jamais réécrits.
@@ -222,3 +258,15 @@ Préférence du produit, et non délai légal : rappel 30 jours avant une éché
 - Les mandats déjà enregistrés restent inchangés.
 
 Lecture à confirmer par les statuts de chaque organisation : le logiciel ne décide pas seul qu'une décision est nulle.
+
+## D-068 — Règlement obligatoire : aucune voie de contournement
+
+Décision du porteur (26/12/2026), pour les associations comme pour les CSA, les inscriptions publiques comme les admissions administratives directes. Lorsqu’un règlement conditionne une admission ou une inscription définitive :
+
+- une référence de paiement seulement déclarée ne suffit pas : le règlement est enregistré et rapproché ;
+- une exonération est un avoir motivé, accordé par une personne habilitée autre que celle qui a créé la créance, et journalisé ;
+- un paiement partiel ne suffit que si une personne habilitée a autorisé, avec motif, le montant exigé d’abord (`receivable.terms`) ;
+- une activité gratuite n’exige rien ; l’instruction et l’acceptation du dossier précèdent le paiement.
+
+Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; hors CSA, l’admission directe tant qu’une campagne d’adhésion en vigueur est payante. Un règlement n’ouvre qu’une adhésion.
+

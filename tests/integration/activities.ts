@@ -14,6 +14,7 @@ import { authorisedFamilyMembers } from '../../apps/nassij/src/identity/represen
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { admissionScenarios } from './admission.ts';
 import { harness } from './identity-consolidation.ts';
+import { membershipFees } from './membership-fee.ts';
 import { identifierScenarios } from './identity-nin.ts';
 
 type Body = Record<string, unknown>;
@@ -79,6 +80,41 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const match = (who: User, personId: string, otherPersonId: string, verdict: 'same' | 'distinct') =>
     h.call('/api/v1/identity/administration', 'POST',
       { action: 'identity.match', personId, otherPersonId, verdict, reference }, who.cookie);
+
+  // N3-04: the fee is invoiced, declared, then reconciled by another person before confirmation.
+  const openBooks = async () => {
+    const treasurer = await user('tresorier-club');
+    const controller = await user('controleur-club');
+    await h.mandate(treasurer.personId, 'finance.record');
+    await h.mandate(controller.personId, 'finance.approve');
+    const money = async (who: User, command: Body) => {
+      const response = await h.call('/api/v1/finance/commands', 'POST', { reference, ...command }, who.cookie);
+      assert.equal(response.statusCode, 200, response.body);
+      return (response.json() as { id: string }).id;
+    };
+    const account = (code: string, kind: string) =>
+      money(treasurer, { action: 'account.create', code, label: 'Compte fictif ' + code, kind });
+    const bank = await account('5120', 'bank');
+    const debtors = await account('4110', 'receivable');
+    const revenue = await account('7000', 'revenue');
+    const year = civilToday().slice(0, 4);
+    await money(controller, { action: 'exercise.open', startsOn: year + '-01-01', endsOn: year + '-12-31' });
+    return { treasurer, controller, money, bank, debtors, revenue, year };
+  };
+  let books: Awaited<ReturnType<typeof openBooks>> | undefined;
+  const settle = async (applicationId: string, confirmation: Body) => {
+    const { treasurer, controller, money, bank, debtors, revenue, year } = books ??= await openBooks();
+    await refused(secretary, confirmation, 'PAYMENT_REQUIRED');
+    const receivableId = await money(treasurer, { action: 'application.invoice', applicationId, amount: '2000',
+      dueOn: year + '-12-31', receivableAccountId: debtors, revenueAccountId: revenue });
+    await refused(secretary, confirmation, 'PAYMENT_NOT_VERIFIED');
+    const paymentId = await money(treasurer, { action: 'payment.declare', payer: 'Adhérent fictif', method: 'ccp',
+      externalReference: 'CCP-' + applicationId, receivedOn: civilToday(), bankAccountId: bank,
+      allocations: [{ receivableId, amount: '2000' }] });
+    // A declared reference proves nothing until it is reconciled.
+    await refused(secretary, confirmation, 'PAYMENT_NOT_VERIFIED');
+    await money(controller, { action: 'payment.reconcile', paymentId });
+  };
 
   // Sections and groups; a command without mandate or session is refused.
   const sectionCommand = { action: 'section.create', label: sport ? 'Athlétisme' : 'Culture', reference };
@@ -202,8 +238,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const memberships = () => rows('SELECT id FROM identity_membership WHERE person_id=?', adult);
   assert.equal((await memberships()).length, 0);
   const confirmation = { action: 'application.confirm', applicationId: candidate, reference: 'RECETTE-DECISION-BUREAU' };
-  if (sport) await refused(secretary, confirmation, 'PAYMENT_PROOF_REQUIRED');
-  await ok(secretary, { ...confirmation, ...(sport ? { paymentReference: 'RECETTE-RECU-FICTIF' } : {}) });
+  if (sport) await settle(candidate, confirmation);
+  await ok(secretary, confirmation);
   assert.equal((await memberships()).length, 1);
 
   // Nobody decides for a represented child; an unconfirmed acceptance can be cancelled and frees the place.
@@ -336,11 +372,12 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await refused(secretary, { ...accept(hidden), distinctReference: 'RECETTE-HOMONYME' }, 'DECIDER_CONFLICT');
   await refused(secretary, { action: 'application.reject', applicationId: hidden, message: 'x', reference }, 'DECIDER_CONFLICT');
 
+  const fees = membershipFees(app, pool, config);
   // N3-01: nor can a second record obtain a second membership outside the registration circuit.
   const namesakeRecord = { action: 'person.create', name: 'Adulte CANDIDAT', reference };
   await assert.rejects(h.local(namesakeRecord), /DUPLICATE_SUSPECTED/);
   const copy = (await h.local({ ...namesakeRecord, distinctReference: 'RECETTE-HOMONYME-VERIFIE' }) as { id: string }).id;
-  const admit = { action: 'membership.admit', personId: copy, paymentReference: 'RECETTE-COTISATION', reference };
+  const admit = { action: 'membership.admit', personId: copy, reference };
   await assert.rejects(h.local(admit), /DUPLICATE_SUSPECTED/);
   // A typed reference lifts nothing (N3-12): only a recorded verdict tells the two members apart.
   await assert.rejects(h.local({ ...admit, distinctReference: 'RECETTE-HOMONYME-VERIFIE' }), /INVALID_INPUT/);
@@ -349,6 +386,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   for (const other of alike) {
     await h.local({ action: 'identity.match', personId: copy, otherPersonId: String(other.id), verdict: 'distinct', reference });
   }
+  if (sport) await fees.pay(copy);
   await h.local(admit);
 
   // N3-03: representation granted to a minor lapses at majority, unless recorded again afterwards.
@@ -432,12 +470,13 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const original = await h.create('person.create', 'Doublon Confirmé');
   const twin = String((await h.local({ action: 'person.create', name: 'confirmé doublon', distinctReference: reference,
     reference }) as { id: string }).id);
-  await h.local({ action: 'membership.admit', personId: original, paymentReference: 'RECETTE-COTISATION', reference });
-  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, paymentReference: 'RECETTE-COTISATION', reference }), /DUPLICATE_SUSPECTED/);
+  if (sport) await fees.pay(original);
+  await h.local({ action: 'membership.admit', personId: original, reference });
+  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, reference }), /DUPLICATE_SUSPECTED/);
   const management = await h.call('/identity/management?lang=ar', 'GET', undefined, registrar.cookie);
   assert.match(management.body, /بطاقات قد تكون مكررة/);
   assert.equal((await match(registrar, original, twin, 'same')).statusCode, 200);
-  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, paymentReference: 'RECETTE-COTISATION', reference }),
+  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, reference }),
     /DUPLICATE_SUSPECTED/);
   await ok(manager, { action: 'assignment.start', groupId: seniors, personId: original, role: 'member', reference });
   await refused(manager, { action: 'assignment.start', groupId: seniors, personId: twin, role: 'member', reference },
@@ -462,7 +501,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal((await rows(`SELECT id FROM family_authority WHERE person_id=? AND kind='pay' AND revoked_at IS NULL`,
     grown)).length, 1);
 
-  // N3-03: one child's missing payment proof does not hold back a brother or sister.
+  // N3-03/04: one child's missing payment does not hold back a brother or sister.
   const paid = await offer({ titleFr: 'Payante', feeRequired: true });
   await ok(manager, { action: 'offer.publish', offerId: paid, reference });
   const sibling = (name: string, code?: string) => submit('/inscriptions/' + paid, { name, birthDate: born(11),
@@ -476,8 +515,24 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     await verified(applicationId);
     await ok(secretary, accept(applicationId));
   }
-  await refused(secretary, { action: 'application.confirm', applicationId: unpaid, reference }, 'PAYMENT_PROOF_REQUIRED');
-  await ok(secretary, { action: 'application.confirm', applicationId: settled, paymentReference: 'RECETTE-RECU', reference });
+  const confirm = (applicationId: string) => ({ action: 'application.confirm', applicationId, reference });
+  await settle(settled, confirm(settled));
+  await refused(secretary, confirm(unpaid), 'PAYMENT_REQUIRED');
+  await ok(secretary, confirm(settled));
+  // Identity: two records confirmed to be one person are not claimed twice for one offer; told apart, they are.
+  const recordOf = async (applicationId: string) => String((await pool.execute<RowDataPacket[]>(
+    'SELECT person_id FROM registration_application WHERE id=?', [applicationId]))[0][0]!.person_id);
+  const twoRecords = { personId: await recordOf(settled), otherPersonId: await recordOf(unpaid), reference };
+  const invoice = async () => {
+    const { treasurer, debtors, revenue, year } = books!;
+    return h.call('/api/v1/finance/commands', 'POST', { action: 'application.invoice', applicationId: unpaid,
+      amount: '2000', dueOn: year + '-12-31', receivableAccountId: debtors, revenueAccountId: revenue, reference },
+      treasurer.cookie);
+  };
+  await h.local({ action: 'identity.match', ...twoRecords, verdict: 'same' });
+  assert.equal((await invoice()).json().error, 'ALREADY_EXISTS');
+  await h.local({ action: 'identity.match', ...twoRecords, verdict: 'distinct' });
+  assert.equal((await invoice()).statusCode, 200);
 
   // N3-05: an active name spelled in hexadecimal is still refused; a configured antivirus decides before storage.
   const escaped = await submit('/inscriptions/' + children, answer('Enfant Masqué'),
@@ -549,7 +604,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   }
   assert.doesNotMatch(JSON.stringify(archive.activities), /token_digest|"content"/);
 
-  await admissionScenarios({ pool, h, sport, ok, refused, submit, codeIn, offer, groupOf, manager, secretary, registrar });
+  await admissionScenarios({ pool, h, sport, ok, refused, submit, codeIn, offer, groupOf, settle, fees, manager, secretary, registrar });
 
   await identifierScenarios({ app, pool, config, h, user, ok, refused, submit, codeIn, answer, manager,
     secretary, registrar, piece });

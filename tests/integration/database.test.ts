@@ -29,6 +29,8 @@ import { deferredOfficeUpgrade } from './governance-migration.ts';
 import { scheduledRuleUpgrade } from './configuration-migration.ts';
 import { familyAndDecisionConsolidation, recoveryConsolidation } from './identity-consolidation.ts';
 import { activityScenarios } from './activities.ts';
+import { financeUpgrade } from './finance-migration.ts';
+import { financeScenarios } from './finance.ts';
 import { governanceAudit } from './governance-audit.ts';
 import { governanceScenarios } from './governance-consolidation.ts';
 import { identityScenarios } from './identity.test-support.ts';
@@ -248,8 +250,8 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
     for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql', '004-identity.sql', '005-identity-consolidation.sql',
       '006-governance.sql', '007-governance-consolidation.sql', '008-notice-receipt.sql', '009-office-effect.sql', '010-deferred-office-requeue.sql',
       '011-started-office-neutralisation.sql',
-      '012-activities.sql', '013-rule-proposals.sql', '015-activities-controls.sql', '016-configuration.sql',
-      '019-identity-nin.sql']) {
+      '012-activities.sql', '013-rule-proposals.sql', '014-finance.sql', '015-activities-controls.sql', '016-configuration.sql',
+      '017-finance-controls.sql', '019-identity-nin.sql', '021-mandatory-fees.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -446,10 +448,13 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
         { action: 'person.create', name: 'Dossier fictif de contrôle', reference: 'RECETTE' },
         { channel: 'local', evidence: 'RECETTE' });
       assert.ok('id' in isolatedPerson && typeof isolatedPerson.id === 'string');
-      const isolatedMembership = await operatePeople(appDb.pool, config,
-        { action: 'membership.admit', personId: isolatedPerson.id, paymentReference: 'RECETTE-COTISATION', reference: 'RECETTE' },
+      const [[kind]] = await appDb.pool.query<RowDataPacket[]>('SELECT profile_code FROM organisation');
+      const admission = () => operatePeople(appDb.pool, config,
+        { action: 'membership.admit', personId: isolatedPerson.id, reference: 'RECETTE' },
         { channel: 'local', evidence: 'RECETTE' });
-      assert.ok('id' in isolatedMembership);
+      // A club contribution is owed: not even the local operator admits without a settlement in the books.
+      if (String(kind!.profile_code).startsWith('csa-')) await assert.rejects(admission(), /PAYMENT_REQUIRED/);
+      else assert.ok('id' in await admission());
       assert.equal((await app.inject('/private/audit')).statusCode, 401);
       assert.equal((await app.inject('/private/theme.css')).statusCode, 401);
       assert.equal((await app.inject('/private/statutes')).statusCode, 404);
@@ -557,9 +562,9 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
     });
   }
 
-  for (const [scenario, kind] of [scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act'] as const).map((kind) => [item, kind] as const))) {
+  for (const [scenario, kind] of [scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin'] as const).map((kind) => [item, kind] as const))) {
     const sport = 'profile' in scenario;
-    const title = { gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ' }[kind];
+    const title = { gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ', fin: 'Lot 4 — finance — ' }[kind];
     await t.test(title + scenario.legalName, async (sub) => {
       const appDb = await provision(sub, (kind === 'audit' ? 'aud' : kind) + (sport ? 'csa' : 'asso'));
       await migrate(appDb.pool, 'nassij', nassijMigrations);
@@ -579,7 +584,8 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
         payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
       assert.equal(setup.statusCode, 201, setup.body);
       const nature = sport ? 'csa-unisport' : 'association';
-      if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1));
+      if (kind === 'fin') await financeScenarios(app, appDb.pool, config);
+      else if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1));
       else if (kind === 'audit') await governanceAudit(app, appDb.pool, config, nature);
       else await governanceScenarios(app, appDb.pool, config, nature, await sign(now - 1));
     });
@@ -593,6 +599,10 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
 
   await t.test('NC-01 — règles enregistrées en avance sur une base 015', async (sub) => {
     await scheduledRuleUpgrade(await provision(sub, 'scheduled'), storage);
+  });
+
+  await t.test('N4 — montée de version d’une finance 016', async (sub) => {
+    await financeUpgrade(await provision(sub, 'finup'), storage);
   });
 
   await t.test('processus compilés autonomes, arrêt du serveur de licences', async (sub) => {

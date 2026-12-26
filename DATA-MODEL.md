@@ -144,4 +144,10 @@ La migration [012](apps/nassij/migrations/012-activities.sql) ajoute les section
 
 La [migration 013](apps/nassij/migrations/013-rule-proposals.sql) ajoute les propositions de modification des paramètres statutaires : valeur avant et après, décision citée, auteurs, état et version créée.
 
+## Modèle physique du lot 4
+
+La [migration 014](apps/nassij/migrations/014-finance.sql) ajoute comptes, exercices, fonds affectés, écritures et lignes, créances individuelles, règlements et leur répartition, dépenses. Montants entiers en centimes. L’export d’identité comprend ces tables.
+
+La [migration 017](apps/nassij/migrations/017-finance-controls.sql) lie une créance au dossier d’inscription, ajoute avoirs, suivi des impayés, remboursements, écritures manuelles proposées, couvertures de fonds, budgets et pièces jointes.
+
 La [migration 016](apps/nassij/migrations/016-configuration.sql) ajoute l'attente d'entrée en vigueur (programmée, remplacée, annulée), suspend les versions enregistrées en avance et crée l'historique des paramètres d'administration ordinaire.
