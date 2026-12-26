@@ -7,11 +7,13 @@ import { language } from '../view.ts';
 import { operateGovernance } from './commands.ts';
 import { formCommand } from './form.ts';
 import { operateMeeting } from './meetings.ts';
+import { rulesPage } from './rules-view.ts';
 import { meetingPage, organPage, organsPage, workspacePage } from './view.ts';
-import { decisionDossier, meetingDetail, officerWorkspace, organDetail, organDirectory } from './workspace.ts';
+import { decisionDossier, meetingDetail, officerWorkspace, organDetail, organDirectory,
+  ruleRegister } from './workspace.ts';
 
 const form = z.record(z.string(), z.string());
-const returnPath = /^\/governance(?:\/(?:organs|meetings)(?:\/[0-9a-f-]{36})?)?$/;
+const returnPath = /^\/governance(?:\/(?:organs|meetings)(?:\/[0-9a-f-]{36})?|\/rules)?$/;
 const identifier = z.object({ id: z.uuid() });
 
 export function registerGovernance(
@@ -35,6 +37,8 @@ export function registerGovernance(
 
   app.get('/governance', async (request, reply) => reply.type(html).send(
     workspacePage(language(request.query), recette, await officerWorkspace(pool, session(request)), err(request))));
+  app.get('/governance/rules', async (request, reply) => reply.type(html).send(
+    rulesPage(language(request.query), recette, await ruleRegister(pool, config, session(request)), err(request))));
   app.get('/governance/organs', async (request, reply) => reply.type(html).send(
     organsPage(language(request.query), recette, await organDirectory(pool, session(request)), err(request))));
   app.get('/governance/organs/:id', async (request, reply) => reply.type(html).send(

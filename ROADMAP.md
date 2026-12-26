@@ -242,3 +242,7 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 | Intégration | Branche `lot-3/activites`, dépendante de la PR #5 ; audit attendu |
 
 Détail : [lot 3](docs/architecture/lot-3-activites.md).
+
+## Administration des règles — première tranche (26 décembre 2026)
+
+Consultation sourcée, proposition, approbation et application tracée des paramètres statutaires de gouvernance ; branche `config/administration-regles`, audit attendu. Le reste de CONFIG-REGLES-001 reste à faire. Détail : [administration des règles](docs/architecture/configuration-regles.md).

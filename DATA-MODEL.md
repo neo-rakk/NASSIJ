@@ -140,3 +140,5 @@ La migration [011](apps/nassij/migrations/011-started-office-neutralisation.sql)
 ## Modèle physique du lot 3
 
 La migration [012](apps/nassij/migrations/012-activities.sql) ajoute les sections, groupes, affectations datées, séances et présences, les campagnes, les dossiers de famille (code conservé sous forme d’empreinte), les demandes avec leurs pièces et leur historique, et les grades. Elle ne modifie aucune table existante. Les pièces sont en base ; l’export en contient l’empreinte, pas le contenu.
+
+La [migration 013](apps/nassij/migrations/013-rule-proposals.sql) ajoute les propositions de modification des paramètres statutaires : valeur avant et après, décision citée, auteurs, état et version créée.

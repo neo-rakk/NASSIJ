@@ -134,3 +134,7 @@ La migration 011 ferme les droits de tout mandat différé commencé sans vérif
 ## D-034 — Lot 3 : dépôt public sans compte et confirmation sans paiement simulé
 
 Le dépôt public ne crée ni compte, ni personne, ni adhésion ; un code de suivi aléatoire sert au dossier familial. L’acceptation, la confirmation, l’adhésion, l’affectation, le paiement et le grade restent distincts. Une cotisation est un justificatif déclaré, jamais un encaissement simulé. Le lot est développé avant l’audit final du lot 2, sur une branche dépendante, à la demande du porteur. Voir [lot 3](architecture/lot-3-activites.md) et ses points à qualifier.
+
+## D-035 — Modification des paramètres statutaires
+
+Une modification se propose sur une résolution adoptée par l’assemblée, s’approuve par une seconde personne et s’applique par l’opérateur, qui crée une nouvelle version du référentiel existant. Les limites publiées restent verrouillées. Voir [administration des règles](architecture/configuration-regles.md).

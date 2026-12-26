@@ -18,6 +18,8 @@ import { findFramework, frameworkRules, functionRule, json, organRule, requireFr
   from './framework.ts';
 import type { FrameworkRules, FunctionRule } from './framework.ts';
 import { triggerObligations } from './obligations.ts';
+import { parameters, readParameter, withParameter } from './parameters.ts';
+import type { Parameter } from './parameters.ts';
 import { canonical, fromSql } from './rules.ts';
 
 const id = z.uuid();
@@ -25,6 +27,11 @@ const code = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
 const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('framework.record'), effectiveFrom: z.iso.date(), rules: z.unknown(), reference,
     appliesToPending: z.enum(['keep', 'review']).default('keep') }),
+  z.strictObject({ action: z.literal('rule.propose'), organCode: code, functionCode: code.optional(),
+    parameter: z.enum(parameters), value: z.string().trim().min(1).max(20), resolutionId: id, effectiveFrom: z.iso.date(),
+    justification: z.string().trim().min(1).max(1000), reference }),
+  z.strictObject({ action: z.literal('rule.decide'), proposalId: id, outcome: z.enum(['approved', 'rejected']), reference }),
+  z.strictObject({ action: z.literal('rule.apply'), proposalId: id, reference }),
   z.strictObject({ action: z.literal('resolution.review'), resolutionId: id, reference,
     findings: z.string().trim().min(1).max(1000) }),
   z.strictObject({ action: z.literal('office.take-effect'), officeId: id, reference, reviewReference: reference.optional() }),
@@ -54,7 +61,8 @@ type Of<A extends Command['action']> = Extract<Command, { action: A }>;
 
 // Rules and permission grants rest on documents checked outside the application, as lot 1 mandates do.
 function localOnly(command: Command) {
-  return command.action === 'framework.record' || command.action === 'resolution.invalidate' ||
+  return command.action === 'framework.record' || command.action === 'rule.apply' ||
+    command.action === 'resolution.invalidate' ||
     command.action === 'resolution.review' ||
     command.action === 'office.review' && command.outcome === 'access-restored' ||
     command.action === 'office.record' && (Boolean(command.permissions?.length) || command.basis === 'existing');
@@ -110,6 +118,102 @@ async function recordFramework(operation: Operation, command: Of<'framework.reco
   );
   await operation.log('governance.framework', context.organisationId, command.reference);
   return { version };
+}
+
+// A statutory change rests on an adopted decision of the assembly, evidenced by its approved minutes.
+async function requireAssemblyDecision(operation: Operation, resolutionId: string) {
+  const { db, context } = operation;
+  const [rows] = await db.execute<(RowDataPacket & { meeting_id: string; code: string; invalid: number; approved: number })[]>(
+    `SELECT m.id AS meeting_id,o.code,
+       EXISTS(SELECT 1 FROM governance_invalidation i WHERE i.resolution_id=r.id) AS invalid,
+       EXISTS(SELECT 1 FROM governance_minutes x WHERE x.meeting_id=m.id AND x.state='approved') AS approved
+     FROM governance_resolution r JOIN governance_meeting m ON m.id=r.meeting_id
+     JOIN governance_organ o ON o.id=m.organ_id WHERE r.id=? AND r.outcome='adopted' AND o.organisation_id=? FOR UPDATE`,
+    [resolutionId, context.organisationId],
+  );
+  const decision = rows[0];
+  const current = await requireFramework(db, context.organisationId, operation.today);
+  if (!decision || decision.invalid || !decision.approved ||
+    organRule(current.rules, decision.code).kind !== 'assembly') throw new RequestError(409, 'DECISION_REQUIRED');
+  await assertDecisionEvidence(db, decision.meeting_id, resolutionId);
+  await assertReviewed(db, 'resolution', resolutionId);
+  return current;
+}
+
+async function latestVersion(operation: Operation) {
+  const [rows] = await operation.db.execute<(RowDataPacket & { version: number | null })[]>(
+    'SELECT MAX(version) AS version FROM governance_framework WHERE organisation_id=?', [operation.context.organisationId],
+  );
+  return rows[0]!.version;
+}
+
+async function proposeRule(operation: Operation, command: Of<'rule.propose'>) {
+  const { db, context, actor } = operation;
+  await operation.require('governance.manage');
+  const current = await requireAssemblyDecision(operation, command.resolutionId);
+  // A version already scheduled would be silently overridden by a change computed from today's rules.
+  if (await latestVersion(operation) !== current.version) throw new RequestError(409, 'GOVERNANCE_REVIEW_REQUIRED');
+  if (command.effectiveFrom < operation.today) throw new RequestError(422, 'INVALID_DATE_RANGE');
+  const functionCode = command.functionCode ?? null;
+  const previous = readParameter(current.rules, command.organCode, functionCode, command.parameter);
+  const next = withParameter(current.rules, command.organCode, functionCode, command.parameter, command.value);
+  if (!frameworkRules.safeParse(next).success) throw new RequestError(422, 'GOVERNANCE_FRAMEWORK_INVALID');
+  assertCompliant(operation, next, 'GOVERNANCE_CONSTRAINT_VIOLATION');
+  if (previous === undefined || previous === command.value) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  const proposal = randomUUID();
+  await db.execute(
+    `INSERT INTO governance_proposal (id,organisation_id,base_version,organ_code,function_code,parameter,previous_value,
+       value,justification,resolution_id,effective_from,proposed_account,reference) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [proposal, context.organisationId, current.version, command.organCode, functionCode, command.parameter, previous,
+      command.value, command.justification, command.resolutionId, command.effectiveFrom, actor?.accountId ?? null,
+      command.reference],
+  );
+  await operation.log('governance.rule-proposed', proposal, command.reference);
+  return { id: proposal };
+}
+
+type Proposal = RowDataPacket & {
+  base_version: number; organ_code: string; function_code: string | null; parameter: Parameter; value: string;
+  resolution_id: string; effective_from: string; state: string; proposed_account: string | null;
+};
+async function requireProposal(operation: Operation, proposal: string, state: string) {
+  const [rows] = await operation.db.execute<Proposal[]>(
+    `SELECT base_version,organ_code,function_code,parameter,value,resolution_id,effective_from,state,proposed_account
+     FROM governance_proposal WHERE id=? AND organisation_id=? FOR UPDATE`, [proposal, operation.context.organisationId],
+  );
+  if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+  if (rows[0].state !== state) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  return rows[0];
+}
+
+async function decideRule(operation: Operation, command: Of<'rule.decide'>) {
+  const { db, actor } = operation;
+  await operation.require('governance.manage');
+  const proposal = await requireProposal(operation, command.proposalId, 'submitted');
+  if (actor && proposal.proposed_account === actor.accountId) throw new RequestError(403, 'DECIDER_CONFLICT');
+  if (command.outcome === 'approved') await requireAssemblyDecision(operation, proposal.resolution_id);
+  await db.execute('UPDATE governance_proposal SET state=?,decided_account=?,decided_at=UTC_TIMESTAMP(3) WHERE id=?',
+    [command.outcome, actor?.accountId ?? null, command.proposalId]);
+  await operation.log('governance.rule-' + command.outcome, command.proposalId, command.reference);
+  return { done: true };
+}
+
+// The operator applies an approved change; everything is verified again with the rules and limits of the day.
+async function applyRule(operation: Operation, command: Of<'rule.apply'>) {
+  const proposal = await requireProposal(operation, command.proposalId, 'approved');
+  const current = await requireAssemblyDecision(operation, proposal.resolution_id);
+  if (current.version !== proposal.base_version || await latestVersion(operation) !== proposal.base_version) {
+    throw new RequestError(409, 'GOVERNANCE_REVIEW_REQUIRED');
+  }
+  if (proposal.effective_from < operation.today) throw new RequestError(422, 'INVALID_DATE_RANGE');
+  const result = await recordFramework(operation, {
+    action: 'framework.record', effectiveFrom: proposal.effective_from, reference: command.reference, appliesToPending: 'review',
+    rules: withParameter(current.rules, proposal.organ_code, proposal.function_code, proposal.parameter, proposal.value),
+  });
+  await operation.db.execute("UPDATE governance_proposal SET state='applied',applied_version=? WHERE id=?",
+    [result.version, command.proposalId]);
+  await operation.log('governance.rule-applied', command.proposalId, command.reference);
+  return result;
 }
 
 async function addMember(operation: Operation, command: Of<'member.add'>) {
@@ -528,6 +632,9 @@ export async function operateGovernance(pool: Pool, config: AssociationConfig, i
   > => {
     switch (command.action) {
       case 'framework.record': return recordFramework(operation, command);
+      case 'rule.propose': return proposeRule(operation, command);
+      case 'rule.decide': return decideRule(operation, command);
+      case 'rule.apply': return applyRule(operation, command);
       case 'organ.create': return createOrgan(operation, command);
       case 'member.add': return addMember(operation, command);
       case 'member.end': return endMember(operation, command);

@@ -12,6 +12,7 @@ import { attributionsOf, findFramework, frameworkVersion, json } from './framewo
 import type { Framework } from './framework.ts';
 import { attendanceCount, requireMeeting, reviewReason } from './meetings.ts';
 import { addMonths, fromSql } from './rules.ts';
+import type { Parameter } from './parameters.ts';
 
 type Bilingual = { fr: string; ar: string };
 type OfficeRow = RowDataPacket & {
@@ -62,6 +63,36 @@ async function viewer(pool: Pool, session: string | undefined) {
 
 function functionRule(framework: Framework | undefined, organ: string, code: string) {
   return framework?.rules.organs.find((item) => item.code === organ)?.functions.find((item) => item.code === code);
+}
+
+// Rules in force, their sources and limits, proposed changes and the history of versions.
+export async function ruleRegister(pool: Pool, config: AssociationConfig, session: string | undefined) {
+  const { actor, organisation, framework, can } = await viewer(pool, session);
+  if (!can('governance.read') && !can('governance.manage')) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  const [profiles] = await pool.query<(RowDataPacket & { profile_code: string; profile_version: number })[]>(
+    'SELECT profile_code,profile_version FROM organisation');
+  const [versions] = await pool.query<(RowDataPacket & { version: number; effective_from: string; reference: string })[]>(
+    'SELECT version,effective_from,reference FROM governance_framework WHERE organisation_id=? ORDER BY version DESC LIMIT 100',
+    [organisation]);
+  const [proposals] = await pool.query<(RowDataPacket & {
+    id: string; organ_code: string; function_code: string | null; parameter: Parameter; previous_value: string; value: string;
+    justification: string; effective_from: string; state: string; proposed_account: string | null; decision: string;
+    applied_version: number | null;
+  })[]>(
+    `SELECT p.id,p.organ_code,p.function_code,p.parameter,p.previous_value,p.value,p.justification,p.effective_from,p.state,
+       p.proposed_account,p.applied_version,r.text AS decision FROM governance_proposal p
+     JOIN governance_resolution r ON r.id=p.resolution_id WHERE p.organisation_id=? ORDER BY p.proposed_at DESC LIMIT 100`,
+    [organisation]);
+  const [decisions] = await pool.query<(RowDataPacket & { id: string; code: string; text: string })[]>(
+    `SELECT r.id,o.code,r.text FROM governance_resolution r JOIN governance_meeting m ON m.id=r.meeting_id
+     JOIN governance_organ o ON o.id=m.organ_id WHERE o.organisation_id=? AND r.outcome='adopted'
+     AND EXISTS(SELECT 1 FROM governance_minutes x WHERE x.meeting_id=m.id AND x.state='approved')
+     AND NOT EXISTS(SELECT 1 FROM governance_invalidation i WHERE i.resolution_id=r.id)
+     ORDER BY r.recorded_at DESC LIMIT 200`, [organisation]);
+  const assemblies = new Set(framework?.rules.organs.filter((item) => item.kind === 'assembly').map((item) => item.code));
+  const context = { profile: profiles[0]!.profile_code, version: profiles[0]!.profile_version };
+  return { account: actor.accountId, manage: can('governance.manage'), framework, versions, proposals,
+    decisions: decisions.filter((item) => assemblies.has(item.code)), constraints: knownConstraints(config, context) };
 }
 
 export async function officerWorkspace(pool: Pool, session: string | undefined) {

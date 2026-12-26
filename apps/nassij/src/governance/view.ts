@@ -101,6 +101,7 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
     : '<p class="notice">' + t(lang, ['Aucun référentiel statutaire enregistré.', 'لم يسجل أي مرجع قانوني أساسي.']) + '</p>';
   return page(lang, ['Mon espace de responsable', 'فضاء المسؤول'], notice(lang, error) + framework +
     '<p>' + link(lang, '/governance/organs', t(lang, ['Organes', 'الأجهزة'])) + '</p>' +
+    '<p>' + link(lang, '/governance/rules', t(lang, ['Règles et paramètres', 'القواعد والمعلمات'])) + '</p>' +
     heading(lang, ['Mes fonctions', 'وظائفي']) + list(offices, none(lang)) +
     heading(lang, ['Obligations et décisions à exécuter', 'الالتزامات والقرارات الواجب تنفيذها']) + list(obligations, none(lang)) +
     (awaiting.length ? heading(lang, ['Prises d’effet à vérifier', 'سريان العهدات المطلوب التحقق منه']) + list(awaiting, '') : '') +

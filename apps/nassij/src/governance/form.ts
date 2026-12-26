@@ -54,6 +54,11 @@ export function formCommand(form: Form): Record<string, unknown> {
         execution: executor && fields.dueAt ? { ...executor, dueAt: algiersInstant(fields.dueAt), evidence: fields.evidence }
           : undefined });
     }
+    case 'rule.propose': {
+      const { target = '', ...rest } = fields;
+      const [organCode, functionCode, parameter] = target.split('.');
+      return present({ ...rest, action, organCode, functionCode, parameter });
+    }
     case 'minutes.approve':
       return { action, meetingId: fields.meetingId, version: number(fields.version) };
     default:

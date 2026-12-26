@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { civilToday } from '../../apps/nassij/src/profile.ts';
 import AxeBuilder from '@axe-core/playwright';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
@@ -309,6 +310,29 @@ export async function governanceScenarios(
   const rejected = await submit({ action: 'organ.create', returnTo: 'https://example.invalid', code: 'ag', label: 'X', reference });
   assert.equal(rejected.headers.location, '/governance?lang=fr&error=ORGAN_EXISTS');
 
+  // Statutory parameters: proposed on an assembly decision, approved by someone else, applied by the operator.
+  const controller = await user('controle-regles');
+  await h.mandate(controller.personId, 'governance.manage');
+  controller.cookie = await h.fixtureSession(controller.accountId);
+  const propose = { action: 'rule.propose', organCode: 'ag', parameter: 'notice-ordinary-days', value: '21',
+    resolutionId: decided.id, effectiveFrom: civilToday(), justification: 'Modification statutaire fictive', reference };
+  president.cookie = await h.fixtureSession(president.accountId);
+  await refused(president, propose, 'IDENTITY_ACCESS_DENIED');
+  await refused(controller, { ...propose, effectiveFrom: '2020-01-01' }, 'INVALID_DATE_RANGE');
+  await refused(controller, { ...propose, parameter: 'term-months' }, 'GOVERNANCE_RULE_UNKNOWN');
+  const proposal = (await ok(controller, propose)).id;
+  const approve = { action: 'rule.decide', proposalId: proposal, outcome: 'approved', reference };
+  await refused(controller, approve, 'DECIDER_CONFLICT');
+  const approverTwo = await user('controle-second');
+  await h.mandate(approverTwo.personId, 'governance.manage');
+  approverTwo.cookie = await h.fixtureSession(approverTwo.accountId);
+  await assert.rejects(local({ action: 'rule.apply', proposalId: proposal, reference }), /REQUEST_STATE_CONFLICT/);
+  await ok(approverTwo, approve);
+  await refused(approverTwo, { action: 'rule.apply', proposalId: proposal, reference }, 'IDENTITY_ACCESS_DENIED');
+  const rulesPage = await h.call('/governance/rules?lang=ar', 'GET', undefined, controller.cookie);
+  assert.equal(rulesPage.statusCode, 200, rulesPage.body);
+  assert.equal((await h.call('/governance/rules', 'GET', undefined, outsider.cookie)).statusCode, 403);
+
   await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {
@@ -325,11 +349,23 @@ export async function governanceScenarios(
         assert.ok(await tab.evaluate('document.documentElement.scrollWidth<=window.innerWidth'), 'overflow ' + route);
       }
       await context.close();
+      const administration = await browser.newContext({ viewport: { width: 360, height: 800 } });
+      const [cookieName, cookieValue] = controller.cookie.split('=');
+      await administration.addCookies([{ name: cookieName!, value: cookieValue!, url: config.origin }]);
+      const rules = await administration.newPage();
+      assert.equal((await rules.goto(config.origin + '/governance/rules?lang=' + lang))?.status(), 200);
+      const found = await new AxeBuilder({ page: rules }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+      assert.deepEqual(found.violations.map((item) => item.id + ' ' + item.nodes[0]?.html), []);
+      assert.ok(await rules.evaluate('document.documentElement.scrollWidth<=window.innerWidth'), 'overflow rules');
+      await administration.close();
     }
   } finally {
     await browser.close();
   }
 
+  await local({ action: 'rule.apply', proposalId: proposal, reference });
+  assert.equal(await count("SELECT COUNT(*) AS total FROM governance_proposal WHERE id=? AND state='applied'", proposal), 1);
+  await assert.rejects(local({ action: 'rule.apply', proposalId: proposal, reference }), /REQUEST_STATE_CONFLICT/);
   await local({ action: 'resolution.invalidate', resolutionId: decided.id, reference });
   await h.mandate(viewer.personId, 'archives.read');
   const archive = await identityArchive(pool, viewer.cookie.split('=')[1]);
