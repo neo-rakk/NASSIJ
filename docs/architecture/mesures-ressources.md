@@ -27,6 +27,8 @@ Chaque palier dure 10 secondes. Une connexion prend environ 0,22 s (hachage volo
 
 À 50 requêtes simultanées, une part importante des réponses échouait en erreur interne : la file d'attente des connexions à la base (24) débordait. Elle passe à 200 et un débordement répond désormais 503 avec `Retry-After`.
 
+Remesuré le même jour après les fusions des lots (83 tables) : 97 Mo au repos, 211 Mo au maximum, aucun échec ; les autres ordres de grandeur sont inchangés.
+
 ## Hébergement gratuit Hostarts
 
 Lu le 26 décembre 2026 sur [la page de l'offre](https://hostarts.dz/hebergement-web-non-profit-association) : réservée aux associations enregistrées en Algérie, 1 cœur, 1 Go de RAM, 10 Go SSD (la foire aux questions de la même page dit 5 Go), bases MySQL annoncées illimitées, TLS et sauvegardes quotidiennes. La page **ne mentionne ni Node.js, ni cPanel pour cette offre, ni SSH, ni tâches planifiées**, et cite « 50 processus PHP ».

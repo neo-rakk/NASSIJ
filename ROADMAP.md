@@ -258,6 +258,8 @@ Consolidation (N3-04, N4-01 à N4-04) réalisée en recette le 26 décembre 2026
 
 ## Fondations commerciales et serveur de licences (26 décembre 2026)
 
+Suivi d'ensemble après audit : [rapport consolidé](docs/architecture/rapport-final-consolidation.md).
+
 | Point | État |
 | --- | --- |
 | Matrice consolidée Gratuit / Pro (EDITIONS-001 §6) | Développé, en attente d'audit |
