@@ -8,11 +8,13 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { quotaBytes } from '../configuration/settings.ts';
 import { maxFileBytes, maxFiles, maxPerHousehold, maxPerOffer } from './limits.ts';
-import { journalIdentity, requireMutationContext } from '../identity/context.ts';
+import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
 import { ageOn, civilMajority } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
 import { assertAge, documentList, fieldList, json, seatsTaken } from './rules.ts';
+import { activePolicy } from '../identity/nin.ts';
+import { normaliseNin, requireKeys, seal } from '../identity/nin-vault.ts';
 
 export type Upload = { code: string; data: Buffer };
 
@@ -94,18 +96,20 @@ async function assertQuota(db: PoolConnection, config: AssociationConfig, applic
   }
 }
 
-async function addDocuments(db: PoolConnection, config: AssociationConfig, application: string, allowed: string[],
-  uploads: readonly Upload[]) {
+async function addDocuments(db: PoolConnection, config: AssociationConfig, application: string,
+  pieces: z.infer<typeof documentList>, uploads: readonly Upload[]) {
   await assertQuota(db, config, application, uploads);
   const [existing] = await db.execute<(RowDataPacket & { total: number })[]>(
     'SELECT COUNT(*) AS total FROM registration_document WHERE application_id=?', [application]);
   // Replaced pieces are kept as history, within a bound.
   if (Number(existing[0]!.total) + uploads.length > maxFiles * 3) throw new RequestError(409, 'DOCUMENT_LIMIT');
   for (const upload of uploads) {
-    if (!allowed.includes(upload.code)) throw new RequestError(422, 'INVALID_INPUT');
+    const piece = pieces.find((item) => item.code === upload.code);
+    if (!piece) throw new RequestError(422, 'INVALID_INPUT');
     await db.execute(
-      'INSERT INTO registration_document (id,application_id,code,mime,size,sha256,content) VALUES (?,?,?,?,?,?,?)',
-      [randomUUID(), application, upload.code, sniff(upload.data), upload.data.length,
+      `INSERT INTO registration_document (id,application_id,code,category,mime,size,sha256,content)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      [randomUUID(), application, upload.code, piece.category, sniff(upload.data), upload.data.length,
         createHash('sha256').update(upload.data).digest('hex'), upload.data]);
   }
 }
@@ -124,6 +128,16 @@ export async function submitApplication(
   if (birthDate > today || ageOn(birthDate, today) > 120) throw new RequestError(422, 'INVALID_INPUT');
   if (ageOn(birthDate, today) < civilMajority && !(person.data.representativeName && person.data.representativeRelation)) {
     throw new RequestError(422, 'REPRESENTATIVE_REQUIRED');
+  }
+  // The applicant's number and the representative's are two different facts about two different people.
+  const identifiers = {
+    applicant: form.nin ? normaliseNin(form.nin) : undefined,
+    representative: form.representativeNin && person.data.representativeName
+      ? normaliseNin(form.representativeNin) : undefined,
+    consent: form.ninConsent === 'yes',
+  };
+  if (identifiers.applicant && identifiers.applicant === identifiers.representative) {
+    throw new RequestError(422, 'NIN_REPRESENTATIVE_SAME');
   }
   await scanUploads(config, uploads);
   return transaction(pool, async (db) => {
@@ -172,11 +186,74 @@ export async function submitApplication(
          representative_relation,answers) VALUES (?,?,?,?,?,?,?,?,?)`,
       [application, offer.id, householdId, state, name, birthDate, person.data.representativeName ?? null,
         person.data.representativeRelation ?? null, JSON.stringify(answers)]);
-    await addDocuments(db, config, application, pieces.map((piece) => piece.code), uploads);
+    await addDocuments(db, config, application, pieces, uploads);
+    await storeIdentifiers(db, config, context.organisationId, application, identifiers,
+      ageOn(birthDate, today) < civilMajority ? person.data.representativeName : undefined);
     await db.execute('INSERT INTO registration_event (application_id,state) VALUES (?,?)', [application, state]);
     await journalIdentity(db, context, { action: 'application.submit', subject: application });
     return { token: code, state };
   });
+}
+
+// Kept sealed with the file and compared only when it is decided: the public answer never tells whether it is known.
+async function storeIdentifiers(db: PoolConnection, config: AssociationConfig, organisation: string, application: string,
+  identifiers: { applicant: string | undefined; representative: string | undefined; consent: boolean },
+  representative: string | undefined) {
+  const entries = (['applicant', 'representative'] as const).filter((subject) => identifiers[subject]);
+  if (!entries.length) return;
+  const keys = requireKeys(config.ninKeys);
+  const policy = await activePolicy(db, organisation);
+  if (!policy) throw new RequestError(409, 'NIN_COLLECTION_NOT_AUTHORIZED');
+  if (policy.basis === 'consent' && !identifiers.consent) throw new RequestError(409, 'NIN_CONSENT_REQUIRED');
+  for (const subject of entries) {
+    const sealed = seal(keys, identifiers[subject]!, application + ':' + subject);
+    await db.execute(
+      'INSERT INTO registration_identifier (application_id,subject,key_id,sealed,policy_version) VALUES (?,?,?,?,?)',
+      [application, subject, sealed.keyId, sealed.sealed, policy.version]);
+  }
+  if (policy.basis === 'consent') {
+    await db.execute(
+      `INSERT INTO identity_consent (id,organisation_id,application_id,policy_version,given_by,giver_name)
+       VALUES (?,?,?,?,?,?)`,
+      [randomUUID(), organisation, application, policy.version, representative ? 'representative' : 'self',
+        representative ?? null]);
+  }
+}
+
+// Withdrawn by whoever holds the household code, as easily as it was given.
+export async function withdrawConsent(pool: Pool, config: AssociationConfig, token: string, applicationId: string) {
+  return transaction(pool, async (db) => {
+    const context = await requireSecurityContext(db, config);
+    const household = await requireHousehold(db, token);
+    const [rows] = await db.execute<(RowDataPacket & { id: string; person_id: string | null })[]>(
+      'SELECT id,person_id FROM registration_application WHERE id=? AND household_id=? FOR UPDATE',
+      [applicationId, household.id]);
+    const file = rows[0];
+    if (!file) throw new RequestError(404, 'NOT_FOUND');
+    if ((await activePolicy(db, context.organisationId))?.basis === 'legal') throw new RequestError(409, 'NIN_LEGAL_BASIS');
+    const [given] = await db.execute<RowDataPacket[]>(
+      'SELECT id FROM identity_consent WHERE application_id=? AND withdrawn_at IS NULL', [file.id]);
+    if (!given.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    await db.execute('DELETE FROM registration_identifier WHERE application_id=?', [file.id]);
+    await db.execute('UPDATE identity_consent SET withdrawn_at=UTC_TIMESTAMP(3) WHERE application_id=? AND withdrawn_at IS NULL',
+      [file.id]);
+    // The number copied to the record goes with it, unless another consent still covers it.
+    if (file.person_id) {
+      await db.execute(
+        `DELETE FROM identity_nin WHERE person_id=? AND NOT EXISTS
+           (SELECT 1 FROM identity_consent c WHERE c.person_id=? AND c.withdrawn_at IS NULL)`,
+        [file.person_id, file.person_id]);
+    }
+    await journalIdentity(db, context, { action: 'consent.withdraw', subject: file.id });
+    return { done: true };
+  });
+}
+
+// What the public forms may ask: nothing unless a policy is recorded and the keys are present.
+export async function collectionPolicy(pool: Pool, config: AssociationConfig) {
+  if (!config.ninKeys) return undefined;
+  const [organisations] = await pool.query<(RowDataPacket & { id: string })[]>('SELECT id FROM organisation');
+  return organisations[0] ? activePolicy(pool, organisations[0].id) : undefined;
 }
 
 async function requireHousehold(db: PoolConnection, token: string) {
@@ -189,6 +266,7 @@ async function requireHousehold(db: PoolConnection, token: string) {
 
 export type Followed = {
   id: string; name: string; offer: { fr: string; ar: string }; state: string; documents: { code: string; fr: string; ar: string }[];
+  consented: boolean;
   events: { state: string; message: string | null; at: string }[];
 };
 
@@ -204,7 +282,9 @@ export async function followHousehold(pool: Pool, token: string): Promise<Follow
     for (const file of files) {
       const [events] = await db.execute<(RowDataPacket & { state: string; message: string | null; occurred_at: string })[]>(
         'SELECT state,message,occurred_at FROM registration_event WHERE application_id=? ORDER BY id', [file.id]);
-      followed.push({ id: file.id, name: file.applicant_name, offer: { fr: file.title_fr, ar: file.title_ar },
+      const [consents] = await db.execute<RowDataPacket[]>(
+        'SELECT id FROM identity_consent WHERE application_id=? AND withdrawn_at IS NULL', [file.id]);
+      followed.push({ consented: consents.length > 0, id: file.id, name: file.applicant_name, offer: { fr: file.title_fr, ar: file.title_ar },
         state: file.state, documents: documentList.parse(json(file.documents)),
         events: events.map((event) => ({ state: event.state, message: event.message, at: event.occurred_at })) });
     }
@@ -231,7 +311,7 @@ export async function completeApplication(
     if (!allowed.includes(file.state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
     if (input.action === 'reply') {
       if (!message && !uploads.length) throw new RequestError(422, 'INVALID_INPUT');
-      await addDocuments(db, config, file.id, documentList.parse(json(file.documents)).map((piece) => piece.code), uploads);
+      await addDocuments(db, config, file.id, documentList.parse(json(file.documents)), uploads);
     }
     const state = input.action === 'reply' ? 'submitted' : 'withdrawn';
     await db.execute('UPDATE registration_application SET state=? WHERE id=?', [state, file.id]);

@@ -10,11 +10,13 @@ import { login, logout } from '../session.ts';
 import { installed } from '../setup.ts';
 import { identityArchive } from './archive.ts';
 import { beginEnrolment, completeEnrolment, recoverAccount } from './enrol.ts';
+import { operateIdentifiers } from './nin.ts';
 import { operatePeople } from './people.ts';
 import { operateGovernance } from '../governance/commands.ts';
 
 const request = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('operate'), operatorEvidence: z.string(), command: z.unknown() }),
+  z.strictObject({ mode: z.literal('identifiers'), operatorEvidence: z.string(), command: z.unknown() }),
   z.strictObject({ mode: z.literal('governance'), operatorEvidence: z.string(), command: z.unknown() }),
   z.strictObject({ mode: z.literal('recover'), operatorEvidence: z.string(), accountId: z.uuid(), reference: z.string() }),
   z.strictObject({ mode: z.literal('recover-start'), invitation: z.string() }),
@@ -42,6 +44,10 @@ async function main() {
     await requireMigrations(pool, 'nassij', new URL('../../migrations/', import.meta.url));
     if (command.mode === 'operate') {
       const data = await operatePeople(pool, await associationConfig(), command.command,
+        { channel: 'local', evidence: command.operatorEvidence });
+      console.log(JSON.stringify(data));
+    } else if (command.mode === 'identifiers') {
+      const data = await operateIdentifiers(pool, await associationConfig(), command.command,
         { channel: 'local', evidence: command.operatorEvidence });
       console.log(JSON.stringify(data));
     } else if (command.mode === 'governance') {

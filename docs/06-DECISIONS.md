@@ -160,6 +160,22 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 
 26 décembre 2026 (N3-05). Aucun service payant ni durée légale supposée : antivirus local optionnel qui refuse en cas de panne, durée de conservation facultative qui signale sans purger. Détail : [consolidation du lot 3](architecture/lot-3-consolidation.md).
 
+## D-044 — Numéro d'identification national : collecte sous finalité enregistrée (D-IDENTITE-001)
+
+26 décembre 2026. Aucun numéro n'est collecté sans clé locale ni finalité enregistrée et versionnée par le responsable des fiches, avec sa base (consentement ou obligation prévue par un texte) et sa référence. NASSIJ ne présume ni l'une ni l'autre. Sans cela le dossier reste provisoire. Sous consentement, seul l'intéressé, ou son représentant tant qu'il est mineur, déclare le numéro par un acte distinct non précoché. La vérification est la ressaisie d'après la pièce par une personne étrangère au dossier.
+
+## D-045 — Un même numéro : signalé, jamais fusionné
+
+26 décembre 2026. Une seule fiche détient l'index d'un numéro. Une seconde déclaration est conservée « contestée », hors index, et les deux fiches sont soumises à un tiers ; le déclarant n'en est pas informé. Un numéro vérifié désigne sa fiche : le dossier y est rattaché. Les rapprochements confirmés se suivent de fiche en fiche (N3-06) et une conclusion qui les contredit est refusée. Activités et finance consomment le même moteur (`identity/civil.ts`).
+
+## D-046 — Clés locales des numéros
+
+26 décembre 2026. Chiffrement AES-256-GCM et index HMAC par deux sous-clés dérivées d'une clé locale (`NASSIJ_NIN_KEYS`, `NASSIJ_NIN_ACTIVE_KEY`), distincte des autres secrets. La rotation est une opération locale. Les clés se sauvegardent à part de la base : sans elles les numéros sont illisibles après restauration.
+
+## D-047 — Conservation des pièces par catégorie
+
+26 décembre 2026 (N3-05). La structure enregistre, avec sa référence, une durée par catégorie (identité, médical, autorisation, autre). Sans règle, rien n'échoit. Remplace la variable `NASSIJ_DOCUMENT_RETENTION_DAYS` de D-043. La purge reste un acte humain.
+
 ## D-050 — Aucune règle statutaire programmée ne s'applique seule
 
 26 décembre 2026, mandat NC-01. Une date future ne crée qu'une proposition programmée ; une personne habilitée la valide à échéance après réexamen. `framework.record` refuse une date future : un référentiel entier s'enregistre à sa date.

@@ -9,10 +9,13 @@ import { individualActor, liveGrants, reference, requirePerson, sqlTime } from '
 import type { Permission } from '../identity/access.ts';
 import { journalIdentity, requireMutationContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
-import { ageOn, civilMajority, identityIndex, nameKey } from '../identity/civil.ts';
+import { ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
-import { ageRefusals, documentList, fieldList, isSportsClub, offerKind, seatsTaken, unmetCriteria } from './rules.ts';
+import { ageRefusals, documentCategory, documentList, fieldList, isSportsClub, offerKind, seatsTaken, unmetCriteria } from './rules.ts';
 import type { ApplicationState, GroupCriteria } from './rules.ts';
+import { declare, holderOf, numberOf } from '../identity/nin.ts';
+import { open, requireKeys } from '../identity/nin-vault.ts';
+import type { NinKeys } from '../identity/nin-vault.ts';
 
 const id = z.uuid();
 const name = z.string().trim().min(1).max(120);
@@ -61,7 +64,10 @@ const commands = z.discriminatedUnion('action', [
     representationReference: reference, authorizationReference: reference }),
   z.strictObject({ action: z.literal('application.confirm'), applicationId: id, paymentReference: reference.optional(),
     derogationReference: reference.optional(), reference }),
-  z.strictObject({ action: z.literal('application.purge-documents'), applicationId: id, reference }),
+  z.strictObject({ action: z.literal('application.purge-documents'), applicationId: id,
+    scope: z.enum(['all', 'due']).default('all'), reference }),
+  z.strictObject({ action: z.literal('retention.set'), category: documentCategory,
+    days: z.number().int().min(1).max(36_500).optional(), reference }),
   z.strictObject({ action: z.literal('grade.record'), personId: id, discipline: z.string().trim().min(1).max(80),
     grade: z.string().trim().min(1).max(80), awardedOn: z.iso.date(), authority: z.string().trim().min(1).max(160), reference }),
   z.strictObject({ action: z.literal('grade.withdraw'), gradeId: id, reference }),
@@ -73,7 +79,7 @@ export type ActivityCommand = z.infer<typeof commands>;
 type Of<A extends ActivityCommand['action']> = Extract<ActivityCommand, { action: A }>;
 
 type Operation = {
-  db: PoolConnection; context: Context; personId: string; accountId: string;
+  db: PoolConnection; context: Context; personId: string; accountId: string; ninKeys: NinKeys | undefined;
   demand(permission: Permission): Promise<void>;
   holds(permission: Permission): Promise<boolean>;
   log(subject: string, proof?: string): Promise<void>;
@@ -258,11 +264,7 @@ async function transition(
 // Nobody decides a file concerning themselves, a person they represent or one they pay for, under any record that
 // may be theirs.
 async function assertNoInterest(operation: Operation, ...persons: string[]) {
-  const [bound] = await operation.db.execute<(RowDataPacket & { person_id: string })[]>(
-    `SELECT person_id FROM family_authority WHERE agent_id=? AND kind IN ('represent','pay') AND revoked_at IS NULL
-     AND starts_at<=UTC_TIMESTAMP(3) AND ends_at>UTC_TIMESTAMP(3)`, [operation.personId]);
-  const own = (await identityIndex(operation.db, operation.context.organisationId))
-    .expand([operation.personId, ...bound.map((row) => row.person_id)]);
+  const own = await interestSet(operation.db, operation.context.organisationId, operation.personId);
   if (persons.some((person) => own.has(person))) throw new RequestError(403, 'DECIDER_CONFLICT');
 }
 
@@ -296,10 +298,34 @@ async function purgeDocuments(operation: Operation, command: Of<'application.pur
   if (!['rejected', 'withdrawn'].includes(application.state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   await candidatesOf(operation, application);
   // The content goes; size, fingerprint and dates stay as the trace of what was held.
-  await operation.db.execute(
-    "UPDATE registration_document SET content='',purged_at=UTC_TIMESTAMP(3) WHERE application_id=? AND purged_at IS NULL",
-    [application.id]);
+  const [purged] = await operation.db.execute<ResultSetHeader>(
+    "UPDATE registration_document d SET d.content='',d.purged_at=UTC_TIMESTAMP(3) WHERE d.application_id=? AND d.purged_at IS NULL" +
+    (command.scope === 'due' ? ` AND EXISTS (SELECT 1 FROM document_retention r
+       WHERE r.organisation_id=? AND r.category=d.category AND
+         (SELECT MAX(e.occurred_at) FROM registration_event e WHERE e.application_id=d.application_id)
+           <=UTC_TIMESTAMP(3)-INTERVAL r.days DAY)` : ''),
+    command.scope === 'due' ? [application.id, operation.context.organisationId] : [application.id]);
+  if (command.scope === 'all') {
+    await operation.db.execute('DELETE FROM registration_identifier WHERE application_id=?', [application.id]);
+  } else if (!purged.affectedRows) throw new RequestError(409, 'RETENTION_NOT_DUE');
   await operation.log(application.id, command.reference);
+  return { done: true };
+}
+
+// The duration of each category is the structure's recorded decision, with its reference.
+async function setRetention(operation: Operation, command: Of<'retention.set'>) {
+  const organisation = operation.context.organisationId;
+  if (command.days === undefined) {
+    await operation.db.execute('DELETE FROM document_retention WHERE organisation_id=? AND category=?',
+      [organisation, command.category]);
+  } else {
+    await operation.db.execute(
+      `INSERT INTO document_retention (organisation_id,category,days,reference,account_id) VALUES (?,?,?,?,?)
+       ON DUPLICATE KEY UPDATE days=VALUES(days),reference=VALUES(reference),account_id=VALUES(account_id),
+         recorded_at=UTC_TIMESTAMP(3)`,
+      [organisation, command.category, command.days, command.reference, operation.accountId]);
+  }
+  await operation.log(organisation, command.reference);
   return { done: true };
 }
 
@@ -324,6 +350,16 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
     throw new RequestError(409, 'REPRESENTATION_UNVERIFIED');
   }
   let person = command.personId;
+  const identifier = await applicantNumber(operation, application.id);
+  if (identifier) {
+    const holder = await holderOf(db, identifier.keys, context.organisationId, identifier.nin);
+    if (holder && holder !== person) {
+      // A verified number designates its record. An unverified one may be a mistake: a justified decision keeps both.
+      const [state] = await db.execute<(RowDataPacket & { state: string })[]>(
+        'SELECT state FROM identity_nin WHERE person_id=?', [holder]);
+      if (state[0]?.state === 'verified' || !command.distinctReference) throw new RequestError(409, 'NIN_MATCH');
+    }
+  }
   // Another accepted file of this campaign may already be the same applicant under another household code.
   const [namesakes] = await db.execute<(RowDataPacket & { applicant_name: string })[]>(
     `SELECT applicant_name FROM registration_application WHERE offer_id=? AND birth_date=? AND id<>?
@@ -338,6 +374,7 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
     await db.execute('INSERT INTO identity_person VALUES (?,?,?)', [person, context.organisationId, application.applicant_name]);
   } else await requirePerson(db, context.organisationId, person);
   await assertNoInterest(operation, person);
+  if (identifier) await attachNumber(operation, identifier, person, application.id);
   if (application.members_only) await requireMember(operation, person);
   const [civil] = await db.execute<(RowDataPacket & { birth_date: string })[]>(
     'SELECT birth_date FROM person_civil WHERE person_id=?', [person]);
@@ -353,6 +390,28 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
   await db.execute('UPDATE registration_application SET person_id=?,decision_reference=?,distinct_reference=? WHERE id=?',
     [person, command.reference, command.distinctReference ?? null, application.id]);
   return { ...await transition(operation, application, 'accepted', undefined, command.reference), personId: person };
+}
+
+type Applicant = { keys: NinKeys; nin: string; policyVersion: number };
+async function applicantNumber(operation: Operation, application: string): Promise<Applicant | undefined> {
+  const [rows] = await operation.db.execute<(RowDataPacket & { key_id: string; sealed: Buffer; policy_version: number })[]>(
+    "SELECT key_id,sealed,policy_version FROM registration_identifier WHERE application_id=? AND subject='applicant'",
+    [application]);
+  if (!rows[0]) return undefined;
+  const keys = requireKeys(operation.ninKeys);
+  return { keys, nin: open(keys, rows[0].key_id, rows[0].sealed, application + ':applicant'), policyVersion: rows[0].policy_version };
+}
+
+// The number follows the applicant to their record as declared. A record that already has another one is not theirs.
+async function attachNumber(operation: Operation, identifier: Applicant, person: string, application: string) {
+  const held = await numberOf(operation.db, identifier.keys, person);
+  if (held && held.nin !== identifier.nin) throw new RequestError(409, 'NIN_MISMATCH');
+  if (!held) {
+    await declare(operation.db, identifier.keys, operation.context.organisationId, person, identifier.nin,
+      identifier.policyVersion);
+  }
+  await operation.db.execute('UPDATE identity_consent SET person_id=? WHERE application_id=? AND given_by IN (\'self\',\'representative\')',
+    [person, application]);
 }
 
 // Acceptance is not membership, payment or assignment. Confirmation records what each of them requires.
@@ -533,6 +592,7 @@ async function run(operation: Operation, command: ActivityCommand) {
     case 'application.accept': return accept(operation, command);
     case 'application.verify-representation': return verifyRepresentation(operation, command);
     case 'application.purge-documents': return purgeDocuments(operation, command);
+    case 'retention.set': return setRetention(operation, command);
     case 'application.confirm': return confirm(operation, command);
     case 'application.request-info':
     case 'application.reject':
@@ -604,7 +664,7 @@ export async function operateActivities(pool: Pool, config: AssociationConfig, i
     };
     if (/^(application)\./.test(command.action)) await demand('registration.decide');
     else if (command.action !== 'attendance.record') await demand('activities.manage');
-    return run({ db, context, personId: actor.personId, accountId: actor.accountId, holds, demand,
+    return run({ db, context, personId: actor.personId, accountId: actor.accountId, ninKeys: config.ninKeys, holds, demand,
       log: (subject, proof) => journalIdentity(db, context,
         { actor: actor.accountId, action: command.action, subject, reference: proof }),
     }, command);

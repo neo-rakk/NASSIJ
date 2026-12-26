@@ -1,0 +1,241 @@
+// D-IDENTITE-001 and N3-05: numbers, consent, collisions, transitive matching and a restored backup. Fictitious numbers only.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { createConnection } from 'mysql2/promise';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
+import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
+import { interestSet } from '../../apps/nassij/src/identity/civil.ts';
+import { operateIdentifiers } from '../../apps/nassij/src/identity/nin.ts';
+import { open } from '../../apps/nassij/src/identity/nin-vault.ts';
+import { civilToday } from '../../apps/nassij/src/profile.ts';
+import type { harness } from './identity-consolidation.ts';
+
+type Body = Record<string, unknown>;
+type User = { personId: string; accountId: string; cookie: string };
+type Tools = {
+  app: FastifyInstance; pool: Pool; config: AssociationConfig; h: ReturnType<typeof harness>;
+  user(name: string): Promise<User>;
+  ok(who: User, command: Body): Promise<{ id: string; personId: string }>;
+  refused(who: User, command: Body, error: string): Promise<void>;
+  submit(url: string, fields: Record<string, string>, files?: Record<string, Buffer>): Promise<{ statusCode: number; body: string }>;
+  codeIn(body: string): string;
+  answer(name: string, extra?: Record<string, string>): Record<string, string>;
+  manager: User; secretary: User; registrar: User;
+  piece: Record<string, Buffer>;
+};
+const reference = 'RECETTE-IDENTITE';
+const numbers = { child: '001234567890123456', parent: '998877665544332211', other: '111122223333444455' };
+
+export async function identifierScenarios(tools: Tools) {
+  const { app, pool, config, h, user, ok, refused, submit, codeIn, answer, manager, secretary, registrar, piece } = tools;
+  const day = (offset: number) => civilToday(new Date(Date.now() + offset * 86_400_000));
+  const children = (await ok(manager, { action: 'offer.create', kind: 'activity', titleFr: 'Campagne identité',
+    titleAr: 'حملة التعريف', opensOn: day(-1), closesOn: day(30), reference,
+    documents: [{ code: 'certificate', fr: 'Certificat', ar: 'شهادة', required: false, category: 'medical' }] })).id;
+  await ok(manager, { action: 'offer.publish', offerId: children, reference });
+  const rows = async (sql: string, ...values: string[]) => (await pool.execute<RowDataPacket[]>(sql, values))[0];
+  const nin = (who: User | undefined, command: Body) =>
+    h.call('/api/v1/identity/identifiers', 'POST', command, who?.cookie);
+  const done = async (who: User, command: Body) => {
+    const response = await nin(who, command);
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json() as { state: string };
+  };
+  const denied = async (who: User, command: Body, error: string) => {
+    const response = await nin(who, command);
+    assert.equal(response.json().error, error, command.action + response.body);
+  };
+  const stateOf = async (person: string) => (await rows('SELECT state FROM identity_nin WHERE person_id=?', person))[0]?.state;
+  const first = await user('titulaire-un');
+  const second = await user('titulaire-deux');
+  const declare = (who: User, value: string, extra: Body = {}) =>
+    ({ action: 'nin.record', personId: who.personId, nin: value, consent: 'yes', reference, ...extra });
+
+  // Without a key or a recorded purpose nothing is collected: the record stays provisional.
+  delete config.ninKeys;
+  await denied(first, declare(first, numbers.parent), 'NIN_KEY_REQUIRED');
+  const oldKey = randomBytes(32);
+  config.ninKeys = { active: 'k1', keys: new Map([['k1', oldKey]]) };
+  await denied(first, declare(first, numbers.parent), 'NIN_COLLECTION_NOT_AUTHORIZED');
+  const refusedPublic = await submit('/inscriptions/' + children, answer('Enfant Sans Base', { nin: numbers.child }), piece);
+  assert.match(refusedPublic.body, /Aucune finalité/);
+  const policy = { action: 'nin.policy', basis: 'consent', purposeFr: 'Éviter deux dossiers pour une même personne.',
+    purposeAr: 'تفادي ملفين لنفس الشخص.', reference };
+  await denied(first, policy, 'IDENTITY_ACCESS_DENIED');
+  await done(registrar, policy);
+  const formPage = await app.inject({ url: '/inscriptions/' + children });
+  assert.match(formPage.body, /name="representativeNin"/);
+  assert.doesNotMatch(formPage.body, /name="ninConsent" value="yes" checked/);
+
+  // Format, consent and ownership of the declaration.
+  await denied(first, declare(first, '12345'), 'NIN_FORMAT');
+  await denied(first, declare(first, numbers.parent, { consent: undefined }), 'NIN_CONSENT_REQUIRED');
+  await denied(first, declare(second, numbers.other), 'IDENTITY_ACCESS_DENIED');
+  // Nobody consents in place of the person, and a minor does not consent alone.
+  await denied(registrar, declare(second, numbers.other), 'IDENTITY_ACCESS_DENIED');
+  const minor = await user('titulaire-mineur');
+  await pool.execute('INSERT INTO person_civil (person_id,birth_date,reference) VALUES (?,?,?)',
+    [minor.personId, day(-12 * 365), reference]);
+  await denied(minor, declare(minor, numbers.other), 'NIN_CONSENT_REPRESENTATIVE');
+  await denied(first, declare(first, numbers.parent, { reference: numbers.parent }), 'INVALID_INPUT');
+  assert.equal((await done(first, declare(first, numbers.parent))).state, 'recorded');
+
+  // The same number twice, concurrently and on another record: one indexed holder, and no word to the member.
+  const third = await user('titulaire-trois');
+  const race = await Promise.all([second, third].map((who) => done(who, declare(who, numbers.other))));
+  assert.deepEqual(race.map((result) => result.state), ['recorded', 'recorded']);
+  assert.deepEqual([await stateOf(second.personId), await stateOf(third.personId)].sort(), ['contested', 'declared']);
+  assert.equal((await rows('SELECT COUNT(*) AS n FROM identity_nin WHERE fingerprint IS NOT NULL'))[0]!.n, 2);
+  assert.equal((await rows('SELECT COUNT(*) AS n FROM identity_collision'))[0]!.n, 1);
+  const management = await h.call('/identity/management', 'GET', undefined, registrar.cookie);
+  assert.match(management.body, /titulaire-deux/);
+  assert.match(management.body, /titulaire-trois/);
+
+  // Verification is retyped from the document by someone the record does not concern.
+  const verify = { action: 'nin.verify', personId: first.personId, nin: numbers.parent, reference };
+  await denied(first, verify, 'IDENTITY_ACCESS_DENIED');
+  await denied(registrar, { ...verify, nin: numbers.other }, 'NIN_MISMATCH');
+  assert.equal((await done(registrar, verify)).state, 'verified');
+  await denied(first, declare(first, numbers.parent), 'NIN_STATE_CONFLICT');
+
+  // Masked everywhere, sealed at rest, absent from journals, exports and logs.
+  const own = await h.call('/identity/identifiers', 'GET', undefined, first.cookie);
+  assert.match(own.body, /••••••••••••••2211/);
+  assert.doesNotMatch(own.body, new RegExp(numbers.parent));
+  const journal = JSON.stringify(await rows('SELECT * FROM identity_event'));
+  const archivist = await user('archiviste-identite');
+  await h.mandate(archivist.personId, 'archives.read');
+  const archive = JSON.stringify(await identityArchive(pool, archivist.cookie.split('=')[1]));
+  for (const value of Object.values(numbers)) {
+    assert.doesNotMatch(journal, new RegExp(value));
+    assert.doesNotMatch(archive, new RegExp(value));
+  }
+  assert.doesNotMatch(archive, /"sealed"|"fingerprint"/);
+
+  // A public file carries two different numbers, and its answer never says whether they are known.
+  await rejectsSame();
+  async function rejectsSame() {
+    const same = await submit('/inscriptions/' + children,
+      answer('Enfant Même', { nin: numbers.child, representativeNin: numbers.child, ninConsent: 'yes' }), piece);
+    assert.match(same.body, /le même numéro/);
+  }
+  const filed = await submit('/inscriptions/' + children,
+    answer('Enfant Numéroté', { nin: numbers.child, representativeNin: numbers.parent, ninConsent: 'yes' }), piece);
+  assert.equal(filed.statusCode, 201, filed.body);
+  const applicationOf = async (name: string) =>
+    String((await rows('SELECT id FROM registration_application WHERE applicant_name=?', name))[0]!.id);
+  const file = await applicationOf('Enfant Numéroté');
+  const verifiedFile = async (id: string) => ok(secretary, { action: 'application.verify-representation', applicationId: id,
+    representationReference: reference, authorizationReference: reference });
+  await verifiedFile(file);
+  const child = (await ok(secretary, { action: 'application.accept', applicationId: file, personId: 'new', reference })).personId;
+  assert.equal(await stateOf(child), 'declared');
+  await done(registrar, { action: 'nin.verify', personId: child, nin: numbers.child, reference });
+
+  // Re-registration under another name: the verified number brings back the same record, never a second one.
+  const again = await submit('/inscriptions/' + children,
+    answer('Autre Orthographe', { nin: numbers.child, ninConsent: 'yes' }), piece);
+  assert.equal(again.statusCode, 201);
+  const repeat = await applicationOf('Autre Orthographe');
+  await verifiedFile(repeat);
+  const accept = { action: 'application.accept', applicationId: repeat, personId: 'new', reference };
+  await refused(secretary, accept, 'NIN_MATCH');
+  await refused(secretary, { ...accept, distinctReference: reference }, 'NIN_MATCH');
+  const detail = await h.call('/activities/applications/' + repeat, 'GET', undefined, secretary.cookie);
+  assert.match(detail.body, /Déjà porté par la fiche : Enfant Numéroté/);
+  assert.doesNotMatch(detail.body, new RegExp(numbers.child));
+
+  // Transitive matching: two confirmed links make one person, and no later verdict may contradict the chain.
+  const [a, b, c] = await Promise.all(['chaine-a', 'chaine-b', 'chaine-c'].map(user));
+  const match = (x: User, y: User, verdict: string) => h.call('/api/v1/identity/administration', 'POST',
+    { action: 'identity.match', personId: x.personId, otherPersonId: y.personId, verdict, reference }, manager.cookie);
+  await h.mandate(manager.personId, 'people.manage');
+  assert.equal((await match(a!, b!, 'same')).statusCode, 200);
+  assert.equal((await match(b!, c!, 'same')).statusCode, 200);
+  assert.equal((await match(a!, c!, 'distinct')).json().error, 'VERDICT_CONTRADICTION');
+  const organisation = String((await rows('SELECT id FROM organisation'))[0]!.id);
+  const interested = await interestSet(pool, organisation, a!.personId);
+  assert.ok(interested.has(c!.personId));
+
+  // Withdrawal deletes the number and keeps the trace of the consent.
+  await done(second, { action: 'nin.withdraw', personId: second.personId, reference });
+  assert.equal(await stateOf(second.personId), undefined);
+  assert.equal((await rows('SELECT id FROM identity_consent WHERE person_id=? AND withdrawn_at IS NOT NULL',
+    second.personId)).length, 1);
+  const tracked = await submit('/inscriptions/' + children,
+    answer('Enfant Retrait', { nin: numbers.other.replace(/^1/, '2'), ninConsent: 'yes' }), piece);
+  const withdrawn = await app.inject({ method: 'POST', url: '/inscriptions/suivi', headers: { origin: config.origin },
+    payload: { token: codeIn(tracked.body) } });
+  assert.match(withdrawn.body, /withdraw-consent/);
+  const revoke = await submit('/inscriptions/suivi/dossier', { token: codeIn(tracked.body),
+    applicationId: await applicationOf('Enfant Retrait'), action: 'withdraw-consent' });
+  assert.equal(revoke.statusCode, 200, revoke.body);
+  assert.equal((await rows('SELECT subject FROM registration_identifier WHERE application_id=?',
+    await applicationOf('Enfant Retrait'))).length, 0);
+
+  // Key rotation is a local act; uniqueness holds across the change.
+  config.ninKeys = { active: 'k2', keys: new Map([['k1', oldKey], ['k2', randomBytes(32)]]) };
+  await assert.rejects(operateIdentifiers(pool, config, { action: 'nin.rotate', reference },
+    { channel: 'http', session: registrar.cookie.split('=')[1] }), /IDENTITY_ACCESS_DENIED/);
+  await operateIdentifiers(pool, config, { action: 'nin.rotate', reference }, { channel: 'local', evidence: 'RECETTE-OPERATEUR' });
+  assert.equal((await rows("SELECT person_id FROM identity_nin WHERE key_id<>'k2'")).length, 0);
+  config.ninKeys = { active: 'k2', keys: new Map([['k2', config.ninKeys.keys.get('k2')!]]) };
+  const fourth = await user('titulaire-quatre');
+  await done(fourth, declare(fourth, numbers.parent));
+  assert.equal(await stateOf(fourth.personId), 'contested');
+
+  await restoredBackup(pool, config);
+}
+
+// A backup taken with the standard tool restores pieces bit for bit and numbers readable only with the local keys.
+async function restoredBackup(pool: Pool, config: AssociationConfig) {
+  const password = process.env.NASSIJ_TEST_DB_PASSWORD!;
+  const container = process.env.NASSIJ_TEST_DB_CONTAINER ?? 'nassij-ci-db';
+  const run = async (args: string[], input?: Buffer) => {
+    const child = spawn('docker', ['exec', '-i', '-e', 'MYSQL_PWD', container, ...args],
+      { env: { ...process.env, MYSQL_PWD: password } });
+    const output: Buffer[] = [];
+    const errors: Buffer[] = [];
+    child.stdout.on('data', (part: Buffer) => output.push(part));
+    child.stderr.on('data', (part: Buffer) => errors.push(part));
+    child.stdin.end(input);
+    const [code] = await once(child, 'close') as [number];
+    assert.equal(code, 0, Buffer.concat(errors).toString());
+    return Buffer.concat(output);
+  };
+  const user = process.env.NASSIJ_TEST_DB_USER ?? 'root';
+  const [[current]] = await pool.query<(RowDataPacket & { name: string })[]>('SELECT DATABASE() AS name');
+  const source = current!.name;
+  const target = 'nassij_restore_' + randomUUID().slice(0, 8);
+  const dump = await run(['mariadb-dump', '-u', user, '--single-transaction', '--hex-blob', source]);
+  for (const value of Object.values(numbers)) assert.equal(dump.includes(value), false);
+  const admin = await createConnection({ host: process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1',
+    port: Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306), user, password });
+  try {
+    await admin.query('CREATE DATABASE ?? CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci', [target]);
+    await run(['mariadb', '-u', user, target], dump);
+    const [pieces] = await admin.query<RowDataPacket[]>(
+      'SELECT size,sha256,content FROM ??.registration_document WHERE purged_at IS NULL', [target]);
+    assert.ok(pieces.length > 0);
+    const intact = pieces.filter((piece) => (piece.content as Buffer).length === Number(piece.size) &&
+      createHash('sha256').update(piece.content as Buffer).digest('hex') === piece.sha256);
+    const [original] = await pool.query<RowDataPacket[]>(
+      'SELECT id FROM registration_document WHERE purged_at IS NULL AND LENGTH(content)=size AND SHA2(content,256)=sha256');
+    assert.equal(intact.length, original.length);
+    const [held] = await admin.query<(RowDataPacket & { person_id: string; key_id: string; sealed: Buffer })[]>(
+      'SELECT person_id,key_id,sealed FROM ??.identity_nin', [target]);
+    assert.ok(held.length > 0);
+    for (const row of held) {
+      assert.match(open(config.ninKeys!, row.key_id, row.sealed, row.person_id), /^\d{18}$/);
+      const wrong = { active: row.key_id, keys: new Map([[row.key_id, randomBytes(32)]]) };
+      assert.throws(() => open(wrong, row.key_id, row.sealed, row.person_id));
+    }
+  } finally {
+    await admin.query('DROP DATABASE IF EXISTS ??', [target]);
+    await admin.end();
+  }
+}
