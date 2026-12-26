@@ -6,6 +6,7 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 | ID | Décision | Statut |
 | --- | --- | --- |
+| D-ACCESS-001 | 26/12/2026 : accessibilité économique et sobriété technique = pilier fondateur. Cible de qualification associative 1 cœur CPU / 1 Go RAM / 10 Go stockage sur mutualisé Node.js algérien, programmes non lucratifs compatibles, sans dépendance payante obligatoire. Montée en gamme sans perte ni fork. Hébergement et traitement de production exclusivement en Algérie ; sécurité et conformité non négociables. Voir [fondation](01-FONDATION.md), [principes](03-PRINCIPES-DIRECTEURS.md), [DEPLOIEMENT-001](cdc/DEPLOIEMENT-001.md) et [COMMERCIAL-002](cdc/COMMERCIAL-002.md). | Validée par le porteur ; faisabilité et capacité à mesurer |
 | D-001 | Nom NASSIJ (نسيج). Signature existante dans le README du dépôt : Le numérique au service du tissu associatif. | Validée |
 | D-002 | Gestion des associations et clubs amateurs dans le contexte juridique algérien : administration, adhérents, familles, paiements et recouvrement. | Validée |
 | D-003 | Une installation indépendante par association ou club ; aucune plateforme centrale obligatoire au lancement. | Validée |
