@@ -14,6 +14,9 @@ import { attributionsOf, frameworkVersion, functionRule, json, meetingRules, org
 import type { Framework } from './framework.ts';
 import { addObligation, triggerObligations } from './obligations.ts';
 import { countedTwice } from '../identity/civil.ts';
+import { personRecords } from './persons.ts';
+import type { PersonRecords } from './persons.ts';
+import { sitting } from './recount.ts';
 import { addDays, electedCandidates, fromSql, quorumMet, voteOutcome } from './rules.ts';
 
 const id = z.uuid();
@@ -91,15 +94,17 @@ async function electors(db: PoolConnection, meeting: string) {
   return rows;
 }
 
-export function attendanceCount(list: readonly { voting: number; attendance: string | null }[]) {
+export function attendanceCount(
+  list: readonly { person_id: string; voting: number; attendance: string | null }[], persons: PersonRecords,
+) {
   const voting = list.filter((entry) => entry.voting);
-  return { electors: voting.length,
-    represented: voting.filter((entry) => entry.attendance === 'present' || entry.attendance === 'proxy').length };
+  const count = (entries: typeof voting) => new Set(entries.map((entry) => persons.key(entry.person_id))).size;
+  return { electors: count(voting),
+    represented: count(voting.filter((entry) => entry.attendance === 'present' || entry.attendance === 'proxy')) };
 }
 
-function hasQuorum(meeting: Meeting, list: readonly Elector[]) {
+function hasQuorum(meeting: Meeting, count: ReturnType<typeof attendanceCount>) {
   const rules = meetingRules.parse(json(meeting.rules));
-  const count = attendanceCount(list);
   const second = meeting.previous_id ? rules.secondCall : undefined;
   return quorumMet(count.represented, count.electors, second?.quorum ?? rules.quorum, Boolean(second?.quorumWaived));
 }
@@ -119,7 +124,7 @@ export async function reviewReason(
   if (meeting.state === 'draft') return 'draft' as const;
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT version FROM governance_framework WHERE organisation_id=? AND version>? AND version<=?
-     AND pending_policy='review' AND effective_from<=?`, [organisation, seen, current.version, today],
+     AND pending_policy='review' AND effective_from<=? AND effect_state='effective'`, [organisation, seen, current.version, today],
   );
   return rows.length ? 'superseded' as const : undefined;
 }
@@ -386,17 +391,26 @@ async function attendance(operation: Operation, meeting: Meeting, command: Of<'m
         meeting.id, entry.personId],
     );
   }
+  const persons = await personRecords(db, operation.context.organisationId);
   const [proxies] = await db.execute<(RowDataPacket & {
-    voting: number; holder_voting: number | null; holder_attendance: string | null; total: number;
+    person_id: string; proxy_holder: string; voting: number; holder_voting: number | null;
+    holder_attendance: string | null;
   })[]>(
-    `SELECT e.voting,h.voting AS holder_voting,h.attendance AS holder_attendance,
-       (SELECT COUNT(*) FROM governance_elector x WHERE x.meeting_id=e.meeting_id AND x.proxy_holder=e.proxy_holder) AS total
+    `SELECT e.person_id,e.proxy_holder,e.voting,h.voting AS holder_voting,h.attendance AS holder_attendance
      FROM governance_elector e LEFT JOIN governance_elector h
        ON h.meeting_id=e.meeting_id AND h.person_id=e.proxy_holder
      WHERE e.meeting_id=? AND e.attendance='proxy'`, [meeting.id],
   );
-  if (proxies.some((entry) => !entry.voting || !entry.holder_voting || entry.holder_attendance !== 'present' ||
-    Number(entry.total) > rules.maxProxiesPerHolder)) throw new RequestError(422, 'PROXY_INVALID');
+  // The limit is per person, whichever of their records holds the proxies.
+  const held = new Map<string, Set<string>>();
+  for (const entry of proxies) {
+    const holder = persons.key(entry.proxy_holder);
+    held.set(holder, (held.get(holder) ?? new Set()).add(persons.key(entry.person_id)));
+  }
+  if (proxies.some((entry) => !entry.voting || !entry.holder_voting || entry.holder_attendance !== 'present') ||
+    [...held.values()].some((principals) => principals.size > rules.maxProxiesPerHolder)) {
+    throw new RequestError(422, 'PROXY_INVALID');
+  }
 }
 
 async function chairPresent(db: PoolConnection, meeting: Meeting, chair: { organ: string; function: string }) {
@@ -434,6 +448,10 @@ async function attributionTarget(
   if (new Set(candidates.map((entry) => entry.personId)).size !== candidates.length) {
     throw new RequestError(422, 'INVALID_INPUT');
   }
+  // Two records of one person would give them two candidacies or two seats.
+  if (await countedTwice(db, context.organisationId, candidates.map((entry) => entry.personId))) {
+    throw new RequestError(409, 'DUPLICATE_SUSPECTED');
+  }
   for (const entry of candidates) {
     await requirePerson(db, context.organisationId, entry.personId);
     if ((await eligibilityIssues(db, context.organisationId, rule, organ, entry.personId)).length ||
@@ -449,15 +467,16 @@ async function resolve(operation: Operation, meeting: Meeting, command: Of<'meet
   const rules = meetingRules.parse(json(meeting.rules));
   const framework = await frameworkVersion(db, context.organisationId, meeting.framework_version);
   const list = await electors(db, meeting.id);
-  if (!hasQuorum(meeting, list)) throw new RequestError(409, 'QUORUM_NOT_MET');
-  await assertOneVoicePerPerson(operation, list);
+  const count = attendanceCount(list, await personRecords(db, context.organisationId));
+  if (!hasQuorum(meeting, count)) throw new RequestError(409, 'QUORUM_NOT_MET');
+  // Only those present or represented vote: a duplicate that does not sit changes the count, not the vote.
+  await assertOneVoicePerPerson(operation, list.filter((entry) => entry.attendance === 'present' || entry.attendance === 'proxy'));
   const item = agendaSchema.parse(json(meeting.agenda))[command.position - 1];
   if (!item || item.kind === 'information' || (item.kind === 'election') !== Boolean(command.election) ||
     command.designation && item.kind !== 'decision') throw new RequestError(422, 'INVALID_INPUT');
   if (rules.secretKinds.includes(item.kind) && command.method !== 'secret') {
     throw new RequestError(422, 'SECRET_BALLOT_REQUIRED');
   }
-  const count = attendanceCount(list);
   let outcome: 'adopted' | 'rejected' | 'inconclusive';
   let attributed: { mode: 'election' | 'designation'; organ: string; function: string; candidates: readonly Candidate[] } | undefined;
   let elected: string[] | undefined;
@@ -540,9 +559,15 @@ async function meetingObligations(operation: Operation, meeting: Meeting, trigge
 async function close(operation: Operation, meeting: Meeting) {
   expect(meeting, 'open');
   const { db } = operation;
-  const met = hasQuorum(meeting, await electors(db, meeting.id));
+  const persons = await personRecords(db, operation.context.organisationId);
+  const counted = await sitting(db, meeting.id, persons);
+  const met = counted.quorum;
   await db.execute("UPDATE governance_meeting SET state='closed',quorum_met=?,closed_at=UTC_TIMESTAMP(3) WHERE id=?",
     [met, meeting.id]);
+  if (counted.doubled) {
+    await operation.log('governance.meeting-duplicate', meeting.id, undefined,
+      { doubled: counted.doubled, electors: counted.electors, represented: counted.represented, quorumMet: met });
+  }
   if (met) await meetingObligations(operation, meeting, 'meeting.closed');
   return { id: meeting.id, quorumMet: met };
 }

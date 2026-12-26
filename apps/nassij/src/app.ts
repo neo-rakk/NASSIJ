@@ -14,6 +14,7 @@ import { bindInstallationMode, installed, setup } from './setup.ts';
 import { login, logout, readSession, requireSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
 import { registerIdentity } from './identity/http.ts';
 import { registerGovernance } from './governance/http.ts';
+import { registerConfiguration } from './configuration/http.ts';
 import { registerActivities } from './activities/http.ts';
 import { auditPage, consolePage, css, language, loginPage, setupPage, wizardScript } from './view.ts';
 
@@ -171,6 +172,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   });
   registerIdentity(app, pool, config, token, requireOrigin);
   registerGovernance(app, pool, config, token, requireOrigin);
+  registerConfiguration(app, pool, config, token, requireOrigin);
   await registerActivities(app, pool, config, token, requireOrigin);
   return app;
 }

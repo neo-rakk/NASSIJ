@@ -136,6 +136,10 @@ La migration 011 ferme les droits de tout mandat différé commencé sans vérif
 
 Le dépôt public ne crée ni compte, ni personne, ni adhésion ; un code de suivi aléatoire sert au dossier familial. L’acceptation, la confirmation, l’adhésion, l’affectation, le paiement et le grade restent distincts. Une cotisation est un justificatif déclaré, jamais un encaissement simulé. Le lot est développé avant l’audit final du lot 2, sur une branche dépendante, à la demande du porteur. Voir [lot 3](architecture/lot-3-activites.md) et ses points à qualifier.
 
+## D-035 — Modification des paramètres statutaires
+
+Une modification se propose sur une résolution adoptée par l’assemblée, s’approuve par une seconde personne et s’applique par l’opérateur, qui crée une nouvelle version du référentiel existant. Les limites publiées restent verrouillées. Voir [administration des règles](architecture/configuration-regles.md).
+
 ## D-037 — Périmètre et impartialité des réexamens
 
 Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur chaque organe concerné, et sur les familles pour une décision familiale. Une personne intéressée (titulaire, participant au vote, candidat, auteur de l'acte, membre ou représentant concerné) ne peut pas l'examiner. Un acte non confirmé posé sur une décision ou sa réunion suspend son exécution. Il s'agit d'une règle de prudence de NASSIJ, et non d'une obligation légale qualifiée.
@@ -183,3 +187,38 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 ## D-LITIGE-IDENTITE-001 — Droits existants préservés, acquisition incohérente bloquée
 
 26 décembre 2026, décision du porteur (audit de la PR #7). Tant qu'une collision pertinente n'est pas résolue : pas de nouvelle adhésion, de confirmation d'inscription, de second compte en cas de doublon, ni d'affectation contournant une inscription obligatoire. Restent possibles : consultation selon les habilitations, régularisation du numéro, paiement d'une cotisation existante, correction comptable légitime, demande provisoire, poursuite d'une activité autorisée. Jamais de suspension automatique sur un seul numéro contesté, ni des autres membres du foyer. Application et lectures retenues : [IDENTITE-001](cdc/IDENTITE-001.md).
+
+## D-050 — Aucune règle statutaire programmée ne s'applique seule
+
+26 décembre 2026, mandat NC-01. Une date future ne crée qu'une proposition programmée ; une personne habilitée la valide à échéance après réexamen. `framework.record` refuse une date future : un référentiel entier s'enregistre à sa date.
+
+## D-051 — Approbation caduque
+
+Une approbation dont l'auteur n'est plus habilité ne porte pas une règle non encore entrée en vigueur. C'est une règle de prudence de NASSIJ, et non une obligation légale qualifiée.
+
+## D-052 — Hiérarchie des règles
+
+Mandat NC-02 : loi impérative, réglementation publiée, libertés statutaires, décisions d'assemblée, administration ordinaire, technique. Seuls les paramètres réellement lus par l'application sont présentés ; l'absence de limite publiée ne vaut pas autorisation.
+
+## D-053 — Quotas de pièces jointes
+
+Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota d'installation que l'on peut abaisser sous le plafond fixé par l'opérateur. Détail : [administration des règles](architecture/configuration-regles.md).
+
+## D-054 — Rappels à la consultation, sans envoi
+
+26 décembre 2026. Les échéances et alertes sont calculées quand une personne habilitée les consulte : ni envoi, ni tâche de fond, ni application automatique. Aucun service payant ni messagerie supposés.
+
+## D-055 — Délais de rappel
+
+Préférence du produit, et non délai légal : rappel 30 jours avant une échéance (1 à 180) et alerte après 14 jours sans traitement (1 à 90), réglables par la gouvernance. Ils ne reportent aucune échéance.
+
+## D-056 — Doublon confirmé pendant une réunion
+
+26 décembre 2026, mandat du porteur (§4.2). Une personne compte une fois dans le quorum, à la clôture aussi, et dans la limite de procurations. La liste des convoqués, les présences et les votes enregistrés ne sont jamais réécrits.
+
+- Vote : refusé tant que deux dossiers d'une même personne sont présents ou représentés. Avant le premier vote, la feuille de présence se corrige ; après, la séance est close et une nouvelle réunion est convoquée, une fois le siège en double terminé.
+- Décisions déjà prises avec la double présence : suspendues. Aucun mandat, changement de règle ou exécution ne s'appuie sur elles. Elles sont signalées sur la réunion et dans le tableau des alertes.
+- Levée : les deux dossiers sont déclarés distincts ; ou un réexamen documenté par l'opérateur (`resolution.recount`), permis seulement si le résultat et le quorum restent acquis en retirant toutes les voix en trop de ce qui a été adopté. Sinon la décision est invalidée et reprise.
+- Les mandats déjà enregistrés restent inchangés.
+
+Lecture à confirmer par les statuts de chaque organisation : le logiciel ne décide pas seul qu'une décision est nulle.

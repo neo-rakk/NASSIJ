@@ -142,7 +142,8 @@ const framework = (row: Row): Framework => ({
 export async function findFramework(db: PoolConnection, organisation: string, today: string): Promise<Framework | undefined> {
   const [rows] = await db.execute<Row[]>(
     `SELECT ${columns} FROM governance_framework
-     WHERE organisation_id=? AND effective_from<=? ORDER BY effective_from DESC,version DESC LIMIT 1`,
+     WHERE organisation_id=? AND effective_from<=? AND effect_state='effective'
+     ORDER BY effective_from DESC,version DESC LIMIT 1`,
     [organisation, today],
   );
   return rows[0] && framework(rows[0]);

@@ -250,6 +250,10 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 
 Détail : [lot 3](docs/architecture/lot-3-activites.md) et [consolidation après audit](docs/architecture/lot-3-consolidation.md) (N3-05 traité en partie, N3-04 au lot 4).
 
+## Administration des règles — première tranche (26 décembre 2026)
+
+Consultation sourcée, proposition, approbation et application tracée des paramètres statutaires de gouvernance ; branche `config/administration-regles`, audit attendu. NC-01 (entrée en vigueur différée validée par une personne) et NC-02 (hiérarchie et `/configuration`) sont réalisés en recette ; versions des statuts, préférences et rappels restent à faire. Détail : [administration des règles](docs/architecture/configuration-regles.md).
+
 ## 13. Consolidation de `main` — 26 décembre 2026
 
 La [PR #5](https://github.com/neo-rakk/NASSIJ/pull/5) a été synchronisée avec `main` `3c74de5` (`cded6f5`). L’écart avec la tête fonctionnelle auditée `4bfe780` porte uniquement sur les documents apportés par `main`. Recette locale puis CI vertes sur la branche et sur le merge commit. La branche `lot-2/gouvernance` est conservée. L’[issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) reste à clore par le porteur.
