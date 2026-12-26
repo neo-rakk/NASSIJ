@@ -65,6 +65,16 @@ Serveur de licences : mêmes commandes avec `apps/licence-server/src/backup.js` 
 
 Planification : ajouter la commande à cron avec un nom de fichier daté, et copier le résultat hors du serveur, en Algérie.
 
+## Mettre à jour une installation
+
+1. Télécharger l'archive et son manifeste depuis le portail, puis contrôler : `node --env-file="$NASSIJ_ENV_FILE" apps/nassij/src/licence.js verify-package <archive> <manifeste>`.
+2. Sauvegarder avec la version **en place** (`backup.js save`).
+3. Arrêter l'application. Extraire la nouvelle version dans un nouveau dossier, sans écraser l'ancien, puis `npm ci --omit=dev`.
+4. Depuis le nouveau dossier : `migrate.js`, puis `install.js check`.
+5. Pointer le service ou l'application cPanel sur le nouveau dossier et redémarrer ; contrôler `GET /health`.
+
+Retour en arrière : les migrations ne se défont pas. Créer une base vide, y restaurer la sauvegarde de l'étape 2 avec **l'ancienne** version, pointer la configuration sur cette base, puis redémarrer l'ancien dossier. Les saisies faites depuis la mise à jour sont perdues : décider du retour avant de rouvrir aux utilisateurs.
+
 ## Non couvert par cette procédure
 
-Mise à jour d'une installation existante outillée : tranche suivante. Restauration sur un hébergement réel : non essayée.
+Mise à jour automatique : aucune, la procédure ci-dessus est manuelle. Mise à jour et restauration sur un hébergement réel : non essayées.
