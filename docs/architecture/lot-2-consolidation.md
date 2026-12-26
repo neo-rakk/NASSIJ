@@ -140,6 +140,20 @@ Rapport destiné au prochain audit. Commits audités : `8a42fbaef1f458d324ce06db
 | Limites | Les actes du module identité (adhésions, personnes) ne journalisent pas l’habilitation utilisée et ne peuvent donc pas être rattachés ; les actes et décisions familiales listés ne sont pas bloqués rétroactivement, seulement soumis à l’examen |
 | Preuves | [governance-migration.ts](../../tests/integration/governance-migration.ts) : bases 006 à 008, interruption, double exécution, délégation, droit indépendant, mandat expiré ; [governance-audit.ts](../../tests/integration/governance-audit.ts) : accès réels, désignation, voix prépondérante, exécution bloquée, suspension puis restauration, réexamen, prise d’effet |
 
+### N2-16 — Périmètre des réexamens (haute)
+
+| Point | Détail |
+| --- | --- |
+| Origine | Audit indépendant du 26/12/2026 sur le commit `c374638` |
+| Constat | `dependency.review` n'exigeait l'autorité que sur l'organe du mandat source : un responsable limité à cet organe pouvait clore le réexamen d'un objet d'un autre organe. Reproduit par un test avant correction |
+| Correction | `dependencies.ts` calcule pour chaque objet les organes propriétaires (mandat, décision et organe élu, acte, décision familiale) ; l'habilitation est exigée sur tous, plus `family.decide` pour une décision familiale. L'écran ne liste que ce que la commande accepterait |
+| Conflits d'intérêts | Refus pour le titulaire du mandat source ou examiné, les présents, représentés et candidats d'une décision, l'auteur d'un acte, et les personnes d'une décision familiale ou leur représentant |
+| Traçabilité | Le journal porte les habilitations mobilisées, les organes exigés et la conclusion précédente |
+| Anomalie trouvée en auto-audit (N2-16-A) | Les actes signalés par la migration 011 ne bloquaient rien, même contestés. Un acte posé sur une décision ou sa réunion bloque désormais son exécution tant qu'il n'est pas confirmé |
+| Migration | Aucune ; les migrations 001 à 011 sont inchangées |
+| Tests | `governance-audit.ts`, section N2-16 : refus inter-organes, conflits d'intérêts, double habilitation journalisée, acte contesté, décision familiale |
+| Limites | Les actes sans décision ni réunion (création d'organe, ajout de membre, passation) et les décisions familiales contestées restent signalés sans blocage : leur correction passe par les procédures ordinaires. Dans une petite structure, si aucun responsable désintéressé n'existe, l'examen passe par l'opérateur local avec preuve |
+
 ### QJ-01 — Citation de la déclaration à quinze jours
 
 L’obligation relève de l’article 4 de l’annexe du décret exécutif 15-74 (alinéa final), et non de l’article 13. Corrigé dans ADMIN-GOUV-001, la feuille de route, le référentiel de recette et son test. Le délai ne change pas et aucune contrainte de production n’en est déduite.
@@ -152,7 +166,7 @@ Loi 12-06, art. 18, 19 et 25 à 27 ([JORADP n° 02/2012](https://www.joradp.dz/F
 
 | Périmètre | Fichier | Résultat |
 | --- | --- | --- |
-| Acceptation N2-04 à N2-15, CSA et association fictifs, deux commissions et deux sections | [governance-audit.ts](../../tests/integration/governance-audit.ts) | Réussi sur MariaDB réelle |
+| Acceptation N2-04 à N2-16, CSA et association fictifs, deux commissions et deux sections | [governance-audit.ts](../../tests/integration/governance-audit.ts) | Réussi sur MariaDB réelle |
 | Refus en production (source locale « vérifiée », publication sans qualification) | [database.test.ts](../../tests/integration/database.test.ts) | Réussi |
 | Reprise d’un schéma 006 rempli jusqu’au schéma 011, sans preuve reconstituée | idem | Réussi |
 | Mandats différés depuis les schémas 006, 007 et 008 | [governance-migration.ts](../../tests/integration/governance-migration.ts) | Réussi |
