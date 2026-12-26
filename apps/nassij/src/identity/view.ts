@@ -54,6 +54,7 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
         ref(lang) + button(lang, ['Soumettre le complément', 'إرسال الاستكمال'])) : '') + '</li>';
   }).join('');
   const links = [
+    `<a href="/dashboard?lang=${lang}">${t(lang, ['Tableau de bord', 'لوحة المتابعة'])}</a>`,
     `<a href="/governance?lang=${lang}">${t(lang, ['Gouvernance : mon espace', 'الحوكمة: فضائي'])}</a>`,
     `<a href="/activities/mine?lang=${lang}">${t(lang, ['Mes activités', 'نشاطاتي'])}</a>`,
     `<a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a>`,

@@ -31,7 +31,7 @@ const link = (lang: Language, href: string, text: string) => `<a href="${href}?l
 const list = (items: string[], empty = '') => items.length ? '<ul>' + items.map((item) => '<li>' + item + '</li>').join('') + '</ul>' : empty;
 const empty = (lang: Language) => '<p>' + t(lang, ['Aucun élément pour le moment.', 'لا يوجد أي عنصر حالياً.']) + '</p>';
 // Stored instants are UTC; Algeria is UTC+1 throughout the year.
-const local = (value: unknown) =>
+export const local = (value: unknown) =>
   dateLine(new Date(Date.parse(String(value).replace(' ', 'T') + 'Z') + 3_600_000).toISOString().slice(0, 16).replace('T', ' '));
 
 const input = (lang: Language, name: string, text: Text, attrs = 'required') => field(lang, name, text, attrs);
