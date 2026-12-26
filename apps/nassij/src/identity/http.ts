@@ -9,9 +9,18 @@ import { identityArchive } from './archive.ts';
 import { beginEnrolment, completeEnrolment } from './enrol.ts';
 import { mutateFamily, personalView, reviewQueue } from './families.ts';
 import { operatePeople } from './people.ts';
-import { enrolPage, managementPage, memberPage, reviewPage } from './view.ts';
+import { identityIndex } from './civil.ts';
+import { identifierRegister, myIdentifiers, operateIdentifiers } from './nin.ts';
+import { ninPurposes } from './processing.ts';
+import { enrolPage, identifiersPage, managementPage, memberPage, reviewPage } from './view.ts';
 
 const form = z.record(z.string(), z.string());
+
+async function suspectedDuplicates(pool: Pool) {
+  const [organisations] = await pool.query<(RowDataPacket & { id: string })[]>('SELECT id FROM organisation');
+  if (!organisations[0]) return [];
+  return (await identityIndex(pool, organisations[0].id)).suspected.slice(0, 20);
+}
 function formBody(data: unknown) {
   const parsed = form.safeParse(data);
   if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
@@ -42,6 +51,7 @@ export function registerIdentity(
       review: grants.some((grant) => grant.permission === 'family.decide'),
       manage: allowed('people.manage') || allowed('membership.manage') || allowed('family.manage'),
       archive: allowed('archives.read'),
+      activities: allowed('activities.manage') || allowed('registration.decide'),
       people: allowed('people.manage'), membership: allowed('membership.manage'), family: allowed('family.manage'),
     };
   };
@@ -52,7 +62,8 @@ export function registerIdentity(
       ? await pool.query<(RowDataPacket & { id: string; name: string })[]>(
         'SELECT id,name FROM identity_person ORDER BY name,id LIMIT 100',
       ) : [[]];
-    return managementPage(language(request.query), recette, people, access, err(request), invite);
+    const suspected = access.people ? await suspectedDuplicates(pool) : [];
+    return managementPage(language(request.query), recette, people, access, suspected, err(request), invite);
   };
 
   app.get('/identity/enrol', async (request, reply) =>
@@ -120,6 +131,8 @@ export function registerIdentity(
   app.post('/identity/management', submit, async (request, reply) => {
     try {
       const { 'invite-personId': invited, 'membership-personId': member, ...fields } = formBody(request.body);
+      // The optional namesake check is sent empty when unused.
+      if (!fields.distinctReference) delete fields.distinctReference;
       const result = await operatePeople(pool, config, invited || member ? { ...fields, personId: invited ?? member } : fields,
         { channel: 'http', session: session(request) });
       if ('invitation' in result) return reply.type('text/html; charset=utf-8').send(await management(request, result.invitation));
@@ -128,6 +141,28 @@ export function registerIdentity(
       return reply.redirect(redirectPath('/identity/management', request, error), 303);
     }
   });
+
+  app.get('/identity/identifiers', async (request, reply) => {
+    const access = await permissions(request);
+    const register = access.people ? await identifierRegister(pool, config, session(request)) : undefined;
+    return reply.type('text/html; charset=utf-8').send(identifiersPage(language(request.query), recette,
+      await myIdentifiers(pool, config, session(request)), register, err(request)));
+  });
+  app.post('/identity/identifiers', submit, async (request, reply) => {
+    try {
+      const data = formBody(request.body);
+      // One checkbox per purpose.
+      const purposes = ninPurposes.filter((entry) => data['purpose_' + entry] === 'yes');
+      const command = Object.fromEntries(Object.entries(data).filter(([key]) => !key.startsWith('purpose_')));
+      await operateIdentifiers(pool, config, data.action === 'nin.policy' ? { ...command, purposes } : command,
+        { channel: 'http', session: session(request) });
+      return reply.redirect(redirectPath('/identity/identifiers', request), 303);
+    } catch (error) {
+      return reply.redirect(redirectPath('/identity/identifiers', request, error), 303);
+    }
+  });
+  app.post('/api/v1/identity/identifiers', submit, async (request) =>
+    operateIdentifiers(pool, config, request.body, { channel: 'http', session: session(request) }));
 
   app.post('/api/v1/identity/enrol/start', submit, async (request) =>
     beginEnrolment(pool, getKey(), request.body, enrolment));

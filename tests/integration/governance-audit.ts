@@ -122,6 +122,10 @@ export async function governanceAudit(
   const members = [president, challenger, secretary, treasurer, chiefA, chiefB];
   await join(ag, 'adherent', ...members);
   await join(ag, 'consultatif', stranger);
+  // N3-01: a second record of a member cannot obtain a second seat, hence a second vote, until someone tells them apart.
+  const shadow = await h.local({ action: 'person.create', name: 'president', distinctReference: reference, reference });
+  const shadowSeat = { action: 'member.add', organId: ag, personId: (shadow as { id: string }).id, category: 'adherent', reference };
+  await refused(manager, shadowSeat, 'DUPLICATE_SUSPECTED');
   await join(bureau, 'elu', president, challenger, secretary, treasurer, stranger);
   await join(commissionA, 'membre', chiefA, secretary);
   await join(commissionB, 'membre', chiefB, secretary);

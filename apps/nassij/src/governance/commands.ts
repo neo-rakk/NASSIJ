@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { permission, reference, requirePerson, revokePersonSessions, sqlTime } from '../identity/access.ts';
+import { identityIndex } from '../identity/civil.ts';
 import { insertGrant } from '../identity/people.ts';
 import { fingerprint } from '../publisher.ts';
 import { knownConstraints, qualifiedConstraints, violations } from './constraints.ts';
@@ -116,8 +117,9 @@ async function addMember(operation: Operation, command: Of<'member.add'>) {
   const { db, context, actor, today } = operation;
   const organ = await requireOrganRecord(db, context.organisationId, command.organId);
   await operation.require('governance.manage', organ.id);
-  if (actor?.personId === command.personId) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   await requirePerson(db, context.organisationId, command.personId);
+  const records = (await identityIndex(db, context.organisationId)).expand([command.personId]);
+  if (actor && records.has(actor.personId)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   const framework = await requireFramework(db, context.organisationId, today);
   const category = organRule(framework.rules, organ.code).categories.find((item) => item.code === command.category);
   if (!category) throw new RequestError(422, 'GOVERNANCE_RULE_UNKNOWN');
@@ -125,6 +127,8 @@ async function addMember(operation: Operation, command: Of<'member.add'>) {
     'SELECT person_id,category FROM governance_member WHERE organ_id=? AND ended_at IS NULL', [organ.id],
   );
   if (members.some((item) => item.person_id === command.personId)) throw new RequestError(409, 'MEMBER_EXISTS');
+  // A second record of a member would give one person two votes.
+  if (members.some((item) => records.has(item.person_id))) throw new RequestError(409, 'DUPLICATE_SUSPECTED');
   if (category.voting && category.maxVoting &&
     members.filter((item) => item.category === category.code).length >= category.maxVoting) {
     throw new RequestError(409, 'SEATS_FILLED');

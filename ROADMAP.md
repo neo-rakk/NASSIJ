@@ -235,6 +235,21 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 | QJ-01 — citation art.4 de l’annexe du décret 15-74 | Corrigée et intégrée ; qualification juridique toujours requise |
 | Fusion de la PR #5 | Faite le 26 décembre 2026 sur autorisation du porteur, merge commit `f14e057c6e2ee065df400d9078ca3bb59201c612` |
 
+## Lot 3 — Activités et inscriptions (26 décembre 2026)
+
+| Point | État |
+| --- | --- |
+| Sections, groupes, affectations, séances, présences | Développé et testé sur données fictives |
+| Campagnes, dépôt public avec pièces, suivi, instruction | Développé et testé sur données fictives |
+| Grades et examens (CSA) | Enregistrement et campagne ; règles fédérales à qualifier |
+| Qualification données personnelles (conservation, santé, information) | **À faire avant toute ouverture publique réelle** |
+| Paiements | Justificatif déclaré seulement ; encaissement au lot 4 |
+| N3-01, 02, 03, 05 (doublons, critères, mineurs, pièces) | Testé sur données fictives, en attente d'audit |
+| N3-04 (lien inscription–finance) | Non commencé sur cette branche |
+| Intégration | Branche `lot-3/activites`, dépendante de la PR #5 ; audit attendu |
+
+Détail : [lot 3](docs/architecture/lot-3-activites.md) et [consolidation après audit](docs/architecture/lot-3-consolidation.md) (N3-05 traité en partie, N3-04 au lot 4).
+
 ## 13. Consolidation de `main` — 26 décembre 2026
 
 La [PR #5](https://github.com/neo-rakk/NASSIJ/pull/5) a été synchronisée avec `main` `3c74de5` (`cded6f5`). L’écart avec la tête fonctionnelle auditée `4bfe780` porte uniquement sur les documents apportés par `main`. Recette locale puis CI vertes sur la branche et sur le merge commit. La branche `lot-2/gouvernance` est conservée. L’[issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) reste à clore par le porteur.
@@ -244,10 +259,11 @@ Les lots suivants sont intégrés un par un, dans l’ordre #7, #8, #9, #10, cha
 | Anomalie ou exigence | Chantier | État au 26 décembre 2026 |
 | --- | --- | --- |
 | N2-01 à N2-16, QJ-01 | Lot 2 | Corrigées et intégrées ; qualification juridique ouverte |
-| N3-01, N3-06, N4-01, D-IDENTITE-001 | PR #7, puis #9 | Ouvertes : moteur d’identité unique à terminer (migration d’instance 019 réservée) |
+| N3-01, N3-06 à N3-11, D-IDENTITE-001 | PR #7 | Développées et testées sur la branche (migration 019), audit attendu : [rapport](docs/architecture/lot-3-identite-nin.md) |
+| N4-01 et moteur d’identité en finance | PR #9 | Corrigée sur la branche ; raccordement au moteur de la PR #7 à vérifier après synchronisation |
 | N3-02, N3-03 | PR #7 | Corrigées sur la branche, audit attendu |
 | N3-04, N4-02, N4-03 | PR #9 | Corrigées sur la branche, audit attendu |
-| N3-05 | PR #7 | Partielle : antivirus réel, conservation et purge |
+| N3-05 | PR #7 | Partielle : antivirus réel non essayé, durées de conservation à qualifier |
 | N4-04 | PR #9 | Partielle : états officiels et fiscalité |
 | NC-01, NC-02 | PR #8 | Partielles : rappels et tableau des échéances |
 | NL-01 à NL-06 | PR #10 | En cours (migrations du serveur de licences 006 et 007 réservées) |

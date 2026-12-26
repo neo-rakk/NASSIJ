@@ -1,0 +1,266 @@
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { transaction } from '../../../../packages/shared/src/database.ts';
+import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { individualActor, liveGrants } from '../identity/access.ts';
+import type { AssociationConfig } from '../config.ts';
+import { journalIdentity, requireSecurityContext } from '../identity/context.ts';
+import { authorisedFamilyMembers } from '../identity/representation.ts';
+import { civilToday } from '../profile.ts';
+import { openOffers } from './public.ts';
+import type { OfferRow } from './public.ts';
+import { conditionList, documentList, fieldList, isSportsClub, json, seatsTaken, unmetCriteria } from './rules.ts';
+import type { GroupCriteria } from './rules.ts';
+import { holderOf } from '../identity/nin.ts';
+import { mask, open } from '../identity/nin-vault.ts';
+
+type Named = { id: string; label: string };
+type Row = RowDataPacket & Record<string, string | number | null>;
+const rows = async (db: PoolConnection, sql: string, values: (string | number)[] = []) =>
+  (await db.execute<Row[]>(sql, values))[0];
+
+async function organisation(db: PoolConnection) {
+  const [current] = await rows(db, 'SELECT id,profile_code FROM organisation');
+  if (!current) throw new RequestError(409, 'INSTALLATION_REQUIRED');
+  return { id: String(current.id), club: isSportsClub(String(current.profile_code)) };
+}
+
+export async function publicOffers(pool: Pool) {
+  return transaction(pool, async (db) => {
+    const today = civilToday();
+    const [offers] = await db.execute<OfferRow[]>(openOffers + ' ORDER BY closes_on,title_fr LIMIT 100', [today, today]);
+    const list = [];
+    for (const offer of offers) {
+      const full = offer.capacity !== null && await seatsTaken(db, offer.id) >= offer.capacity;
+      list.push({ ...offer, full, fields: fieldList.parse(json(offer.fields)), documents: documentList.parse(json(offer.documents)) });
+    }
+    return list;
+  });
+}
+export type PublicOffer = Awaited<ReturnType<typeof publicOffers>>[number];
+
+async function staff(db: PoolConnection, session: string | undefined) {
+  const actor = await individualActor(db, session);
+  const grants = await liveGrants(db, actor.personId);
+  const holds = (permission: string) => grants.some((grant) => grant.permission === permission &&
+    grant.family_id === null && grant.organ_id === null);
+  return { ...actor, manage: holds('activities.manage'), decide: holds('registration.decide') };
+}
+
+const groupList = `SELECT g.id,g.label,g.season,g.level,g.min_age,g.max_age,g.capacity,g.archived_at,s.label AS section,
+  g.age_rule,g.required_discipline,g.required_grade,g.members_required,g.required_category,g.required_level,
+  g.required_conditions,
+  (SELECT COUNT(*) FROM activity_assignment a WHERE a.group_id=g.id AND a.role='member' AND a.ended_at IS NULL) AS members
+  FROM activity_group g JOIN activity_section s ON s.id=g.section_id`;
+
+export async function activityHome(pool: Pool, session: string | undefined) {
+  return transaction(pool, async (db) => {
+    const actor = await staff(db, session);
+    const org = await organisation(db);
+    // Without a mandate, only the groups one coaches are listed.
+    const own = actor.manage || actor.decide ? '' : ` AND g.id IN (SELECT group_id FROM activity_assignment
+      WHERE person_id=? AND role='coach' AND ended_at IS NULL)`;
+    const groups = await rows(db, groupList + ' WHERE s.organisation_id=?' + own + ' ORDER BY g.archived_at,s.label,g.season,g.label LIMIT 300',
+      own ? [org.id, actor.personId] : [org.id]);
+    if (own && !groups.length) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const sections = actor.manage ? await rows(db,
+      'SELECT id,label,discipline FROM activity_section WHERE organisation_id=? AND archived_at IS NULL ORDER BY label', [org.id]) : [];
+    return { actor, club: org.club, groups, sections };
+  });
+}
+
+export async function groupDetail(pool: Pool, session: string | undefined, group: string) {
+  return transaction(pool, async (db) => {
+    const actor = await staff(db, session);
+    const org = await organisation(db);
+    const [detail] = await rows(db, groupList + ' WHERE g.id=? AND s.organisation_id=?', [group, org.id]);
+    if (!detail) throw new RequestError(404, 'NOT_FOUND');
+    const assignments = await rows(db,
+      `SELECT a.id,a.person_id,a.role,a.starts_at,a.ended_at,p.name FROM activity_assignment a
+       JOIN identity_person p ON p.id=a.person_id WHERE a.group_id=? ORDER BY a.ended_at IS NOT NULL,a.role,p.name LIMIT 500`, [group]);
+    const coach = assignments.some((item) => item.person_id === actor.personId && item.role === 'coach' && !item.ended_at);
+    if (!actor.manage && !coach) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const sessions = await rows(db,
+      `SELECT x.id,x.starts_at,x.ends_at,x.place,x.cancelled_at,x.starts_at<=UTC_TIMESTAMP(3) AS started,
+         (SELECT COUNT(*) FROM activity_attendance t WHERE t.session_id=x.id AND t.status='present') AS present,
+         (SELECT COUNT(*) FROM activity_attendance t WHERE t.session_id=x.id) AS recorded
+       FROM activity_session x WHERE x.group_id=? AND x.starts_at>UTC_TIMESTAMP(3)-INTERVAL 60 DAY
+       ORDER BY x.starts_at LIMIT 120`, [group]);
+    const attendance = await rows(db,
+      `SELECT t.session_id,t.person_id,t.status FROM activity_attendance t JOIN activity_session x ON x.id=t.session_id
+       WHERE x.group_id=?`, [group]);
+    const persons = actor.manage ? await rows(db,
+      'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000', [org.id]) : [];
+    const groups = actor.manage ? await rows(db, groupList + ' WHERE s.organisation_id=? AND g.archived_at IS NULL ORDER BY s.label,g.label', [org.id]) : [];
+    const club = org.club;
+    // Members who no longer meet a criterion are shown to the manager; nobody is removed automatically.
+    const unmet: Record<string, string[]> = {};
+    for (const item of assignments) {
+      if (item.role === 'member' && !item.ended_at) {
+        unmet[String(item.person_id)] = await unmetCriteria(db, detail as unknown as GroupCriteria, String(item.person_id));
+      }
+    }
+    const qualifications = actor.manage ? await rows(db,
+      `SELECT q.id,q.kind,q.label,q.valid_until,p.name FROM activity_qualification q JOIN identity_person p ON p.id=q.person_id
+       WHERE p.organisation_id=? AND q.withdrawn_at IS NULL ORDER BY p.name,q.kind,q.label LIMIT 500`, [org.id]) : [];
+    return { actor, club, group: detail, conditions: conditionList(detail.required_conditions), unmet, qualifications,
+      assignments, sessions, attendance, persons: persons as unknown as Named[], groups };
+  });
+}
+
+export async function offerAdmin(pool: Pool, session: string | undefined) {
+  return transaction(pool, async (db) => {
+    const actor = await staff(db, session);
+    if (!actor.manage) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const org = await organisation(db);
+    const offers = await rows(db,
+      `SELECT o.id,o.kind,o.title_fr,o.title_ar,o.opens_on,o.closes_on,o.capacity,o.state,
+         (SELECT COUNT(*) FROM registration_application a WHERE a.offer_id=o.id) AS applications
+       FROM activity_offer o WHERE o.organisation_id=? ORDER BY o.created_at DESC LIMIT 200`, [org.id]);
+    const groups = await rows(db, groupList + ' WHERE s.organisation_id=? AND g.archived_at IS NULL ORDER BY s.label,g.label', [org.id]);
+    return { club: org.club, offers, groups };
+  });
+}
+
+export async function applicationQueue(pool: Pool, session: string | undefined) {
+  return transaction(pool, async (db) => {
+    const actor = await staff(db, session);
+    if (!actor.decide) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const org = await organisation(db);
+    const files = await rows(db,
+      `SELECT a.id,a.applicant_name,a.state,a.submitted_at,o.title_fr,o.title_ar FROM registration_application a
+       JOIN activity_offer o ON o.id=a.offer_id WHERE o.organisation_id=?
+       ORDER BY FIELD(a.state,'submitted','accepted','needs-info','waitlisted','confirmed','rejected','withdrawn'),a.submitted_at
+       LIMIT 300`, [org.id]);
+    // Closed files holding pieces that have passed the duration decided for their category. Purging stays a human act.
+    const rules = await rows(db,
+      'SELECT category,days,reference FROM document_retention WHERE organisation_id=? ORDER BY category', [org.id]);
+    const due = !rules.length ? [] : await rows(db,
+      `SELECT a.id,a.applicant_name,a.state,c.closed_at,COUNT(*) AS pieces FROM registration_application a
+       JOIN activity_offer o ON o.id=a.offer_id
+       JOIN (SELECT application_id,state,MAX(occurred_at) AS closed_at FROM registration_event GROUP BY application_id,state) c
+         ON c.application_id=a.id AND c.state=a.state
+       JOIN registration_document d ON d.application_id=a.id AND d.purged_at IS NULL
+       JOIN document_retention r ON r.organisation_id=o.organisation_id AND r.category=d.category
+       WHERE o.organisation_id=? AND a.state IN ('rejected','withdrawn') AND c.closed_at<=UTC_TIMESTAMP(3)-INTERVAL r.days DAY
+       GROUP BY a.id,a.applicant_name,a.state,c.closed_at ORDER BY c.closed_at LIMIT 100`, [org.id]);
+    // A piece whose content no longer matches its recorded fingerprint, for instance after a faulty restoration.
+    const [altered] = await rows(db,
+      `SELECT COUNT(*) AS total FROM registration_document WHERE purged_at IS NULL
+       AND (LENGTH(content)<>size OR SHA2(content,256)<>sha256)`);
+    return { files, due, rules, manage: actor.manage, altered: Number(altered!.total) };
+  });
+}
+
+// Reading a file or a piece is sensitive: who, which one and when are kept.
+async function logAccess(db: PoolConnection, config: AssociationConfig, account: string, action: string, subject: string) {
+  await journalIdentity(db, await requireSecurityContext(db, config), { actor: account, action, subject });
+}
+
+// Numbers are only ever shown masked, with the record that already holds the applicant's.
+async function fileNumbers(db: PoolConnection, config: AssociationConfig, organisation: string, application: string) {
+  const sealed = await rows(db,
+    'SELECT subject,key_id,sealed FROM registration_identifier WHERE application_id=? ORDER BY subject', [application]);
+  const keys = config.ninKeys;
+  const numbers: { subject: 'applicant' | 'representative'; masked: string; holder?: string }[] = [];
+  for (const row of sealed) {
+    const subject = row.subject === 'representative' ? 'representative' : 'applicant';
+    if (!keys?.keys.has(String(row.key_id))) {
+      numbers.push({ subject, masked: '' });
+      continue;
+    }
+    const nin = open(keys, String(row.key_id), row.sealed as Buffer, application + ':' + subject);
+    const holder = subject === 'applicant' ? await holderOf(db, keys, organisation, nin) : undefined;
+    const [named] = holder ? await rows(db, 'SELECT name FROM identity_person WHERE id=?', [holder]) : [];
+    numbers.push({ subject, masked: mask(nin), ...(named ? { holder: String(named.name) } : {}) });
+  }
+  return numbers;
+}
+
+export async function applicationDetail(pool: Pool, config: AssociationConfig, session: string | undefined,
+  application: string) {
+  return transaction(pool, async (db) => {
+    const actor = await staff(db, session);
+    if (!actor.decide) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const org = await organisation(db);
+    const [file] = await rows(db,
+      `SELECT a.id,a.state,a.applicant_name,a.birth_date,a.representative_name,a.representative_relation,a.answers,
+         a.person_id,a.decision_reference,a.payment_reference,a.representation_verified_at,h.email,h.phone,o.kind,o.title_fr,o.title_ar,o.fields,
+         o.documents,o.members_only,o.fee_required
+       FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
+       JOIN registration_household h ON h.id=a.household_id WHERE a.id=? AND o.organisation_id=?`, [application, org.id]);
+    if (!file) throw new RequestError(404, 'NOT_FOUND');
+    await logAccess(db, config, actor.accountId, 'application.file-read', application);
+    const identifiers = await fileNumbers(db, config, org.id, application);
+    const documents = await rows(db,
+      'SELECT id,code,mime,size,uploaded_at,purged_at FROM registration_document WHERE application_id=? ORDER BY uploaded_at',
+      [application]);
+    const events = await rows(db,
+      'SELECT state,message,occurred_at FROM registration_event WHERE application_id=? ORDER BY id', [application]);
+    const persons = await rows(db,
+      'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000', [org.id]);
+    return { club: org.club, file, identifiers, documents, events, persons: persons as unknown as Named[],
+      answers: json(file.answers) as Record<string, string>, fields: fieldList.parse(json(file.fields)),
+      pieces: documentList.parse(json(file.documents)) };
+  });
+}
+
+export async function applicationDocument(pool: Pool, config: AssociationConfig, session: string | undefined,
+  document: string) {
+  return transaction(pool, async (db) => {
+    const actor = await staff(db, session);
+    if (!actor.decide) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const org = await organisation(db);
+    const [found] = await db.execute<(RowDataPacket & { code: string; mime: string; content: Buffer })[]>(
+      `SELECT d.code,d.mime,d.content FROM registration_document d JOIN registration_application a ON a.id=d.application_id
+       JOIN activity_offer o ON o.id=a.offer_id WHERE d.purged_at IS NULL AND d.id=? AND o.organisation_id=?`, [document, org.id]);
+    if (!found[0]) throw new RequestError(404, 'NOT_FOUND');
+    await logAccess(db, config, actor.accountId, 'application.document-read', document);
+    return found[0];
+  });
+}
+
+export async function gradeAdmin(pool: Pool, session: string | undefined) {
+  return transaction(pool, async (db) => {
+    const actor = await staff(db, session);
+    if (!actor.manage) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const org = await organisation(db);
+    if (!org.club) throw new RequestError(409, 'PROFILE_ACTIVITY_FORBIDDEN');
+    const grades = await rows(db,
+      `SELECT g.id,g.discipline,g.grade,g.awarded_on,g.authority,g.withdrawn_at,p.name FROM activity_grade g
+       JOIN identity_person p ON p.id=g.person_id WHERE p.organisation_id=? ORDER BY g.awarded_on DESC LIMIT 300`, [org.id]);
+    const persons = await rows(db,
+      'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000', [org.id]);
+    return { grades, persons: persons as unknown as Named[] };
+  });
+}
+
+// A member sees their own schedule and that of the people they are authorised to represent or consult.
+export async function myActivities(pool: Pool, session: string | undefined) {
+  return transaction(pool, async (db) => {
+    const actor = await individualActor(db, session);
+    const [self] = await rows(db, 'SELECT id,name FROM identity_person WHERE id=?', [actor.personId]);
+    const members = await authorisedFamilyMembers(db, actor.personId);
+    const people = [{ id: actor.personId, name: String(self?.name ?? '') },
+      ...members.filter((person) => person.canRepresent || person.canConsult)
+        .map((person) => ({ id: person.id, name: person.name }))];
+    const result = [];
+    for (const person of people) {
+      const groups = await rows(db,
+        `SELECT g.id,g.label,g.season,a.role,s.label AS section FROM activity_assignment a
+         JOIN activity_group g ON g.id=a.group_id JOIN activity_section s ON s.id=g.section_id
+         WHERE a.person_id=? AND a.ended_at IS NULL ORDER BY s.label,g.label`, [person.id]);
+      const sessions = await rows(db,
+        `SELECT x.starts_at,x.ends_at,x.place,x.cancelled_at,g.label FROM activity_session x
+         JOIN activity_group g ON g.id=x.group_id JOIN activity_assignment a ON a.group_id=g.id
+         WHERE a.person_id=? AND a.ended_at IS NULL AND x.ends_at>UTC_TIMESTAMP(3) ORDER BY x.starts_at LIMIT 20`, [person.id]);
+      const [presence] = await rows(db,
+        `SELECT COUNT(*) AS recorded, SUM(status='present') AS present FROM activity_attendance WHERE person_id=?`, [person.id]);
+      const grades = await rows(db,
+        `SELECT discipline,grade,awarded_on,authority FROM activity_grade WHERE person_id=? AND withdrawn_at IS NULL
+         ORDER BY awarded_on DESC`, [person.id]);
+      result.push({ ...person, groups, sessions, grades,
+        recorded: Number(presence?.recorded ?? 0), present: Number(presence?.present ?? 0) });
+    }
+    return result;
+  });
+}

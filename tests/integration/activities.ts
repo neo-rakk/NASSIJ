@@ -1,0 +1,597 @@
+// Lot 3: sections, groups, assignments, registration from the public interface, decisions and attendance.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import type { FastifyInstance } from 'fastify';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { chromium } from 'playwright-core';
+import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
+import { authorisedFamilyMembers } from '../../apps/nassij/src/identity/representation.ts';
+import { civilToday } from '../../apps/nassij/src/profile.ts';
+import { harness } from './identity-consolidation.ts';
+import { identifierScenarios } from './identity-nin.ts';
+
+type Body = Record<string, unknown>;
+const reference = 'RECETTE-ACTIVITES';
+const day = 86_400_000;
+const at = (offset: number) => new Date(Date.now() + offset).toISOString();
+const dayOf = (offset: number) => civilToday(new Date(Date.now() + offset));
+const pdf = Buffer.from('%PDF-1.4\n% recette fictive\n');
+const born = (years: number) => (Number(civilToday().slice(0, 4)) - years) + '-01-15';
+
+function multipart(fields: Record<string, string>, files: Record<string, Buffer> = {}) {
+  const boundary = 'recette-boundary';
+  const parts: Buffer[] = [];
+  for (const [name, value] of Object.entries(fields)) {
+    parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+  }
+  for (const [name, data] of Object.entries(files)) {
+    parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"; filename="piece.pdf"\r\n` +
+      'Content-Type: application/pdf\r\n\r\n'), data, Buffer.from('\r\n'));
+  }
+  parts.push(Buffer.from(`--${boundary}--\r\n`));
+  return { payload: Buffer.concat(parts), contentType: 'multipart/form-data; boundary=' + boundary };
+}
+
+export async function activityScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, sport: boolean,
+  expired: string) {
+  const h = harness(app, pool, config);
+  const user = async (name: string) => {
+    const account = await h.actor(name);
+    return { ...account, cookie: await h.fixtureSession(account.accountId) };
+  };
+  type User = Awaited<ReturnType<typeof user>>;
+  const send = (who: User | undefined, command: Body) =>
+    h.call('/api/v1/activities/commands', 'POST', command, who?.cookie);
+  const ok = async (who: User, command: Body) => {
+    const response = await send(who, command);
+    assert.equal(response.statusCode, 200, JSON.stringify(command) + response.body);
+    return response.json() as { id: string; state: string; personId: string };
+  };
+  const refused = async (who: User, command: Body, error: string) => {
+    const response = await send(who, command);
+    assert.equal(response.json().error, error, JSON.stringify(command) + response.body);
+  };
+  const rows = async (sql: string, ...values: string[]) => (await pool.execute<RowDataPacket[]>(sql, values))[0];
+  let ip = 0;
+  const submit = (url: string, fields: Record<string, string>, files?: Record<string, Buffer>) => {
+    const body = multipart(fields, files);
+    return app.inject({ method: 'POST', url, payload: body.payload, remoteAddress: '198.51.100.' + (++ip % 250 + 1),
+      headers: { origin: config.origin, 'content-type': body.contentType } });
+  };
+  const codeIn = (body: string) => /<code dir="ltr">([A-Za-z0-9_-]{22})<\/code>/.exec(body)?.[1] ?? '';
+
+  const manager = await user('responsable-activites');
+  const secretary = await user('charge-inscriptions');
+  const coach = await user('encadrant');
+  const stranger = await user('sans-mandat');
+  await h.mandate(manager.personId, 'activities.manage');
+  await h.mandate(secretary.personId, 'registration.decide');
+  await h.mandate(secretary.personId, 'membership.manage');
+  // Telling records apart and correcting a recorded birth date need the authority over records.
+  const registrar = await user('responsable-fiches');
+  await h.mandate(registrar.personId, 'people.manage');
+  const match = (who: User, personId: string, otherPersonId: string, verdict: 'same' | 'distinct') =>
+    h.call('/api/v1/identity/administration', 'POST',
+      { action: 'identity.match', personId, otherPersonId, verdict, reference }, who.cookie);
+
+  // Sections and groups; a command without mandate or session is refused.
+  const sectionCommand = { action: 'section.create', label: sport ? 'Athlétisme' : 'Culture', reference };
+  assert.equal((await send(undefined, sectionCommand)).statusCode, 401);
+  await refused(stranger, sectionCommand, 'IDENTITY_ACCESS_DENIED');
+  const section = (await ok(manager, sectionCommand)).id;
+  await refused(manager, sectionCommand, 'ALREADY_EXISTS');
+  const groupOf = async (label: string, extra: Body = {}) =>
+    (await ok(manager, { action: 'group.create', sectionId: section, label, season: '2026-2027', reference, ...extra })).id;
+  const juniors = await groupOf('Juniors', { minAge: 8, maxAge: 17, capacity: 2 });
+  const seniors = await groupOf('Adultes');
+  await refused(manager, { action: 'section.archive', sectionId: section, reference }, 'GROUPS_ACTIVE');
+  const coaching = (await ok(manager, { action: 'assignment.start', groupId: juniors, personId: coach.personId,
+    role: 'coach', reference })).id;
+  assert.ok(coaching);
+
+  // Campaigns: a draft is invisible; publication opens the public form.
+  const offer = async (extra: Body) => (await ok(manager, { action: 'offer.create', kind: 'activity',
+    titleFr: 'Activité de recette', titleAr: 'نشاط تجريبي', opensOn: dayOf(-day), closesOn: dayOf(30 * day),
+    reference, ...extra })).id;
+  const children = await offer({ groupId: juniors, capacity: 1, minAge: 8, maxAge: 17,
+    fields: [{ code: 'school', fr: 'École', ar: 'المدرسة', type: 'text', required: true }],
+    documents: [{ code: 'certificate', fr: 'Certificat médical', ar: 'شهادة طبية', required: true }] });
+  const answer = (name: string, extra: Record<string, string> = {}) => ({ name, birthDate: born(11),
+    representativeName: 'Parent fictif', representativeRelation: 'parent', email: 'famille@example.invalid',
+    field_school: 'École fictive', consent: 'yes', ...extra });
+  const piece = { doc_certificate: pdf };
+  assert.equal((await submit('/inscriptions/' + children, answer('Enfant Un'), piece)).statusCode, 404);
+  await ok(manager, { action: 'offer.publish', offerId: children, reference });
+  const page = await app.inject({ url: '/inscriptions/' + children });
+  assert.equal(page.statusCode, 200);
+  assert.match(page.body, /Certificat médical/);
+
+  const rejects = async (fields: Record<string, string>, error: RegExp, files: Record<string, Buffer> = piece) => {
+    const response = await submit('/inscriptions/' + children, fields, files);
+    assert.ok(response.statusCode >= 400, response.body);
+    assert.match(response.body, error);
+  };
+  await rejects(answer('Enfant Un', { representativeName: '' }), /représentant légal/);
+  await rejects(answer('Enfant Un', { birthDate: born(30) }), /âge ne correspond pas/);
+  await rejects(answer('Enfant Un', { field_school: '' }), /champs saisis/);
+  await rejects(answer('Enfant Un', { website: 'spam' }), /champs saisis/);
+  await rejects(answer('Enfant Un'), /pièce obligatoire/, {});
+  await rejects(answer('Enfant Un'), /PDF, PNG et JPEG/, { doc_certificate: Buffer.from('<script>alert(1)</script>') });
+  await rejects(answer('Enfant Un'), /2 Mo/, { doc_certificate: Buffer.concat([pdf, Buffer.alloc(2 * 1024 * 1024)]) });
+  assert.equal((await app.inject({ method: 'POST', url: '/inscriptions/' + children,
+    headers: { origin: 'https://ailleurs.example.invalid' } })).statusCode, 403);
+  assert.equal((await rows('SELECT COUNT(*) AS n FROM registration_household'))[0]!.n, 0);
+
+  // Family registration: one code, two children; another family cannot read them.
+  const first = await submit('/inscriptions/' + children, answer('Enfant <Un>'), piece);
+  assert.equal(first.statusCode, 201, first.body);
+  const household = codeIn(first.body);
+  assert.ok(household);
+  const second = await submit('/inscriptions/' + children, answer('Enfant Deux', { household, email: '' }), piece);
+  assert.equal(second.statusCode, 201, second.body);
+  assert.equal(codeIn(second.body), household);
+  await rejects(answer('Enfant Deux', { household }), /existe déjà/);
+  const other = codeIn((await submit('/inscriptions/' + children, answer('Autre Enfant'), piece)).body);
+  assert.notEqual(other, household);
+  const follow = (token: string) => app.inject({ method: 'POST', url: '/inscriptions/suivi', payload: { token },
+    remoteAddress: '203.0.113.' + (++ip % 250 + 1), headers: { origin: config.origin } });
+  const mine = await follow(household);
+  assert.equal(mine.statusCode, 200);
+  assert.match(mine.body, /Enfant &lt;Un&gt;/);
+  assert.doesNotMatch(mine.body, /Autre Enfant/);
+  assert.equal((await follow('A'.repeat(22))).statusCode, 404);
+  assert.equal((await rows('SELECT COUNT(*) AS n FROM registration_household WHERE token_digest=?', household))[0]!.n, 0);
+
+  const applicationOf = async (name: string) =>
+    String((await rows('SELECT id FROM registration_application WHERE applicant_name=?', name))[0]!.id);
+  const one = await applicationOf('Enfant <Un>');
+  const two = await applicationOf('Enfant Deux');
+  const accept = (applicationId: string) => ({ action: 'application.accept', applicationId, personId: 'new', reference });
+
+  // Complement request and answer; the applicant of another family cannot answer it.
+  await refused(manager, accept(one), 'IDENTITY_ACCESS_DENIED');
+  await ok(secretary, { action: 'application.request-info', applicationId: one, message: 'Certificat illisible' });
+  const reply = (token: string) => submit('/inscriptions/suivi/dossier',
+    { token, applicationId: one, action: 'reply', message: 'Nouvelle pièce' }, piece);
+  assert.equal((await reply(other)).statusCode, 404);
+  const answered = await reply(household);
+  assert.equal(answered.statusCode, 200, answered.body);
+
+  // The last place cannot be given twice, even by concurrent decisions.
+  for (const applicationId of [one, two]) {
+    await ok(secretary, { action: 'application.verify-representation', applicationId, representationReference: reference,
+      authorizationReference: reference });
+  }
+  const decisions = await Promise.all([send(secretary, accept(one)), send(secretary, accept(two))]);
+  assert.deepEqual(decisions.map((item) => item.statusCode).sort(), [200, 409]);
+  const winner = decisions[0]!.statusCode === 200 ? one : two;
+  const loser = winner === one ? two : one;
+  assert.equal(decisions.find((item) => item.statusCode === 409)!.json().error, 'OFFER_FULL');
+  const child = decisions.find((item) => item.statusCode === 200)!.json().personId as string;
+  await ok(secretary, { action: 'application.waitlist', applicationId: loser, reference });
+  // Acceptance alone assigns nobody; confirmation does.
+  assert.equal((await rows('SELECT id FROM activity_assignment WHERE person_id=?', child)).length, 0);
+  await ok(secretary, { action: 'application.confirm', applicationId: winner, reference });
+  assert.equal((await rows('SELECT id FROM activity_assignment WHERE person_id=? AND ended_at IS NULL', child)).length, 1);
+  assert.equal((await rows('SELECT id FROM identity_membership WHERE person_id=?', child)).length, 0);
+  const withdraw = await submit('/inscriptions/suivi/dossier', { token: household, applicationId: loser, action: 'withdraw' });
+  assert.equal(withdraw.statusCode, 200, withdraw.body);
+
+  // Documents are served only to the registration officer.
+  const document = String((await rows('SELECT id FROM registration_document WHERE application_id=?', one))[0]!.id);
+  const fetch = (who?: User) => h.call('/activities/documents/' + document, 'GET', undefined, who?.cookie);
+  assert.equal((await fetch()).statusCode, 401);
+  assert.equal((await fetch(manager)).statusCode, 403);
+  const file = await fetch(secretary);
+  assert.equal(file.statusCode, 200);
+  assert.match(String(file.headers['content-disposition']), /^attachment/);
+
+  // Membership: acceptance is not membership; a club also records the fee proof.
+  const joining = await offer({ kind: 'membership', titleFr: 'Adhésion de recette' });
+  await ok(manager, { action: 'offer.publish', offerId: joining, reference });
+  assert.equal((await submit('/inscriptions/' + joining,
+    { name: 'Adulte Candidat', birthDate: born(30), email: 'adulte@example.invalid', consent: 'yes' })).statusCode, 201);
+  const candidate = await applicationOf('Adulte Candidat');
+  const adult = (await ok(secretary, accept(candidate))).personId;
+  const memberships = () => rows('SELECT id FROM identity_membership WHERE person_id=?', adult);
+  assert.equal((await memberships()).length, 0);
+  const confirmation = { action: 'application.confirm', applicationId: candidate, reference: 'RECETTE-DECISION-BUREAU' };
+  if (sport) await refused(secretary, confirmation, 'PAYMENT_PROOF_REQUIRED');
+  await ok(secretary, { ...confirmation, ...(sport ? { paymentReference: 'RECETTE-RECU-FICTIF' } : {}) });
+  assert.equal((await memberships()).length, 1);
+
+  // Nobody decides for a represented child; an unconfirmed acceptance can be cancelled and frees the place.
+  const limited = await offer({ capacity: 1, titleFr: 'Une place' });
+  await ok(manager, { action: 'offer.publish', offerId: limited, reference });
+  const minor = (name: string) => ({ name, birthDate: born(10), representativeName: 'Parent', representativeRelation: 'parent',
+    email: 'p@example.invalid', consent: 'yes' });
+  await submit('/inscriptions/' + limited, minor('Enfant Trois'));
+  const third = await applicationOf('Enfant Trois');
+  const verified = async (applicationId: string) => ok(secretary, { action: 'application.verify-representation',
+    applicationId, representationReference: reference, authorizationReference: reference });
+  await verified(third);
+  const ownChild = await h.create('person.create', 'Enfant du chargé');
+  const family = await h.create('family.create', 'Famille du chargé');
+  // Family links normally come from an approved request; the fixture writes it directly.
+  const linkRequest = randomUUID();
+  await pool.execute(`INSERT INTO family_request (id,version,person_id,submitted_by,to_family_id,state,reason_ref)
+    VALUES (?,1,?,?,?,'applied',?)`, [linkRequest, ownChild, secretary.personId, family, reference]);
+  await pool.execute(
+    'INSERT INTO family_link (id,person_id,family_id,request_id,started_at) VALUES (UUID(),?,?,?,UTC_TIMESTAMP(3))',
+    [ownChild, family, linkRequest]);
+  await h.represent(ownChild, secretary.personId, family);
+  secretary.cookie = await h.fixtureSession(secretary.accountId);
+  await refused(secretary, { ...accept(third), personId: ownChild }, 'DECIDER_CONFLICT');
+  await ok(secretary, accept(third));
+  await ok(secretary, { action: 'application.reject', applicationId: third, message: 'Non confirmé', reference });
+  await submit('/inscriptions/' + limited, minor('Enfant Quatre'));
+  const fourth = await applicationOf('Enfant Quatre');
+  await verified(fourth);
+  await ok(secretary, accept(fourth));
+
+  // Reserved to members.
+  const reserved = await offer({ membersOnly: true, titleFr: 'Réservé' });
+  await ok(manager, { action: 'offer.publish', offerId: reserved, reference });
+  await submit('/inscriptions/' + reserved, { name: 'Non Adhérent', birthDate: born(25), email: 'n@example.invalid', consent: 'yes' });
+  await refused(secretary, accept(await applicationOf('Non Adhérent')), 'MEMBERSHIP_REQUIRED');
+
+  // Assignments keep their history; capacity and age apply to manual ones.
+  await refused(manager, { action: 'assignment.start', groupId: juniors, personId: child, role: 'member', reference },
+    'ALREADY_ASSIGNED');
+  const join = { action: 'assignment.start', groupId: juniors, personId: stranger.personId, role: 'member', reference };
+  await refused(manager, join, 'BIRTH_DATE_REQUIRED');
+  await ok(manager, { action: 'person.birth-date', personId: stranger.personId, birthDate: born(30), reference });
+  await refused(manager, join, 'GROUP_AGE_MISMATCH');
+  const correction = { action: 'person.birth-date', personId: stranger.personId, birthDate: born(12), reference };
+  await refused(manager, correction, 'IDENTITY_ACCESS_DENIED');
+  await h.mandate(manager.personId, 'people.manage');
+  manager.cookie = await h.fixtureSession(manager.accountId);
+  await ok(manager, correction);
+  assert.equal((await rows('SELECT id FROM person_civil_history WHERE person_id=?', stranger.personId)).length, 1);
+  await ok(manager, join);
+  await refused(manager, { action: 'assignment.start', groupId: juniors, personId: adult, role: 'member', reference },
+    'GROUP_FULL');
+  const current = String((await rows('SELECT id FROM activity_assignment WHERE person_id=?', stranger.personId))[0]!.id);
+  await ok(manager, { action: 'assignment.transfer', assignmentId: current, groupId: seniors, reference });
+  assert.equal((await rows('SELECT id FROM activity_assignment WHERE person_id=?', stranger.personId)).length, 2);
+
+  // Sessions and attendance by the coach of the group only.
+  const planned = (await ok(manager, { action: 'session.plan', groupId: juniors, startsAt: at(day), endsAt: at(day + 3_600_000),
+    place: 'Salle fictive', weeks: 3, reference })).id;
+  assert.equal((await rows('SELECT id FROM activity_session WHERE group_id=?', juniors)).length, 3);
+  const attendance = { action: 'attendance.record', sessionId: planned, entries: [{ personId: child, status: 'present' }] };
+  await refused(coach, attendance, 'REQUEST_STATE_CONFLICT');
+  await pool.execute('UPDATE activity_session SET starts_at=UTC_TIMESTAMP(3),ends_at=UTC_TIMESTAMP(3)+INTERVAL 1 HOUR WHERE id=?', [planned]);
+  await refused(stranger, attendance, 'IDENTITY_ACCESS_DENIED');
+  await refused(coach, { ...attendance, entries: [{ personId: adult, status: 'present' }] }, 'NOT_IN_GROUP');
+  await ok(coach, attendance);
+  await ok(coach, { ...attendance, entries: [{ personId: child, status: 'excused' }] });
+  assert.equal((await rows('SELECT status FROM activity_attendance WHERE session_id=?', planned))[0]!.status, 'excused');
+  await refused(coach, { action: 'group.archive', groupId: juniors, reference }, 'IDENTITY_ACCESS_DENIED');
+
+  // Grades and grade examinations exist for sports clubs only.
+  const grade = { action: 'grade.record', personId: child, discipline: 'Discipline fictive', grade: 'Premier degré',
+    awardedOn: dayOf(0), authority: 'Autorité fictive', reference };
+  const exam = { action: 'offer.create', kind: 'grade-exam', titleFr: 'Examen', titleAr: 'امتحان', opensOn: dayOf(0),
+    closesOn: dayOf(day), reference };
+  if (sport) {
+    await ok(manager, exam);
+    const awarded = (await ok(manager, grade)).id;
+    await ok(manager, { action: 'grade.withdraw', gradeId: awarded, reference });
+    await ok(manager, grade);
+  } else {
+    await refused(manager, exam, 'PROFILE_ACTIVITY_FORBIDDEN');
+    await refused(manager, grade, 'PROFILE_ACTIVITY_FORBIDDEN');
+  }
+
+  // N3-02: every mandatory criterion of a group is checked; a derogation exists only where the age is indicative.
+  const elite = await groupOf('Sélection', { membersRequired: true });
+  await refused(manager, { action: 'assignment.start', groupId: elite, personId: stranger.personId, role: 'member', reference },
+    'MEMBERSHIP_REQUIRED');
+  const loose = await groupOf('Loisir', { minAge: 18, ageRule: 'indicative' });
+  const derogation = { action: 'assignment.start', groupId: loose, personId: stranger.personId, role: 'member', reference };
+  await refused(manager, derogation, 'GROUP_AGE_MISMATCH');
+  await ok(manager, { ...derogation, derogationReference: 'RECETTE-DEROGATION' });
+  const graded = { action: 'group.create', sectionId: section, label: 'Gradés', season: '2026-2027', reference,
+    requiredDiscipline: 'Discipline fictive', requiredGrade: 'Deuxième degré' };
+  if (sport) {
+    const gradedGroup = (await ok(manager, graded)).id;
+    const enter = { action: 'assignment.start', groupId: gradedGroup, personId: child, role: 'member', reference };
+    await refused(manager, enter, 'GROUP_GRADE_REQUIRED');
+    await ok(manager, { ...grade, grade: 'Deuxième degré' });
+    await ok(manager, enter);
+  } else await refused(manager, graded, 'PROFILE_ACTIVITY_FORBIDDEN');
+
+  // N3-03: below civil majority (19, civil code art. 40) representation and authorisation are verified before admission.
+  const open = await offer({ titleFr: 'Mineurs' });
+  await ok(manager, { action: 'offer.publish', offerId: open, reference });
+  const apply = (fields: Record<string, string>) => submit('/inscriptions/' + open,
+    { email: 'q@example.invalid', consent: 'yes', ...fields });
+  const almost = await apply({ name: 'Dix Huit Ans', birthDate: born(18) });
+  assert.match(almost.body, /représentant légal/);
+  assert.equal((await apply({ name: 'Dix Huit Ans', birthDate: born(18), representativeName: 'Tuteur',
+    representativeRelation: 'tuteur' })).statusCode, 201);
+  const minorFile = await applicationOf('Dix Huit Ans');
+  await refused(secretary, accept(minorFile), 'REPRESENTATION_UNVERIFIED');
+  const verify = { action: 'application.verify-representation', applicationId: minorFile,
+    representationReference: 'RECETTE-PIECE-TUTEUR', authorizationReference: 'RECETTE-AUTORISATION' };
+  await refused(manager, verify, 'IDENTITY_ACCESS_DENIED');
+  await ok(secretary, verify);
+  await ok(secretary, accept(minorFile));
+
+  // N3-01: a second record of the same person cannot be used to escape the rules that bind the first.
+  await apply({ name: 'CANDIDAT  adulte', birthDate: born(30) });
+  const again = await applicationOf('CANDIDAT  adulte');
+  await refused(secretary, accept(again), 'DUPLICATE_SUSPECTED');
+  await ok(secretary, { ...accept(again), distinctReference: 'RECETTE-HOMONYME-VERIFIE' });
+  await apply({ name: 'Enfant du chargé', birthDate: born(9), representativeName: 'Parent', representativeRelation: 'parent' });
+  const hidden = await applicationOf('Enfant du chargé');
+  await refused(secretary, { ...verify, applicationId: hidden }, 'DECIDER_CONFLICT');
+  await refused(secretary, { ...accept(hidden), distinctReference: 'RECETTE-HOMONYME' }, 'DECIDER_CONFLICT');
+  await refused(secretary, { action: 'application.reject', applicationId: hidden, message: 'x', reference }, 'DECIDER_CONFLICT');
+
+  // N3-01: nor can a second record obtain a second membership outside the registration circuit.
+  const namesakeRecord = { action: 'person.create', name: 'Adulte CANDIDAT', reference };
+  await assert.rejects(h.local(namesakeRecord), /DUPLICATE_SUSPECTED/);
+  const copy = (await h.local({ ...namesakeRecord, distinctReference: 'RECETTE-HOMONYME-VERIFIE' }) as { id: string }).id;
+  const admit = { action: 'membership.admit', personId: copy, reference };
+  await assert.rejects(h.local(admit), /DUPLICATE_SUSPECTED/);
+  await h.local({ ...admit, distinctReference: 'RECETTE-HOMONYME-VERIFIE' });
+
+  // N3-03: representation granted to a minor lapses at majority, unless recorded again afterwards.
+  await ok(manager, { action: 'person.birth-date', personId: ownChild, birthDate: born(25), reference });
+  assert.equal((await rows('SELECT person_id FROM person_civil WHERE person_id=?', ownChild)).length, 1);
+  assert.equal((await authorisedFamilyMembers(pool, secretary.personId)).some((entry) => entry.canRepresent), true);
+  await pool.execute('UPDATE family_authority SET starts_at=? WHERE person_id=?', [born(10) + ' 00:00:00', ownChild]);
+  assert.equal((await authorisedFamilyMembers(pool, secretary.personId)).some((entry) => entry.canRepresent), false);
+
+  // N3-05: active content and quotas are refused; files of closed applications can be purged, their trace remains.
+  const scripted = await submit('/inscriptions/' + children, answer('Enfant Script'),
+    { doc_certificate: Buffer.from('%PDF-1.4\n1 0 obj << /S /JavaScript /JS (app.alert(1)) >>\n') });
+  assert.match(scripted.body, /contenu actif/);
+  const purge = { action: 'application.purge-documents', applicationId: third, reference: 'RECETTE-CONSERVATION' };
+  await refused(secretary, { ...purge, applicationId: winner }, 'REQUEST_STATE_CONFLICT');
+  await submit('/inscriptions/' + children, answer('Enfant Retiré'), piece);
+  const gone = await applicationOf('Enfant Retiré');
+  await ok(secretary, { action: 'application.reject', applicationId: gone, message: 'Incomplet', reference });
+  await ok(secretary, { ...purge, applicationId: gone });
+  const purged = (await rows('SELECT id,LENGTH(content) AS kept,size,sha256 FROM registration_document WHERE application_id=?', gone))[0]!;
+  assert.equal(Number(purged.kept), 0);
+  assert.ok(Number(purged.size) > 0 && purged.sha256);
+  assert.equal((await h.call('/activities/documents/' + String(purged.id), 'GET', undefined, secretary.cookie)).statusCode, 404);
+  const quota = config.documentQuotaBytes;
+  config.documentQuotaBytes = 1;
+  assert.match((await submit('/inscriptions/' + children, answer('Enfant Plein'), piece)).body, /espace de stockage/);
+  config.documentQuotaBytes = quota;
+
+
+  // N3-02: category, level and conditions count only through a recorded, still valid verification.
+  const demanding = await groupOf('Exigeant', { requiredCategory: 'Cadets', requiredLevel: 'Confirmé',
+    requiredConditions: ['Certificat médical'] });
+  const enrol = { action: 'assignment.start', groupId: demanding, personId: stranger.personId, role: 'member', reference };
+  const prove = (kind: string, label: string, personId = stranger.personId) =>
+    ({ action: 'qualification.record', personId, kind, label, reference });
+  await refused(manager, enrol, 'GROUP_CATEGORY_REQUIRED');
+  await refused(stranger, prove('category', 'Cadets'), 'IDENTITY_ACCESS_DENIED');
+  await refused(manager, prove('category', 'Cadets', manager.personId), 'DECIDER_CONFLICT');
+  await ok(manager, prove('category', 'Cadets'));
+  await refused(manager, enrol, 'GROUP_LEVEL_REQUIRED');
+  await ok(manager, prove('level', 'Confirmé'));
+  await refused(manager, enrol, 'GROUP_CONDITION_REQUIRED');
+  await refused(manager, { ...prove('condition', 'Certificat médical'), validUntil: dayOf(-day) }, 'INVALID_DATE_RANGE');
+  const certificate = (await ok(manager, prove('condition', 'Certificat médical'))).id;
+  await pool.execute('UPDATE activity_qualification SET valid_until=? WHERE id=?', [dayOf(-day), certificate]);
+  await refused(manager, enrol, 'GROUP_CONDITION_REQUIRED');
+  await pool.execute('UPDATE activity_qualification SET valid_until=? WHERE id=?', [dayOf(day), certificate]);
+  await ok(manager, enrol);
+  const groupScreen = async () => (await h.call('/activities/groups/' + demanding, 'GET', undefined, manager.cookie)).body;
+  assert.doesNotMatch(await groupScreen(), /Critères non remplis/);
+  await ok(manager, { action: 'qualification.withdraw', qualificationId: certificate, reference });
+  assert.match(await groupScreen(), /Critères non remplis : condition/);
+  // Criteria are configurable by the structure: lifting one clears the flag.
+  await ok(manager, { action: 'group.update', groupId: demanding, label: 'Exigeant', requiredCategory: 'Cadets', reference });
+  assert.doesNotMatch(await groupScreen(), /Critères non remplis/);
+
+  // N3-01: a resemblance is refused at creation without a recorded check, and keeps binding until someone decides.
+  await assert.rejects(h.local({ action: 'person.create', name: 'Charge INSCRIPTIONS', reference }),
+    /DUPLICATE_SUSPECTED/);
+  const open2 = await offer({ titleFr: 'Homonymes' });
+  await ok(manager, { action: 'offer.publish', offerId: open2, reference });
+  const colleague = await user('second-instructeur');
+  await h.mandate(colleague.personId, 'registration.decide');
+  await h.mandate(colleague.personId, 'membership.manage');
+  await submit('/inscriptions/' + open2,
+    { name: 'charge-inscriptions', birthDate: born(33), email: 'h@example.invalid', consent: 'yes' });
+  const namesake = await applicationOf('charge-inscriptions');
+  await refused(secretary, accept(namesake), 'DECIDER_CONFLICT');
+  await ok(colleague, { ...accept(namesake), distinctReference: 'RECETTE-HOMONYME' });
+  // The person concerned cannot confirm it either, although another agent accepted it.
+  await refused(secretary, { action: 'application.confirm', applicationId: namesake, reference }, 'DECIDER_CONFLICT');
+  const record = String((await rows('SELECT person_id FROM registration_application WHERE id=?', namesake))[0]!.person_id);
+  await h.mandate(secretary.personId, 'people.manage');
+  secretary.cookie = await h.fixtureSession(secretary.accountId);
+  assert.equal((await match(secretary, secretary.personId, record, 'distinct')).json().error, 'DECIDER_CONFLICT');
+  assert.equal((await match(stranger, secretary.personId, record, 'distinct')).statusCode, 403);
+  assert.equal((await match(registrar, secretary.personId, record, 'distinct')).statusCode, 200);
+  await ok(secretary, { action: 'application.confirm', applicationId: namesake, reference });
+
+  // N3-01: a confirmed duplicate can never obtain a second membership or a second place in a group.
+  const original = await h.create('person.create', 'Doublon Confirmé');
+  const twin = String((await h.local({ action: 'person.create', name: 'confirmé doublon', distinctReference: reference,
+    reference }) as { id: string }).id);
+  await h.local({ action: 'membership.admit', personId: original, reference });
+  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, reference }), /DUPLICATE_SUSPECTED/);
+  const management = await h.call('/identity/management?lang=ar', 'GET', undefined, registrar.cookie);
+  assert.match(management.body, /بطاقات قد تكون مكررة/);
+  assert.equal((await match(registrar, original, twin, 'same')).statusCode, 200);
+  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, distinctReference: reference, reference }),
+    /DUPLICATE_SUSPECTED/);
+  await ok(manager, { action: 'assignment.start', groupId: seniors, personId: original, role: 'member', reference });
+  await refused(manager, { action: 'assignment.start', groupId: seniors, personId: twin, role: 'member', reference },
+    'DUPLICATE_SUSPECTED');
+  assert.equal((await rows('SELECT id FROM identity_person WHERE id IN (?,?)', original, twin)).length, 2);
+
+  // N3-03: consultation granted over a minor also ends at majority; payment responsibility does not.
+  const grown = await h.create('person.create', 'Devenu Majeur');
+  const linkGrown = randomUUID();
+  await pool.execute(`INSERT INTO family_request (id,version,person_id,submitted_by,to_family_id,state,reason_ref)
+    VALUES (?,1,?,?,?,'applied',?)`, [linkGrown, grown, secretary.personId, family, reference]);
+  await pool.execute(
+    'INSERT INTO family_link (id,person_id,family_id,request_id,started_at) VALUES (UUID(),?,?,?,UTC_TIMESTAMP(3))',
+    [grown, family, linkGrown]);
+  await h.represent(grown, coach.personId, family, 'consult');
+  await h.represent(grown, coach.personId, family, 'pay');
+  const consulted = async () => (await authorisedFamilyMembers(pool, coach.personId)).some((entry) => entry.id === grown);
+  await ok(manager, { action: 'person.birth-date', personId: grown, birthDate: born(25), reference });
+  assert.equal(await consulted(), true);
+  await pool.execute('UPDATE family_authority SET starts_at=? WHERE person_id=?', [born(10) + ' 00:00:00', grown]);
+  assert.equal(await consulted(), false);
+  assert.equal((await rows(`SELECT id FROM family_authority WHERE person_id=? AND kind='pay' AND revoked_at IS NULL`,
+    grown)).length, 1);
+
+  // N3-03: one child's missing payment proof does not hold back a brother or sister.
+  const paid = await offer({ titleFr: 'Payante', feeRequired: true });
+  await ok(manager, { action: 'offer.publish', offerId: paid, reference });
+  const sibling = (name: string, code?: string) => submit('/inscriptions/' + paid, { name, birthDate: born(11),
+    representativeName: 'Parent', representativeRelation: 'parent', consent: 'yes',
+    ...(code ? { household: code } : { email: 's@example.invalid' }) });
+  const siblings = codeIn((await sibling('Fratrie Aînée')).body);
+  await sibling('Fratrie Cadette', siblings);
+  const unpaid = await applicationOf('Fratrie Aînée');
+  const settled = await applicationOf('Fratrie Cadette');
+  for (const applicationId of [unpaid, settled]) {
+    await verified(applicationId);
+    await ok(secretary, accept(applicationId));
+  }
+  await refused(secretary, { action: 'application.confirm', applicationId: unpaid, reference }, 'PAYMENT_PROOF_REQUIRED');
+  await ok(secretary, { action: 'application.confirm', applicationId: settled, paymentReference: 'RECETTE-RECU', reference });
+
+  // N3-05: an active name spelled in hexadecimal is still refused; a configured antivirus decides before storage.
+  const escaped = await submit('/inscriptions/' + children, answer('Enfant Masqué'),
+    { doc_certificate: Buffer.from('%PDF-1.4\n1 0 obj << /S /J#61vaScript /J#53 (app.alert(1)) >>\n') });
+  assert.match(escaped.body, /contenu actif/);
+  const scannerDirectory = await mkdtemp(joinPath(tmpdir(), 'nassij-scanner-'));
+  try {
+    const scanner = joinPath(scannerDirectory, 'scanner');
+    await writeFile(scanner, '#!/bin/sh\nif grep -q RECETTE-INFECTE; then exit 1; fi\nexit 0\n', { mode: 0o755 });
+    config.documentScanner = scanner;
+    const infected = await submit('/inscriptions/' + children, answer('Enfant Infecté'),
+      { doc_certificate: Buffer.concat([pdf, Buffer.from('RECETTE-INFECTE')]) });
+    assert.match(infected.body, /antivirale a refusé/);
+    assert.equal((await submit('/inscriptions/' + children, answer('Enfant Sain'), piece)).statusCode, 201);
+    config.documentScanner = joinPath(scannerDirectory, 'absent');
+    const unavailable = await submit('/inscriptions/' + children, answer('Enfant Attente'), piece);
+    assert.equal(unavailable.statusCode, 503);
+    assert.equal((await rows('SELECT id FROM registration_application WHERE applicant_name IN (?,?)',
+      'Enfant Infecté', 'Enfant Attente')).length, 0);
+  } finally {
+    delete config.documentScanner;
+    await rm(scannerDirectory, { recursive: true, force: true });
+  }
+
+  // N3-05: each read of a file or piece is traced, retention is the structure's decision, alterations are reported.
+  assert.ok((await rows('SELECT id FROM identity_event WHERE action=? AND subject_id=? AND account_id=?',
+    'application.document-read', document, secretary.accountId)).length > 0);
+  const queue = async () => (await h.call('/activities/applications', 'GET', undefined, secretary.cookie)).body;
+  assert.match(await queue(), /Aucune durée de conservation/);
+  await submit('/inscriptions/' + children, answer('Enfant Ancien'), piece);
+  const old = await applicationOf('Enfant Ancien');
+  await ok(secretary, { action: 'application.reject', applicationId: old, message: 'Incomplet', reference });
+  const rule = { action: 'retention.set', category: 'other', days: 30, reference: 'RECETTE-CONSERVATION' };
+  await refused(secretary, rule, 'IDENTITY_ACCESS_DENIED');
+  await ok(manager, rule);
+  await refused(secretary, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference },
+    'RETENTION_NOT_DUE');
+  assert.doesNotMatch(await queue(), new RegExp('applications/' + old + '"[^<]*</a> · Refusé · <bdi'));
+  await pool.execute('UPDATE registration_event SET occurred_at=UTC_TIMESTAMP(3)-INTERVAL 40 DAY WHERE application_id=?', [old]);
+  const retention = (await queue()).split('Conservation des pièces')[1]!;
+  assert.match(retention, new RegExp(old));
+  assert.doesNotMatch(await queue(), /ne correspond plus/);
+  await pool.execute("UPDATE registration_document SET content='%PDF-altere' WHERE application_id=?", [old]);
+  assert.match(await queue(), /ne correspond plus à l’empreinte : 1/);
+  // An expired licence stops ordinary work, never a deletion that is due; the mandates still apply.
+  const [installation] = await rows('SELECT licence_token FROM installation');
+  await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [expired]);
+  await refused(manager, { action: 'section.create', label: 'Sous licence échue', reference }, 'LICENCE_MUTATIONS_UNAVAILABLE');
+  await refused(secretary, rule, 'IDENTITY_ACCESS_DENIED');
+  await ok(manager, rule);
+  await refused(stranger, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference },
+    'IDENTITY_ACCESS_DENIED');
+  await ok(secretary, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference });
+  await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [String(installation!.licence_token)]);
+  assert.doesNotMatch(await queue(), /ne correspond plus/);
+
+  // HTML forms: a refusal returns to the page with a bilingual message.
+  const form = await h.call('/activities/command?lang=ar', 'POST',
+    { action: 'section.archive', sectionId: section, reference, returnTo: '/activities' }, manager.cookie);
+  assert.equal(form.statusCode, 303);
+  assert.equal(form.headers.location, '/activities?lang=ar&error=GROUPS_ACTIVE');
+
+  const archivist = await user('archiviste');
+  await h.mandate(archivist.personId, 'archives.read');
+  const archive = await identityArchive(pool, archivist.cookie.split('=')[1]);
+  for (const name of ['activity_assignment', 'registration_application', 'registration_document', 'identity_match',
+    'activity_qualification', 'person_civil_history']) {
+    assert.ok(archive.activities[name]!.length > 0, name);
+  }
+  assert.doesNotMatch(JSON.stringify(archive.activities), /token_digest|"content"/);
+
+  await identifierScenarios({ app, pool, config, h, user, ok, refused, submit, codeIn, answer, manager,
+    secretary, registrar, piece });
+
+  await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
+  const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
+  try {
+    for (const lang of ['fr', 'ar']) {
+      const inspect = async (cookie: string | undefined, routes: string[]) => {
+        const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+        if (cookie) {
+          const [name, value] = cookie.split('=');
+          await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
+        }
+        const tab = await context.newPage();
+        for (const route of routes) {
+          const loaded = await tab.goto(config.origin + route + '?lang=' + lang);
+          assert.equal(loaded?.status(), 200, route);
+          assert.equal(await tab.evaluate('document.documentElement.dir'), lang === 'ar' ? 'rtl' : 'ltr');
+          await tab.evaluate("document.querySelectorAll('details').forEach((item) => { item.open = true; })");
+          const report = await new AxeBuilder({ page: tab }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+          assert.deepEqual(report.violations.map((item) => item.id + ' ' + item.nodes[0]?.html), [], route);
+          assert.ok(await tab.evaluate('document.documentElement.scrollWidth<=window.innerWidth'), 'overflow ' + route);
+        }
+        await context.close();
+      };
+      await inspect(undefined, ['/inscriptions', '/inscriptions/' + children, '/inscriptions/suivi']);
+      await inspect(manager.cookie, ['/activities', '/activities/groups/' + juniors, '/activities/offers',
+        '/activities/mine', ...(sport ? ['/activities/grades'] : [])]);
+      await inspect(registrar.cookie, ['/identity/identifiers', '/identity/management']);
+      await inspect(secretary.cookie, ['/activities/applications', '/activities/applications/' + one,
+        '/activities/applications/' + candidate]);
+    }
+    // The public form works as a person uses it, file included.
+    const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+    const tab = await context.newPage();
+    await tab.goto(config.origin + '/inscriptions/' + joining + '?lang=fr');
+    await tab.fill('[name=name]', 'Candidate Navigateur');
+    await tab.fill('[name=birthDate]', born(40));
+    await tab.fill('[name=email]', 'navigateur@example.invalid');
+    await tab.check('[name=consent]');
+    await tab.click('button');
+    await tab.waitForSelector('code');
+    const code = (await tab.textContent('code'))!;
+    await tab.goto(config.origin + '/inscriptions/suivi?lang=fr');
+    await tab.fill('[name=token]', code);
+    await tab.click('button');
+    await tab.waitForSelector('text=Candidate Navigateur');
+    const report = await new AxeBuilder({ page: tab }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+    assert.deepEqual(report.violations.map((item) => item.id + ' ' + item.nodes[0]?.html), []);
+    await context.close();
+  } finally {
+    await browser.close();
+  }
+}

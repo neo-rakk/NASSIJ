@@ -132,6 +132,50 @@ La décision D-032 conserve l'historique de l'approche de la migration 010, mais
 
 La migration 011 ferme les droits de tout mandat différé commencé sans vérification à sa date d’effet, sans terminer ni modifier le mandat. Un mandat sans trace d’enregistrement est traité de même. Les désignations qu’il a prises sont neutralisées en chaîne et, comme les voix prépondérantes qu’il a données, ne produisent plus d’acte avant un examen explicite. Aucune preuve n’est reconstituée. Cette décision remplace le maintien des droits prévu par D-032. La citation de la déclaration à quinze jours est rétablie en art. 4 de l’annexe du décret 15-74 (QJ-01).
 
+## D-034 — Lot 3 : dépôt public sans compte et confirmation sans paiement simulé
+
+Le dépôt public ne crée ni compte, ni personne, ni adhésion ; un code de suivi aléatoire sert au dossier familial. L’acceptation, la confirmation, l’adhésion, l’affectation, le paiement et le grade restent distincts. Une cotisation est un justificatif déclaré, jamais un encaissement simulé. Le lot est développé avant l’audit final du lot 2, sur une branche dépendante, à la demande du porteur. Voir [lot 3](architecture/lot-3-activites.md) et ses points à qualifier.
+
 ## D-037 — Périmètre et impartialité des réexamens
 
 Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur chaque organe concerné, et sur les familles pour une décision familiale. Une personne intéressée (titulaire, participant au vote, candidat, auteur de l'acte, membre ou représentant concerné) ne peut pas l'examiner. Un acte non confirmé posé sur une décision ou sa réunion suspend son exécution. Il s'agit d'une règle de prudence de NASSIJ, et non d'une obligation légale qualifiée.
+
+## D-040 — Contrôles d'admission : doublons, critères, mineurs et pièces
+
+26 décembre 2026, après audit (N3-01 à N3-05). Majorité civile retenue à 19 ans (code civil, article 40), à confirmer par la relecture juridique. Critères de groupe obligatoires par défaut ; l'âge seul peut être déclaré indicatif. Doublons : détection et décision humaine motivée, jamais de fusion automatique. Quotas de stockage par défaut modifiables. Détail : [lot 3](architecture/lot-3-activites.md).
+
+## D-041 — Une fiche semblable lie les règles tant qu'un tiers n'a pas conclu
+
+26 décembre 2026 (N3-01). Une ressemblance de nom et de date de naissance suffit à appliquer les règles d'intérêt, d'unicité de siège et de place, jamais à fusionner. Seule une personne habilitée sur les fiches et étrangère aux deux conclut. Une vérification écrite au moment d'une création ou d'une admission autorise l'opération sans lever le rapprochement. Règle de prudence de NASSIJ, non une obligation légale qualifiée.
+
+## D-042 — Critères de groupe prouvés, représentation et consultation bornées par la majorité
+
+26 décembre 2026 (N3-02, N3-03). Catégorie, niveau et conditions sont des intitulés choisis par la structure, satisfaits par une vérification humaine datée. La consultation accordée pendant la minorité cesse à la majorité comme la représentation ; la responsabilité de paiement demeure.
+
+## D-043 — Pièces : antivirus et conservation laissés à la structure
+
+26 décembre 2026 (N3-05). Aucun service payant ni durée légale supposée : antivirus local optionnel qui refuse en cas de panne, durée de conservation facultative qui signale sans purger. Détail : [consolidation du lot 3](architecture/lot-3-consolidation.md).
+
+## D-044 — Numéro d'identification national : collecte sous finalité enregistrée (D-IDENTITE-001)
+
+26 décembre 2026. Aucun numéro n'est collecté sans clé locale ni finalité enregistrée et versionnée par le responsable des fiches, avec sa base (consentement ou obligation prévue par un texte) et sa référence. NASSIJ ne présume ni l'une ni l'autre. Sans cela le dossier reste provisoire. Sous consentement, seul l'intéressé, ou son représentant tant qu'il est mineur, déclare le numéro par un acte distinct non précoché. La vérification est la ressaisie d'après la pièce par une personne étrangère au dossier.
+
+## D-045 — Un même numéro : signalé, jamais fusionné
+
+26 décembre 2026. Une seule fiche détient l'index d'un numéro. Une seconde déclaration est conservée « contestée », hors index, et les deux fiches sont soumises à un tiers ; le déclarant n'en est pas informé. Un numéro vérifié désigne sa fiche : le dossier y est rattaché. Les rapprochements confirmés se suivent de fiche en fiche (N3-06) et une conclusion qui les contredit est refusée. Activités et finance consomment le même moteur (`identity/civil.ts`).
+
+## D-046 — Clés locales des numéros
+
+26 décembre 2026. Chiffrement AES-256-GCM et index HMAC par deux sous-clés dérivées d'une clé locale (`NASSIJ_NIN_KEYS`, `NASSIJ_NIN_ACTIVE_KEY`), distincte des autres secrets. La rotation est une opération locale. Les clés se sauvegardent à part de la base : sans elles les numéros sont illisibles après restauration.
+
+## D-047 — Conservation des pièces par catégorie
+
+26 décembre 2026 (N3-05). La structure enregistre, avec sa référence, une durée par catégorie (identité, médical, autorisation, autre). Sans règle, rien n'échoit. Remplace la variable `NASSIJ_DOCUMENT_RETENTION_DAYS` de D-043. La purge reste un acte humain.
+
+## D-048 — Accord lié au texte affiché, motifs distincts, retrait séparé (N3-07, N3-08)
+
+26 décembre 2026. Chaque finalité versionnée porte une base juridique, des finalités prises dans une liste fermée et un texte français et arabe. La saisie renvoie la version affichée ; toute autre version en vigueur est refusée. Un changement substantiel redemande l'accord, un changement rédactionnel ne le peut pas si la base ou les finalités changent. Chaque motif (accord ou obligation) est une ligne distincte par personne concernée. Le retrait vise un accord, quelle que soit la finalité en vigueur et même sous licence expirée ; le numéro n'est supprimé que si aucun autre motif ne le justifie.
+
+## D-049 — Représentation revérifiée, litiges bloquants, cohérence du groupe (N3-09 à N3-11)
+
+26 décembre 2026. Le code de suivi prouve un dépôt, pas la représentation actuelle : il n'agit plus sur le dossier d'une personne devenue majeure ou après la fin d'une représentation enregistrée. Une représentation vérifiée puis modifiée doit être revérifiée avant confirmation. Aucune confirmation d'inscription ni d'adhésion tant qu'un numéro est en litige ; une référence écrite ne lève pas ce blocage. Les rapprochements sont contrôlés sur tout le groupe : au plus un numéro vérifié, aucune paire déclarée distincte.
