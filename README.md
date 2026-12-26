@@ -10,7 +10,7 @@ NASSIJ est un projet de plateforme autonome de gestion des associations et clubs
 
 **Deux applications complémentaires dans ce dépôt :** NASSIJ (logiciel installé chez chaque association) et serveur commercial de licences (futur portail commercial cPanel conforme à D-023 ; nassij.com comme vitrine envisagée). Déploiements indépendants ; contrat de compatibilité commun. NASSIJ Connect reste distinct et reporté.
 
-**État : réalisation et qualification du lot 0 selon l’ordre de mission n°001.**
+**État : lot 0 audité et intégré. Lot 1 réalisé, soumis à recette et à audit indépendant.**
 
 ## Documentation de référence
 
@@ -25,7 +25,8 @@ NASSIJ est un projet de plateforme autonome de gestion des associations et clubs
 
 ## Développement et exploitation
 
-- [Compiler, installer et tester le lot 0](docs/architecture/lot-0-exploitation.md).
+- [Compiler, installer et tester le socle](docs/architecture/lot-0-exploitation.md).
+- [Configurer et tester l’identité, les accès et les familles](docs/architecture/lot-1-identite.md).
 - [AGENTS.md](AGENTS.md) — règles permanentes de travail de Codex et des autres agents.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — architecture technique et frontières des deux applications.
 - [DATA-MODEL.md](DATA-MODEL.md) — modèle conceptuel, relations et invariants.
@@ -37,4 +38,4 @@ NASSIJ est un projet de plateforme autonome de gestion des associations et clubs
 
 Les idées et besoins exprimés au fil des discussions sont classés dans [l'index des exigences](docs/cdc/README.md).
 
-La fondation et le registre des décisions priment sur les propositions de travail. Les choix techniques et les règles juridiques détaillées restent à étudier. Le mandat actuel porte exclusivement sur le socle du lot 0.
+La fondation et le registre des décisions priment sur les propositions de travail. Les choix techniques et les règles juridiques détaillées restent à étudier. Le mandat actuel porte sur le lot 1, après clôture du socle.

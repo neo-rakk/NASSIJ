@@ -1,0 +1,75 @@
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import type { AssociationConfig, SecuritySettings } from '../config.ts';
+import { assessLicence } from '../licensing.ts';
+import { civilToday, listProfiles } from '../profile.ts';
+import { publisherCheckpoint } from '../publisher.ts';
+
+export type Context = {
+  organisationId: string;
+  profile: string;
+  version: number;
+  sequence?: number;
+};
+
+async function lockedInstallation(db: PoolConnection, config: SecuritySettings) {
+  await db.query('SELECT singleton FROM installation_guard WHERE singleton=1 FOR UPDATE');
+  const [rows] = await db.query<(RowDataPacket & {
+    organisation_id: string; profile_code: string; profile_version: number;
+    installation_id: string; mode: string; licence_token: string;
+  })[]>(`SELECT o.id AS organisation_id,o.profile_code,o.profile_version,
+      i.id AS installation_id,i.mode,i.licence_token
+     FROM organisation o JOIN installation i ON i.id=o.installation_id FOR UPDATE`);
+  const organisation = rows[0];
+  if (!organisation || organisation.installation_id !== config.installationId || organisation.mode !== config.mode) {
+    throw new RequestError(409, 'INSTALLATION_REQUIRED');
+  }
+  return organisation;
+}
+
+export async function requireSecurityContext(db: PoolConnection, config: SecuritySettings): Promise<Context> {
+  const organisation = await lockedInstallation(db, config);
+  const [registry] = await db.query<(RowDataPacket & { sequence: number })[]>(
+    "SELECT sequence FROM publisher_checkpoint WHERE purpose='nassij-regulatory-v1'",
+  );
+  return { organisationId: organisation.organisation_id, profile: organisation.profile_code,
+    version: organisation.profile_version, sequence: registry[0]?.sequence };
+}
+
+export async function requireMutationContext(db: PoolConnection, config: AssociationConfig): Promise<Context> {
+  const organisation = await lockedInstallation(db, config);
+  if (config.mode === 'production') {
+    try {
+      await publisherCheckpoint(db, 'nassij-licence-trust-v1', config.trust, false);
+      await publisherCheckpoint(db, 'nassij-regulatory-v1', config.publication, false);
+    } catch (error) {
+      if (error instanceof Error && ['EDITOR_RELEASE_NOT_CURRENT', 'EDITOR_RELEASE_ROLLBACK'].includes(error.message)) {
+        throw new RequestError(409, 'REGULATORY_CONTEXT_STALE');
+      }
+      throw error;
+    }
+  }
+  const profile = (await listProfiles(db, civilToday(), config.mode, config.publication))
+    .find((candidate) => candidate.code === organisation.profile_code);
+  if (!profile?.available || profile.version !== organisation.profile_version) {
+    throw new RequestError(409, 'REGULATORY_CONTEXT_STALE');
+  }
+  const { state } = await assessLicence(organisation.licence_token, config);
+  if (state !== 'valid' && state !== 'expiring') throw new RequestError(409, 'LICENCE_MUTATIONS_UNAVAILABLE');
+  return {
+    organisationId: organisation.organisation_id, profile: profile.code, version: profile.version,
+    sequence: config.publication?.sequence,
+  };
+}
+
+export async function journalIdentity(db: PoolConnection, context: Context, event: {
+  actor?: string; action: string; subject?: string; authority?: string; reference?: string;
+}) {
+  await db.execute(
+    `INSERT INTO identity_event (account_id,action,subject_id,authority_id,profile_code,profile_version,publication_sequence,reference)
+     VALUES (?,?,?,?,?,?,?,?)`,
+    [event.actor ?? null, event.action, event.subject ?? null, event.authority ?? null, context.profile,
+      context.version, context.sequence ?? null, event.reference ?? null],
+  );
+  await db.execute('INSERT INTO audit_event (account_id, action) VALUES (?,?)', [event.actor ?? null, event.action]);
+}

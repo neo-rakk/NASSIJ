@@ -61,3 +61,7 @@ Le circuit de mutation familiale utilise [WORKFLOW-001](WORKFLOW-001.md). L'appr
 ## Application de D-022
 
 Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.
+
+## Implémentation du lot 1
+
+Le changement de famille conserve le dossier personne et ses adhésions. Il passe par une demande et une décision humaine distincte avant application. La représentation et la possibilité de payer sont enregistrées séparément. Aucune somme, dette ou opération n’est créée dans ce lot. Voir [le lot 1](../architecture/lot-1-identite.md).

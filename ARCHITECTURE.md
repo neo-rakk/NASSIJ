@@ -100,3 +100,7 @@ Les contrôles H01–H12 sont détaillés dans DEPLOIEMENT-001, complétés par 
 ## 7. Évolutivité
 
 La stabilité des identifiants, API et contrats prépare NASSIJ Connect sans implémenter l'échange global, SSO, annuaire ou stockage central. Les futurs produits de ligues/fédérations sont indépendants ; seules les références d'affiliation nécessaires au club sont gérées ici. Aucune intégration externe ne contourne le profil ou le consentement. Déployer séparément et maintenir compatibilité des artefacts ; ne pas forcer la mise à niveau de toutes les instances lors de chaque publication commerciale.
+
+## 8. Identité et familles
+
+Le [lot 1](docs/architecture/lot-1-identite.md) sépare compte, personne, adhésion, mandat, famille et autorité. Toute mutation métier vérifie le contexte réglementaire et la licence sous le verrou transactionnel du socle. Le mécanisme de reprise locale des archives utilise les comptes nominatifs, le MFA et les mandats sans relever le refus applicatif dû à une publication invalide.

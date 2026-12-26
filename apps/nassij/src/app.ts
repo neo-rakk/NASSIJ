@@ -11,7 +11,8 @@ import { createHttpApp, RequestError, verifyPrivateStorage } from '../../../pack
 import type { AssociationConfig } from './config.ts';
 import { civilToday, listProfiles } from './profile.ts';
 import { bindInstallationMode, installed, setup } from './setup.ts';
-import { login, logout, readSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
+import { login, logout, readSession, requireSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
+import { registerIdentity } from './identity/http.ts';
 import { auditPage, consolePage, css, language, loginPage, setupPage, wizardScript } from './view.ts';
 
 type Config = AssociationConfig;
@@ -80,7 +81,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     const lang = language(request.query);
     if (await installed(pool)) {
       if (token(request)) return reply.redirect(langPath('/private', request));
-      return reply.type('text/html; charset=utf-8').send(loginPage(lang, recette));
+      return reply.type('text/html; charset=utf-8').send(loginPage(lang, recette, undefined, Boolean(config.identityKey)));
     }
     return reply.type('text/html; charset=utf-8').send(setupPage(lang, await profiles(), config.installationId, recette));
   });
@@ -106,11 +107,11 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
 
   app.post('/login', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
     try {
-      const newToken = await login(pool, request.body, config.setupSecret, token(request));
+      const newToken = await login(pool, request.body, config.setupSecret, token(request), config.identityKey);
       return reply.header('set-cookie', sessionCookie(secure, newToken)).redirect(langPath('/private', request), 303);
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
-      return reply.code(error.status).type('text/html; charset=utf-8').send(loginPage(language(request.query), recette, error.code));
+      return reply.code(error.status).type('text/html; charset=utf-8').send(loginPage(language(request.query), recette, error.code, Boolean(config.identityKey)));
     }
   });
 
@@ -121,7 +122,9 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
 
   app.get('/private', async (request, reply) => {
     try {
-      await requireTechnicalAdmin(pool, token(request));
+      const account = await requireSession(pool, token(request));
+      if (account.role === 'individual') return reply.redirect(langPath('/identity', request));
+      await requireTechnicalAdmin(pool, token(request), Boolean(config.identityKey));
     } catch (error) {
       if (!(error instanceof RequestError) || error.status !== 401) throw error;
       return reply.header('set-cookie', sessionCookie(secure)).redirect(langPath('/', request), 303);
@@ -148,21 +151,22 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   });
 
   app.post('/private/export', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
-    const data = await exportRecords(pool, token(request));
+    const data = await exportRecords(pool, token(request), Boolean(config.identityKey));
     return reply.header('content-disposition', 'attachment; filename="nassij-export-v1.json"').send(data);
   });
 
   app.get('/private/audit', async (request, reply) => {
-    await requireTechnicalAdmin(pool, token(request));
+    await requireTechnicalAdmin(pool, token(request), Boolean(config.identityKey));
     const [events] = await pool.query<Audit[]>('SELECT action,occurred_at FROM audit_event ORDER BY id DESC LIMIT 100');
     return reply.type('text/html; charset=utf-8').send(auditPage(language(request.query), recette, events));
   });
 
   app.get('/private/theme.css', async (request, reply) => {
-    await requireTechnicalAdmin(pool, token(request));
+    await requireTechnicalAdmin(pool, token(request), Boolean(config.identityKey));
     const [rows] = await pool.query<(RowDataPacket & { accent: string })[]>('SELECT accent FROM organisation_configuration');
     const accent = rows[0]?.accent ?? '';
     return reply.type('text/css; charset=utf-8').send(/^#[\da-f]{6}$/i.test(accent) ? ':root{--accent:' + accent + '}' : '');
   });
+  registerIdentity(app, pool, config, token, requireOrigin);
   return app;
 }

@@ -1,0 +1,145 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { Secret } from 'otpauth';
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { z } from 'zod';
+import { transaction } from '../../../../packages/shared/src/database.ts';
+import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import type { AssociationConfig, SecuritySettings } from '../config.ts';
+import { journalIdentity, requireMutationContext, requireSecurityContext } from './context.ts';
+import { hashPassword, loginAttempt, tokenDigest } from '../session.ts';
+import { reference } from './access.ts';
+import { authenticator, consumeSecondFactor, encryptFactor, readFactor } from './factor.ts';
+
+const codeSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const invitation = z.strictObject({ invitation: codeSchema });
+const activation = invitation.extend({
+  password: z.string().min(15).max(128),
+  otp: z.string().regex(/^\d{6}$/),
+});
+const recoveryInput = z.strictObject({ accountId: z.uuid(), reference });
+
+type EnrolmentChannel = { kind: 'application'; config: AssociationConfig } |
+  { kind: 'local-recovery'; config: SecuritySettings };
+
+type Entry = RowDataPacket & { account_id: string; email: string; factor: Buffer | null; recovery_reference: string | null };
+
+async function invitationAccount(db: PoolConnection | Pool, token: string, lock: boolean) {
+  const [rows] = await db.execute<Entry[]>(
+    `SELECT c.account_id,a.email,c.factor,r.reference AS recovery_reference
+     FROM identity_credential c JOIN account a ON a.id=c.account_id
+     LEFT JOIN identity_recovery r ON r.account_id=c.account_id AND r.invitation_digest=c.invitation_digest
+     WHERE c.invitation_digest=? AND c.invitation_until > UTC_TIMESTAMP(3) AND a.enabled=0
+     ${lock ? 'FOR UPDATE' : ''}`, [tokenDigest(token)],
+  );
+  const state = rows[0];
+  if (!state) throw new RequestError(403, 'INVITATION_INVALID');
+  return state;
+}
+
+async function enrolmentContext(db: PoolConnection, expected: Entry, channel: EnrolmentChannel) {
+  if (expected.recovery_reference) return requireSecurityContext(db, channel.config);
+  if (channel.kind !== 'application') throw new RequestError(403, 'INVITATION_INVALID');
+  return requireMutationContext(db, channel.config);
+}
+
+export async function issueInvitation(db: PoolConnection, record: { installationId: string; personId: string; name: string; email: string } | {
+  accountId: string; technical?: boolean;
+}) {
+  const token = randomBytes(32).toString('base64url');
+  let accountId: string;
+  if ('accountId' in record) {
+    accountId = record.accountId;
+    const [accounts] = await db.execute<RowDataPacket[]>('SELECT id FROM account WHERE id=? AND role=? FOR UPDATE',
+      [accountId, record.technical ? 'technical-admin' : 'individual']);
+    if (!accounts.length) throw new RequestError(404, 'NOT_FOUND');
+    await db.execute("UPDATE account SET enabled=0,password_hash='pending-enrolment' WHERE id=?", [accountId]);
+    await db.execute('DELETE FROM session WHERE account_id=?', [accountId]);
+    await db.execute('DELETE FROM identity_recovery WHERE account_id=?', [accountId]);
+  } else {
+    accountId = randomUUID();
+    const [existing] = await db.execute<RowDataPacket[]>(
+      'SELECT id FROM account WHERE email=? UNION SELECT account_id FROM account_person WHERE person_id=?',
+      [record.email, record.personId],
+    );
+    if (existing.length) throw new RequestError(409, 'ACCOUNT_EXISTS');
+    await db.execute(
+      `INSERT INTO account (id,installation_id,display_name,email,password_hash,role,enabled)
+       VALUES (?,?,?,?,'pending-enrolment','individual',0)`,
+      [accountId, record.installationId, record.name, record.email],
+    );
+    await db.execute('INSERT INTO account_person VALUES (?,?)', [accountId, record.personId]);
+  }
+  await db.execute(
+    `INSERT INTO identity_credential (account_id,invitation_digest,invitation_until)
+      VALUES (?,?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)
+     ON DUPLICATE KEY UPDATE invitation_digest=VALUES(invitation_digest),invitation_until=VALUES(invitation_until),
+       factor=NULL,last_step=NULL`, [accountId, tokenDigest(token)],
+  );
+  return { accountId, invitation: token };
+}
+
+export async function recoverAccount(pool: Pool, config: SecuritySettings, body: unknown, operatorEvidence: unknown) {
+  const input = recoveryInput.safeParse(body);
+  const proof = reference.safeParse(operatorEvidence);
+  if (!input.success) throw new RequestError(422, 'INVALID_INPUT');
+  if (!proof.success) throw new RequestError(422, 'OPERATOR_PROOF_REQUIRED');
+  if (!config.identityKey) throw new RequestError(409, 'IDENTITY_KEY_REQUIRED');
+  const { accountId, reference: caseReference } = input.data;
+  return transaction(pool, async (db) => {
+    const context = await requireSecurityContext(db, config);
+    const [accounts] = await db.execute<(RowDataPacket & { person_id: string | null; role: string })[]>(
+      `SELECT p.person_id,a.role FROM account a LEFT JOIN account_person p ON p.account_id=a.id
+       LEFT JOIN identity_person i ON i.id=p.person_id
+       JOIN identity_credential c ON c.account_id=a.id
+       LEFT JOIN identity_recovery r ON r.account_id=a.id AND r.invitation_digest=c.invitation_digest
+       WHERE a.id=? AND a.installation_id=?
+         AND ((a.role='individual' AND i.organisation_id=?) OR (a.role='technical-admin' AND p.account_id IS NULL))
+         AND ((a.enabled=1 AND c.factor IS NOT NULL) OR (a.enabled=0 AND r.account_id IS NOT NULL))
+       FOR UPDATE`,
+      [accountId, config.installationId, context.organisationId],
+    );
+    const account = accounts[0];
+    if (!account) throw new RequestError(409, 'RECOVERY_ACCOUNT_UNAVAILABLE');
+    const ticket = await issueInvitation(db, { accountId, technical: account.role === 'technical-admin' });
+    await db.execute('INSERT INTO identity_recovery VALUES (?,?,?)', [accountId, tokenDigest(ticket.invitation), caseReference]);
+    await journalIdentity(db, context, { action: 'operator.authorized', subject: account.person_id ?? accountId, reference: proof.data });
+    await journalIdentity(db, context, { action: 'account.recover', subject: account.person_id ?? accountId, reference: caseReference });
+    return ticket;
+  });
+}
+
+export async function beginEnrolment(pool: Pool, key: Buffer, body: unknown, channel: EnrolmentChannel) {
+  const input = invitation.safeParse(body);
+  if (!input.success) throw new RequestError(422, 'INVALID_INPUT');
+  const expected = await invitationAccount(pool, input.data.invitation, false);
+  await loginAttempt(pool, expected.email, channel.config.setupSecret);
+  return transaction(pool, async (db) => {
+    await enrolmentContext(db, expected, channel);
+    const state = await invitationAccount(db, input.data.invitation, true);
+    const seed = state.factor ? readFactor(state.factor, key, state.account_id) : new Secret({ size: 20 });
+    if (!state.factor) {
+      await db.execute('UPDATE identity_credential SET factor=? WHERE account_id=?',
+        [encryptFactor(seed, key, state.account_id), state.account_id]);
+    }
+    return { setupKey: seed.base32, uri: authenticator(seed, state.email).toString() };
+  });
+}
+
+export async function completeEnrolment(pool: Pool, key: Buffer, body: unknown, channel: EnrolmentChannel) {
+  const input = activation.safeParse(body);
+  if (!input.success) throw new RequestError(422, 'INVALID_INPUT');
+  const expected = await invitationAccount(pool, input.data.invitation, false);
+  await loginAttempt(pool, expected.email, channel.config.setupSecret);
+  const password = await hashPassword(input.data.password);
+  await transaction(pool, async (db) => {
+    const context = await enrolmentContext(db, expected, channel);
+    const state = await invitationAccount(db, input.data.invitation, true);
+    await consumeSecondFactor(db, state.account_id, key, input.data.otp);
+    await db.execute('DELETE FROM identity_recovery WHERE account_id=?', [state.account_id]);
+    await db.execute('UPDATE identity_credential SET invitation_digest=NULL,invitation_until=NULL WHERE account_id=?',
+      [state.account_id]);
+    await db.execute('UPDATE account SET enabled=1,password_hash=? WHERE id=?', [password,state.account_id]);
+    await journalIdentity(db, context, { actor: state.account_id, subject: state.account_id,
+      action: state.recovery_reference ? 'identity.recovered' : 'identity.enrolled', reference: state.recovery_reference ?? undefined });
+  });
+}

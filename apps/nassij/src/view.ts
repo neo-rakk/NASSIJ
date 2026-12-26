@@ -1,11 +1,11 @@
 import { purposes, territories } from './profile.ts';
 import type { listProfiles } from './profile.ts';
 
-type Language = 'fr' | 'ar';
-type Text = readonly [string, string];
+export type Language = 'fr' | 'ar';
+export type Text = readonly [string, string];
 export const language = (query: unknown): Language =>
   typeof query === 'object' && query !== null && 'lang' in query && query.lang === 'ar' ? 'ar' : 'fr';
-const t = (lang: Language, text: Text) => text[lang === 'fr' ? 0 : 1];
+export const t = (lang: Language, text: Text) => text[lang === 'fr' ? 0 : 1];
 
 const labels: Record<string, Text> = {
   'association-commune': ['Association communale', 'جمعية بلدية'],
@@ -50,17 +50,28 @@ const errors: Record<string, Text> = {
   LICENCE_RENEWAL_CONFLICT: ['Ce renouvellement ne correspond pas à la licence enregistrée.', 'هذا التجديد لا يطابق الرخصة المسجلة.'],
   RATE_LIMITED: ['Réessayez dans une minute.', 'أعد المحاولة بعد دقيقة.'],
   CAPABILITY_UNAVAILABLE: ['Une fonction demandée est indisponible pour ce profil ou cette licence.', 'إحدى الوظائف المطلوبة غير متاحة لهذا الملف أو لهذه الرخصة.'],
-  LOGIN_DENIED: ['Adresse ou mot de passe incorrect.', 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'],
+  LOGIN_DENIED: ['Vérifiez les identifiants et le code de sécurité.', 'تحقق من بيانات الدخول ورمز الأمان.'],
+  IDENTITY_ACCESS_DENIED: ['Cette action dépasse votre habilitation.', 'هذا الإجراء خارج نطاق صلاحياتك.'],
+  INVITATION_INVALID: ['Invitation absente, expirée ou déjà utilisée.', 'الدعوة غير صالحة أو منتهية أو مستخدمة.'],
+  REGULATORY_CONTEXT_STALE: ['Le référentiel réglementaire actif doit être vérifié.', 'يجب التحقق من المرجع التنظيمي النشط.'],
+  LICENCE_MUTATIONS_UNAVAILABLE: ['La licence actuelle ne permet pas cette modification.', 'الرخصة الحالية لا تسمح بهذا التعديل.'],
+  IDENTITY_KEY_REQUIRED: ['L’enrôlement doit être configuré par l’exploitant.', 'يجب على المشغّل إعداد التسجيل.'],
+  FAMILY_CONFLICT_OF_INTEREST: ['Un autre responsable habilité doit instruire cette demande.', 'يجب أن يراجع الطلب مسؤول مفوض آخر.'],
+  REQUEST_NOT_EFFECTIVE: ['La date d’effet est encore à venir.', 'تاريخ السريان لم يحن بعد.'],
+  DECISION_REVIEW_REQUIRED: ['La décision doit être réexaminée.', 'القرار يحتاج إلى إعادة دراسة.'],
+  RECOVERY_ACCOUNT_UNAVAILABLE: ['Ce compte ne peut pas être réenrôlé par récupération.', 'لا يمكن إعادة تسجيل هذا الحساب عن طريق الاسترداد.'],
+  REQUEST_STATE_CONFLICT: ['La demande a changé. Rechargez la liste.', 'تغير الطلب. أعد تحميل القائمة.'],
+  INVALID_INPUT: ['Vérifiez les champs saisis.', 'تحقق من البيانات المدخلة.'],
   SESSION_REQUIRED: ['Connectez-vous pour continuer.', 'سجل الدخول للمتابعة.'],
   ORIGIN_DENIED: ['Rechargez la page depuis l’adresse configurée.', 'أعد تحميل الصفحة من العنوان المعتمد.'],
 };
 
-function esc(value: string) {
+export function esc(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
-function page(lang: Language, title: Text, content: string, recette: boolean, route = '/', theme = false) {
+export function page(lang: Language, title: Text, content: string, recette: boolean, route = '/', theme = false) {
   const heading = t(lang, title);
   return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -70,12 +81,12 @@ function page(lang: Language, title: Text, content: string, recette: boolean, ro
 <main id="main"><h1>${heading}</h1>${recette ? '<p class="notice">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${content}</main></body></html>`;
 }
 
-function notice(lang: Language, code?: string) {
+export function notice(lang: Language, code?: string) {
   if (!code) return '';
   return '<p class="error" role="alert">' + t(lang, errors[code] ?? ['Action indisponible.', 'الإجراء غير متاح.']) + '</p>';
 }
 
-const field = (lang: Language, name: string, label: Text, attrs = 'required') =>
+export const field = (lang: Language, name: string, label: Text, attrs = 'required') =>
   `<label>${t(lang, label)}<input name="${name}" ${attrs}></label>`;
 const options = (lang: Language, values: string[]) =>
   values.map((value) => `<option value="${esc(value)}">${displayLabel(lang, value)}</option>`).join('');
@@ -123,12 +134,15 @@ ${p.available ? '' : ' · ' + t(lang, ['Qualification en attente', 'التأهي
   return page(lang, ['Installer NASSIJ', 'تثبيت نسيج'], body, recette);
 }
 
-export function loginPage(lang: Language, recette: boolean, code?: string) {
+export function loginPage(lang: Language, recette: boolean, code?: string, identity = false) {
   const body = notice(lang, code) + `<form class="panel" action="/login?lang=${lang}" method="post">
 ${field(lang, 'email', ['Adresse électronique', 'البريد الإلكتروني'], 'type="email" required autocomplete="username"')}
 ${field(lang, 'password', ['Mot de passe', 'كلمة المرور'], 'type="password" required autocomplete="current-password"')}
-<button>${t(lang, ['Se connecter', 'تسجيل الدخول'])}</button></form>`;
-  return page(lang, ['Connexion technique', 'تسجيل الدخول التقني'], body, recette);
+${identity ? field(lang, 'otp', ['Code de l’application d’authentification', 'رمز تطبيق المصادقة'],
+  'inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6"') : ''}
+<button>${t(lang, ['Se connecter', 'تسجيل الدخول'])}</button></form>
+${identity ? `<p><a href="/identity/enrol?lang=${lang}">${t(lang, ['Activer une invitation', 'تفعيل دعوة'])}</a></p>` : ''}`;
+  return page(lang, identity ? ['Connexion', 'تسجيل الدخول'] : ['Connexion technique', 'تسجيل الدخول التقني'], body, recette);
 }
 
 const licenceStates: Record<string, Text> = {

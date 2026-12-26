@@ -20,3 +20,7 @@ Registre des traitements et finalités, matrice des accès et durées, formalit�
 ## Consolidation du lot 0
 
 Le lot 0 ajoute un compteur persistant par identifiant de compte normalisé en plus de la limitation HTTP, une configuration explicite des adresses de proxy approuvées et un export technique journalisé. L'enrôlement MFA, le recouvrement des accès et les mandats relèvent du lot 1. Voir [qualification](../architecture/qualification-hebergement.md).
+
+## Implémentation du lot 1
+
+L’identité nominative, la vérification TOTP avec anti-rejeu, la récupération avec preuve et l’export d’archives soumis à mandat sont documentés dans la procédure du lot 1. Les audits complets et la restauration sur infrastructure réelle restent des portes de qualification. Voir [le lot 1](../architecture/lot-1-identite.md).
