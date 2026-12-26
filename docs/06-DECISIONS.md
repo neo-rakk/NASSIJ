@@ -198,3 +198,11 @@ Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota 
 ## D-064 — Cycles de créances et budget
 
 26 décembre 2026 (N4-04). Annulation partielle ou totale par avoir ; remboursement du trop-perçu en trois étapes comme une dépense ; relance et report d'échéance sans pénalité ni suspension ; une ligne de budget approuvée plafonne les autorisations sur le même compte et la même section. Détail : [consolidation du lot 4](architecture/lot-4-consolidation.md).
+
+## D-065 — Une seconde personne, pas un second compte
+
+La séparation instruction / validation compare les personnes : les fiches rapprochées ou non départagées comptent pour une seule, y compris pour leurs liens de représentation, de paiement et de foyer.
+
+## D-066 — États de travail
+
+Les états d’un exercice sont calculés à partir des écritures ; la classe est le premier chiffre du compte, qui doit concorder avec la nature du compte. Ils ne valent ni certification ni format légal. Pour un club, les deux signatures manuscrites prévues par le décret 15-74 (art. 34) sont réservées sur la page, sans être simulées.

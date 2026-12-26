@@ -165,3 +165,32 @@ export async function receipt(pool: Pool, session: string | undefined, payment: 
     return { ...found, lines: shown, total };
   });
 }
+
+// Working statements of one exercise, read from the entries only. Class = first digit of the account code.
+export async function statements(pool: Pool, session: string | undefined, exercise: string) {
+  return transaction(pool, async (db) => {
+    const actor = await individualActor(db, session);
+    if (!(await liveGrants(db, actor.personId)).some((grant) => grant.permission.startsWith('finance.') &&
+      grant.family_id === null && grant.organ_id === null)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const [period] = await rows(db,
+      `SELECT x.id,x.starts_on,x.ends_on,x.closed_at,o.id AS organisation_id,o.profile_code FROM finance_exercise x
+       JOIN organisation o ON o.id=x.organisation_id WHERE x.id=?`, [exercise]);
+    if (!period) throw new RequestError(404, 'NOT_FOUND');
+    const lines = await rows(db,
+      `SELECT l.code,l.label,e.number,e.entry_date,e.journal,e.label AS title,e.reference,n.debit,n.credit
+       FROM finance_line n JOIN finance_entry e ON e.id=n.entry_id JOIN finance_account l ON l.id=n.ledger_id
+       WHERE e.exercise_id=? ORDER BY l.code,e.entry_date,e.number,n.position LIMIT 20000`, [exercise]);
+    const balance = await rows(db,
+      `SELECT l.code,l.label,SUM(n.debit) AS debit,SUM(n.credit) AS credit FROM finance_line n
+       JOIN finance_entry e ON e.id=n.entry_id JOIN finance_account l ON l.id=n.ledger_id
+       WHERE e.exercise_id=? GROUP BY l.id,l.code,l.label ORDER BY l.code`, [exercise]);
+    // Arrears are today's, whatever the exercise: what is owed does not end with it.
+    const arrears = await rows(db,
+      `SELECT * FROM (SELECT p.name,r.label,r.due_on,${receivableColumns},
+         (SELECT COUNT(*) FROM finance_followup f WHERE f.receivable_id=r.id AND f.kind='reminder') AS reminders
+       FROM finance_receivable r JOIN identity_person p ON p.id=r.person_id
+       WHERE p.organisation_id=? AND r.cancelled_at IS NULL) owed WHERE paid<due AND due_on<? ORDER BY name,due_on`,
+      [String(period.organisation_id), civilToday()]);
+    return { period, lines, balance, arrears, today: civilToday(), club: isSportsClub(String(period.profile_code)) };
+  });
+}
