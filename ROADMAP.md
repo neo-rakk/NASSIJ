@@ -240,6 +240,8 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 | Grades et examens (CSA) | Enregistrement et campagne ; règles fédérales à qualifier |
 | Qualification données personnelles (conservation, santé, information) | **À faire avant toute ouverture publique réelle** |
 | Paiements | Justificatif déclaré seulement ; encaissement au lot 4 |
+| N3-01, 02, 03, 05 (doublons, critères, mineurs, pièces) | Testé sur données fictives, en attente d'audit |
+| N3-04 (lien inscription–finance) | Non commencé sur cette branche |
 | Intégration | Branche `lot-3/activites`, dépendante de la PR #5 ; audit attendu |
 
 Détail : [lot 3](docs/architecture/lot-3-activites.md).

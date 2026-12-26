@@ -35,6 +35,8 @@ export type AssociationConfig = {
   identityKey?: Buffer;
   // Thumbprint of the local instance key; leases name it.
   instanceKey?: string;
+  // Total size of registration documents this installation accepts.
+  documentQuotaBytes?: number;
 };
 
 function parseIdentityKey(value: string | undefined) {
@@ -68,6 +70,9 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
       .map((ip) => z.string().refine((candidate) => isIP(candidate) !== 0).parse(ip))),
   };
   config.instanceKey = (await readInstanceKey(config.privateStorage))?.thumbprint;
+  if (e.NASSIJ_DOCUMENT_QUOTA_MB !== undefined) {
+    config.documentQuotaBytes = z.coerce.number().int().min(1).max(100_000).parse(e.NASSIJ_DOCUMENT_QUOTA_MB) * 1024 * 1024;
+  }
   if (mode === 'production') {
     if (e.NASSIJ_LICENCE_PUBLIC_KEYS !== undefined) throw new Error('LOCAL_LICENCE_KEYS_FORBIDDEN');
     if (e.NASSIJ_TRUST_FILE) config.trust = await licenceTrust(await readEditorFile(e.NASSIJ_TRUST_FILE, 'nassij-licence-trust-v1'));

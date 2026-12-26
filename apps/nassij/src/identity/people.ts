@@ -8,6 +8,7 @@ import { dateRange, individualActor, liveGrants, organPermissions, permission, r
   requirePerson, revokePersonSessions, sqlTime } from './access.ts';
 import { applyEligibility } from '../governance/eligibility.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from './context.ts';
+import { similarPersons } from './civil.ts';
 import { issueInvitation, recoverAccount } from './enrol.ts';
 
 const personId = z.uuid();
@@ -24,7 +25,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('account.recover'), accountId: z.uuid(), reference }),
   z.strictObject({ action: z.literal('technical.enrol'), email, reference }),
   z.strictObject({ action: z.literal('account.disable'), accountId: z.uuid(), reference }),
-  z.strictObject({ action: z.literal('membership.admit'), personId, reference }),
+  z.strictObject({ action: z.literal('membership.admit'), personId, distinctReference: reference.optional(), reference }),
   z.strictObject({ action: z.literal('membership.end'), personId, reference }),
   z.strictObject({ action: z.literal('family.create'), name, reference }),
   z.strictObject({ action: z.literal('authority.record'), personId, agentId: personId, familyId,
@@ -70,6 +71,19 @@ async function affectedPerson(db: PoolConnection, account: string) {
   );
   if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
   return rows[0].person_id;
+}
+
+// A second record of someone already a member would count twice wherever members are counted.
+async function assertNoMemberNamesake(db: PoolConnection, organisation: string, person: string) {
+  const [subject] = await db.execute<(RowDataPacket & { name: string; birth_date: string | null })[]>(
+    `SELECT p.name,c.birth_date FROM identity_person p LEFT JOIN person_civil c ON c.person_id=p.id
+     WHERE p.id=? AND p.organisation_id=?`, [person, organisation]);
+  if (!subject[0]) throw new RequestError(404, 'NOT_FOUND');
+  const similar = await similarPersons(db, organisation, subject[0].name, subject[0].birth_date ?? undefined);
+  for (const other of similar.filter((candidate) => candidate !== person)) {
+    const [active] = await db.execute<RowDataPacket[]>('SELECT id FROM identity_membership WHERE active_person=?', [other]);
+    if (active.length) throw new RequestError(409, 'DUPLICATE_SUSPECTED');
+  }
 }
 
 export async function operatePeople(pool: Pool, config: AssociationConfig, input: unknown, actorContext: {
@@ -150,6 +164,7 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
       case 'membership.admit': {
         const [rows] = await db.execute<RowDataPacket[]>('SELECT id FROM identity_membership WHERE active_person=?', [command.personId]);
         if (rows.length) throw new RequestError(409, 'MEMBERSHIP_EXISTS');
+        if (!command.distinctReference) await assertNoMemberNamesake(db, context.organisationId, command.personId);
         const id = randomUUID();
         await db.execute('INSERT INTO identity_membership (id,person_id,effective_from,reference) VALUES (?,?,UTC_TIMESTAMP(3),?)',
           [id, command.personId, command.reference]);

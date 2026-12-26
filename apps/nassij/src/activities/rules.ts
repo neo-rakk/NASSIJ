@@ -2,6 +2,7 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { ageOn } from '../identity/civil.ts';
 
 const code = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
 const label = z.string().trim().min(1).max(160);
@@ -19,11 +20,6 @@ const seated = "('accepted','confirmed')";
 
 export const json = (value: unknown): unknown => typeof value === 'string' ? JSON.parse(value) as unknown : value;
 export const isSportsClub = (profile: string) => profile.startsWith('csa-');
-
-export function ageOn(birthDate: string, day: string) {
-  const age = Number(day.slice(0, 4)) - Number(birthDate.slice(0, 4));
-  return day.slice(5) < birthDate.slice(5) ? age - 1 : age;
-}
 
 export function assertAge(birthDate: string, day: string, min: number | null, max: number | null, refusal: string) {
   const age = ageOn(birthDate, day);
