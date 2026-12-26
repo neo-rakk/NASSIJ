@@ -325,6 +325,6 @@ Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; h
 26 décembre 2026, chantier D, modalités proposées par le développement, à auditer au jalon. Deux archives reproductibles, sans dépendances embarquées, avec un fichier d'entrée compatible Passenger. La configuration d'une instance est produite sur le serveur (`install.js prepare`), hors de l'application, sans écraser l'existant ; `install.js check` ne rapporte que des codes. Le serveur de licences n'écoute les adresses transmises que de mandataires déclarés. Aucun essai cPanel ou VPS réel. Détail : [installation](architecture/installation.md).
 
 
-## D-080 — Site public : deux droits, texte sans code, images nettoyées
+## D-081 — Site public : deux droits, texte sans code, images nettoyées
 
 Le site public (chantier A, migration `023`) sépare la rédaction (`site.edit`) de la publication (`site.publish`) : tout ce que le public lit, y compris la correction d'un texte déjà publié, relève de la publication. Les rédacteurs saisissent du texte, jamais de HTML. Les métadonnées des images sont retirées et chaque image porte la référence de l'accord de publication. La page `/` ne devient publique que sur décision explicite. Voir [lot-5-site-public](architecture/lot-5-site-public.md).
