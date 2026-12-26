@@ -18,7 +18,7 @@
 | N3-05 | Catégorie par pièce, durée enregistrée par catégorie, purge des seules pièces échues ou de tout le dossier | `tests/integration/activities.ts` |
 | Sauvegarde et restauration | `mariadb-dump --single-transaction --hex-blob`, restauration dans une base vide, à chaque exécution des tests | Empreintes des pièces et déchiffrement avec les seules clés locales |
 
-Aucun numéro ne va au serveur de licences : le moteur n'a aucune dépendance au contrat de licence. Le retrait et la rotation restent possibles sans droit d'exploitation.
+Aucun numéro ne va au serveur de licences : le moteur n'a aucune dépendance au contrat de licence. Le retrait, la rotation, la règle de conservation et la purge restent possibles sans droit d'exploitation, avec les mêmes habilitations.
 
 ## Réglages
 
