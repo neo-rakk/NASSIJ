@@ -7,7 +7,9 @@ import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { checkPassword, hashPassword } from '../../../packages/shared/src/password.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
+import { checkSecondFactor } from './account.ts';
 import { attempting } from './attempts.ts';
+import { notify } from './mail.ts';
 import type { Source } from './attempts.ts';
 import { acquire, grantOffered, marketedVersion } from './versions.ts';
 
@@ -54,15 +56,23 @@ export async function registerCustomer(pool: Pool, body: unknown) {
   return { id };
 }
 
-const credentials = z.strictObject({ email: z.email().max(254), password: z.string().min(1).max(128) });
+const credentials = z.strictObject({ email: z.email().max(254), password: z.string().min(1).max(128),
+  code: z.string().max(40).optional() });
 
-export async function loginCustomer(pool: Pool, body: unknown, from: Source) {
+export async function loginCustomer(pool: Pool, body: unknown, from: Source, factorKey?: Buffer) {
   const parsed = credentials.safeParse(body);
   if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
   return attempting(pool, 'customer', parsed.data.email, from, async () => {
-    const [rows] = await pool.execute<(RowDataPacket & { id: string; password_hash: string })[]>(
-      'SELECT id,password_hash FROM customer WHERE email=?', [parsed.data.email.toLowerCase()]);
+    const [rows] = await pool.execute<(RowDataPacket & { id: string; password_hash: string; protected: number })[]>(
+      'SELECT id,password_hash,factor IS NOT NULL AS protected FROM customer WHERE email=?', [parsed.data.email.toLowerCase()]);
     if (!await checkPassword(parsed.data.password, rows[0]?.password_hash)) throw new RequestError(401, 'LOGIN_DENIED');
+    if (rows[0]!.protected) {
+      // Without the key that reads it, a protected account stays closed.
+      if (!factorKey) throw new RequestError(503, 'SECOND_FACTOR_UNAVAILABLE');
+      const code = parsed.data.code?.replace(/\s/g, '').toLowerCase();
+      if (!code) throw new RequestError(401, 'SECOND_FACTOR_REQUIRED');
+      await checkSecondFactor(pool, factorKey, rows[0]!.id, code);
+    }
     const token = secretToken();
     await pool.execute('INSERT INTO customer_session VALUES (?,?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)',
       [digest(token), rows[0]!.id]);
@@ -108,6 +118,7 @@ async function fulfil(db: PoolConnection, order: Pick<Order, 'id' | 'customer_id
   await acquire(db, { id, version, edition: offer.edition });
   await db.execute("UPDATE purchase_order SET state='fulfilled',fulfilled_at=UTC_TIMESTAMP(3) WHERE id=?", [order.id]);
   await record(db, id, 'title.issued', actor, { order: order.id, offer: order.offer });
+  await notify(db, order.customer_id, 'title-issued');
   return id;
 }
 

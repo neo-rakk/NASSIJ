@@ -4,10 +4,12 @@ import { z } from 'zod';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 
 export type Language = 'fr' | 'ar';
-export type Notice = { erreur?: string; info?: 'compte' | 'liberation' | 'renouvellement' | 'commande' | 'assistance' | 'operation' };
+const informations = ['compte', 'liberation', 'renouvellement', 'commande', 'assistance', 'operation', 'verification',
+  'courriel', 'recuperation', 'motdepasse', 'sessions'] as const;
+export type Notice = { erreur?: string; info?: typeof informations[number] };
 
 const notices = z.object({ erreur: z.string().regex(/^[A-Z_]{1,40}$/).optional(),
-  info: z.enum(['compte', 'liberation', 'renouvellement', 'commande', 'assistance', 'operation']).optional() }).catch({});
+  info: z.enum(informations).optional() }).catch({});
 
 const deviceCookie = 'nassij_device';
 const readCookie = (request: FastifyRequest, name: string) => (request.headers.cookie ?? '').split(';')

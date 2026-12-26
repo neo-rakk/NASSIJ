@@ -23,7 +23,7 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
   const login = '/editeur/connexion';
 
   app.get(login, async (request, reply) => html(reply, editorLogin(language(request), notice(request))));
-  app.post(login, { ...submit, config: { rateLimit: { max: 8, timeWindow: '1 minute' } } },
+  app.post(login, { ...submit, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (request, reply) => attempt(request, reply, login, async () => {
       const { token } = await loginOperator(pool, site.operatorKey, form(request), source(request));
       const device = await rememberDevice(pool, 'operator', form(request).email ?? '');

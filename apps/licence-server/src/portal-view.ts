@@ -37,6 +37,13 @@ const errors: Record<string, Text> = {
   RATE_LIMITED: ['Trop d’essais : attendez un quart d’heure.', 'محاولات كثيرة: انتظروا ربع ساعة.'],
   PAYMENT_ALREADY_USED: ['Cette référence de paiement a déjà servi.', 'مرجع الدفع مستعمل من قبل.'],
   REQUEST_STATE_CONFLICT: ['L’état a changé : rechargez la page.', 'تغيرت الحالة: أعيدوا تحميل الصفحة.'],
+  EMAIL_UNVERIFIED: ['Vérifiez d’abord votre adresse avec le lien reçu.', 'أكدوا بريدكم أولا عبر الرابط المرسل.'],
+  LINK_EXPIRED: ['Ce lien n’est plus valable. Demandez-en un nouveau.', 'لم يعد هذا الرابط صالحا. اطلبوا رابطا جديدا.'],
+  SECOND_FACTOR_REQUIRED: ['Un code à usage unique est demandé pour ce compte.', 'يتطلب هذا الحساب رمزا لمرة واحدة.'],
+  SECOND_FACTOR_UNAVAILABLE: ['La double authentification est momentanément indisponible.', 'المصادقة الثنائية غير متاحة مؤقتا.'],
+  CODE_DENIED: ['Code refusé. Vérifiez l’heure de votre appareil.', 'رُفض الرمز. تحققوا من ساعة جهازكم.'],
+  MAIL_UNAVAILABLE: ['L’envoi de courriels n’est pas disponible : écrivez à l’assistance de l’éditeur.',
+    'إرسال البريد غير متاح: راسلوا مساعدة الناشر.'],
   SUPPORT_LIMIT: ['Trop de demandes ouvertes : complétez l’une d’elles.', 'طلبات مفتوحة كثيرة: أكملوا إحداها.'],
 };
 const informations: Record<NonNullable<Notice['info']>, Text> = {
@@ -46,6 +53,11 @@ const informations: Record<NonNullable<Notice['info']>, Text> = {
   liberation: ['Libération enregistrée.', 'تم تسجيل التحرير.'],
   assistance: ['Message envoyé.', 'تم إرسال الرسالة.'],
   operation: ['Opération enregistrée.', 'تم تسجيل العملية.'],
+  verification: ['Adresse vérifiée.', 'تم تأكيد البريد.'],
+  courriel: ['Un lien a été envoyé, sauf si trois l’ont déjà été dans l’heure.', 'أُرسل رابط، ما لم ترسل ثلاثة خلال الساعة.'],
+  recuperation: ['Si un compte existe pour cette adresse, un lien vient d’être envoyé.', 'إن وجد حساب بهذا البريد فقد أُرسل رابط.'],
+  motdepasse: ['Mot de passe modifié.', 'تم تغيير كلمة المرور.'],
+  sessions: ['Autres sessions fermées.', 'تم إغلاق الجلسات الأخرى.'],
 };
 
 export const stylesheet = `body{font-family:system-ui,sans-serif;margin:0;color:#14201a;background:#fff;line-height:1.5}
@@ -118,9 +130,75 @@ export function loginForm(lang: Language, notice: Notice) {
   return page(lang, '/connexion', ['Connexion', 'تسجيل الدخول'], send(lang, '/connexion',
     field(lang, 'email', ['Courriel', 'البريد الإلكتروني'], 'name="email" type="email" autocomplete="email"') +
     field(lang, 'password', ['Mot de passe', 'كلمة المرور'], 'name="password" type="password" autocomplete="current-password"') +
+    `<label for="code">${t(lang, ['Code à usage unique (si activé)', 'رمز لمرة واحدة (إن كان مفعلا)'])}</label>` +
+    `<input id="code" name="code" autocomplete="one-time-code" maxlength="40" dir="ltr">` +
     button(lang, ['Se connecter', 'دخول'])) +
-    `<p><a href="${link(lang, '/inscription')}">${t(lang, ['Inscrire mon organisation', 'تسجيل هيئتي'])}</a></p>`, notice);
+    `<p><a href="${link(lang, '/recuperation')}">${t(lang, ['Mot de passe oublié', 'نسيت كلمة المرور'])}</a></p>
+<p><a href="${link(lang, '/inscription')}">${t(lang, ['Inscrire mon organisation', 'تسجيل هيئتي'])}</a></p>`, notice);
 }
+
+const newPassword = (lang: Language, name: string) => field(lang, 'new-password',
+  ['Nouveau mot de passe (15 caractères au moins)', 'كلمة المرور الجديدة (15 حرفا على الأقل)'],
+  `name="${name}" type="password" minlength="15" maxlength="128" autocomplete="new-password"`);
+const hidden = (token: string) => `<input type="hidden" name="jeton" value="${esc(token)}">`;
+
+export function verificationForm(lang: Language, token: string, notice: Notice) {
+  return page(lang, '/verification', ['Vérification de l’adresse', 'تأكيد البريد'],
+    send(lang, '/verification', hidden(token) + button(lang, ['Confirmer mon adresse', 'تأكيد بريدي'])), notice);
+}
+
+export function recoveryForm(lang: Language, available: boolean, notice: Notice) {
+  return page(lang, '/recuperation', ['Mot de passe oublié', 'نسيت كلمة المرور'], available
+    ? send(lang, '/recuperation', field(lang, 'email', ['Courriel', 'البريد الإلكتروني'],
+      'name="email" type="email" autocomplete="email"') + button(lang, ['Envoyer le lien', 'أرسل الرابط']))
+    : '<p>' + t(lang, errors.MAIL_UNAVAILABLE!) + '</p>', notice);
+}
+
+export function resetForm(lang: Language, token: string, notice: Notice) {
+  return page(lang, '/reinitialisation', ['Nouveau mot de passe', 'كلمة مرور جديدة'], send(lang, '/reinitialisation',
+    hidden(token) + newPassword(lang, 'password') + button(lang, ['Changer le mot de passe', 'تغيير كلمة المرور'])), notice);
+}
+
+export function factorEnrolment(lang: Language, seed: { secret: string; uri: string }, notice: Notice) {
+  return page(lang, '/compte', ['Double authentification', 'المصادقة الثنائية'],
+    `<p>${t(lang, ['Saisissez cette clé dans une application d’authentification, puis le code qu’elle affiche.',
+      'أدخلوا هذا المفتاح في تطبيق مصادقة ثم الرمز الذي يعرضه.'])}</p><output>${esc(seed.secret)}</output>
+<p><a href="${esc(seed.uri)}">${t(lang, ['Ouvrir dans l’application', 'الفتح في التطبيق'])}</a></p>` +
+    send(lang, '/compte/facteur/confirmation', field(lang, 'code', ['Code affiché par l’application', 'الرمز الذي يعرضه التطبيق'],
+      'name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" dir="ltr"') +
+      button(lang, ['Activer', 'تفعيل'])), notice);
+}
+
+export function recoveryCodes(lang: Language, codes: string[]) {
+  return page(lang, '/compte', ['Codes de secours', 'رموز الطوارئ'],
+    `<p>${t(lang, ['Chaque code remplace une fois le code à usage unique. Notez-les : ils ne seront plus affichés.',
+      'يعوض كل رمز رمز المرة الواحدة مرة واحدة. دونوها: لن تعرض مجددا.'])}</p><output>${codes.map(esc).join('<br>')}</output>
+<p><a href="${link(lang, '/compte')}">${t(lang, ['Retour à mon compte', 'العودة إلى حسابي'])}</a></p>`);
+}
+
+export type SecurityView = { verified: boolean; factor: boolean; mail: boolean; factorAvailable: boolean };
+
+function securitySection(lang: Language, view: SecurityView) {
+  const password = (id: string, label: Text) => field(lang, id, label,
+    'name="password" type="password" autocomplete="current-password"');
+  const verification = !view.mail ? '' : view.verified ? `<p>${t(lang, ['Adresse vérifiée', 'البريد مؤكد'])}</p>`
+    : `<p>${t(lang, ['Adresse à vérifier avant toute commande.', 'يجب تأكيد البريد قبل أي طلب.'])}</p>` +
+      send(lang, '/compte/verification', button(lang, ['Renvoyer le lien', 'إعادة إرسال الرابط']));
+  const factor = !view.factorAvailable ? '' : view.factor
+    ? fold(lang, ['Retirer la double authentification', 'إزالة المصادقة الثنائية'], send(lang, '/compte/facteur/retrait',
+      password('factor-password', ['Mot de passe pour retirer', 'كلمة المرور للإزالة']) +
+      field(lang, 'factor-code', ['Code à usage unique ou de secours', 'رمز لمرة واحدة أو رمز طوارئ'],
+        'name="code" autocomplete="one-time-code" maxlength="40" dir="ltr"') + button(lang, ['Retirer', 'إزالة'])))
+    : fold(lang, ['Activer la double authentification', 'تفعيل المصادقة الثنائية'], send(lang, '/compte/facteur',
+      password('factor-password', ['Mot de passe pour activer', 'كلمة المرور للتفعيل']) + button(lang, ['Préparer', 'تحضير'])));
+  return `<section><h2>${t(lang, ['Sécurité du compte', 'أمان الحساب'])}</h2>${verification}${factor}` +
+    fold(lang, ['Changer le mot de passe', 'تغيير كلمة المرور'], send(lang, '/compte/mot-de-passe',
+      password('current-password', ['Mot de passe actuel', 'كلمة المرور الحالية']) + newPassword(lang, 'next') +
+      button(lang, ['Enregistrer le mot de passe', 'حفظ كلمة المرور']))) +
+    send(lang, '/compte/sessions', button(lang, ['Fermer les autres sessions', 'إغلاق الجلسات الأخرى'])) + '</section>';
+}
+
+const fold = (lang: Language, label: Text, content: string) => `<details><summary>${t(lang, label)}</summary>${content}</details>`;
 
 export function shownKey(lang: Language, key: string) {
   return page(lang, '/compte', ['Clé de licence', 'مفتاح الرخصة'],
@@ -223,7 +301,8 @@ function support(lang: Language, threads: Awaited<ReturnType<typeof supportThrea
 }
 
 export function account(lang: Language, owner: Awaited<ReturnType<typeof customerAccount>>, history: History, sale: Sale,
-  notice: Notice, distributions: Distribution[], threads: Awaited<ReturnType<typeof supportThreads>>) {
+  notice: Notice, distributions: Distribution[], threads: Awaited<ReturnType<typeof supportThreads>>,
+  security: SecurityView) {
   const titles = [...new Set(history.titles.map((row) => String(row.id)))]
     .map((id) => titleCard(lang, history.titles.filter((row) => row.id === id), sale)).join('');
   const orders = history.orders.map((order) => `<li>${day(order.created_at)} : ${t(lang, offers[order.offer as Offer])}, ` +
@@ -235,6 +314,6 @@ export function account(lang: Language, owner: Awaited<ReturnType<typeof custome
     send(lang, '/deconnexion', button(lang, ['Se déconnecter', 'تسجيل الخروج'])) +
     `<h2>${t(lang, ['Mes licences', 'رخصي'])}</h2>${titles || '<p>' + t(lang, none) + '</p>'}` +
     downloads(lang, distributions) + orderForm(lang, owner.nature, sale) +
-    `<section><h2>${t(lang, ['Mes commandes', 'طلباتي'])}</h2>${orders ? '<ul>' + orders + '</ul>' : '<p>' + t(lang, none) + '</p>'}</section>` + support(lang, threads),
-    notice);
+    `<section><h2>${t(lang, ['Mes commandes', 'طلباتي'])}</h2>${orders ? '<ul>' + orders + '</ul>' : '<p>' + t(lang, none) + '</p>'}</section>` + securitySection(lang, security) +
+    support(lang, threads), notice);
 }

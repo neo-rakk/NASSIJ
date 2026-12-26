@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { importPKCS8 } from 'jose';
 import { z } from 'zod';
 import { databaseConfig } from '../../../packages/shared/src/database.ts';
@@ -29,5 +30,9 @@ export async function licenceConfig(e: NodeJS.ProcessEnv = process.env) {
   // 32 bytes, base64url: encrypts the second factor of publisher accounts. Without it there is no publisher web area.
   const operatorKey = e.LICENCE_OPERATOR_KEY
     ? Buffer.from(z.string().regex(/^[A-Za-z0-9_-]{43}$/).parse(e.LICENCE_OPERATOR_KEY), 'base64url') : undefined;
-  return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin, distributionDirectory, operatorKey } as const;
+  // The server's own sendmail-compatible command. Without it, no verification or recovery message can leave.
+  const mail = e.LICENCE_MAIL_COMMAND ? {
+    command: z.string().refine(isAbsolute).parse(e.LICENCE_MAIL_COMMAND), from: z.email().max(254).parse(e.LICENCE_MAIL_FROM),
+  } : undefined;
+  return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin, distributionDirectory, operatorKey, mail } as const;
 }

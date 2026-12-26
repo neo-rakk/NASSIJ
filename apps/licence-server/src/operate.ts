@@ -1,6 +1,7 @@
 // Publisher operations, run on the server itself: payments, releases, revocation, packages and support.
 import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
+import { resetFactorByOperator } from './account.ts';
 import { openDatabase } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { continuityExport, forceRelease, releaseTitle, revokeTitle } from './activation.ts';
@@ -24,6 +25,8 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('distribution.archive'), id: z.uuid(), operator: text }),
   z.strictObject({ action: z.literal('operator.create'), email: z.email().max(120), password: z.string().min(15).max(128) }),
   z.strictObject({ action: z.literal('operator.disable'), email: z.email().max(120) }),
+  z.strictObject({ action: z.literal('customer.factor-reset'), email: z.email().max(254),
+    reason: z.string().trim().min(10).max(300), operator: text }),
   z.strictObject({ action: z.literal('support.list') }),
   z.strictObject({ action: z.literal('continuity.export') }),
   z.strictObject({ action: z.literal('support.answer'), requestId: z.uuid(), body: z.string().trim().min(3).max(4000),
@@ -54,6 +57,7 @@ async function run(db: Pool, command: z.infer<typeof commands>) {
     case 'distribution.archive': return archiveDistribution(db, command);
     case 'operator.create': return operator(db, command);
     case 'operator.disable': return disableOperator(db, command.email);
+    case 'customer.factor-reset': return resetFactorByOperator(db, command);
     case 'support.list': return supportThreads(db);
     case 'continuity.export': return continuityExport(db);
     case 'support.answer': return answerSupport(db, command);

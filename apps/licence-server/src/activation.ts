@@ -11,6 +11,7 @@ import { signLease, signNotice } from '../../../packages/contracts/src/licence-v
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import type { ProofFetcher } from './domain-proof.ts';
+import { notify } from './mail.ts';
 import { digest, record } from './register.ts';
 
 export type Issuer = {
@@ -200,6 +201,9 @@ async function renew(pool: Pool, issuer: Issuer, signed: Activation) {
 }
 
 async function release(db: PoolConnection, activation: Activation, actor: string, reason: string) {
+  const [owners] = await db.execute<(RowDataPacket & { customer_id: string })[]>(
+    'SELECT customer_id FROM title WHERE id=?', [activation.title_id]);
+  await notify(db, owners[0]!.customer_id, 'released');
   await db.execute("UPDATE activation SET state='released',released_at=UTC_TIMESTAMP(3),release_reason=? WHERE id=?",
     [reason, activation.id]);
   await record(db, activation.title_id, 'activation.released', actor, { domain: activation.domain, reason });
@@ -259,6 +263,9 @@ export async function revokeTitle(pool: Pool, input: { titleId: string; operator
       [input.reason, input.titleId]);
     if (!result.affectedRows) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
     await record(db, input.titleId, 'title.revoked', input.operator, { reason: input.reason });
+    const [owners] = await db.execute<(RowDataPacket & { customer_id: string })[]>(
+      'SELECT customer_id FROM title WHERE id=?', [input.titleId]);
+    await notify(db, owners[0]!.customer_id, 'revoked');
     return { revoked: true };
   });
 }

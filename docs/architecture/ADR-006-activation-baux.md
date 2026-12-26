@@ -79,7 +79,7 @@ Une licence gratuite ou annuelle n'est jamais transformée. Restent sans effet :
 
 ## Pages client
 
-Servies par le serveur de licences, en français et en arabe, sans script : offres, inscription, connexion, licences (durée commerciale et bail affichés séparément), commandes, clé affichée une fois, renouvellement gratuit, libération. Session par cookie `HttpOnly`, `SameSite=Strict` (`Secure` en HTTPS) d'une heure ; tout formulaire d'une autre origine est refusé. La génération d'une clé et la libération redemandent le mot de passe : ce n'est pas une double authentification, qui reste à faire.
+Servies par le serveur de licences, en français et en arabe, sans script : offres, inscription, connexion, licences (durée commerciale et bail affichés séparément), commandes, clé affichée une fois, renouvellement gratuit, libération. Session par cookie `HttpOnly`, `SameSite=Strict` (`Secure` en HTTPS) d'une heure ; tout formulaire d'une autre origine est refusé. La génération d'une clé et la libération redemandent le mot de passe, dans une session qui a passé le second facteur quand le compte en a un. Vérification de l'adresse, double authentification, récupération, sessions et avis : D-076 ; limitation des essais : D-075.
 
 ## Espace éditeur
 

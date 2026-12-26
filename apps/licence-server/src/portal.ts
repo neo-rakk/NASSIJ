@@ -16,10 +16,18 @@ import {
 } from './register.ts';
 import type { Sale } from './register.ts';
 import { web } from './web.ts';
-import { account, home, loginForm, registrationForm, shownKey, stylesheet } from './portal-view.ts';
+import {
+  account, factorEnrolment, home, loginForm, recoveryCodes, recoveryForm, registrationForm, resetForm, shownKey,
+  stylesheet, verificationForm,
+} from './portal-view.ts';
+import {
+  accountSecurity, changePassword, commercialCustomer, confirmFactor, disableFactor, endOtherSessions, greet,
+  requestRecovery, resetPassword, startFactor, verifyAddress,
+} from './account.ts';
+import type { AccountSettings } from './account.ts';
 
 export function registerPortal(app: FastifyInstance, pool: Pool,
-  site: { origin?: string; distributionDirectory?: string }, sale: Sale) {
+  site: { origin?: string; distributionDirectory?: string }, sale: Sale, accounts: AccountSettings) {
   const { cookie, session, to, html, submit, attempt: refusal, form, id: itemId, language, notice, source, remember } =
     web(site, 'nassij_portal', '/');
   // An ended session sends back to the login page.
@@ -38,12 +46,18 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     if (!parsed.success) throw new RequestError(404, 'NOT_FOUND');
     return parsed.data.titleId;
   };
-  // Sensitive acts ask for the password again (multi-factor authentication is not built).
+  // Sensitive acts ask for the password again, inside a session that passed the second factor if there is one.
   const reauthenticated = async (request: FastifyRequest) => {
     const customer = await signedIn(request);
     await confirmPassword(pool, customer, form(request).password ?? '');
     return customer;
   };
+
+  const security = async (customer: string) => ({ ...await accountSecurity(pool, customer),
+    mail: Boolean(accounts.mail), factorAvailable: Boolean(accounts.factorKey) });
+  const fields = (values: Record<string, string>, ...names: string[]) =>
+    Object.fromEntries(names.filter((name) => values[name]).map((name) => [name, values[name]!]));
+  registerAccountPages();
 
   app.get('/portail.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(stylesheet));
   app.get('/', async (request, reply) => html(reply, home(language(request))));
@@ -52,12 +66,13 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   app.get('/connexion', async (request, reply) =>
     html(reply, loginForm(language(request), notice(request))));
   app.post('/inscription', submit, async (request, reply) => attempt(request, reply, '/inscription', async () => {
-    await registerCustomer(pool, form(request));
+    await greet(pool, accounts, (await registerCustomer(pool, form(request))).id);
     return to(reply, request, '/connexion', { info: 'compte' });
   }));
-  app.post('/connexion', { ...submit, config: { rateLimit: { max: 8, timeWindow: '1 minute' } } },
+  app.post('/connexion', { ...submit, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (request, reply) => attempt(request, reply, '/connexion', async () => {
-      const { token } = await loginCustomer(pool, form(request), source(request));
+      const { token } = await loginCustomer(pool, fields(form(request), 'email', 'password', 'code'), source(request),
+        accounts.factorKey);
       const device = await rememberDevice(pool, 'customer', form(request).email ?? '');
       return to(reply.header('set-cookie', cookie(token, 3600)).header('set-cookie', remember(device)), request, '/compte');
     }));
@@ -70,16 +85,17 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     return html(reply, account(language(request), await customerAccount(pool, customer),
       await customerHistory(pool, customer), sale, notice(request),
       site.distributionDirectory ? await availableDistributions(pool, customer) : [],
-      await supportThreads(pool, customer)));
+      await supportThreads(pool, customer), await security(customer)));
   }));
   app.post('/compte/commandes', submit, async (request, reply) => attempt(request, reply, '/compte', async () => {
-    const customer = await signedIn(request);
+    const customer = await commercialCustomer(pool, accounts, await signedIn(request));
     const { offer, acceptedTerms } = form(request);
     await orderOffer(pool, customer, { offer, acceptedTerms: acceptedTerms ?? 'none' }, sale);
     return to(reply, request, '/compte', { info: 'commande' });
   }));
   app.post('/compte/titres/:titleId/cle', submit, async (request, reply) => attempt(request, reply, '/compte', async () => {
-    const { licenceKey } = await issueKey(pool, await reauthenticated(request), titleId(request));
+    const owner = await commercialCustomer(pool, accounts, await reauthenticated(request));
+    const { licenceKey } = await issueKey(pool, owner, titleId(request));
     return html(reply, shownKey(language(request), licenceKey));
   }));
   app.post('/compte/titres/:titleId/renouvellement', submit, async (request, reply) =>
@@ -120,4 +136,64 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     await replySupport(pool, await signedIn(request), itemId(request), form(request).body);
     return to(reply, request, '/compte', { info: 'assistance' });
   }));
+
+  function registerAccountPages() {
+    const guarded = { ...submit, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } };
+    const linked = (request: FastifyRequest) => z.object({ jeton: z.string() }).catch({ jeton: '' }).parse(request.query).jeton;
+    app.get('/verification', async (request, reply) =>
+      html(reply, verificationForm(language(request), linked(request), notice(request))));
+    app.post('/verification', guarded, async (request, reply) => attempt(request, reply, '/verification', async () => {
+      await verifyAddress(pool, form(request).jeton);
+      return to(reply, request, '/connexion', { info: 'verification' });
+    }));
+    app.get('/recuperation', async (request, reply) =>
+      html(reply, recoveryForm(language(request), Boolean(accounts.mail), notice(request))));
+    app.post('/recuperation', guarded, async (request, reply) => attempt(request, reply, '/recuperation', async () => {
+      const origin = accounts.origin();
+      if (!accounts.mail || !origin) throw new RequestError(503, 'MAIL_UNAVAILABLE');
+      await requestRecovery(pool, form(request).email ?? '', origin);
+      return to(reply, request, '/recuperation', { info: 'recuperation' });
+    }));
+    app.get('/reinitialisation', async (request, reply) =>
+      html(reply, resetForm(language(request), linked(request), notice(request))));
+    app.post('/reinitialisation', guarded, async (request, reply) => {
+      const token = form(request).jeton ?? '';
+      try {
+        await resetPassword(pool, token, form(request).password);
+      } catch (error) {
+        if (!(error instanceof RequestError)) throw error;
+        return to(reply, request, '/reinitialisation', { jeton: token, erreur: error.code });
+      }
+      return to(reply, request, '/connexion', { info: 'motdepasse' });
+    });
+    app.post('/compte/verification', guarded, async (request, reply) => attempt(request, reply, '/compte', async () => {
+      await greet(pool, accounts, await signedIn(request));
+      return to(reply, request, '/compte', { info: 'courriel' });
+    }));
+    app.post('/compte/sessions', guarded, async (request, reply) => attempt(request, reply, '/compte', async () => {
+      await endOtherSessions(pool, await signedIn(request), session(request)!);
+      return to(reply, request, '/compte', { info: 'sessions' });
+    }));
+    app.post('/compte/mot-de-passe', guarded, async (request, reply) => attempt(request, reply, '/compte', async () => {
+      const { password, next } = form(request);
+      await changePassword(pool, await signedIn(request),
+        { current: password ?? '', next: next ?? '', session: session(request)! });
+      return to(reply, request, '/compte', { info: 'motdepasse' });
+    }));
+    const factorKey = accounts.factorKey;
+    if (!factorKey) return;
+    app.post('/compte/facteur', guarded, async (request, reply) => attempt(request, reply, '/compte', async () => {
+      const seed = await startFactor(pool, factorKey, await signedIn(request), form(request).password ?? '');
+      return html(reply, factorEnrolment(language(request), seed, notice(request)));
+    }));
+    app.post('/compte/facteur/confirmation', guarded, async (request, reply) => attempt(request, reply, '/compte', async () => {
+      const codes = await confirmFactor(pool, factorKey, await signedIn(request), form(request).code ?? '', session(request)!);
+      return html(reply, recoveryCodes(language(request), codes));
+    }));
+    app.post('/compte/facteur/retrait', guarded, async (request, reply) => attempt(request, reply, '/compte', async () => {
+      const { password, code } = form(request);
+      await disableFactor(pool, factorKey, await signedIn(request), { password: password ?? '', code: code ?? '' });
+      return to(reply, request, '/compte', { info: 'operation' });
+    }));
+  }
 }

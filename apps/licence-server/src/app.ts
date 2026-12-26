@@ -11,13 +11,33 @@ import { registerCommerce } from './commerce.ts';
 import { registerEditor } from './editor.ts';
 import { registerPortal } from './portal.ts';
 import { fetchDomainProof } from './domain-proof.ts';
+import { dispatchMail, queueReminders } from './mail.ts';
+import type { Mail } from './mail.ts';
 import type { ProofFetcher } from './domain-proof.ts';
 import type { licenceConfig } from './config.ts';
 
 type Recette = Extract<Awaited<ReturnType<typeof licenceConfig>>, { mode: 'recette' }>;
 type Config = { mode: 'production' }
-  | Omit<Recette, 'leaseSeconds' | 'origin' | 'distributionDirectory' | 'operatorKey'> &
-    { leaseSeconds?: number; origin?: string; distributionDirectory?: string; operatorKey?: Buffer };
+  | Omit<Recette, 'leaseSeconds' | 'origin' | 'distributionDirectory' | 'operatorKey' | 'mail'> &
+    { leaseSeconds?: number; origin?: string; distributionDirectory?: string; operatorKey?: Buffer; mail?: Mail };
+
+// Sent shortly after the act that queued them, then retried every minute; no separate worker.
+function deliverNotices(app: Awaited<ReturnType<typeof createHttpApp>>, pool: Pool, mail: Mail) {
+  let running = Promise.resolve();
+  const run = () => {
+    running = running.then(() => queueReminders(pool)).then(() => dispatchMail(pool, mail))
+      .catch(() => console.error('Serveur de licences : MAIL_DISPATCH_FAILED'));
+  };
+  const timer = setInterval(run, 60_000);
+  timer.unref();
+  app.addHook('onResponse', async (request) => {
+    if (request.method === 'POST') run();
+  });
+  app.addHook('onClose', async () => {
+    clearInterval(timer);
+    await running;
+  });
+}
 
 export async function createLicenceApp(pool: Pool, config: Config, migrations: URL,
   options: { verifyDomain?: ProofFetcher } = {}) {
@@ -35,11 +55,14 @@ export async function createLicenceApp(pool: Pool, config: Config, migrations: U
   // Production stays closed: no publisher key ceremony, terms or payment provider has been qualified.
   if (config.mode === 'recette') {
     const sale = { termsVersion: 'recette-1', offerUnqualified: false };
+    const accounts = { factorKey: config.operatorKey, mail: config.mail, origin: () => config.origin };
     registerCommerce(app, pool, { privateKey: config.privateKey, keyId: config.keyId,
-      leaseSeconds: config.leaseSeconds ?? 7 * 86400, verifyDomain: options.verifyDomain ?? fetchDomainProof }, sale);
+      leaseSeconds: config.leaseSeconds ?? 7 * 86400, verifyDomain: options.verifyDomain ?? fetchDomainProof }, sale,
+    accounts);
+    if (config.mail) deliverNotices(app, pool, config.mail);
     // The pages need the public address of the site, to refuse forms sent from elsewhere.
     if (config.origin !== undefined) {
-      registerPortal(app, pool, config, sale);
+      registerPortal(app, pool, config, sale, accounts);
       // The publisher area exists only with the key that protects its second factors.
       if (config.operatorKey) registerEditor(app, pool, { get origin() { return config.origin; }, operatorKey: config.operatorKey });
     }

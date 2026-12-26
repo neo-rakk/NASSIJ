@@ -67,14 +67,14 @@ export async function attempting<T>(pool: Pool, kind: Kind, email: string, from:
 }
 
 // Reached only with the right password: counted for the whole account, wherever the tries come from.
-export async function secondFactor<T>(pool: Pool, kind: Kind, email: string, check: () => T | null) {
+export async function secondFactor<T>(pool: Pool, kind: Kind, email: string, check: () => T | null | Promise<T | null>) {
   const account = accountKey(kind, email);
   const own = await reserve(pool, account, digest('factor'), true);
   if (await count(pool, 'account=? AND factor=1', [account]) > perFactor) {
     await forget(pool, own);
     throw new RequestError(429, 'RATE_LIMITED');
   }
-  const passed = check();
+  const passed = await check();
   if (passed === null) throw new RequestError(401, 'LOGIN_DENIED');
   await pool.execute('DELETE FROM sign_in_failure WHERE account=? AND factor=1', [account]);
   return passed;

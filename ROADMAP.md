@@ -271,6 +271,7 @@ Suivi d'ensemble après audit : [rapport consolidé](docs/architecture/rapport-f
 | Pages client du portail FR/AR (inscription, commandes, clé, renouvellement, libération) | Testé en recette (navigateur, accessibilité), en attente d'audit ; MFA et notifications non faits |
 | Bail de 7 jours, renouvellement quotidien, avis de révocation, libération vérifiée ou forcée, continuité à clé hors ligne (D-070, D-073) | Testé en recette, en attente d'audit ; détention de la clé et procédure contractuelle à arrêter |
 | Registre des versions acquises, offertes, remplacées, archivées (D-074, NL-03) | Testé en recette, en attente d'audit |
+| Droits de la matrice par un contrôle serveur unique (NL-04) ; essais sans blocage par un tiers (D-075) ; comptes clients : vérification, double authentification, récupération, sessions, avis (D-076) | Testé en recette, en attente d'audit ; envoi réel de courriels à qualifier sur l'hébergement |
 | Comptes, commandes, rapprochement manuel (API) | Testé en recette, en attente d'audit |
 | MFA des comptes clients, notifications, paiement en ligne | Non commencé |
 | Clés de production, essai sur hébergement cPanel | Non commencé |

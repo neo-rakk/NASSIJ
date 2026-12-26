@@ -3,12 +3,14 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
+import { commercialCustomer, greet } from './account.ts';
+import type { AccountSettings } from './account.ts';
 import { confirmActivation, releaseByInstance, releaseTitle, renewLease, startActivation } from './activation.ts';
 import type { Issuer } from './activation.ts';
 import { catalogue, customerHistory, issueKey, loginCustomer, orderOffer, registerCustomer, renewFree, requireCustomer } from './register.ts';
 
 export function registerCommerce(app: FastifyInstance, pool: Pool, issuer: Issuer,
-  sale: { termsVersion: string; offerUnqualified: boolean }) {
+  sale: { termsVersion: string; offerUnqualified: boolean }, accounts: AccountSettings) {
   const limited = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } };
   const customer = (request: FastifyRequest) => requireCustomer(pool, request.headers.authorization);
   const titleId = (request: FastifyRequest) => {
@@ -19,13 +21,18 @@ export function registerCommerce(app: FastifyInstance, pool: Pool, issuer: Issue
 
   app.get('/api/v1/offers', async () => ({ ...catalogue, termsVersion: sale.termsVersion,
     hosting: 'NASSIJ est destiné exclusivement à des installations hébergées en Algérie.' }));
-  app.post('/api/v1/customers', limited, async (request, reply) => reply.code(201).send(await registerCustomer(pool, request.body)));
-  app.post('/api/v1/customer/session', { config: { rateLimit: { max: 8, timeWindow: '1 minute' } } },
-    async (request) => loginCustomer(pool, request.body, { address: request.ip }));
+  const trading = async (request: FastifyRequest) => commercialCustomer(pool, accounts, await customer(request));
+  app.post('/api/v1/customers', limited, async (request, reply) => {
+    const created = await registerCustomer(pool, request.body);
+    await greet(pool, accounts, created.id);
+    return reply.code(201).send(created);
+  });
+  app.post('/api/v1/customer/session', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (request) => loginCustomer(pool, request.body, { address: request.ip }, accounts.factorKey));
   app.get('/api/v1/customer', async (request) => customerHistory(pool, await customer(request)));
   app.post('/api/v1/customer/orders', limited, async (request, reply) =>
-    reply.code(201).send(await orderOffer(pool, await customer(request), request.body, sale)));
-  app.post('/api/v1/customer/titles/:titleId/key', limited, async (request) => issueKey(pool, await customer(request), titleId(request)));
+    reply.code(201).send(await orderOffer(pool, await trading(request), request.body, sale)));
+  app.post('/api/v1/customer/titles/:titleId/key', limited, async (request) => issueKey(pool, await trading(request), titleId(request)));
   app.post('/api/v1/customer/titles/:titleId/renewal', limited, async (request) =>
     renewFree(pool, await customer(request), titleId(request), request.body, sale));
   app.post('/api/v1/customer/titles/:titleId/release', limited, async (request) => {
