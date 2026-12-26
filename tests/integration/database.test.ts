@@ -29,6 +29,7 @@ import { deferredOfficeUpgrade } from './governance-migration.ts';
 import { scheduledRuleUpgrade } from './configuration-migration.ts';
 import { familyAndDecisionConsolidation, recoveryConsolidation } from './identity-consolidation.ts';
 import { activityScenarios } from './activities.ts';
+import { financeUpgrade } from './finance-migration.ts';
 import { financeScenarios } from './finance.ts';
 import { governanceAudit } from './governance-audit.ts';
 import { governanceScenarios } from './governance-consolidation.ts';
@@ -594,6 +595,10 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
 
   await t.test('NC-01 — règles enregistrées en avance sur une base 015', async (sub) => {
     await scheduledRuleUpgrade(await provision(sub, 'scheduled'), storage);
+  });
+
+  await t.test('N4 — montée de version d’une finance 016', async (sub) => {
+    await financeUpgrade(await provision(sub, 'finup'), storage);
   });
 
   await t.test('processus compilés autonomes, arrêt du serveur de licences', async (sub) => {

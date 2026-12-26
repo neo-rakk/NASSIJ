@@ -253,3 +253,5 @@ Consultation sourcée, proposition, approbation et application tracée des param
 ## Lot 4 — Finance, première tranche (26 décembre 2026)
 
 Créances, règlements non monétaires, dépenses, fonds affectés, journal et balance sur `lot-4/finance` ; audit attendu. Plan comptable, fiscalité, cosignature, budget et états officiels **ouverts**. Détail : [lot 4](docs/architecture/lot-4-finance.md).
+
+Consolidation (N3-04, N4-01 à N4-04) réalisée en recette le 26 décembre 2026, audit attendu : [rapport](docs/architecture/lot-4-consolidation.md). Restent ouverts : états officiels, fiscalité, cosignature CSA, import de relevés.

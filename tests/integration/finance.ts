@@ -214,6 +214,18 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
     note: 'Plan convenu' });
   await balanced();
 
+  // Concurrent commands never pay or collect the same money twice.
+  const outcomes = async (commands: [User, Body][]) =>
+    (await Promise.all(commands.map(([who, command]) => send(who, command)))).map((item) => item.statusCode).sort();
+  const last = await ok(treasurer, debt(child, '50'));
+  assert.deepEqual(await outcomes([[treasurer, payment('VIR-A', [[last, '50']])], [president, payment('VIR-B', [[last, '50']])]]),
+    [200, 409]);
+  const toPay = await ok(treasurer, { ...plain, amount: '5' });
+  await ok(president, { action: 'expense.approve', expenseId: toPay });
+  const twice = { action: 'expense.pay', expenseId: toPay, bankAccountId: bank, paidOn: today };
+  assert.deepEqual(await outcomes([[treasurer, twice], [treasurer, twice]]), [200, 409]);
+  await balanced();
+
   // Supporting documents and receipts.
   const upload = (who: User, subject: string, data: Buffer) => {
     const boundary = 'recette';
@@ -265,7 +277,7 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {
     for (const lang of ['fr', 'ar']) {
-      for (const [who, route] of [[president, '/finance'], [treasurer, '/finance'], [payer, '/finance/mine']] as const) {
+      for (const [who, route] of [[president, '/finance'], [treasurer, '/finance'], [payer, '/finance/mine'], [payer, '/finance/receipt/' + paidStage]] as const) {
         const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
         const [name, value] = who.cookie.split('=');
         await context.addCookies([{ name: name!, value: value!, url: config.origin }]);

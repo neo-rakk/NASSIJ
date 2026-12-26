@@ -178,3 +178,23 @@ Mandat NC-02 : loi impérative, réglementation publiée, libertés statutaires,
 ## D-053 — Quotas de pièces jointes
 
 Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota d'installation que l'on peut abaisser sous le plafond fixé par l'opérateur. Détail : [administration des règles](architecture/configuration-regles.md).
+
+## D-060 — Intéressés d'une décision financière
+
+26 décembre 2026 (N4-01). Sont concernés : la personne, son foyer, les personnes qu'elle représente ou pour qui elle paie, celles qui la représentent ou paient pour elle, et les fiches non distinguées des précédentes. Un payeur ou bénéficiaire saisi en texte est aussi rapproché par le nom. Qui a déclaré ne valide pas, qui a demandé n'autorise pas, qui a autorisé ne paie pas. Règle de prudence de NASSIJ, non une obligation légale qualifiée.
+
+## D-061 — Fonds affecté en déficit
+
+26 décembre 2026 (N4-02). Une correction est toujours enregistrée, même si elle met un fonds en déficit. Le déficit est signalé et bloque les nouvelles demandes et autorisations sur ce fonds jusqu'à une nouvelle recette affectée ou une couverture par des ressources non affectées, approuvée par une seconde personne.
+
+## D-062 — Écritures manuelles
+
+26 décembre 2026 (N4-03). Quatre natures (reprise d'ouverture, frais ou intérêts bancaires, reclassement, régularisation), pièce obligatoire et validation par une autre personne. Elles ne touchent ni les comptes de créances ni les fonds affectés.
+
+## D-063 — Encaissement avant confirmation d'inscription
+
+26 décembre 2026 (N3-04). Pour une offre payante ou une adhésion à un CSA, la confirmation exige une créance liée au dossier et entièrement couverte par des règlements rapprochés ; une référence déclarée ne suffit pas. Une exonération passe par un avoir motivé d'une seconde personne. Chaque dossier est indépendant.
+
+## D-064 — Cycles de créances et budget
+
+26 décembre 2026 (N4-04). Annulation partielle ou totale par avoir ; remboursement du trop-perçu en trois étapes comme une dépense ; relance et report d'échéance sans pénalité ni suspension ; une ligne de budget approuvée plafonne les autorisations sur le même compte et la même section. Détail : [consolidation du lot 4](architecture/lot-4-consolidation.md).
