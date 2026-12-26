@@ -2,6 +2,10 @@
 
 Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la réalisation, tandis que [docs/07-FEUILLE-DE-ROUTE.md](docs/07-FEUILLE-DE-ROUTE.md) conserve le cadrage et les preuves externes. Date initiale : 25 décembre 2026. **Le mandat de clôture valide le lot 0 et autorise la réalisation du lot 1.** Ne pas confondre document rédigé avec implémentation, test réussi ou mise en production.
 
+## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
+
+Identité unique, NIN et consentement validés par le porteur : [IDENTITE-001](docs/cdc/IDENTITE-001.md), [issue #11](https://github.com/neo-rakk/NASSIJ/issues/11). Intégration et recette à réaliser dans les chantiers actifs des lots identité, inscriptions et finance ; N3-01, N3-06, N4-01. Aucun statut de lot ni mandat de fusion n'est modifié par cette décision documentaire.
+
 ## 1. Tableau de pilotage
 
 | ID | Lot et objectif | Dépendances | État initial | Exigences / preuves |
