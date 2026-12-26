@@ -2,7 +2,8 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig, SecuritySettings } from '../config.ts';
 import { assessLicence, editionOf } from '../licensing.ts';
-import { editionServes } from '../../../../packages/contracts/src/editions.ts';
+import { editionServes, featureAvailable } from '../../../../packages/contracts/src/editions.ts';
+import type { Edition, FeatureId, Nature } from '../../../../packages/contracts/src/editions.ts';
 import { civilToday, listProfiles } from '../profile.ts';
 import { publisherCheckpoint } from '../publisher.ts';
 
@@ -37,7 +38,13 @@ export async function requireSecurityContext(db: PoolConnection, config: Securit
     version: organisation.profile_version, sequence: registry[0]?.sequence };
 }
 
-export async function requireMutationContext(db: PoolConnection, config: AssociationConfig): Promise<Context> {
+// The single server-side gate of EDITIONS-001: an operation of class P or S names its function here.
+export type Rights = { edition: Edition; nature: Nature };
+export function requireFeature(rights: Rights, feature: FeatureId) {
+  if (!featureAvailable(feature, rights.edition, rights.nature)) throw new RequestError(409, 'PROFILE_ACTIVITY_FORBIDDEN');
+}
+
+export async function requireMutationContext(db: PoolConnection, config: AssociationConfig): Promise<Context & Rights> {
   const organisation = await lockedInstallation(db, config);
   if (config.mode === 'production') {
     try {
@@ -59,11 +66,12 @@ export async function requireMutationContext(db: PoolConnection, config: Associa
   if (organisation.released_at || licence.state !== 'valid' && licence.state !== 'expiring') {
     throw new RequestError(409, 'LICENCE_MUTATIONS_UNAVAILABLE');
   }
-  if (!editionServes(editionOf(licence.claims), profile.nature)) throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');
+  const edition = editionOf(licence.claims);
+  if (!editionServes(edition, profile.nature)) throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');
   await assertClock(db, organisation.seen_at);
   return {
     organisationId: organisation.organisation_id, profile: profile.code, version: profile.version,
-    sequence: config.publication?.sequence,
+    sequence: config.publication?.sequence, edition, nature: profile.nature,
   };
 }
 

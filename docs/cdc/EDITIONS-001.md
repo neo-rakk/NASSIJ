@@ -110,4 +110,9 @@ La durée Essentiel et les prix Pro sont fixés par D-OFFRE-004 dans [COM-LICENC
 | Migration | montée vers Pro sans réinstallation ni perte | pas de rétrogradation automatique | droit de changer de domaine ou de serveur selon ACTIVATION-001 |
 | Domaine | un seul actif | un seul actif | un seul actif |
 
-Moteur central : `packages/contracts/src/editions.ts` (classe de chaque ED et `featureAvailable`). **Appliqué aujourd'hui côté serveur : l'édition admise selon le profil** (installation, mutations, application d'un bail, commandes et activations). Aucune fonction P ou S distincte n'est encore livrée ; chacune devra interroger ce moteur à sa livraison. La séparation actuelle des grades et catégories sportives par profil ne dépend pas encore de l'édition au-delà de l'obligation Pro des CSA.
+Moteur central : `packages/contracts/src/editions.ts` (classe de chaque ED et `featureAvailable`). Côté serveur :
+
+- l'édition admise selon le profil est contrôlée à l'installation, à chaque mutation, à l'application d'un bail et aux commandes et activations du serveur de licences ;
+- une opération de classe P ou S nomme sa fonction par `requireFeature`, qui lit l'édition de la licence et la nature du profil. Fonction S déjà livrée et raccordée : **ED-030** (attribution de grades, examen de grade, grade exigé par un groupe) ; le retrait d'un grade reste une correction d'historique ;
+- ED-019 (gouvernance CSA) reste portée par le profil qualifié, qui impose lui-même l'édition Pro ;
+- aucune fonction P n'est encore livrée (ni ED-018, ED-025 à 027, ED-037 à 039, ED-041, ED-045, ED-046, ED-048, ED-050) ; les répétitions hebdomadaires, relances manuelles et reports d'échéance livrés sont des fonctions communes. Chaque fonction P ou S devra passer par ce même contrôle à sa livraison.

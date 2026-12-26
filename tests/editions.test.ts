@@ -14,6 +14,7 @@ import { editionServes, featureAvailable } from '../packages/contracts/src/editi
 import { readContinuity, signContinuity, signLease, signNotice, readNotice } from '../packages/contracts/src/licence-v3.ts';
 import { licenceConfig } from '../apps/licence-server/src/config.ts';
 import { associationConfig } from '../apps/nassij/src/config.ts';
+import { requireFeature } from '../apps/nassij/src/identity/context.ts';
 import type { LeaseClaims } from '../packages/contracts/src/licence-v3.ts';
 
 test('un domaine a une seule écriture, les adresses et les hôtes locaux sont refusés', () => {
@@ -209,4 +210,12 @@ test('configuration : la clé de continuité est distincte des clés d’exploit
   await assert.rejects(associationConfig(env(operating)), /CONTINUITY_KEY_NOT_SEPARATE/);
   const config = await associationConfig(env(await spki()));
   assert.deepEqual([...config.continuityKeys!.keys()], ['recette-continuity-unit']);
+});
+
+test('matrice appliquée aux opérations : grades réservés à l’option sportive d’un Pro', () => {
+  const refused = (edition: 'essentiel' | 'pro', nature: 'association' | 'csa-unisport') =>
+    () => requireFeature({ edition, nature }, 'ED-030');
+  assert.doesNotThrow(refused('pro', 'csa-unisport'));
+  for (const attempt of [refused('essentiel', 'association'), refused('pro', 'association'),
+    refused('essentiel', 'csa-unisport')]) assert.throws(attempt, /PROFILE_ACTIVITY_FORBIDDEN/);
 });
