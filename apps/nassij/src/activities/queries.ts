@@ -2,11 +2,14 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { individualActor, liveGrants } from '../identity/access.ts';
+import type { AssociationConfig } from '../config.ts';
+import { journalIdentity, requireSecurityContext } from '../identity/context.ts';
 import { authorisedFamilyMembers } from '../identity/representation.ts';
 import { civilToday } from '../profile.ts';
 import { openOffers } from './public.ts';
 import type { OfferRow } from './public.ts';
-import { documentList, fieldList, isSportsClub, json, seatsTaken } from './rules.ts';
+import { conditionList, documentList, fieldList, isSportsClub, json, seatsTaken, unmetCriteria } from './rules.ts';
+import type { GroupCriteria } from './rules.ts';
 
 type Named = { id: string; label: string };
 type Row = RowDataPacket & Record<string, string | number | null>;
@@ -42,6 +45,8 @@ async function staff(db: PoolConnection, session: string | undefined) {
 }
 
 const groupList = `SELECT g.id,g.label,g.season,g.level,g.min_age,g.max_age,g.capacity,g.archived_at,s.label AS section,
+  g.age_rule,g.required_discipline,g.required_grade,g.members_required,g.required_category,g.required_level,
+  g.required_conditions,
   (SELECT COUNT(*) FROM activity_assignment a WHERE a.group_id=g.id AND a.role='member' AND a.ended_at IS NULL) AS members
   FROM activity_group g JOIN activity_section s ON s.id=g.section_id`;
 
@@ -84,7 +89,19 @@ export async function groupDetail(pool: Pool, session: string | undefined, group
     const persons = actor.manage ? await rows(db,
       'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000', [org.id]) : [];
     const groups = actor.manage ? await rows(db, groupList + ' WHERE s.organisation_id=? AND g.archived_at IS NULL ORDER BY s.label,g.label', [org.id]) : [];
-    return { actor, group: detail, assignments, sessions, attendance, persons: persons as unknown as Named[], groups };
+    const club = org.club;
+    // Members who no longer meet a criterion are shown to the manager; nobody is removed automatically.
+    const unmet: Record<string, string[]> = {};
+    for (const item of assignments) {
+      if (item.role === 'member' && !item.ended_at) {
+        unmet[String(item.person_id)] = await unmetCriteria(db, detail as unknown as GroupCriteria, String(item.person_id));
+      }
+    }
+    const qualifications = actor.manage ? await rows(db,
+      `SELECT q.id,q.kind,q.label,q.valid_until,p.name FROM activity_qualification q JOIN identity_person p ON p.id=q.person_id
+       WHERE p.organisation_id=? AND q.withdrawn_at IS NULL ORDER BY p.name,q.kind,q.label LIMIT 500`, [org.id]) : [];
+    return { actor, club, group: detail, conditions: conditionList(detail.required_conditions), unmet, qualifications,
+      assignments, sessions, attendance, persons: persons as unknown as Named[], groups };
   });
 }
 
@@ -102,20 +119,41 @@ export async function offerAdmin(pool: Pool, session: string | undefined) {
   });
 }
 
-export async function applicationQueue(pool: Pool, session: string | undefined) {
+const day = 86_400_000;
+export async function applicationQueue(pool: Pool, config: AssociationConfig, session: string | undefined) {
   return transaction(pool, async (db) => {
     const actor = await staff(db, session);
     if (!actor.decide) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     const org = await organisation(db);
-    return rows(db,
+    const files = await rows(db,
       `SELECT a.id,a.applicant_name,a.state,a.submitted_at,o.title_fr,o.title_ar FROM registration_application a
        JOIN activity_offer o ON o.id=a.offer_id WHERE o.organisation_id=?
        ORDER BY FIELD(a.state,'submitted','accepted','needs-info','waitlisted','confirmed','rejected','withdrawn'),a.submitted_at
        LIMIT 300`, [org.id]);
+    // Closed files whose pieces have passed the duration the structure decided. Purging stays a human act.
+    const days = config.documentRetentionDays;
+    const due = days === undefined ? [] : await rows(db,
+      `SELECT a.id,a.applicant_name,a.state,MAX(e.occurred_at) AS closed_at FROM registration_application a
+       JOIN activity_offer o ON o.id=a.offer_id JOIN registration_event e ON e.application_id=a.id AND e.state=a.state
+       WHERE o.organisation_id=? AND a.state IN ('rejected','withdrawn') AND EXISTS
+         (SELECT 1 FROM registration_document d WHERE d.application_id=a.id AND d.purged_at IS NULL)
+       GROUP BY a.id,a.applicant_name,a.state HAVING closed_at<=? ORDER BY closed_at LIMIT 100`,
+      [org.id, new Date(Date.now() - days * day).toISOString().slice(0, 23).replace('T', ' ')]);
+    // A piece whose content no longer matches its recorded fingerprint, for instance after a faulty restoration.
+    const [altered] = await rows(db,
+      `SELECT COUNT(*) AS total FROM registration_document WHERE purged_at IS NULL
+       AND (LENGTH(content)<>size OR SHA2(content,256)<>sha256)`);
+    return { files, due, days, altered: Number(altered!.total) };
   });
 }
 
-export async function applicationDetail(pool: Pool, session: string | undefined, application: string) {
+// Reading a file or a piece is sensitive: who, which one and when are kept.
+async function logAccess(db: PoolConnection, config: AssociationConfig, account: string, action: string, subject: string) {
+  await journalIdentity(db, await requireSecurityContext(db, config), { actor: account, action, subject });
+}
+
+export async function applicationDetail(pool: Pool, config: AssociationConfig, session: string | undefined,
+  application: string) {
   return transaction(pool, async (db) => {
     const actor = await staff(db, session);
     if (!actor.decide) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
@@ -127,6 +165,7 @@ export async function applicationDetail(pool: Pool, session: string | undefined,
        FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
        JOIN registration_household h ON h.id=a.household_id WHERE a.id=? AND o.organisation_id=?`, [application, org.id]);
     if (!file) throw new RequestError(404, 'NOT_FOUND');
+    await logAccess(db, config, actor.accountId, 'application.file-read', application);
     const documents = await rows(db,
       'SELECT id,code,mime,size,uploaded_at,purged_at FROM registration_document WHERE application_id=? ORDER BY uploaded_at',
       [application]);
@@ -140,7 +179,8 @@ export async function applicationDetail(pool: Pool, session: string | undefined,
   });
 }
 
-export async function applicationDocument(pool: Pool, session: string | undefined, document: string) {
+export async function applicationDocument(pool: Pool, config: AssociationConfig, session: string | undefined,
+  document: string) {
   return transaction(pool, async (db) => {
     const actor = await staff(db, session);
     if (!actor.decide) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
@@ -149,7 +189,7 @@ export async function applicationDocument(pool: Pool, session: string | undefine
       `SELECT d.code,d.mime,d.content FROM registration_document d JOIN registration_application a ON a.id=d.application_id
        JOIN activity_offer o ON o.id=a.offer_id WHERE d.purged_at IS NULL AND d.id=? AND o.organisation_id=?`, [document, org.id]);
     if (!found[0]) throw new RequestError(404, 'NOT_FOUND');
-    await db.execute('INSERT INTO audit_event (account_id,action) VALUES (?,?)', [actor.accountId, 'application.document-read']);
+    await logAccess(db, config, actor.accountId, 'application.document-read', document);
     return found[0];
   });
 }

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { language } from '../view.ts';
-import { maxFileBytes } from '../activities/public.ts';
+import { maxFileBytes } from '../activities/limits.ts';
 import { operateFinance } from './commands.ts';
 import { attachDocument, readDocument } from './documents.ts';
 import { financeCommand } from './form.ts';

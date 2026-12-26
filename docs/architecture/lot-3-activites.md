@@ -37,7 +37,7 @@ Compte, dossier de personne, adhésion, demande d'inscription, affectation à un
 | N3-04 lien avec la finance | Traité avec le moteur financier (branche `lot-4/finance`) ; ici la référence reste **déclarée**, pas un encaissement vérifié. |
 | N3-05 pièces | 2 Mo par fichier, 20 Mo par famille, 1 Go par installation (`NASSIJ_DOCUMENT_QUOTA_MB`) ; PDF à contenu actif refusés ; purge manuelle et motivée des dossiers refusés ou retirés, avec conservation de l'empreinte. |
 
-Restent ouverts : fusion des doublons existants ; analyse antivirale (le refus des contenus actifs n'en est pas une et ne lit pas les flux compressés) ; durées de conservation à fixer par la structure après qualification ; la sauvegarde et la restauration des pièces suivent celles de la base.
+Compléments et réserves détaillés dans la [consolidation du lot 3](lot-3-consolidation.md). Restent ouverts : fusion des doublons existants ; antivirus réel à installer et essayer (le refus des contenus actifs n'en est pas une analyse et ne lit pas les flux compressés) ; durées de conservation à fixer par la structure après qualification ; la sauvegarde et la restauration des pièces suivent celles de la base.
 
 ## Sécurité
 
@@ -60,7 +60,7 @@ Restent ouverts : fusion des doublons existants ; analyse antivirale (le refus d
 - Données personnelles (loi 18-07 modifiée 25-11) : base légale, information, durée de conservation, effacement des dossiers refusés ou abandonnés, données de santé des certificats médicaux et formalités restent à qualifier. **Aucune purge n'existe** ; l'ouverture au public en production ne doit pas précéder cette qualification.
 - La preuve de représentation est une référence saisie par l'agent : sa valeur juridique reste à qualifier.
 - Le code de suivi perdu ne peut pas être récupéré ; aucun courriel n'est envoyé.
-- Pas d'analyse antivirale des pièces (voir N3-05).
+- Aucune analyse antivirale sans commande configurée (voir N3-05).
 - Pas d'annulation d'une inscription confirmée : l'affectation peut être terminée, les conséquences financières relèvent du lot 4.
 - Le site public (contenu, actualités, présentation) relève du lot 5.
 

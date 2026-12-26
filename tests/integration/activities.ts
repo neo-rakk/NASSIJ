@@ -1,6 +1,9 @@
 // Lot 3: sections, groups, assignments, registration from the public interface, decisions and attendance.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
@@ -67,9 +70,15 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await h.mandate(manager.personId, 'activities.manage');
   await h.mandate(secretary.personId, 'registration.decide');
   await h.mandate(secretary.personId, 'membership.manage');
+  // Telling records apart and correcting a recorded birth date need the authority over records.
+  const registrar = await user('responsable-fiches');
+  await h.mandate(registrar.personId, 'people.manage');
+  const match = (who: User, personId: string, otherPersonId: string, verdict: 'same' | 'distinct') =>
+    h.call('/api/v1/identity/administration', 'POST',
+      { action: 'identity.match', personId, otherPersonId, verdict, reference }, who.cookie);
 
-  // N3-04: the fee is invoiced, declared, then reconciled by another person before the club can confirm.
-  const settleMembership = async (applicationId: string, confirmation: Body) => {
+  // N3-04: the fee is invoiced, declared, then reconciled by another person before confirmation.
+  const openBooks = async () => {
     const treasurer = await user('tresorier-club');
     const controller = await user('controleur-club');
     await h.mandate(treasurer.personId, 'finance.record');
@@ -82,15 +91,21 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     const account = (code: string, kind: string) =>
       money(treasurer, { action: 'account.create', code, label: 'Compte fictif ' + code, kind });
     const bank = await account('5120', 'bank');
+    const debtors = await account('4110', 'receivable');
+    const revenue = await account('7000', 'revenue');
     const year = civilToday().slice(0, 4);
     await money(controller, { action: 'exercise.open', startsOn: year + '-01-01', endsOn: year + '-12-31' });
+    return { treasurer, controller, money, bank, debtors, revenue, year };
+  };
+  let books: Awaited<ReturnType<typeof openBooks>> | undefined;
+  const settle = async (applicationId: string, confirmation: Body) => {
+    const { treasurer, controller, money, bank, debtors, revenue, year } = books ??= await openBooks();
     await refused(secretary, confirmation, 'PAYMENT_REQUIRED');
     const receivableId = await money(treasurer, { action: 'application.invoice', applicationId, amount: '2000',
-      dueOn: year + '-12-31', receivableAccountId: await account('4110', 'receivable'),
-      revenueAccountId: await account('7000', 'revenue') });
+      dueOn: year + '-12-31', receivableAccountId: debtors, revenueAccountId: revenue });
     await refused(secretary, confirmation, 'PAYMENT_NOT_VERIFIED');
     const paymentId = await money(treasurer, { action: 'payment.declare', payer: 'Adhérent fictif', method: 'ccp',
-      externalReference: 'CCP-ADHESION', receivedOn: civilToday(), bankAccountId: bank,
+      externalReference: 'CCP-' + applicationId, receivedOn: civilToday(), bankAccountId: bank,
       allocations: [{ receivableId, amount: '2000' }] });
     // A declared reference proves nothing until it is reconciled.
     await refused(secretary, confirmation, 'PAYMENT_NOT_VERIFIED');
@@ -219,7 +234,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const memberships = () => rows('SELECT id FROM identity_membership WHERE person_id=?', adult);
   assert.equal((await memberships()).length, 0);
   const confirmation = { action: 'application.confirm', applicationId: candidate, reference: 'RECETTE-DECISION-BUREAU' };
-  if (sport) await settleMembership(candidate, confirmation);
+  if (sport) await settle(candidate, confirmation);
   await ok(secretary, confirmation);
   assert.equal((await memberships()).length, 1);
 
@@ -265,7 +280,12 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await refused(manager, join, 'BIRTH_DATE_REQUIRED');
   await ok(manager, { action: 'person.birth-date', personId: stranger.personId, birthDate: born(30), reference });
   await refused(manager, join, 'GROUP_AGE_MISMATCH');
-  await ok(manager, { action: 'person.birth-date', personId: stranger.personId, birthDate: born(12), reference });
+  const correction = { action: 'person.birth-date', personId: stranger.personId, birthDate: born(12), reference };
+  await refused(manager, correction, 'IDENTITY_ACCESS_DENIED');
+  await h.mandate(manager.personId, 'people.manage');
+  manager.cookie = await h.fixtureSession(manager.accountId);
+  await ok(manager, correction);
+  assert.equal((await rows('SELECT id FROM person_civil_history WHERE person_id=?', stranger.personId)).length, 1);
   await ok(manager, join);
   await refused(manager, { action: 'assignment.start', groupId: juniors, personId: adult, role: 'member', reference },
     'GROUP_FULL');
@@ -349,7 +369,9 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await refused(secretary, { action: 'application.reject', applicationId: hidden, message: 'x', reference }, 'DECIDER_CONFLICT');
 
   // N3-01: nor can a second record obtain a second membership outside the registration circuit.
-  const copy = await h.create('person.create', 'Adulte CANDIDAT');
+  const namesakeRecord = { action: 'person.create', name: 'Adulte CANDIDAT', reference };
+  await assert.rejects(h.local(namesakeRecord), /DUPLICATE_SUSPECTED/);
+  const copy = (await h.local({ ...namesakeRecord, distinctReference: 'RECETTE-HOMONYME-VERIFIE' }) as { id: string }).id;
   const admit = { action: 'membership.admit', personId: copy, reference };
   await assert.rejects(h.local(admit), /DUPLICATE_SUSPECTED/);
   await h.local({ ...admit, distinctReference: 'RECETTE-HOMONYME-VERIFIE' });
@@ -380,6 +402,153 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.match((await submit('/inscriptions/' + children, answer('Enfant Plein'), piece)).body, /espace de stockage/);
   config.documentQuotaBytes = quota;
 
+
+  // N3-02: category, level and conditions count only through a recorded, still valid verification.
+  const demanding = await groupOf('Exigeant', { requiredCategory: 'Cadets', requiredLevel: 'Confirmé',
+    requiredConditions: ['Certificat médical'] });
+  const enrol = { action: 'assignment.start', groupId: demanding, personId: stranger.personId, role: 'member', reference };
+  const prove = (kind: string, label: string, personId = stranger.personId) =>
+    ({ action: 'qualification.record', personId, kind, label, reference });
+  await refused(manager, enrol, 'GROUP_CATEGORY_REQUIRED');
+  await refused(stranger, prove('category', 'Cadets'), 'IDENTITY_ACCESS_DENIED');
+  await refused(manager, prove('category', 'Cadets', manager.personId), 'DECIDER_CONFLICT');
+  await ok(manager, prove('category', 'Cadets'));
+  await refused(manager, enrol, 'GROUP_LEVEL_REQUIRED');
+  await ok(manager, prove('level', 'Confirmé'));
+  await refused(manager, enrol, 'GROUP_CONDITION_REQUIRED');
+  await refused(manager, { ...prove('condition', 'Certificat médical'), validUntil: dayOf(-day) }, 'INVALID_DATE_RANGE');
+  const certificate = (await ok(manager, prove('condition', 'Certificat médical'))).id;
+  await pool.execute('UPDATE activity_qualification SET valid_until=? WHERE id=?', [dayOf(-day), certificate]);
+  await refused(manager, enrol, 'GROUP_CONDITION_REQUIRED');
+  await pool.execute('UPDATE activity_qualification SET valid_until=? WHERE id=?', [dayOf(day), certificate]);
+  await ok(manager, enrol);
+  const groupScreen = async () => (await h.call('/activities/groups/' + demanding, 'GET', undefined, manager.cookie)).body;
+  assert.doesNotMatch(await groupScreen(), /Critères non remplis/);
+  await ok(manager, { action: 'qualification.withdraw', qualificationId: certificate, reference });
+  assert.match(await groupScreen(), /Critères non remplis : condition/);
+  // Criteria are configurable by the structure: lifting one clears the flag.
+  await ok(manager, { action: 'group.update', groupId: demanding, label: 'Exigeant', requiredCategory: 'Cadets', reference });
+  assert.doesNotMatch(await groupScreen(), /Critères non remplis/);
+
+  // N3-01: a resemblance is refused at creation without a recorded check, and keeps binding until someone decides.
+  await assert.rejects(h.local({ action: 'person.create', name: 'Charge INSCRIPTIONS', reference }),
+    /DUPLICATE_SUSPECTED/);
+  const open2 = await offer({ titleFr: 'Homonymes' });
+  await ok(manager, { action: 'offer.publish', offerId: open2, reference });
+  const colleague = await user('second-instructeur');
+  await h.mandate(colleague.personId, 'registration.decide');
+  await h.mandate(colleague.personId, 'membership.manage');
+  await submit('/inscriptions/' + open2,
+    { name: 'charge-inscriptions', birthDate: born(33), email: 'h@example.invalid', consent: 'yes' });
+  const namesake = await applicationOf('charge-inscriptions');
+  await refused(secretary, accept(namesake), 'DECIDER_CONFLICT');
+  await ok(colleague, { ...accept(namesake), distinctReference: 'RECETTE-HOMONYME' });
+  // The person concerned cannot confirm it either, although another agent accepted it.
+  await refused(secretary, { action: 'application.confirm', applicationId: namesake, reference }, 'DECIDER_CONFLICT');
+  const record = String((await rows('SELECT person_id FROM registration_application WHERE id=?', namesake))[0]!.person_id);
+  await h.mandate(secretary.personId, 'people.manage');
+  secretary.cookie = await h.fixtureSession(secretary.accountId);
+  assert.equal((await match(secretary, secretary.personId, record, 'distinct')).json().error, 'DECIDER_CONFLICT');
+  assert.equal((await match(stranger, secretary.personId, record, 'distinct')).statusCode, 403);
+  assert.equal((await match(registrar, secretary.personId, record, 'distinct')).statusCode, 200);
+  await ok(secretary, { action: 'application.confirm', applicationId: namesake, reference });
+
+  // N3-01: a confirmed duplicate can never obtain a second membership or a second place in a group.
+  const original = await h.create('person.create', 'Doublon Confirmé');
+  const twin = String((await h.local({ action: 'person.create', name: 'confirmé doublon', distinctReference: reference,
+    reference }) as { id: string }).id);
+  await h.local({ action: 'membership.admit', personId: original, reference });
+  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, reference }), /DUPLICATE_SUSPECTED/);
+  const management = await h.call('/identity/management?lang=ar', 'GET', undefined, registrar.cookie);
+  assert.match(management.body, /بطاقات قد تكون مكررة/);
+  assert.equal((await match(registrar, original, twin, 'same')).statusCode, 200);
+  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, distinctReference: reference, reference }),
+    /DUPLICATE_SUSPECTED/);
+  await ok(manager, { action: 'assignment.start', groupId: seniors, personId: original, role: 'member', reference });
+  await refused(manager, { action: 'assignment.start', groupId: seniors, personId: twin, role: 'member', reference },
+    'DUPLICATE_SUSPECTED');
+  assert.equal((await rows('SELECT id FROM identity_person WHERE id IN (?,?)', original, twin)).length, 2);
+
+  // N3-03: consultation granted over a minor also ends at majority; payment responsibility does not.
+  const grown = await h.create('person.create', 'Devenu Majeur');
+  const linkGrown = randomUUID();
+  await pool.execute(`INSERT INTO family_request (id,version,person_id,submitted_by,to_family_id,state,reason_ref)
+    VALUES (?,1,?,?,?,'applied',?)`, [linkGrown, grown, secretary.personId, family, reference]);
+  await pool.execute(
+    'INSERT INTO family_link (id,person_id,family_id,request_id,started_at) VALUES (UUID(),?,?,?,UTC_TIMESTAMP(3))',
+    [grown, family, linkGrown]);
+  await h.represent(grown, coach.personId, family, 'consult');
+  await h.represent(grown, coach.personId, family, 'pay');
+  const consulted = async () => (await authorisedFamilyMembers(pool, coach.personId)).some((entry) => entry.id === grown);
+  await ok(manager, { action: 'person.birth-date', personId: grown, birthDate: born(25), reference });
+  assert.equal(await consulted(), true);
+  await pool.execute('UPDATE family_authority SET starts_at=? WHERE person_id=?', [born(10) + ' 00:00:00', grown]);
+  assert.equal(await consulted(), false);
+  assert.equal((await rows(`SELECT id FROM family_authority WHERE person_id=? AND kind='pay' AND revoked_at IS NULL`,
+    grown)).length, 1);
+
+  // N3-03/04: one child's missing payment does not hold back a brother or sister.
+  const paid = await offer({ titleFr: 'Payante', feeRequired: true });
+  await ok(manager, { action: 'offer.publish', offerId: paid, reference });
+  const sibling = (name: string, code?: string) => submit('/inscriptions/' + paid, { name, birthDate: born(11),
+    representativeName: 'Parent', representativeRelation: 'parent', consent: 'yes',
+    ...(code ? { household: code } : { email: 's@example.invalid' }) });
+  const siblings = codeIn((await sibling('Fratrie Aînée')).body);
+  await sibling('Fratrie Cadette', siblings);
+  const unpaid = await applicationOf('Fratrie Aînée');
+  const settled = await applicationOf('Fratrie Cadette');
+  for (const applicationId of [unpaid, settled]) {
+    await verified(applicationId);
+    await ok(secretary, accept(applicationId));
+  }
+  const confirm = (applicationId: string) => ({ action: 'application.confirm', applicationId, reference });
+  await settle(settled, confirm(settled));
+  await refused(secretary, confirm(unpaid), 'PAYMENT_REQUIRED');
+  await ok(secretary, confirm(settled));
+
+  // N3-05: an active name spelled in hexadecimal is still refused; a configured antivirus decides before storage.
+  const escaped = await submit('/inscriptions/' + children, answer('Enfant Masqué'),
+    { doc_certificate: Buffer.from('%PDF-1.4\n1 0 obj << /S /J#61vaScript /J#53 (app.alert(1)) >>\n') });
+  assert.match(escaped.body, /contenu actif/);
+  const scannerDirectory = await mkdtemp(joinPath(tmpdir(), 'nassij-scanner-'));
+  try {
+    const scanner = joinPath(scannerDirectory, 'scanner');
+    await writeFile(scanner, '#!/bin/sh\nif grep -q RECETTE-INFECTE; then exit 1; fi\nexit 0\n', { mode: 0o755 });
+    config.documentScanner = scanner;
+    const infected = await submit('/inscriptions/' + children, answer('Enfant Infecté'),
+      { doc_certificate: Buffer.concat([pdf, Buffer.from('RECETTE-INFECTE')]) });
+    assert.match(infected.body, /antivirale a refusé/);
+    assert.equal((await submit('/inscriptions/' + children, answer('Enfant Sain'), piece)).statusCode, 201);
+    config.documentScanner = joinPath(scannerDirectory, 'absent');
+    const unavailable = await submit('/inscriptions/' + children, answer('Enfant Attente'), piece);
+    assert.equal(unavailable.statusCode, 503);
+    assert.equal((await rows('SELECT id FROM registration_application WHERE applicant_name IN (?,?)',
+      'Enfant Infecté', 'Enfant Attente')).length, 0);
+  } finally {
+    delete config.documentScanner;
+    await rm(scannerDirectory, { recursive: true, force: true });
+  }
+
+  // N3-05: each read of a file or piece is traced, retention is the structure's decision, alterations are reported.
+  assert.ok((await rows('SELECT id FROM identity_event WHERE action=? AND subject_id=? AND account_id=?',
+    'application.document-read', document, secretary.accountId)).length > 0);
+  const queue = async () => (await h.call('/activities/applications', 'GET', undefined, secretary.cookie)).body;
+  assert.match(await queue(), /Aucune durée de conservation/);
+  await submit('/inscriptions/' + children, answer('Enfant Ancien'), piece);
+  const old = await applicationOf('Enfant Ancien');
+  await ok(secretary, { action: 'application.reject', applicationId: old, message: 'Incomplet', reference });
+  config.documentRetentionDays = 30;
+  assert.doesNotMatch(await queue(), new RegExp('applications/' + old + '"[^<]*</a> · Refusé · <bdi'));
+  await pool.execute('UPDATE registration_event SET occurred_at=UTC_TIMESTAMP(3)-INTERVAL 40 DAY WHERE application_id=?', [old]);
+  const retention = (await queue()).split('Conservation des pièces')[1]!;
+  assert.match(retention, new RegExp(old));
+  delete config.documentRetentionDays;
+  assert.doesNotMatch(await queue(), /ne correspond plus/);
+  await pool.execute("UPDATE registration_document SET content='%PDF-altere' WHERE application_id=?", [old]);
+  assert.match(await queue(), /ne correspond plus à l’empreinte : 1/);
+  await ok(secretary, { action: 'application.purge-documents', applicationId: old, reference });
+  assert.doesNotMatch(await queue(), /ne correspond plus/);
+
   // HTML forms: a refusal returns to the page with a bilingual message.
   const form = await h.call('/activities/command?lang=ar', 'POST',
     { action: 'section.archive', sectionId: section, reference, returnTo: '/activities' }, manager.cookie);
@@ -389,7 +558,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const archivist = await user('archiviste');
   await h.mandate(archivist.personId, 'archives.read');
   const archive = await identityArchive(pool, archivist.cookie.split('=')[1]);
-  for (const name of ['activity_assignment', 'registration_application', 'registration_document']) {
+  for (const name of ['activity_assignment', 'registration_application', 'registration_document', 'identity_match',
+    'activity_qualification', 'person_civil_history']) {
     assert.ok(archive.activities[name]!.length > 0, name);
   }
   assert.doesNotMatch(JSON.stringify(archive.activities), /token_digest|"content"/);

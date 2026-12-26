@@ -3,14 +3,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
-import { sniff } from '../activities/public.ts';
+import { scanUploads, sniff } from '../activities/public.ts';
+import { quotaBytes } from '../configuration/settings.ts';
 import type { AssociationConfig } from '../config.ts';
 import { individualActor, liveGrants } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
 import { journalIdentity, requireMutationContext } from '../identity/context.ts';
 
 const perSubject = 5;
-const defaultQuota = 1024 * 1024 * 1024;
 const subjects = `SELECT id FROM finance_expense WHERE id=? AND organisation_id=?
   UNION ALL SELECT id FROM finance_manual WHERE id=? AND organisation_id=?
   UNION ALL SELECT id FROM finance_payment WHERE id=? AND organisation_id=?
@@ -19,6 +19,7 @@ const subjects = `SELECT id FROM finance_expense WHERE id=? AND organisation_id=
 export async function attachDocument(
   pool: Pool, config: AssociationConfig, subject: string, data: Buffer, session: string | undefined,
 ) {
+  await scanUploads(config, [{ code: 'finance', data }]);
   return transaction(pool, async (db) => {
     const context = await requireMutationContext(db, config);
     const actor = await individualActor(db, session);
@@ -32,7 +33,7 @@ export async function attachDocument(
          (SELECT COALESCE(SUM(size),0) FROM finance_document)+
          (SELECT COALESCE(SUM(size),0) FROM registration_document WHERE purged_at IS NULL) AS total`, [subject]);
     if (Number(used[0]!.subject) >= perSubject) throw new RequestError(409, 'DOCUMENT_LIMIT');
-    if (Number(used[0]!.total) + data.length > (config.documentQuotaBytes ?? defaultQuota)) {
+    if (Number(used[0]!.total) + data.length > (await quotaBytes(db, config, context.organisationId)).installation) {
       throw new RequestError(409, 'DOCUMENT_QUOTA');
     }
     const id = randomUUID();
