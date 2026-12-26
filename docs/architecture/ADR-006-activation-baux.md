@@ -60,9 +60,22 @@ Cette règle remplace, sur décision du porteur, l'exigence d'ACTIVATION-001 §5
 
 ## Continuité des licences à usage permanent
 
-Si le service de licences cesse définitivement, l'éditeur publie une **déclaration de continuité** signée (`nassij-continuity-v3+jwt`), avec la liste des titres exclus (révoqués). L'installation la lit dans le fichier désigné par `NASSIJ_CONTINUITY_FILE`. Elle n'agit que sur un bail à usage permanent, sur la même installation et la même clé d'instance ; ce bail reste alors valable sans échéance, y compris sous un autre domaine. Les révocations de la liste de confiance et une libération enregistrée continuent de s'appliquer. Les abonnements annuels ne sont pas concernés.
+Si le service de licences cesse définitivement, une **déclaration de continuité** signée (`nassij-continuity-v3+jwt`) est remise aux clients. L'installation la lit dans le fichier désigné par `NASSIJ_CONTINUITY_FILE`.
 
-À arrêter avant toute vente : qui détient la clé de signature de continuité et sous quel séquestre, quelle condition juridique déclenche sa publication, et comment les clients la reçoivent. Aucune commande de l'éditeur ne produit encore cette déclaration. La levée de la liaison au domaine est un choix de ce document, à confirmer par le porteur.
+**Clé distincte, hors ligne (D-073).** Elle est signée par une clé de continuité, jamais par une clé d'exploitation : son identifiant commence par `<environnement>-continuity-`, et le même matériel ne peut servir aux deux usages. La prise du serveur de licences ne permet donc pas de la produire. En production, les clés publiques de continuité figurent dans la liste de confiance signée (`continuityKeys`, huit au plus), ce qui permet une succession ou une clé détenue par un tiers ; elles doivent être diffusées **avant** toute cessation. Une clé de continuité compromise se révoque par `revokedKeys`. En recette : `NASSIJ_CONTINUITY_PUBLIC_KEYS`.
+
+**Autorisation limitée.** La déclaration ne délivre aucun titre. Elle agit seulement sur un bail déjà reçu à usage permanent, sur la même installation et la même clé d'instance, et lève :
+
+- sa date de fin ;
+- la liaison au domaine, **seulement** si la déclaration porte `domainRelease: true`.
+
+Une licence gratuite ou annuelle n'est jamais transformée. Restent sans effet : un bail pas encore valable, une clé ou une licence révoquée, un transfert inscrit dans la liste de confiance, une fenêtre d'émission dépassée, un titre de `excludedTitles` (révoqués), et un bail d'une génération inférieure à `minimumGenerations` (installation remplacée ou libérée). Une libération déjà enregistrée par l'installation continue de la bloquer.
+
+**Conditions de libération du domaine.** `domainRelease: true` n'est à choisir que si plus aucun service ne peut enregistrer un nouveau domaine : après la cessation, le titre peut alors suivre la même instance (base et clé d'instance restaurées) sous une autre adresse. Deux copies de cette instance ne sont plus détectables : c'est le risque accepté de la cessation, et le contrat doit maintenir un seul domaine actif. Tant qu'un successeur reprend le service, signer `domainRelease: false` ou ne rien publier.
+
+**Production de la déclaration.** Le registre fournit les exclusions (`operate.js`, action `continuity.export`), à conserver et à actualiser régulièrement hors du serveur, car il ne sera peut-être plus disponible le jour venu. La signature se fait sur un poste hors ligne, sans base ni réseau : `node apps/licence-server/src/continuity.js <clé-privée.pem> <identifiant> < declaration.json`, avec `environment`, `domainRelease`, `excludedTitles` et `minimumGenerations`, tous explicites. Un titre libéré sans nouvelle activation ne pourra plus être réactivé après la cessation : avertir les clients avant.
+
+À arrêter avant toute vente (procédure contractuelle) : qui détient la clé et sous quel séquestre ou chez quel tiers, qui succède, quelle condition juridique déclenche la publication, comment les clients la reçoivent, et le choix de `domainRelease`. Aucune clé de continuité de production n'a été créée.
 
 ## Pages client
 

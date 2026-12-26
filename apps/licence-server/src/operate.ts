@@ -3,7 +3,7 @@ import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
 import { openDatabase } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
-import { forceRelease, releaseTitle, revokeTitle } from './activation.ts';
+import { continuityExport, forceRelease, releaseTitle, revokeTitle } from './activation.ts';
 import { licenceConfig, licenceDatabase } from './config.ts';
 import { publishDistribution, withdrawDistribution } from './distribution.ts';
 import { answerSupport, closeSupport, supportThreads } from './support.ts';
@@ -22,6 +22,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('operator.create'), email: z.email().max(120), password: z.string().min(15).max(128) }),
   z.strictObject({ action: z.literal('operator.disable'), email: z.email().max(120) }),
   z.strictObject({ action: z.literal('support.list') }),
+  z.strictObject({ action: z.literal('continuity.export') }),
   z.strictObject({ action: z.literal('support.answer'), requestId: z.uuid(), body: z.string().trim().min(3).max(4000),
     operator: text }),
   z.strictObject({ action: z.literal('support.close'), requestId: z.uuid() }),
@@ -50,6 +51,7 @@ async function run(db: Pool, command: z.infer<typeof commands>) {
     case 'operator.create': return operator(db, command);
     case 'operator.disable': return disableOperator(db, command.email);
     case 'support.list': return supportThreads(db);
+    case 'continuity.export': return continuityExport(db);
     case 'support.answer': return answerSupport(db, command);
     case 'support.close': return closeSupport(db, command.requestId);
   }

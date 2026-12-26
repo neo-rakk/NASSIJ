@@ -39,6 +39,8 @@ export type AssociationConfig = {
   instanceKey?: string;
   // Signed continuity declaration of the publisher, if its licence service has stopped.
   continuity?: string;
+  // Recette only: public keys that may sign it. Production reads them from the trust file.
+  continuityKeys?: ReadonlyMap<string, CryptoKey>;
   // Total size of registration documents this installation accepts.
   documentQuotaBytes?: number;
   // Antivirus command reading a file on its standard input, such as clamdscan. Without it no file is scanned.
@@ -66,6 +68,9 @@ export function associationSecuritySettings(e = process.env): SecuritySettings {
   };
 }
 
+const publicKeys = async (keys: Record<string, string>) => new Map(await Promise.all(
+  Object.entries(keys).map(async ([id, pem]) => [id, await importSPKI(pem, 'EdDSA')] as const)));
+
 export async function associationConfig(e = process.env): Promise<AssociationConfig> {
   const security = associationSecuritySettings(e);
   const { mode } = security;
@@ -89,7 +94,9 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
     config.documentRetentionDays = z.coerce.number().int().min(1).max(36_500).parse(e.NASSIJ_DOCUMENT_RETENTION_DAYS);
   }
   if (mode === 'production') {
-    if (e.NASSIJ_LICENCE_PUBLIC_KEYS !== undefined) throw new Error('LOCAL_LICENCE_KEYS_FORBIDDEN');
+    if (e.NASSIJ_LICENCE_PUBLIC_KEYS !== undefined || e.NASSIJ_CONTINUITY_PUBLIC_KEYS !== undefined) {
+      throw new Error('LOCAL_LICENCE_KEYS_FORBIDDEN');
+    }
     if (e.NASSIJ_TRUST_FILE) config.trust = await licenceTrust(await readEditorFile(e.NASSIJ_TRUST_FILE, 'nassij-licence-trust-v1'));
     if (e.NASSIJ_REGULATORY_FILE) {
       config.publication = regulatoryPublication(await readEditorFile(e.NASSIJ_REGULATORY_FILE, 'nassij-regulatory-v1'));
@@ -100,7 +107,12 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
   const keys = z.record(z.string().regex(/^recette-[A-Za-z0-9_-]{1,45}$/), z.string())
     .parse(JSON.parse(e.NASSIJ_LICENCE_PUBLIC_KEYS ?? '{}'));
   if (!Object.keys(keys).length) throw new Error('NO_VALID_LICENCE_KEYS');
-  config.keys = new Map(await Promise.all(Object.entries(keys).map(async ([id, pem]) =>
-    [id, await importSPKI(pem, 'EdDSA')] as const)));
+  config.keys = await publicKeys(keys);
+  const continuity = z.record(z.string().regex(/^recette-continuity-[A-Za-z0-9_-]{1,34}$/), z.string())
+    .parse(JSON.parse(e.NASSIJ_CONTINUITY_PUBLIC_KEYS ?? '{}'));
+  if (Object.values(continuity).some((pem) => Object.values(keys).some((other) => other.trim() === pem.trim()))) {
+    throw new Error('CONTINUITY_KEY_NOT_SEPARATE');
+  }
+  config.continuityKeys = await publicKeys(continuity);
   return config;
 }

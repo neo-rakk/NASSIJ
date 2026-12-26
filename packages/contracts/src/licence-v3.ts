@@ -54,7 +54,8 @@ async function read(token: string, expected: string, environment: z.infer<typeof
   keys: ReadonlyMap<string, CryptoKey>) {
   const { payload, protectedHeader } = await compactVerify(token, (header) => {
     const kid = header.kid;
-    if (header.typ !== expected || !kid || !keyPattern.test(kid) || !kid.startsWith(environment + '-')) {
+    if (header.typ !== expected || !kid || !keyPattern.test(kid) || !kid.startsWith(environment + '-') ||
+      kid.startsWith(continuityKey(environment)) !== (expected === continuityType)) {
       throw new Error('INVALID_LICENCE_HEADER');
     }
     const key = keys.get(kid);
@@ -86,11 +87,21 @@ const notice = z.strictObject({
 }).refine((value) => value.sub === value.installationId && fromEditor(value));
 
 // Declared once, when the licence service stops for good: purchased (perpetual) titles keep working without it.
+// Signed by a key of its own, kept offline: whoever takes the licence server cannot declare it.
 const continuityType = 'nassij-continuity-v3+jwt';
-const continuity = z.strictObject({ ...editorMessage, excludedTitles: z.array(z.uuid()).max(10_000) }).refine(fromEditor);
+const continuity = z.strictObject({ ...editorMessage,
+  // Lifts the binding to the registered domain; otherwise only the end date of the lease is lifted.
+  domainRelease: z.boolean(),
+  excludedTitles: z.array(z.uuid()).max(10_000),
+  // Titles moved or released: leases older than this activation generation stay dead.
+  minimumGenerations: z.record(z.uuid(), z.int().positive()),
+}).refine(fromEditor);
+
+const continuityKey = (environment: string) => environment + '-continuity-';
 
 async function sign(data: { environment: string }, typ: string, key: CryptoKey, kid: string) {
-  if (!keyPattern.test(kid) || !kid.startsWith(data.environment + '-')) throw new Error('INVALID_LICENCE_KEY');
+  if (!keyPattern.test(kid) || !kid.startsWith(data.environment + '-') ||
+    kid.startsWith(continuityKey(data.environment)) !== (typ === continuityType)) throw new Error('INVALID_LICENCE_KEY');
   return new SignJWT(data).setProtectedHeader({ alg: 'EdDSA', kid, typ }).sign(key);
 }
 export const signNotice = async (claims: z.input<typeof notice>, key: CryptoKey, kid: string) =>
@@ -107,7 +118,8 @@ export async function readNotice(token: string, instance: string, environment: z
 
 export async function readContinuity(token: string, environment: z.infer<typeof environmentSchema>,
   keys: ReadonlyMap<string, CryptoKey>) {
-  const data = continuity.parse((await read(token, continuityType, environment, keys)).payload);
+  const { payload, kid } = await read(token, continuityType, environment, keys);
+  const data = continuity.parse(payload);
   if (data.environment !== environment) throw new Error('INVALID_LICENCE_BINDING');
-  return data;
+  return { ...data, kid };
 }

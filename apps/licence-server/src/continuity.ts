@@ -1,0 +1,26 @@
+// Signs the continuity declaration on a machine kept offline: no database, no network, no licence server.
+// node continuity.js <private-key.pem> <key-id> < declaration.json
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { importPKCS8 } from 'jose';
+import { z } from 'zod';
+import { environmentSchema } from '../../../packages/contracts/src/licence-v1.ts';
+import { signContinuity } from '../../../packages/contracts/src/licence-v3.ts';
+
+const [keyFile, keyId] = process.argv.slice(2);
+const chunks: Buffer[] = [];
+for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+try {
+  const input = z.strictObject({
+    environment: environmentSchema, domainRelease: z.boolean(), excludedTitles: z.array(z.uuid()),
+    minimumGenerations: z.record(z.uuid(), z.int().positive()),
+  }).parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  const key = await importPKCS8(await readFile(keyFile!, 'utf8'), 'EdDSA');
+  process.stdout.write(await signContinuity({
+    ...input, version: 3, jti: randomUUID(), iss: 'urn:nassij:licences:' + input.environment,
+    aud: 'nassij-installation', iat: Math.floor(Date.now() / 1000),
+  }, key, keyId!) + '\n');
+} catch (error) {
+  process.stderr.write((error instanceof Error ? error.message : 'CONTINUITY_REFUSED') + '\n');
+  process.exitCode = 1;
+}

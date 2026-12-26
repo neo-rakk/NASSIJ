@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { generateKeyPair, SignJWT } from 'jose';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
-import { forceRelease, revokeTitle } from '../../apps/licence-server/src/activation.ts';
+import { continuityExport, forceRelease, revokeTitle } from '../../apps/licence-server/src/activation.ts';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
 import { confirmPayment } from '../../apps/licence-server/src/register.ts';
 import { activate, autoRenew, release, renew } from '../../apps/nassij/src/activate.ts';
@@ -306,6 +306,22 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     assert.ok(held[0]!.licence_token);
     await data.execute('UPDATE installation SET licence_token=?,released_at=NULL WHERE singleton=1', [expired]);
     await assert.rejects(mutate(), /LICENCE_MUTATIONS_UNAVAILABLE/);
+  });
+
+  await t.test('continuité : le registre exclut les titres révoqués et les installations remplacées', async () => {
+    const exported = () => continuityExport(commercial);
+    assert.deepEqual(await exported(), { excludedTitles: [], minimumGenerations: {} });
+    await commercial.execute("UPDATE title SET term='perpetual',valid_until=NULL WHERE id=?", [free]);
+    assert.deepEqual((await exported()).excludedTitles, [free]);
+    await commercial.execute('UPDATE title SET revoked_at=NULL WHERE id=?', [free]);
+    const [rows] = await commercial.execute<(RowDataPacket & { generation: number })[]>(
+      'SELECT generation FROM title WHERE id=?', [free]);
+    const current = rows[0]!.generation;
+    assert.ok(current > 1);
+    assert.deepEqual(await exported(), { excludedTitles: [], minimumGenerations: { [free]: current } });
+    // Released without a successor: no installation signed for so far may come back.
+    await commercial.execute("UPDATE activation SET state='released' WHERE title_id=? AND state='active'", [free]);
+    assert.deepEqual((await exported()).minimumGenerations, { [free]: current + 1 });
   });
 
   await t.test('historique du client', async () => {

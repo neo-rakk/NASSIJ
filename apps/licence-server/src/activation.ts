@@ -262,3 +262,17 @@ export async function revokeTitle(pool: Pool, input: { titleId: string; operator
     return { revoked: true };
   });
 }
+
+// What a continuity declaration must exclude, to be signed offline. Only purchased titles are concerned.
+export async function continuityExport(pool: Pool) {
+  const [rows] = await pool.query<(RowDataPacket &
+    { id: string; revoked_at: string | null; generation: number; active: number | null })[]>(
+    `SELECT t.id,t.revoked_at,t.generation,a.generation AS active FROM title t
+     LEFT JOIN activation a ON a.title_id=t.id AND a.state='active' WHERE t.term='perpetual' ORDER BY t.id`);
+  return {
+    excludedTitles: rows.filter((title) => title.revoked_at).map((title) => title.id),
+    // Without a successor, a released installation must not come back either.
+    minimumGenerations: Object.fromEntries(rows.filter((title) => !title.revoked_at && title.generation)
+      .map((title) => [title.id, title.active ?? title.generation + 1])),
+  };
+}
