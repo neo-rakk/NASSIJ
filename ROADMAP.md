@@ -269,7 +269,7 @@ Les lots suivants sont intégrés un par un, dans l’ordre #7, #8, #9, #10, cha
 | Anomalie ou exigence | Chantier | État au 26 décembre 2026 |
 | --- | --- | --- |
 | N2-01 à N2-16, QJ-01 | Lot 2 | Corrigées et intégrées ; qualification juridique ouverte |
-| N3-01, N3-06, D-IDENTITE-001 | PR #7 | Développées et testées sur la branche (migration 019), audit attendu : [rapport](docs/architecture/lot-3-identite-nin.md) |
+| N3-01, N3-06 à N3-11, D-IDENTITE-001 | PR #7 | Développées et testées sur la branche (migration 019), audit attendu : [rapport](docs/architecture/lot-3-identite-nin.md) |
 | N4-01 et moteur d’identité en finance | PR #9 | Corrigée sur la branche ; raccordement au moteur de la PR #7 à vérifier après synchronisation |
 | N3-02, N3-03 | PR #7 | Corrigées sur la branche, audit attendu |
 | N3-04, N4-02, N4-03 | PR #9 | Corrigées sur la branche, audit attendu |

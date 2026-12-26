@@ -9,7 +9,7 @@ import { individualActor, liveGrants, reference, requirePerson, sqlTime } from '
 import type { Permission } from '../identity/access.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
-import { ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
+import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
 import { assertApplicationSettled } from '../finance/receivables.ts';
 import { civilToday } from '../profile.ts';
 import { ageRefusals, documentCategory, documentList, fieldList, isSportsClub, offerKind, seatsTaken, unmetCriteria } from './rules.ts';
@@ -17,6 +17,7 @@ import type { ApplicationState, GroupCriteria } from './rules.ts';
 import { declare, holderOf, numberOf } from '../identity/nin.ts';
 import { open, requireKeys } from '../identity/nin-vault.ts';
 import type { NinKeys } from '../identity/nin-vault.ts';
+import { representationChangedSince } from '../identity/representation.ts';
 
 const id = z.uuid();
 const name = z.string().trim().min(1).max(120);
@@ -276,13 +277,18 @@ async function candidatesOf(operation: Operation, application: Application) {
   const person = application.person_id;
   const similar = index.resembling(application.applicant_name, application.birth_date)
     .filter((candidate) => !person || index.verdictOf(candidate, person) !== 'distinct');
-  await assertNoInterest(operation, ...similar, ...(person ? [person] : []));
+  // Whoever already holds the applicant's number is concerned by the decision too.
+  const identifier = operation.ninKeys ? await applicantNumber(operation, application.id) : undefined;
+  const holder = identifier
+    ? await holderOf(operation.db, identifier.keys, operation.context.organisationId, identifier.nin) : undefined;
+  await assertNoInterest(operation, ...similar, ...(person ? [person] : []), ...(holder ? [holder] : []));
   return similar;
 }
 
 async function verifyRepresentation(operation: Operation, command: Of<'application.verify-representation'>) {
   const application = await requireApplication(operation, command.applicationId);
-  if (!undecided.includes(application.state) || ageOn(application.birth_date, civilToday()) >= civilMajority) {
+  // An accepted file is checked again when the representation changed before its confirmation.
+  if (![...undecided, 'accepted'].includes(application.state) || ageOn(application.birth_date, civilToday()) >= civilMajority) {
     throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   }
   await candidatesOf(operation, application);
@@ -375,6 +381,7 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
     await db.execute('INSERT INTO identity_person VALUES (?,?,?)', [person, context.organisationId, application.applicant_name]);
   } else await requirePerson(db, context.organisationId, person);
   await assertNoInterest(operation, person);
+  await assertRepresentationCurrent(operation, application, person);
   if (identifier) await attachNumber(operation, identifier, person, application.id);
   if (application.members_only) await requireMember(operation, person);
   const [civil] = await db.execute<(RowDataPacket & { birth_date: string })[]>(
@@ -411,8 +418,17 @@ async function attachNumber(operation: Operation, identifier: Applicant, person:
     await declare(operation.db, identifier.keys, operation.context.organisationId, person, identifier.nin,
       identifier.policyVersion);
   }
-  await operation.db.execute('UPDATE identity_consent SET person_id=? WHERE application_id=? AND given_by IN (\'self\',\'representative\')',
+  await operation.db.execute("UPDATE identity_consent SET person_id=? WHERE application_id=? AND subject='applicant'",
     [person, application]);
+}
+
+// The representation checked for a minor's file no longer counts once the recorded one has changed since.
+async function assertRepresentationCurrent(operation: Operation, application: Application, person: string) {
+  if (ageOn(application.birth_date, civilToday()) >= civilMajority) return;
+  const since = application.representation_verified_at;
+  if (since && await representationChangedSince(operation.db, person, String(since))) {
+    throw new RequestError(409, 'REPRESENTATION_UNVERIFIED');
+  }
 }
 
 // Acceptance is not membership, payment or assignment. Confirmation records what each of them requires.
@@ -421,6 +437,10 @@ async function confirm(operation: Operation, command: Of<'application.confirm'>)
   const application = await requireApplication(operation, command.applicationId);
   if (application.state !== 'accepted' || !application.person_id) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   await candidatesOf(operation, application);
+  await assertRepresentationCurrent(operation, application, application.person_id);
+  // A collision or a contradiction still open is settled before anything becomes final.
+  const blocked = await admissionBlock(db, context.organisationId, application.person_id);
+  if (blocked) throw new RequestError(409, blocked);
   const club = isSportsClub(context.profile);
   // N3-04: a paying offer, or joining a club, needs money reconciled by the finance controls.
   if (application.fee_required || application.kind === 'membership' && club) await assertApplicationSettled(db, application.id);

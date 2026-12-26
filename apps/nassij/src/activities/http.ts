@@ -124,12 +124,13 @@ export async function registerActivities(
       try {
         const { fields, uploads } = await readParts(request);
         token = fields.token ?? '';
-        const parsed = z.object({ applicationId: z.uuid(), action: z.enum(['reply', 'withdraw', 'withdraw-consent']), message: z.string().optional() })
+        const parsed = z.object({ applicationId: z.uuid(), action: z.enum(['reply', 'withdraw', 'withdraw-consent', 'withdraw-representative-consent']), message: z.string().optional() })
           .safeParse(fields);
         if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
         const { action, applicationId, message } = parsed.data;
-        if (action === 'withdraw-consent') await withdrawConsent(pool, config, token, applicationId);
-        else await completeApplication(pool, config, token, applicationId, { action, ...(message ? { message } : {}) }, uploads);
+        if (action === 'withdraw-consent' || action === 'withdraw-representative-consent') {
+          await withdrawConsent(pool, config, token, applicationId, action === 'withdraw-consent' ? 'applicant' : 'representative');
+        } else await completeApplication(pool, config, token, applicationId, { action, ...(message ? { message } : {}) }, uploads);
         return show(reply, trackingPage(lang, recette, { token, files: await followHousehold(pool, token) }));
       } catch (error) {
         const failure = refused(error);
