@@ -324,3 +324,7 @@ Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; h
 
 26 décembre 2026, chantier D, modalités proposées par le développement, à auditer au jalon. Deux archives reproductibles, sans dépendances embarquées, avec un fichier d'entrée compatible Passenger. La configuration d'une instance est produite sur le serveur (`install.js prepare`), hors de l'application, sans écraser l'existant ; `install.js check` ne rapporte que des codes. Le serveur de licences n'écoute les adresses transmises que de mandataires déclarés. Aucun essai cPanel ou VPS réel. Détail : [installation](architecture/installation.md).
 
+
+## D-095 — Espace famille : droits par personne et dossier désigné
+
+26 décembre 2026, chantier C, modalités proposées par le développement, à auditer au jalon. L'espace famille n'affiche et ne permet que ce que le droit détenu à l'instant sur chaque personne autorise : représentation, consultation ou paiement, sans que l'un entraîne les autres. Un dossier déposé depuis un compte désigne la personne concernée ; il ne peut être accepté ni sur une autre fiche ni en créant une nouvelle. La limite de dossiers d'un compte court sur un an. Aucune règle juridique nouvelle n'en découle. Détail : [FAMILLE-001](cdc/FAMILLE-001.md).
