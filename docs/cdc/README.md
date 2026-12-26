@@ -42,3 +42,11 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 - [COMMERCIAL-002](COMMERCIAL-002.md) — clauses contractuelles de base.
 - [DEPLOIEMENT-001](DEPLOIEMENT-001.md) — contraintes cPanel/VPS et recette.
 - [FINANCE-001](FINANCE-001.md) — plan comptable SCF de référence et moteur fiscal.
+
+## Qualification réglementaire — mandat du 26 décembre 2026
+
+- [JURIDIQUE-002](JURIDIQUE-002.md) — matrice de qualification par domaine et références officielles 2025–2026.
+- [CONFIG-REGLES-001](CONFIG-REGLES-001.md) — spécification du centre de configuration, règles verrouillées, règles locales, preuve et veille.
+- [JURIDIQUE-SUIVI](JURIDIQUE-SUIVI.md) — registre des écarts et portes de qualification à traiter par lot.
+
+Ces compléments sont proposés sur une branche documentaire indépendante et ne constituent ni un gel exhaustif du droit ni une autorisation de production.
