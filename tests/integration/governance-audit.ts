@@ -689,9 +689,65 @@ export async function governanceAudit(
   await pool.execute("UPDATE governance_resolution SET text='Résolution fictive' WHERE id=?", [task]);
   await ok(manager, done(taskId));
 
+  // N2-12 — a mandate recorded ahead of its date opens nothing before it is verified that day.
+  const current = async () => String((await rows(
+    "SELECT id FROM governance_office WHERE organ_id=? AND function_code='chef' AND ended_at IS NULL", sectionC))[0]!.id);
+  await end(await current(), 'error');
+  const later = await decide();
+  const ahead = { ...appoint(later.id), startsAt: after(1) };
+  const future = (await local({ ...ahead, permissions: ['governance.manage'] })).id;
+  const takeEffect = { action: 'office.take-effect', officeId: future, reference: 'RECETTE-EFFET' };
+  const arrive = (officeId: string) => pool.execute(
+    'UPDATE governance_office SET starts_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE id=?', [officeId]);
+  assert.deepEqual(await activeGrants(future), []);
+  await assert.rejects(local(takeEffect), /REQUEST_NOT_EFFECTIVE/);
+  await arrive(future);
+  assert.deepEqual(await activeGrants(future), []);
+  await refused(manager, takeEffect, 'IDENTITY_ACCESS_DENIED');
+  await pool.execute("UPDATE governance_resolution SET text='Altérée' WHERE id=?", [later.id]);
+  await assert.rejects(local(takeEffect), /DECISION_EVIDENCE_INCONSISTENT/);
+  await pool.execute("UPDATE governance_resolution SET text='Résolution fictive' WHERE id=?", [later.id]);
+  const seat = 'UPDATE governance_member SET ended_at=? WHERE organ_id=? AND person_id=?';
+  await pool.execute(seat, [new Date(), sectionC, secretary.personId]);
+  await assert.rejects(local(takeEffect), /MEMBER_REQUIRED/);
+  await pool.execute(seat, [null, sectionC, secretary.personId]);
+  await ok(manager, suspendReview(future, 'access-suspended'));
+  await assert.rejects(local(takeEffect), /REQUEST_STATE_CONFLICT/);
+  await local(suspendReview(future, 'access-restored'));
+  assert.deepEqual(await activeGrants(future), []);
+  await local(takeEffect);
+  assert.deepEqual(await activeGrants(future), ['governance.manage']);
+  await assert.rejects(local(takeEffect), /REQUEST_STATE_CONFLICT/);
+  const [effect] = await rows(
+    "SELECT basis FROM governance_evidence WHERE subject_id=? AND action='governance.office-effective'", future);
+  assert.match(JSON.stringify(effect!.basis), /verified/);
+  await end(future, 'error');
+  // The decision is invalidated between the recording and the effect.
+  const revoked = await decide();
+  const lapsed = (await ok(manager, { ...appoint(revoked.id), startsAt: after(1) })).id;
+  await local({ action: 'resolution.invalidate', resolutionId: revoked.id, reference });
+  await arrive(lapsed);
+  await refused(manager, { ...takeEffect, officeId: lapsed }, 'DECISION_NOT_FINAL');
+  await end(lapsed, 'error');
+  // The referential withdraws a permission before the date: it is not issued.
+  const reduced = await decide();
+  const narrowed = (await local({ ...appoint(reduced.id), startsAt: after(1), permissions: ['governance.manage'] })).id;
+  await record((next) => { fn(next, 'section', 'chef').permissions = []; });
+  await arrive(narrowed);
+  const outcome = await local({ ...takeEffect, officeId: narrowed }) as unknown as { refused: string[] };
+  assert.deepEqual(outcome.refused, ['governance.manage']);
+  assert.deepEqual(await activeGrants(narrowed), []);
+  await record();
+  await end(narrowed, 'error');
+  // Left waiting for the screens below; a manager without rights to issue may verify it on screen.
+  const awaited = await decide();
+  const waiting = (await ok(manager, { ...appoint(awaited.id), startsAt: after(1) })).id;
+  await arrive(waiting);
+  assert.ok((await workspace(manager) as unknown as { awaiting: { id: string }[] }).awaiting.some((item) => item.id === waiting));
+
   // Re-examinations and suspensions stay in the export.
   const exported = JSON.stringify((await identityArchive(pool, manager.cookie.split('=')[1])).governance.evidence);
-  for (const action of ['office-access-restored', 'meeting-notice-rectify', 'resolution-reviewed']) {
+  for (const action of ['office-access-restored', 'meeting-notice-rectify', 'resolution-reviewed', 'office-effective']) {
     assert.match(exported, new RegExp('governance.' + action));
   }
 
@@ -724,5 +780,6 @@ export async function governanceAudit(
   } finally {
     await browser.close();
   }
+  await ok(manager, { ...takeEffect, officeId: waiting });
   delete config.recetteConstraints;
 }

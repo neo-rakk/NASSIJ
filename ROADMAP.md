@@ -200,7 +200,7 @@ Suivi dans [l’issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) et le [co
 | N2-09 — Preuve et intégrité des PV | Empreinte limitée au texte et aux résolutions | Dossier probant canonique, vérifiable, et rectification historisée |
 | N2-10 — Suspension incomplète | Certaines opérations ignoraient la suspension | Un seul contrôle pour tous les droits tirés d’une fonction ; restauration réévaluée |
 | N2-11 — Réception non complétable | Aucune écriture possible après l’envoi | Réception ajoutée ensuite, envoi conservé, rectification motivée et tracée |
-| N2-12 — Décision exécutée sans preuve vérifiée | PV approuvé suffisant | Dossier présent et concordant exigé ; réexamen documenté des décisions antérieures |
+| N2-12 — Décision exécutée sans preuve vérifiée | PV approuvé suffisant | Dossier présent et concordant exigé ; réexamen documenté ; aucun droit avant vérification à la date d’effet |
 
 Causes, risques, choix, tests et limites détaillés : [rapport de consolidation](docs/architecture/lot-2-consolidation.md).
 

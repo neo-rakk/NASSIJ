@@ -4,7 +4,7 @@ Rapport destiné au prochain audit. Commits audités : `8a42fbaef1f458d324ce06db
 
 ## Architecture retenue
 
-- Deux migrations additives, [007](../../apps/nassij/migrations/007-governance-consolidation.sql) et [008](../../apps/nassij/migrations/008-notice-receipt.sql). Les migrations antérieures sont inchangées. Aucune reprise de données : une preuve qui n’existait pas reste absente.
+- Trois migrations additives, [007](../../apps/nassij/migrations/007-governance-consolidation.sql), [008](../../apps/nassij/migrations/008-notice-receipt.sql) et [009](../../apps/nassij/migrations/009-office-effect.sql). Les migrations antérieures sont inchangées. Aucune reprise de données : une preuve qui n’existait pas reste absente.
 - Les moteurs des lots 0 et 1 sont réutilisés : publication signée de l’éditeur, habilitations à périmètre d’organe, journal `identity_event`, export d’archives.
 - Les contraintes impératives sont des données de la publication réglementaire (`governance.constraints`), jamais du code ni un fichier local. Ordre de priorité : contrainte légale ou réglementaire qualifiée, statuts, normes professionnelles, configuration locale.
 - La nouvelle permission `meeting.record` sépare la tenue de séance de la préparation (`meeting.manage`) et de la validation (`meeting.certify`).
@@ -94,7 +94,8 @@ Rapport destiné au prochain audit. Commits audités : `8a42fbaef1f458d324ce06db
 | Correction | Avant de créer un mandat ou de traiter l’exécution d’une décision : décision close avec quorum pour un mandat, PV approuvé, non invalidée, et chaque version approuvée dotée d’un dossier présent, à l’empreinte juste et concordant avec les données. Une rectification ne blanchit pas des données altérées. Les mandats déjà enregistrés ne changent pas |
 | Décision antérieure sans dossier | Refusée (`DECISION_EVIDENCE_MISSING`) jusqu’à un réexamen documenté, `resolution.review`, réservé à la commande locale. Il enregistre les pièces vérifiées et l’empreinte des données du jour, sans créer de dossier rétroactif. Toute modification ultérieure l’annule |
 | Incohérence | Aucun réexamen ne la lève : il faut invalider la décision et délibérer à nouveau |
-| Limite | Les preuves sont vérifiées à la création du mandat, y compris s’il prend effet plus tard ; aucun contrôle différé n’est exécuté à la date d’effet. Une empreinte n’est pas une signature qualifiée |
+| Prise d’effet | Un mandat enregistré avant sa date n’ouvre aucun droit et aucune opération liée à la fonction. À partir de cette date, `office.take-effect` revérifie la preuve et la validité de la décision, l’appartenance à l’organe, l’éligibilité, le référentiel en vigueur et les permissions demandées, puis les émet. Une permission retirée entre-temps n’est pas émise. L’acte est historisé ; il est local dès qu’il émet des habilitations |
+| Limite | La vérification est un acte d’une personne habilitée, signalé dans l’espace responsable ; aucune tâche automatique ne l’exécute, et aucun droit n’existe tant qu’il n’est pas accompli. Une empreinte n’est pas une signature qualifiée |
 
 ## Références réglementaires
 
@@ -106,7 +107,7 @@ Loi 12-06, art. 18, 19 et 25 à 27 ([JORADP n° 02/2012](https://www.joradp.dz/F
 | --- | --- | --- |
 | Acceptation N2-04 à N2-12, CSA et association fictifs, deux commissions et deux sections | [governance-audit.ts](../../tests/integration/governance-audit.ts) | Réussi sur MariaDB réelle |
 | Refus en production (source locale « vérifiée », publication sans qualification) | [database.test.ts](../../tests/integration/database.test.ts) | Réussi |
-| Reprise d’un schéma 006 rempli jusqu’au schéma 008, sans preuve reconstituée | idem | Réussi |
+| Reprise d’un schéma 006 rempli jusqu’au schéma 009, sans preuve reconstituée | idem | Réussi |
 | Non-régression lots 0, 1 et 2 | `npm run test:db` | 16 sur 16 |
 | Contraintes, publication, représentation canonique | [governance.test.ts](../../tests/governance.test.ts), `npm test` | 18 sur 18 |
 | Écrans FR et arabe à 360 px, contrôle Axe WCAG 2.2 AA | les deux scénarios de gouvernance | Réussi |

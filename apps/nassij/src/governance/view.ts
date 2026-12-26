@@ -46,7 +46,8 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
   const offices = data.offices.map((office) => `<strong>${local(lang, office.label, office.code)}</strong> · ${link(lang,
     '/governance/organs/' + office.organId, esc(office.organ))}<br>${local(lang, office.mission)}<br>
     ${t(lang, ['Fin de mandat', 'نهاية العهدة'])} ${moment(office.endsAt)}` + (office.suspended
-    ? '<br>' + t(lang, ['Accès suspendu ; le mandat n’est pas juridiquement terminé.', 'الوصول معلق؛ العهدة لم تنته قانوناً.']) : ''));
+    ? '<br>' + t(lang, ['Accès suspendu ; le mandat n’est pas juridiquement terminé.', 'الوصول معلق؛ العهدة لم تنته قانوناً.']) : '') +
+    (office.pending ? '<br>' + t(lang, ['Prise d’effet à vérifier avant tout accès.', 'يجب التحقق من سريان العهدة قبل أي وصول.']) : ''));
   const obligations = data.obligations.map((item) => {
     const status = item.state === 'done' ? t(lang, ['Réalisée', 'منجزة'])
       : item.overdue ? t(lang, ['En retard', 'متأخرة']) : t(lang, ['À faire', 'للإنجاز']);
@@ -72,6 +73,9 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
       ['Préparer la passation', 'تحضير تسليم المهام']))
     .concat(data.toReceive.map((item) => esc(item.from) + ' : ' + esc(item.items) + command(lang, 'handover.receive', back,
       hidden('officeId', item.officeId) + hidden('incomingOfficeId', item.incomingId), ['Accuser réception', 'تأكيد الاستلام'])));
+  const awaiting = data.awaiting.map((item) => `${esc(item.person)} · ${local(lang, item.label)} · ${esc(item.organ)}<br>` +
+    command(lang, 'office.take-effect', '/governance', hidden('officeId', item.id) + ref(lang),
+      ['Vérifier et rendre effectif', 'التحقق وتفعيل العهدة']));
   const reviews = data.reviews.map((item) => `${esc(item.person)} · ${local(lang, item.label)} · ${esc(item.organ)}<br>` +
     (item.suspended ? t(lang, ['Accès suspendu ; le mandat n’est pas juridiquement terminé.', 'الوصول معلق؛ العهدة لم تنته قانوناً.'])
       : t(lang, ['Condition non satisfaite : à examiner.', 'شرط غير مستوفى: يجب فحصه.']) +
@@ -88,6 +92,7 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
     '<p>' + link(lang, '/governance/organs', t(lang, ['Organes', 'الأجهزة'])) + '</p>' +
     heading(lang, ['Mes fonctions', 'وظائفي']) + list(offices, none(lang)) +
     heading(lang, ['Obligations et décisions à exécuter', 'الالتزامات والقرارات الواجب تنفيذها']) + list(obligations, none(lang)) +
+    (awaiting.length ? heading(lang, ['Prises d’effet à vérifier', 'سريان العهدات المطلوب التحقق منه']) + list(awaiting, '') : '') +
     (reviews.length ? heading(lang, ['Conditions de fonction à examiner', 'شروط الوظيفة المطلوب فحصها']) + list(reviews, '') : '') +
     heading(lang, ['Réunions à venir', 'الاجتماعات القادمة']) + list(meetings, none(lang)) +
     heading(lang, ['Documents et validations attendus', 'الوثائق والمصادقات المنتظرة']) + list(documents, none(lang)) +

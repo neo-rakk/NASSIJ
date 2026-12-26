@@ -9,15 +9,18 @@ import { findFramework } from './framework.ts';
 import type { FunctionRule } from './framework.ts';
 import { fromSql } from './rules.ts';
 
-type Held = { starts_at: string; ends_at: string; ended_at: string | null; access_suspended_at: string | null };
+type Held = {
+  starts_at: string; ends_at: string; ended_at: string | null; access_suspended_at: string | null;
+  effect_pending: number;
+};
 
 // The legal mandate: what statutory conditions look at, whatever the state of computer access.
-export const running = (office: Omit<Held, 'access_suspended_at'>) => !office.ended_at &&
+export const running = (office: Pick<Held, 'starts_at' | 'ends_at' | 'ended_at'>) => !office.ended_at &&
   fromSql(office.starts_at) <= new Date() && fromSql(office.ends_at) > new Date();
 
-// Every operational right drawn from holding a function goes through this test. Suspension never ends
-// the mandate itself.
-export const exercisable = (office: Held) => running(office) && !office.access_suspended_at;
+// Every operational right drawn from holding a function goes through this test: the effect of the mandate
+// has been verified and its access is not suspended. Neither ends the mandate itself.
+export const exercisable = (office: Held) => running(office) && !office.access_suspended_at && !office.effect_pending;
 
 export async function eligibilityIssues(
   db: PoolConnection, organisation: string, rule: FunctionRule, organ: { id: string; code: string }, person: string,

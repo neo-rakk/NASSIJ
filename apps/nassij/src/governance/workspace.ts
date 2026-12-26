@@ -17,10 +17,11 @@ type Bilingual = { fr: string; ar: string };
 type OfficeRow = RowDataPacket & {
   id: string; organ_id: string; organ_code: string; organ_label: string; person_id: string; person_name: string;
   function_code: string; basis: string; starts_at: string; ends_at: string; ended_at: string | null;
-  access_suspended_at: string | null;
+  access_suspended_at: string | null; effect_pending: number;
 };
 const officeSelect = `SELECT f.id,f.organ_id,o.code AS organ_code,o.label AS organ_label,f.person_id,p.name AS person_name,
-  f.function_code,f.basis,f.starts_at,f.ends_at,f.ended_at,f.access_suspended_at
+  f.function_code,f.basis,f.starts_at,f.ends_at,f.ended_at,f.access_suspended_at,
+  f.effect_pending
   FROM governance_office f JOIN governance_organ o ON o.id=f.organ_id JOIN identity_person p ON p.id=f.person_id`;
 
 type ObligationView = {
@@ -97,6 +98,13 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
     return found;
   });
 
+  // Mandates whose date has come and whose effect nobody has verified yet.
+  const awaiting = running.filter((row) => row.effect_pending && fromSql(row.starts_at) <= now &&
+    can('governance.manage', row.organ_id) && row.person_id !== actor.personId).map((row) => ({
+    id: row.id, organ: row.organ_label, label: functionRule(framework, row.organ_code, row.function_code)?.label,
+    person: row.person_name,
+  }));
+
   const [meetings] = await pool.query<(RowDataPacket & {
     id: string; organ_id: string; organ_label: string; scheduled_at: string; place: string; state: string;
     quorum_met: number | null;
@@ -151,9 +159,9 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
       const rule = functionRule(framework, office.organ_code, office.function_code);
       return { id: office.id, organ: office.organ_label, organId: office.organ_id, label: rule?.label,
         mission: rule?.mission, code: office.function_code, endsAt: office.ends_at,
-        suspended: Boolean(office.access_suspended_at) };
+        suspended: Boolean(office.access_suspended_at), pending: Boolean(office.effect_pending) };
     }),
-    obligations, reviews, upcoming, documents, toPrepare: toPrepare.map((row) => ({
+    obligations, reviews, awaiting, upcoming, documents, toPrepare: toPrepare.map((row) => ({
       id: row.id, organ: row.organ_label, label: functionRule(framework, row.organ_code, row.function_code)?.label,
       code: row.function_code,
     })), toReceive, cadence, manager, framework: framework && { version: framework.version, reference: framework.reference },

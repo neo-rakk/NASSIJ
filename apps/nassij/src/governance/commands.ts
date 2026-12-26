@@ -25,6 +25,7 @@ const commands = z.discriminatedUnion('action', [
     appliesToPending: z.enum(['keep', 'review']).default('keep') }),
   z.strictObject({ action: z.literal('resolution.review'), resolutionId: id, reference,
     findings: z.string().trim().min(1).max(1000) }),
+  z.strictObject({ action: z.literal('office.take-effect'), officeId: id, reference, reviewReference: reference.optional() }),
   z.strictObject({ action: z.literal('organ.create'), code, label: z.string().trim().min(1).max(120), reference }),
   z.strictObject({ action: z.literal('member.add'), organId: id, personId: id, category: code, reference }),
   z.strictObject({ action: z.literal('member.end'), memberId: id, reference }),
@@ -55,8 +56,10 @@ function localOnly(command: Command) {
 }
 
 type Office = RowDataPacket & {
-  id: string; organ_id: string; person_id: string; function_code: string; basis: string;
+  id: string; organ_id: string; person_id: string; function_code: string;
   starts_at: string; ends_at: string; ended_at: string | null; end_reason: string | null; access_suspended_at: string | null;
+  effect_pending: number; effect_permissions: unknown; resolution_id: string | null; basis: string;
+  eligibility_reference: string | null; review_reference: string | null; framework_version: number;
 };
 
 async function requireOffice(db: PoolConnection, organisation: string, office: string) {
@@ -368,22 +371,89 @@ async function recordOffice(operation: Operation, command: Of<'office.record'>) 
       command.eligibilityReference ?? null, command.reviewReference ?? null, command.reference],
   );
   // A function title grants nothing: only explicitly requested permissions that the framework allows.
-  for (const requested of new Set(command.permissions)) {
-    const allowed = rule.permissions.find((item) => item.permission === requested);
+  const requested = [...new Set(command.permissions)].map((permission) => {
+    const allowed = rule.permissions.find((item) => item.permission === permission);
     if (!allowed) throw new RequestError(422, 'PERMISSION_NOT_ALLOWED');
-    const grant = randomUUID();
-    await insertGrant(db, { id: grant, personId: command.personId, parent: null, functionLabel: rule.label.fr.slice(0, 100),
-      permission: requested, familyId: null, organId: allowed.scope === 'organ' ? organ.id : null,
-      startsAt: sqlTime(command.startsAt), endsAt: sqlTime(command.endsAt), reference: command.reference });
-    await db.execute('INSERT INTO governance_office_grant VALUES (?,?)', [office, grant]);
-  }
+    return { permission, organ: allowed.scope === 'organ' };
+  });
+  // Ahead of its date, nothing is issued: proofs, conditions and rights are verified when it takes effect.
+  const pending = starts > new Date();
+  if (pending) {
+    await db.execute('UPDATE governance_office SET effect_pending=TRUE,effect_permissions=? WHERE id=?',
+      [JSON.stringify(requested), office]);
+  } else await issueGrants(db, office, command.personId, organ.id, rule, requested, command.startsAt, command.endsAt,
+    command.reference);
   if (command.basis !== 'existing') {
     await triggerObligations(db, framework, constraints, { organisationId: context.organisationId, trigger: 'office.changed',
       organ, triggerType: 'office.started', triggerId: office, occurredAt: starts });
   }
   await operation.log('governance.office-recorded', office, command.reference,
     evidence ? { decisionEvidence: evidence } : undefined);
-  return { id: office };
+  return { id: office, effectPending: pending };
+}
+
+async function issueGrants(
+  db: PoolConnection, office: string, person: string, organ: string, rule: FunctionRule,
+  requested: readonly { permission: string; organ: boolean }[], startsAt: string, endsAt: string, proof: string,
+) {
+  for (const entry of requested) {
+    const grant = randomUUID();
+    await insertGrant(db, { id: grant, personId: person, parent: null, functionLabel: rule.label.fr.slice(0, 100),
+      permission: entry.permission, familyId: null, organId: entry.organ ? organ : null,
+      startsAt: sqlTime(startsAt), endsAt: sqlTime(endsAt), reference: proof });
+    await db.execute('INSERT INTO governance_office_grant VALUES (?,?)', [office, grant]);
+  }
+}
+
+// What the rules in force still allow for the function, never more widely than first requested.
+function stillAllowed(rule: FunctionRule, requested: readonly { permission: string; organ: boolean }[]) {
+  const allowed = requested.filter((entry) => rule.permissions.some((item) =>
+    item.permission === entry.permission && (item.scope === 'organisation' || entry.organ)));
+  return { allowed, refused: requested.filter((entry) => !allowed.includes(entry)).map((entry) => entry.permission) };
+}
+
+// The effect of a mandate recorded ahead of time: everything it rests on is checked again that day.
+async function takeEffect(operation: Operation, command: Of<'office.take-effect'>) {
+  const { db, context, actor, today } = operation;
+  const office = await requireOffice(db, context.organisationId, command.officeId);
+  await operation.require('governance.manage', office.organ_id);
+  if (actor?.personId === office.person_id) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  if (!office.effect_pending || office.access_suspended_at) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  if (office.ended_at || fromSql(office.ends_at) <= new Date()) throw new RequestError(409, 'OFFICE_ENDED');
+  if (fromSql(office.starts_at) > new Date()) throw new RequestError(409, 'REQUEST_NOT_EFFECTIVE');
+  const requested = z.array(z.object({ permission: z.string(), organ: z.boolean() }))
+    .parse(json(office.effect_permissions ?? '[]'));
+  if (actor && requested.length) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  const framework = await requireFramework(db, context.organisationId, today);
+  assertCompliant(operation, framework.rules, 'GOVERNANCE_REVIEW_REQUIRED');
+  const rule = functionRule(framework.rules, office.organ_code, office.function_code);
+  const organ = { id: office.organ_id, code: office.organ_code };
+  const [member] = await db.execute<RowDataPacket[]>(
+    'SELECT id FROM governance_member WHERE organ_id=? AND person_id=? AND ended_at IS NULL', [organ.id, office.person_id],
+  );
+  if (!member.length) throw new RequestError(409, 'MEMBER_REQUIRED');
+  if ((await eligibilityIssues(db, context.organisationId, rule, organ, office.person_id)).length ||
+    rule.eligibility?.attestation && !office.eligibility_reference) throw new RequestError(409, 'NOT_ELIGIBLE');
+  // A change of the ways of attributing the function since the recording needs its own recorded re-examination.
+  const then = functionRule((await frameworkVersion(db, context.organisationId, office.framework_version)).rules,
+    office.organ_code, office.function_code);
+  const ways = (source: FunctionRule) => office.basis === 'interim' ? source.interimBy ?? [] : attributionsOf(source);
+  if (canonical(ways(then)) !== canonical(ways(rule)) && !command.reviewReference) {
+    throw new RequestError(409, 'GOVERNANCE_REVIEW_REQUIRED');
+  }
+  const evidence = office.resolution_id ? await executable(operation, office.resolution_id) : undefined;
+  const { allowed, refused } = stillAllowed(rule, requested);
+  await issueGrants(db, office.id, office.person_id, office.organ_id, rule, allowed,
+    fromSql(office.starts_at).toISOString(), fromSql(office.ends_at).toISOString(), command.reference);
+  await db.execute(
+    `UPDATE governance_office SET effect_pending=FALSE,effect_checked_at=UTC_TIMESTAMP(3),
+     review_reference=COALESCE(?,review_reference) WHERE id=?`, [command.reviewReference ?? null, office.id],
+  );
+  await operation.log('governance.office-effective', office.id, command.reference, {
+    frameworkVersion: framework.version, issued: allowed.map((entry) => entry.permission), refused,
+    ...(evidence ? { decisionEvidence: evidence } : {}),
+  });
+  return { done: true, refused };
 }
 
 async function endOffice(operation: Operation, command: Of<'office.end'>) {
@@ -437,28 +507,23 @@ async function reviewOffice(operation: Operation, command: Of<'office.review'>) 
     }
     // Suspended grants stay revoked in history; identical new ones are issued with the new proof.
     const [grants] = await db.execute<(RowDataPacket & {
-      permission: string; organ_id: string | null; function_label: string; starts_at: string; ends_at: string;
+      permission: string; organ_id: string | null; starts_at: string; ends_at: string;
     })[]>(
-      `SELECT g.permission,g.organ_id,g.function_label,g.starts_at,g.ends_at FROM identity_grant g
+      `SELECT g.permission,g.organ_id,g.starts_at,g.ends_at FROM identity_grant g
        JOIN governance_office_grant l ON l.grant_id=g.id
        WHERE l.office_id=? AND g.revoked_at>=? AND g.ends_at>UTC_TIMESTAMP(3)`,
       [office.id, office.access_suspended_at],
     );
-    // Only what the rules in force still allow for this function comes back, never more widely than before.
+    // Only what the rules in force still allow for this function comes back.
     const restored: string[] = [];
     refused = [];
     for (const entry of grants) {
-      const allowed = rule.permissions.find((item) => item.permission === entry.permission);
-      if (!allowed || allowed.scope === 'organ' && entry.organ_id === null) {
-        refused.push(entry.permission);
-        continue;
-      }
-      restored.push(entry.permission);
-      const grant = randomUUID();
-      await insertGrant(db, { id: grant, personId: office.person_id, parent: null, functionLabel: entry.function_label,
-        permission: entry.permission, familyId: null, organId: entry.organ_id, startsAt: entry.starts_at,
-        endsAt: entry.ends_at, reference: command.reference });
-      await db.execute('INSERT INTO governance_office_grant VALUES (?,?)', [office.id, grant]);
+      const { allowed, refused: denied } = stillAllowed(rule,
+        [{ permission: entry.permission, organ: entry.organ_id !== null }]);
+      refused.push(...denied);
+      restored.push(...allowed.map((item) => item.permission));
+      await issueGrants(db, office.id, office.person_id, office.organ_id, rule, allowed,
+        fromSql(entry.starts_at).toISOString(), fromSql(entry.ends_at).toISOString(), command.reference);
     }
     await db.execute('UPDATE governance_office SET access_suspended_at=NULL,suspension_reference=NULL WHERE id=?', [office.id]);
     details = { frameworkVersion: framework.version, restored, refused };
@@ -568,7 +633,7 @@ async function handover(operation: Operation, command: Of<'handover.prepare'> | 
   const incoming = await requireOffice(db, context.organisationId, command.incomingOfficeId);
   if (incoming.id === office.id || incoming.organ_id !== office.organ_id || incoming.function_code !== office.function_code ||
     incoming.ended_at || incoming.person_id === office.person_id) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  if (actor && (actor.personId !== incoming.person_id || incoming.access_suspended_at)) {
+  if (actor && (actor.personId !== incoming.person_id || !exercisable(incoming))) {
     throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   }
   operation.note(incoming.id);
@@ -633,6 +698,7 @@ export async function operateGovernance(pool: Pool, config: AssociationConfig, i
       case 'office.record': return recordOffice(operation, command);
       case 'office.end': return endOffice(operation, command);
       case 'office.review': return reviewOffice(operation, command);
+      case 'office.take-effect': return takeEffect(operation, command);
       case 'resolution.invalidate': return invalidate(operation, command);
       case 'resolution.review': return reviewDecision(operation, command);
       case 'obligation.assign': return assignObligation(operation, command);

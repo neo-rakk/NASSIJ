@@ -36,6 +36,12 @@ Trois actes propres à la consolidation : `meeting.receipt` complète une preuve
 {"mode":"governance","operatorEvidence":"…","command":{"action":"resolution.review","resolutionId":"…","reference":"…","findings":"…"}}
 ```
 
+Un mandat enregistré avant sa date reste sans droits jusqu’à `office.take-effect`, à partir de cette date :
+
+```text
+{"mode":"governance","operatorEvidence":"…","command":{"action":"office.take-effect","officeId":"…","reference":"…"}}
+```
+
 ## Limites
 
 Les textes publiés au Journal officiel ont été lus par transcription automatisée ; leur qualification juridique reste à faire. NASSIJ ne tient pas de vote électronique opposable, ne signe pas au sens légal et ne remplace aucun organe ni aucune autorité.
