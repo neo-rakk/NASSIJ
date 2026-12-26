@@ -44,3 +44,12 @@ Le contrat technique de compatibilité et les essais sont définis dans [DEPLOIE
 ## Consolidation du lot 0
 
 Le contrat v2 transporte les options commerciales. Les licences et informations locales de révocation ou transfert se vérifient hors ligne à partir d’un document signé. La lecture et l’export du socle restent accessibles aux acteurs habilités après expiration ou révocation. Voir [confiance](../architecture/ADR-003-confiance-licences.md) et [cycle de vie](../architecture/ADR-004-cycle-licences.md).
+
+
+## Autorité d'édition — D-OFFRE-002
+
+**Autorité commerciale (précision du porteur) :** l'édition est déterminée exclusivement par les droits d'usage délivrés par l'éditeur, jamais par le choix du profil juridique lors de l'installation, par l'administrateur local, ni par un paramètre métier. Pro nécessite une licence valide signée par le serveur NASSIJ, délivrée après confirmation fiable du paiement. Sans droit Pro, aucun module Pro ne peut être activé. Le profil juridique est un axe indépendant de configuration ; l'installateur applique les règles du profil et refuse les combinaisons incompatibles, sans octroyer de droits commerciaux. Une licence Pro n'autorise pas à ignorer les obligations du profil.
+
+Deux modalités gratuites sont à arbitrer : Essentiel accessible sans licence commerciale, ou inscription préalable au portail et émission automatique d'une licence Essentiel gratuite signée. La seconde est recommandée pour réutiliser le contrat de licence existant, gérer l'éligibilité et faciliter la montée en gamme, sans paiement ni validation commerciale manuelle ordinaire. Dans les deux cas, aucune élévation locale vers Pro. La variante sans licence nécessite une revue des contrôles existants ; elle ne doit pas transformer une licence Pro expirée, invalide ou révoquée en accès opérationnel de contournement. La variante retenue sera testée avant mise en œuvre.
+
+Recette minimale : tentative d'installation CSA sans droit Pro refusée ; licence Essentiel non promouvable par l'installateur ou un administrateur ; paiement non confirmé sans licence Pro ; paiement confirmé et émission signée idempotente ; mise à niveau via licence valide, conservation des données ; refus d'un profil juridiquement non qualifié même avec Pro ; expiration/invalidation avec lecture et export préservés, sans repli opérationnel de contournement. Les deux variantes de distribution gratuite restent à arbitrer avant développement.
