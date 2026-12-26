@@ -30,6 +30,10 @@ Dépendances : lots 0 et 1 avant moteurs spécialisés, moteur workflow avant ac
 
 Concevoir et recetter les lots avec la cible mutualisée algérienne (objectif 1 cœur CPU, 1 Go RAM, 10 Go disque pour l'instance associative, sans promesse de capacité avant mesures). Distribution précompilée, pas de service tiers payant obligatoire, traitement par lots et export borné, gestion des médias et quotas. Les offres associatives gratuites compatibles sont une cible de qualification, non un prérequis ni une exclusivité de fournisseur. Les configurations supérieures utilisent le même logiciel et une migration sans perte. Qualifier H01–H13, dont localisation Algérie et charge/stockage/continuité, avant promesse commerciale. La sécurité, le droit et le socle statutaire priment sur le budget de ressources. Voir [DEPLOIEMENT-001](DEPLOIEMENT-001.md) et [principes directeurs](../03-PRINCIPES-DIRECTEURS.md).
 
+## Matrice des éditions — D-OFFRE-003
+
+[EDITIONS-001](EDITIONS-001.md) fixe le catalogue de 52 exigences identifiées C/P/S/H, les limites commerciales et la recette par lot : Essentiel complète pour les associations de droit commun prises en charge ; Pro pour les CSA et associations demandant les extensions facultatives. La licence attribue l'édition, le profil réglementaire et les habilitations restent indépendants. Les extensions sont planifiées, non déclarées déjà livrées. Le contrat actuel de licence nécessite une évolution versionnée et auditée ; aucune limite commerciale ne doit neutraliser le socle ou une obligation applicable.
+
 ## Hors V1
 Connexion globale facultative NASSIJ Connect, annuaire central et synchronisation inter-instances, application mobile native non obligatoire, gestion ligues/fédérations produit futur séparé. Prestataires externes facultatifs et interchangeables, signature qualifiée intégrée si requise et service habilité.
 
