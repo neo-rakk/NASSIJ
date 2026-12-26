@@ -15,10 +15,10 @@ Identité unique, NIN et consentement validés par le porteur : [IDENTITE-001](d
 | 0 | Socle et qualification technique | Autorisation code, P1, qualification des règles du lot | Terminé et audité (recette technique) | INSTALL-PROFIL, SOCLE, DEPLOIEMENT ; G0, T01, T21, T24 |
 | 1 | Identité, accès, adhérents/familles | 0 | Terminé, audité et intégré (PR #3) | RBAC, FAMILLE, WORKFLOW, SECURITE ; T02–T07 |
 | 2 | Gouvernance et accompagnement statutaire | 0,1 | Intégré dans `main` après avis d’audit favorable (PR #5, `f14e057`) ; qualification juridique et production ouvertes | ADMIN-GOUV, WORKFLOW, JURIDIQUE ; T03–T04,T16 |
-| 3 | Organisation, groupes, activités et inscriptions | 0,1, socle workflow | Non lancé | GROUPES, INSCRIPTION ; T08–T10 |
-| 4 | Finance, comptabilité et recouvrement | 0,1,3, règles financières qualifiées | Non lancé | FINANCE, RBAC ; T05,T11–T14,T23 |
+| 3 | Organisation, groupes, activités et inscriptions | 0,1, socle workflow | Intégré dans `main` (voir section 13) | GROUPES, INSCRIPTION ; T08–T10 |
+| 4 | Finance, comptabilité et recouvrement | 0,1,3, règles financières qualifiées | Première version intégrée (section 13) | FINANCE, RBAC ; T05,T11–T14,T23 |
 | 5 | Site public, documents, communication | 0,1,3, services financiers pour inscription payante | Non lancé | WEB-PUBLIC, INSCRIPTION, SECURITE ; T09,T15,T22 |
-| 6 | Serveur commercial et licences | 0, contrat partagé ; essais intégrés quand application disponible | Non lancé | LICENCE-SRV, COM-LICENCE, COMMERCIAL ; T17–T19,T24 |
+| 6 | Serveur commercial et licences | 0, contrat partagé ; essais intégrés quand application disponible | Intégré, production non ouverte (section 13) | LICENCE-SRV, COM-LICENCE, COMMERCIAL ; T17–T19,T24 |
 | 7 | Industrialisation, recette V1 | 0–6 | Non lancé | TEST-STRATEGY, DEPLOIEMENT ; H01–H12, G3/G4 |
 
 La numérotation suit le CDC directeur. Les fondations transversales sont intégrées dès leur premier besoin et pas recréées dans les lots suivants. Le développement du serveur licence peut progresser en parallèle dès que le contrat et lot 0 sont stabilisés ; publier une version compatible seulement après essais intégrés. L'ordre détaillé respecte les dépendances, sans microservices ni construction spéculative. Les premiers parcours d'inscriptions publiques peuvent être construits avec CMS minimal, avant finition complète lot 5, en utilisant les interfaces du domaine existant.
@@ -282,22 +282,41 @@ Suivi d'ensemble après audit : [rapport consolidé](docs/architecture/rapport-f
 
 Branche `socle/editions-activation`, dépendante de `lot-4/finance`. Détail : [ADR-006](docs/architecture/ADR-006-activation-baux.md).
 
-## 13. Consolidation de `main` — 26 décembre 2026
+## 13. État de `main` après consolidation — 26 décembre 2026
 
-La [PR #5](https://github.com/neo-rakk/NASSIJ/pull/5) a été synchronisée avec `main` `3c74de5` (`cded6f5`). L’écart avec la tête fonctionnelle auditée `4bfe780` porte uniquement sur les documents apportés par `main`. Recette locale puis CI vertes sur la branche et sur le merge commit. La branche `lot-2/gouvernance` est conservée. L’[issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) reste à clore par le porteur.
+Depuis le mandat du porteur du 26 décembre ([D-078](docs/06-DECISIONS.md)), les sections précédentes restent l'historique des lots ; cette section fait foi sur l'état.
 
-Les lots suivants sont intégrés un par un, dans l’ordre #7, #8, #9, #10, chacun après audit indépendant de sa tête exacte et autorisation du porteur.
+PR #5, #7, #8, #9 et #10 intégrées dans `main` par commits de fusion, CI verte après chacune. `main` : `53a24ec` à l'issue de la PR #10. « Intégré et testé » désigne le niveau 1 : ni validation de la V1, ni autorisation de production.
 
-| Anomalie ou exigence | Chantier | État au 26 décembre 2026 |
+| Chantier | Intégré et testé | Reste à faire |
 | --- | --- | --- |
-| N2-01 à N2-16, QJ-01 | Lot 2 | Corrigées et intégrées ; qualification juridique ouverte |
-| N3-01, N3-06 à N3-13, D-IDENTITE-001, D-LITIGE-IDENTITE-001 | PR #7 | Développées et testées sur la branche (migration 019), audit attendu : [rapport](docs/architecture/lot-3-identite-nin.md) |
-| N4-01 et moteur d’identité en finance | PR #9 | Corrigée sur la branche avec l’index d’identité commun ; règle d’intéressés unifiée dans `interestSet`, audit attendu |
-| N3-02, N3-03 | PR #7 | Corrigées sur la branche, audit attendu |
-| N3-04, N4-02, N4-03 | PR #9 | Corrigées sur la branche, audit attendu |
-| N3-05 | PR #7 | Partielle : antivirus réel non essayé, durées de conservation à qualifier |
-| N4-04 | PR #9 | Partielle : états officiels et fiscalité |
-| NC-01, NC-02 | PR #8 | Partielles : rappels et tableau des échéances |
-| NL-01 à NL-06 | PR #10 | Développées et testées sur la branche (licences 006 et 007), audit attendu |
+| Identité, familles, adhérents (lots 1 et 3) | identité unique, NIN protégé, consentements, admission par un moteur unique | fusion de fiches, antivirus réel, durées de conservation |
+| Gouvernance (lot 2) et configuration | mandats, réunions, votes, propositions de règles, suspension en cas de doublon | écran de réexamen, rappels, tableau des échéances |
+| Activités et inscriptions (lot 3) | sections, groupes, offres, dossiers, affectations | site public et parcours en ligne complet |
+| Finance (lot 4) | créances, encaissements rapprochés, clôtures, règlement obligatoire | tarifs configurables, états officiels, fiscalité |
+| Éditions et licences (lot 6) | Gratuit/Pro, activation par domaine, portail client, espace éditeur, distributions signées | clés et paiement de production, fonctions Pro |
+| Documents et communication (lot 5) | rien | tout |
+| Industrialisation (lot 7) | CI, MariaDB, navigateur, montée des migrations | installation réelle cPanel/VPS, mesures de ressources, recette multi-profils |
 
-Aucune de ces corrections non fusionnées n’est présente dans `main`.
+### Registre des anomalies
+
+Aucune anomalie P0 ou P1 connue ouverte. La PR #10 a été relue par son auteur seulement depuis le dernier audit ; les correctifs de doublon et de règlement obligatoire n'ont pas été audités.
+
+| Priorité | Constat | Conséquence | Traitement prévu |
+| --- | --- | --- | --- |
+| P2 | Montant d'une créance saisie à la main contrôlé par aucun tarif | une personne habilitée en finance peut fixer un montant faible qui, une fois réglé, ouvre l'adhésion sans exonération approuvée | tarifs configurables, chantier B, avant toute production |
+| P2 | Hors CSA, cotisation obligatoire déduite des campagnes d'adhésion | pas de réglage explicite | chantier B |
+| P2 | Affectations antérieures non réexaminées ; contrepassation après admission seulement signalée, pour les dossiers | suivi manuel | chantier B |
+| P2 | Réexamen `resolution.recount` sans écran ; mandat issu d'une décision suspendue non signalé sur sa fiche | intervention de l'opérateur | chantier B |
+| P2 | N3-05 : antivirus réel non essayé | pièces jointes non qualifiées | chantier C1 |
+| P2 | N4-04 : états officiels et fiscalité ; NC-01/02 : rappels et échéances | fonctions partielles | chantiers C2 et C3 |
+| P2 | Licences : relais de confiance, double titre gratuit, adresse non vérifiée, limite de confirmation du mot de passe | voir [rapport-licences](docs/architecture/rapport-licences.md) | avant ouverture de la production |
+| P3 | Paiement partiel non configurable ; alerte des doublons recalculée à la lecture ; points P3 des licences | confort et performance | à la demande |
+
+### Réserves avant production
+
+Qualification juridique, comptable et données personnelles (E01 à E03), hébergement en Algérie et cPanel/VPS réels (E04), vente et paiement (E05, E06), clés de production. Les fonctions non qualifiées restent fermées.
+
+### Migrations
+
+Instance : `001` à `019` et `021` (`020` inutilisée) ; prochaine `022`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.
