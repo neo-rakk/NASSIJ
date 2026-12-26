@@ -146,3 +146,19 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 ## D-040 — Contrôles d'admission : doublons, critères, mineurs et pièces
 
 26 décembre 2026, après audit (N3-01 à N3-05). Majorité civile retenue à 19 ans (code civil, article 40), à confirmer par la relecture juridique. Critères de groupe obligatoires par défaut ; l'âge seul peut être déclaré indicatif. Doublons : détection et décision humaine motivée, jamais de fusion automatique. Quotas de stockage par défaut modifiables. Détail : [lot 3](architecture/lot-3-activites.md).
+
+## D-050 — Aucune règle statutaire programmée ne s'applique seule
+
+26 décembre 2026, mandat NC-01. Une date future ne crée qu'une proposition programmée ; une personne habilitée la valide à échéance après réexamen. `framework.record` refuse une date future : un référentiel entier s'enregistre à sa date.
+
+## D-051 — Approbation caduque
+
+Une approbation dont l'auteur n'est plus habilité ne porte pas une règle non encore entrée en vigueur. C'est une règle de prudence de NASSIJ, et non une obligation légale qualifiée.
+
+## D-052 — Hiérarchie des règles
+
+Mandat NC-02 : loi impérative, réglementation publiée, libertés statutaires, décisions d'assemblée, administration ordinaire, technique. Seuls les paramètres réellement lus par l'application sont présentés ; l'absence de limite publiée ne vaut pas autorisation.
+
+## D-053 — Quotas de pièces jointes
+
+Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota d'installation que l'on peut abaisser sous le plafond fixé par l'opérateur. Détail : [administration des règles](architecture/configuration-regles.md).

@@ -118,7 +118,7 @@ export async function reviewReason(
   if (meeting.state === 'draft') return 'draft' as const;
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT version FROM governance_framework WHERE organisation_id=? AND version>? AND version<=?
-     AND pending_policy='review' AND effective_from<=?`, [organisation, seen, current.version, today],
+     AND pending_policy='review' AND effective_from<=? AND effect_state='effective'`, [organisation, seen, current.version, today],
   );
   return rows.length ? 'superseded' as const : undefined;
 }

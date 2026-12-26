@@ -7,7 +7,8 @@ import type { AssociationConfig } from '../config.ts';
 import { language } from '../view.ts';
 import { operateActivities } from './commands.ts';
 import { activityCommand } from './form.ts';
-import { completeApplication, followHousehold, maxFileBytes, maxFiles, submitApplication } from './public.ts';
+import { maxFileBytes, maxFiles } from './limits.ts';
+import { completeApplication, followHousehold, submitApplication } from './public.ts';
 import type { Upload } from './public.ts';
 import {
   activityHome, applicationDetail, applicationDocument, applicationQueue, gradeAdmin, groupDetail, myActivities,

@@ -73,8 +73,10 @@ export async function ruleRegister(pool: Pool, config: AssociationConfig, sessio
   if (!can('governance.read') && !can('governance.manage')) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   const [profiles] = await pool.query<(RowDataPacket & { profile_code: string; profile_version: number })[]>(
     'SELECT profile_code,profile_version FROM organisation');
-  const [versions] = await pool.query<(RowDataPacket & { version: number; effective_from: string; reference: string })[]>(
-    'SELECT version,effective_from,reference FROM governance_framework WHERE organisation_id=? ORDER BY version DESC LIMIT 100',
+  const [versions] = await pool.query<(RowDataPacket & {
+    version: number; effective_from: string; reference: string; effect_state: string;
+  })[]>(
+    'SELECT version,effective_from,reference,effect_state FROM governance_framework WHERE organisation_id=? ORDER BY version DESC LIMIT 100',
     [organisation]);
   const [proposals] = await pool.query<(RowDataPacket & {
     id: string; organ_code: string; function_code: string | null; parameter: Parameter; previous_value: string; value: string;
@@ -93,7 +95,7 @@ export async function ruleRegister(pool: Pool, config: AssociationConfig, sessio
      ORDER BY r.recorded_at DESC LIMIT 200`, [organisation]);
   const assemblies = new Set(framework?.rules.organs.filter((item) => item.kind === 'assembly').map((item) => item.code));
   const context = { profile: profiles[0]!.profile_code, version: profiles[0]!.profile_version };
-  return { account: actor.accountId, manage: can('governance.manage'), framework, versions, proposals,
+  return { account: actor.accountId, today: civilToday(), manage: can('governance.manage'), framework, versions, proposals,
     decisions: decisions.filter((item) => assemblies.has(item.code)), constraints: knownConstraints(config, context) };
 }
 
