@@ -331,3 +331,10 @@ Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; h
 ## D-081 — Site public : deux droits, texte sans code, images nettoyées
 
 Le site public (chantier A, migration `023`) sépare la rédaction (`site.edit`) de la publication (`site.publish`) : tout ce que le public lit, y compris la correction d'un texte déjà publié, relève de la publication. Les rédacteurs saisissent du texte, jamais de HTML. Les métadonnées des images sont retirées et chaque image porte la référence de l'accord de publication. La page `/` ne devient publique que sur décision explicite. Voir [lot-5-site-public](architecture/lot-5-site-public.md).
+
+## D-090 — Tarifs et montant des créances
+
+- Un tarif est proposé par une personne et approuvé par une autre, pour une nature de créance ou pour une campagne précise, qui l’emporte sur la nature. Les tarifs remplacés restent dans l’historique ; les créances déjà constatées gardent leur montant.
+- Une créance qui conditionne une adhésion ou une inscription est soit au tarif en vigueur, soit hors tarif avec un montant approuvé par une autre personne que son auteur. Un écart à un tarif exige un motif, journalisé. Sans tarif configuré, le montant saisi attend aussi cette approbation : l’absence de règle ne vaut pas autorisation.
+- L’organisation peut déclarer la cotisation d’adhésion toujours exigée ; sinon elle l’est pour les CSA et là où une offre ou campagne payante la prévoit.
+- Un règlement qui ne tient plus après la décision est signalé aux finances ; aucun droit n’est retiré automatiquement.

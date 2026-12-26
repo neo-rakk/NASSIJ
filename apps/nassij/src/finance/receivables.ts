@@ -4,21 +4,22 @@ import type { RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { requirePerson } from '../identity/access.ts';
 import { identityIndex } from '../identity/civil.ts';
-import { isSportsClub } from '../activities/rules.ts';
 import { civilToday } from '../profile.ts';
 import { receivableBalance } from './balances.ts';
 import { assertDisinterested, assertSecondPerson } from './conflicts.ts';
+import { membershipDue } from './fees.ts';
 import { ledger, owned, post, reverse } from './ledger.ts';
 import type { Operation } from './ledger.ts';
 import { centimes } from './money.ts';
+import { tariffInForce } from './tariffs.ts';
 
 type Receivable = RowDataPacket & {
   id: string; person_id: string; amount: number; credited: number; due_on: string; entry_id: string;
-  cancelled_at: string | null; account_id: string | null;
+  cancelled_at: string | null; account_id: string | null; amount_state: string | null;
 };
 export async function requireReceivable(operation: Operation, receivable: string) {
   const [rows] = await operation.db.execute<Receivable[]>(
-    `SELECT r.id,r.person_id,r.amount,r.credited,r.due_on,r.entry_id,r.cancelled_at,r.account_id FROM finance_receivable r
+    `SELECT r.id,r.person_id,r.amount,r.credited,r.due_on,r.entry_id,r.cancelled_at,r.account_id,r.amount_state FROM finance_receivable r
      JOIN identity_person p ON p.id=r.person_id WHERE r.id=? AND p.organisation_id=? FOR UPDATE`,
     [receivable, operation.context.organisationId]);
   if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
@@ -27,13 +28,21 @@ export async function requireReceivable(operation: Operation, receivable: string
 
 type Debt = {
   personId: string; kind: string; label: string; amount: string; dueOn: string; receivableAccountId: string;
-  revenueAccountId: string; sectionId?: string; reference: string;
+  revenueAccountId: string; sectionId?: string; note?: string | undefined; reference: string;
 };
-export async function createReceivable(operation: Operation, command: Debt, application: string | null = null) {
+export async function createReceivable(
+  operation: Operation, command: Debt, application: string | null = null, offer: string | null = null,
+) {
   await requirePerson(operation.db, operation.context.organisationId, command.personId);
   // Setting one's own debt, or a relative's, is deciding on it.
   await assertDisinterested(operation, [command.personId]);
   const due = centimes(command.amount);
+  // An amount that may open a membership or a registration is the configured one, or waits for a second person.
+  const tariff = await tariffInForce(operation.db, operation.context.organisationId, command.kind, offer);
+  const deviates = tariff !== undefined && Number(tariff.amount) !== due;
+  if (deviates && !command.note) throw new RequestError(422, 'DEVIATION_REASON_REQUIRED');
+  const gating = application !== null || command.kind === 'membership';
+  const amountState = tariff && !deviates ? 'tariff' : deviates || gating ? 'pending' : null;
   const section = await owned(operation, 'activity_section', command.sectionId);
   const entry = await post(operation, 'sales', civilToday(), command.label, command.reference, [
     { ledger: await ledger(operation, command.receivableAccountId, 'receivable'), debit: due, section },
@@ -41,10 +50,11 @@ export async function createReceivable(operation: Operation, command: Debt, appl
   ]);
   const receivable = randomUUID();
   await operation.db.execute(
-    `INSERT INTO finance_receivable (id,person_id,kind,label,amount,due_on,entry_id,account_id,application_id,reference)
-     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO finance_receivable (id,person_id,kind,label,amount,due_on,entry_id,account_id,application_id,reference,
+     tariff_id,amount_state) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     [receivable, command.personId, command.kind, command.label, due, command.dueOn, entry, operation.accountId, application,
-      command.reference]);
+      command.reference, tariff?.id ?? null, amountState]);
+  if (deviates) await followUp(operation, receivable, 'deviation', command.note!, command.reference, { amount: due });
   return receivable;
 }
 
@@ -53,9 +63,9 @@ type Application = RowDataPacket & {
 };
 const applicationSql = `SELECT a.person_id,a.offer_id,a.state,o.kind,o.fee_required,o.title_fr FROM registration_application a
   JOIN activity_offer o ON o.id=a.offer_id WHERE a.id=? AND o.organisation_id=?`;
-// The fee is exigible for a paying offer, and for joining a sports club (annual contribution, JURIDIQUE-002 Q04-02).
-const payable = (application: Application, club: boolean) =>
-  Boolean(application.fee_required) || application.kind === 'membership' && club;
+// The fee is exigible for a paying offer, and for joining where the contribution is due.
+const payable = (application: Application, owed: boolean) =>
+  Boolean(application.fee_required) || application.kind === 'membership' && owed;
 
 // An accepted file becomes exigible: one live debt per file, in the name of the person concerned.
 export async function invoiceApplication(
@@ -66,7 +76,7 @@ export async function invoiceApplication(
   const application = rows[0];
   if (!application) throw new RequestError(404, 'NOT_FOUND');
   if (application.state !== 'accepted' || !application.person_id) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  if (!payable(application, isSportsClub(operation.context.profile))) throw new RequestError(409, 'OFFER_FREE');
+  if (!payable(application, await membershipDue(operation.db, operation.context))) throw new RequestError(409, 'OFFER_FREE');
   const [live] = await operation.db.execute<RowDataPacket[]>(
     'SELECT id FROM finance_receivable WHERE application_id=? AND cancelled_at IS NULL', [command.applicationId]);
   if (live.length) throw new RequestError(409, 'ALREADY_EXISTS');
@@ -75,7 +85,7 @@ export async function invoiceApplication(
     membership: 'membership', training: 'training', stage: 'stage', 'grade-exam': 'grade-exam',
   };
   return createReceivable(operation, { ...command, personId: application.person_id,
-    kind: kinds[application.kind] ?? 'activity', label: application.title_fr }, command.applicationId);
+    kind: kinds[application.kind] ?? 'activity', label: application.title_fr }, command.applicationId, application.offer_id);
 }
 
 // One person owes one fee for one offer. Only records confirmed to be the same person count: a resemblance or a disputed
@@ -174,5 +184,19 @@ export async function setReceivableTerms(
   if (amount > Number(receivable.amount) - Number(receivable.credited)) throw new RequestError(409, 'OVERPAYMENT');
   await operation.db.execute('UPDATE finance_receivable SET required_now=? WHERE id=?', [amount, receivable.id]);
   await followUp(operation, receivable.id, 'terms', command.note, command.reference, { amount });
+  return receivable.id;
+}
+
+// An amount outside the tariff, or with no tariff configured, counts only once someone else than its author approves it.
+export async function approveReceivableAmount(
+  operation: Operation, command: { receivableId: string; note: string; reference: string },
+) {
+  const receivable = await requireReceivable(operation, command.receivableId);
+  if (receivable.cancelled_at || receivable.amount_state !== 'pending') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  await assertDisinterested(operation, [receivable.person_id]);
+  await assertSecondPerson(operation, receivable.account_id);
+  await operation.db.execute("UPDATE finance_receivable SET amount_state='approved' WHERE id=?", [receivable.id]);
+  await followUp(operation, receivable.id, 'amount-approved', command.note, command.reference,
+    { amount: Number(receivable.amount) });
   return receivable.id;
 }
