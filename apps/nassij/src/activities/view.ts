@@ -169,6 +169,8 @@ function groupCriteria(lang: Language, club: boolean, group: Record<string, unkn
     bounded('capacity', 'capacity', ['Capacité', 'سعة الفوج']) +
     `<p><label class="check"><input type="checkbox" name="membersRequired" value="yes"${group.members_required ? ' checked' : ''}> ${
       t(lang, ['Réservé aux adhérents', 'خاص بالمنخرطين'])}</label></p>` +
+    `<p><label class="check"><input type="checkbox" name="enrolmentRequired" value="yes"${group.enrolment_required ? ' checked' : ''}> ${
+      t(lang, ['Inscription confirmée obligatoire', 'يشترط تسجيل مؤكد'])}</label></p>` +
     short('requiredCategory', 'required_category', ['Catégorie exigée', 'الصنف المشترط']) +
     short('requiredLevel', 'required_level', ['Niveau exigé', 'المستوى المشترط']) +
     `<label>${t(lang, ['Autres conditions exigées, une par ligne (5 au plus)', 'شروط أخرى، شرط في كل سطر (5 على الأكثر)'])}
@@ -182,7 +184,8 @@ const qualificationKinds: Record<string, Text> = {
 };
 const unmetLabels: Record<string, Text> = {
   BIRTH_DATE_REQUIRED: ['date de naissance inconnue', 'تاريخ الميلاد غير معروف'],
-  GROUP_AGE_MISMATCH: ['âge', 'السن'], MEMBERSHIP_REQUIRED: ['adhésion', 'الانخراط'], GROUP_GRADE_REQUIRED: ['grade', 'الدرجة'],
+  GROUP_AGE_MISMATCH: ['âge', 'السن'], MEMBERSHIP_REQUIRED: ['adhésion', 'الانخراط'], ENROLMENT_REQUIRED: ['inscription confirmée', 'تسجيل مؤكد'],
+  GROUP_GRADE_REQUIRED: ['grade', 'الدرجة'],
   GROUP_CATEGORY_REQUIRED: ['catégorie', 'الصنف'], GROUP_LEVEL_REQUIRED: ['niveau', 'المستوى'],
   GROUP_CONDITION_REQUIRED: ['condition', 'شرط'],
 };

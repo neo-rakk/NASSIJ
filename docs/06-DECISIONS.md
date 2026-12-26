@@ -188,6 +188,10 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 
 26 décembre 2026. Le code de suivi prouve un dépôt, pas la représentation actuelle : il n'agit plus sur le dossier d'une personne devenue majeure ou après la fin d'une représentation enregistrée. Une représentation vérifiée puis modifiée doit être revérifiée avant confirmation. Aucune confirmation d'inscription ni d'adhésion tant qu'un numéro est en litige ; une référence écrite ne lève pas ce blocage. Les rapprochements sont contrôlés sur tout le groupe : au plus un numéro vérifié, aucune paire déclarée distincte.
 
+## D-LITIGE-IDENTITE-001 — Droits existants préservés, acquisition incohérente bloquée
+
+26 décembre 2026, décision du porteur (audit de la PR #7). Tant qu'une collision pertinente n'est pas résolue : pas de nouvelle adhésion, de confirmation d'inscription, de second compte en cas de doublon, ni d'affectation contournant une inscription obligatoire. Restent possibles : consultation selon les habilitations, régularisation du numéro, paiement d'une cotisation existante, correction comptable légitime, demande provisoire, poursuite d'une activité autorisée. Jamais de suspension automatique sur un seul numéro contesté, ni des autres membres du foyer. Application et lectures retenues : [IDENTITE-001](cdc/IDENTITE-001.md).
+
 ## D-050 — Aucune règle statutaire programmée ne s'applique seule
 
 26 décembre 2026, mandat NC-01. Une date future ne crée qu'une proposition programmée ; une personne habilitée la valide à échéance après réexamen. `framework.record` refuse une date future : un référentiel entier s'enregistre à sa date.

@@ -7,6 +7,7 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { individualActor, liveGrants, reference, requirePerson, sqlTime } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
+import { admitMember } from '../identity/admission.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
@@ -28,6 +29,7 @@ const criteria = {
   ageRule: z.enum(['mandatory', 'indicative']).default('mandatory'),
   requiredDiscipline: z.string().trim().max(80).optional(), requiredGrade: z.string().trim().max(80).optional(),
   membersRequired: z.boolean().default(false),
+  enrolmentRequired: z.boolean().default(false),
   requiredCategory: z.string().trim().max(80).optional(), requiredLevel: z.string().trim().max(80).optional(),
   requiredConditions: z.array(z.string().trim().min(1).max(80)).max(5).default([]),
 };
@@ -99,7 +101,7 @@ type Group = RowDataPacket & GroupCriteria & {
 };
 const requireGroup = (operation: Operation, group: string) => one<Group>(operation.db,
   `SELECT g.id,g.section_id,g.min_age,g.max_age,g.capacity,g.age_rule,g.required_discipline,g.required_grade,
-     g.members_required,g.required_category,g.required_level,g.required_conditions,g.archived_at,
+     g.members_required,g.enrolment_required,g.required_category,g.required_level,g.required_conditions,g.archived_at,
      s.archived_at AS section_archived
    FROM activity_group g JOIN activity_section s ON s.id=g.section_id WHERE g.id=? AND s.organisation_id=? FOR UPDATE`,
   [group, operation.context.organisationId]);
@@ -116,22 +118,32 @@ function assertCriteria(operation: Operation, command: Of<'group.create'> | Of<'
   }
 }
 
-// Only an age the structure itself declared indicative can be derogated from, with a recorded reason.
+// Every way of putting someone in a group passes here: direct assignment, transfer and confirmation of a file.
+// Assignments already in force are never re-examined. A dispute over a number stops only what it could make wrong.
+type Placement = { derogation?: string | undefined; enrolled?: boolean };
 async function assertAssignable(
-  operation: Operation, group: Group, person: string, role: 'member' | 'coach', derogation?: string,
+  operation: Operation, group: Group, person: string, role: 'member' | 'coach', { derogation, enrolled }: Placement,
 ) {
+  const { db, context } = operation;
   if (group.archived_at || group.section_archived) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  await requirePerson(operation.db, operation.context.organisationId, person);
-  if (role === 'coach') return;
-  const [current] = await operation.db.execute<(RowDataPacket & { person_id: string })[]>(
+  await requirePerson(db, context.organisationId, person);
+  if (role === 'coach') {
+    // Supervising is a sensitive function, not a registration: the group's entry conditions do not apply to it, but
+    // whoever takes it up must be identified without an open dispute.
+    const blocked = await admissionBlock(db, context.organisationId, person);
+    if (blocked) throw new RequestError(409, blocked);
+    return;
+  }
+  const [current] = await db.execute<(RowDataPacket & { person_id: string })[]>(
     "SELECT person_id FROM activity_assignment WHERE group_id=? AND role='member' AND ended_at IS NULL", [group.id],
   );
-  const records = (await identityIndex(operation.db, operation.context.organisationId)).expand([person]);
+  const records = (await identityIndex(db, context.organisationId)).expand([person]);
   if (current.some((row) => row.person_id === person)) throw new RequestError(409, 'ALREADY_ASSIGNED');
   // One person under two records would hold two places.
   if (current.some((row) => records.has(row.person_id))) throw new RequestError(409, 'DUPLICATE_SUSPECTED');
   if (group.capacity !== null && current.length >= group.capacity) throw new RequestError(409, 'GROUP_FULL');
-  const unmet = (await unmetCriteria(operation.db, group, person))
+  // Only an age the structure itself declared indicative can be derogated from, with a recorded reason.
+  const unmet = (await unmetCriteria(db, group, person, enrolled))
     .filter((code) => !(group.age_rule === 'indicative' && derogation && ageRefusals.includes(code)));
   if (unmet[0]) throw new RequestError(409, unmet[0]);
 }
@@ -143,13 +155,13 @@ async function requireMember(operation: Operation, person: string) {
 }
 
 async function assign(
-  operation: Operation, group: Group, person: string, role: 'member' | 'coach', proof: string, derogation?: string,
+  operation: Operation, group: Group, person: string, role: 'member' | 'coach', proof: string, placement: Placement = {},
 ) {
-  await assertAssignable(operation, group, person, role, derogation);
+  await assertAssignable(operation, group, person, role, placement);
   const assignment = randomUUID();
   await operation.db.execute('INSERT INTO activity_assignment (id,group_id,person_id,role,reference) VALUES (?,?,?,?,?)',
     [assignment, group.id, person, role, proof]);
-  await operation.log(assignment, derogation ?? proof);
+  await operation.log(assignment, placement.derogation ?? proof);
   return assignment;
 }
 
@@ -445,22 +457,22 @@ async function confirm(operation: Operation, command: Of<'application.confirm'>)
   // N3-04: a paying offer, or joining a club, needs money reconciled by the finance controls.
   if (application.fee_required || application.kind === 'membership' && club) await assertApplicationSettled(db, application.id);
   if (application.kind === 'membership') {
-    await operation.demand('membership.manage');
-    const [active] = await db.execute<RowDataPacket[]>(
-      'SELECT id FROM identity_membership WHERE active_person=?', [application.person_id]);
-    if (!active.length) {
-      await db.execute<ResultSetHeader>(
-        'INSERT INTO identity_membership (id,person_id,effective_from,reference) VALUES (?,?,UTC_TIMESTAMP(3),?)',
-        [randomUUID(), application.person_id, command.reference]);
-    }
+    await admitMember(db, context, {
+      person: application.person_id, reference: command.reference, application: application.id,
+      decider: { person: operation.personId, account: operation.accountId },
+      representationVerified: Boolean(application.representation_verified_at),
+    });
   }
+  // The membership that opened this offer at acceptance may have ended since.
+  if (application.members_only) await requireMember(operation, application.person_id);
   if (application.group_id) {
     const group = await requireGroup(operation, application.group_id);
     const [member] = await db.execute<RowDataPacket[]>(
       "SELECT id FROM activity_assignment WHERE group_id=? AND person_id=? AND role='member' AND ended_at IS NULL",
       [group.id, application.person_id]);
     if (!member.length) {
-      await assign(operation, group, application.person_id, 'member', command.reference, command.derogationReference);
+      await assign(operation, group, application.person_id, 'member', command.reference,
+        { derogation: command.derogationReference, enrolled: true });
     }
   }
   return transition(operation, application, 'confirmed', undefined, command.reference);
@@ -537,12 +549,13 @@ async function run(operation: Operation, command: ActivityCommand) {
       const group = randomUUID();
       await db.execute(
         `INSERT INTO activity_group (id,section_id,label,season,level,min_age,max_age,capacity,age_rule,
-           required_discipline,required_grade,members_required,reference,required_category,required_level,required_conditions)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           required_discipline,required_grade,members_required,reference,required_category,required_level,required_conditions,
+           enrolment_required)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [group, command.sectionId, command.label, command.season, command.level ?? null, command.minAge ?? null,
           command.maxAge ?? null, command.capacity ?? null, command.ageRule, command.requiredDiscipline || null,
           command.requiredGrade || null, command.membersRequired, command.reference, command.requiredCategory || null,
-          command.requiredLevel || null, JSON.stringify(command.requiredConditions)]);
+          command.requiredLevel || null, JSON.stringify(command.requiredConditions), command.enrolmentRequired]);
       await operation.log(group, command.reference);
       return { id: group };
     }
@@ -551,12 +564,13 @@ async function run(operation: Operation, command: ActivityCommand) {
       await requireGroup(operation, command.groupId);
       await db.execute(
         `UPDATE activity_group SET label=?,level=?,min_age=?,max_age=?,capacity=?,age_rule=?,required_discipline=?,
-           required_grade=?,members_required=?,reference=?,required_category=?,required_level=?,required_conditions=?
+           required_grade=?,members_required=?,reference=?,required_category=?,required_level=?,required_conditions=?,
+           enrolment_required=?
          WHERE id=?`,
         [command.label, command.level ?? null, command.minAge ?? null, command.maxAge ?? null, command.capacity ?? null,
           command.ageRule, command.requiredDiscipline || null, command.requiredGrade || null, command.membersRequired,
           command.reference, command.requiredCategory || null, command.requiredLevel || null,
-          JSON.stringify(command.requiredConditions), command.groupId]);
+          JSON.stringify(command.requiredConditions), command.enrolmentRequired, command.groupId]);
       await operation.log(command.groupId, command.reference);
       return { done: true };
     }
@@ -574,7 +588,7 @@ async function run(operation: Operation, command: ActivityCommand) {
     }
     case 'assignment.start':
       return { id: await assign(operation, await requireGroup(operation, command.groupId), command.personId, command.role,
-        command.reference, command.derogationReference) };
+        command.reference, { derogation: command.derogationReference }) };
     case 'assignment.end':
       await endAssignment(operation, command.assignmentId, command.reference);
       return { done: true };
@@ -582,7 +596,7 @@ async function run(operation: Operation, command: ActivityCommand) {
       const previous = await endAssignment(operation, command.assignmentId, command.reference);
       if (previous.group_id === command.groupId) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
       return { id: await assign(operation, await requireGroup(operation, command.groupId), previous.person_id, previous.role,
-        command.reference, command.derogationReference) };
+        command.reference, { derogation: command.derogationReference }) };
     }
     case 'session.plan': return planSessions(operation, command);
     case 'session.cancel': {

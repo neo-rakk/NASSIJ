@@ -132,7 +132,7 @@ export async function governanceAudit(
   await join(sectionA, 'membre', chiefA, secretary);
   await join(sectionB, 'membre', chiefB, secretary);
   for (const who of [chiefA, chiefB]) {
-    await operatePeople(pool, config, { action: 'membership.admit', personId: who.personId, reference }, operator);
+    await operatePeople(pool, config, { action: 'membership.admit', personId: who.personId, paymentReference: 'RECETTE-COTISATION', reference }, operator);
   }
 
   const create = async (organId: string, agenda: string[], days = 20, extra: Body = {}) => (await ok(manager, {
@@ -346,7 +346,7 @@ export async function governanceAudit(
   const restore = { action: 'office.review', officeId: officeA, outcome: 'access-restored', reference };
   await refused(manager, restore, 'IDENTITY_ACCESS_DENIED');
   await assert.rejects(local(restore), /NOT_ELIGIBLE/);
-  await operatePeople(pool, config, { action: 'membership.admit', personId: chiefA.personId, reference }, operator);
+  await operatePeople(pool, config, { action: 'membership.admit', personId: chiefA.personId, paymentReference: 'RECETTE-COTISATION', reference }, operator);
   await local(restore);
   await refresh(chiefA);
   await ok(chiefA, { action: 'meeting.cancel', meetingId: (await ok(chiefA, meetingCommand(commissionA))).id, reference });
@@ -362,6 +362,15 @@ export async function governanceAudit(
   const tooSoon = await create(ag, ['decision'], 10);
   await refused(manager, { action: 'meeting.convene', meetingId: tooSoon }, 'NOTICE_PERIOD');
   const extraordinary = await create(ag, ['decision'], 10, { kind: 'extraordinary' });
+  // One person counted twice among the voters stops the convocation until someone tells the records apart.
+  const [two] = await pool.execute<RowDataPacket[]>(
+    `SELECT e.person_id FROM governance_member e JOIN governance_meeting g ON g.organ_id=e.organ_id
+     WHERE g.id=? AND e.voting=1 AND e.ended_at IS NULL LIMIT 2`, [extraordinary]);
+  const twice = { action: 'identity.match', personId: String(two[0]!.person_id), otherPersonId: String(two[1]!.person_id),
+    reference };
+  await operatePeople(pool, config, { ...twice, verdict: 'same' }, operator);
+  await refused(manager, { action: 'meeting.convene', meetingId: extraordinary }, 'DUPLICATE_SUSPECTED');
+  await operatePeople(pool, config, { ...twice, verdict: 'distinct' }, operator);
   await ok(manager, { action: 'meeting.convene', meetingId: extraordinary });
   await ok(manager, { action: 'meeting.cancel', meetingId: extraordinary, reference });
   await refused(manager, { action: 'meeting.convene', meetingId: extraordinary }, 'REQUEST_STATE_CONFLICT');
