@@ -86,6 +86,7 @@ Compte famille est une expérience d'accès pour un ou plusieurs responsables no
 - Campagne : activité ou type d'adhésion, fenêtre de dépôt, éligibilité, capacité, formulaire et tarif versionnés, audience et publication. FormulaireVersion / Champ / ExigencePiece : champs légitimes et règles ; pièces privées liées uniquement si nécessaires.
 - Inscription/Dossier : campagne, demandeur habilité, bénéficiaire, statut, pièces, décision, éventuelle créance et réservation. Type adhésion distinct d'inscription à une activité ; non-adhérent admissible ne devient pas automatiquement membre. Un dossier soumis conserve ses versions. Paiement et validation ne sont pas confondus. Réservation/capacité contrôlée transactionnellement, liste d'attente et annulation historisées.
 - SessionActivite : calendrier, lieu, groupe/encadrant, capacité et annulations/report. Presence, Progression, Evaluation, GradeAttribue : faits et résultats séparés ; demande de passage de grade n'attribue pas automatiquement le grade.
+- Implémentation du lot 3 : `identity_match` (conclusion humaine « même » ou « différentes » entre deux fiches, jamais de fusion), `person_civil` et son historique, `activity_qualification` (catégorie, niveau ou condition vérifiés, datés et retirables).
 
 ## 7. Demandes, documents et communications
 
@@ -146,3 +147,7 @@ La [migration 013](apps/nassij/migrations/013-rule-proposals.sql) ajoute les pro
 ## Modèle physique du lot 4
 
 La [migration 014](apps/nassij/migrations/014-finance.sql) ajoute comptes, exercices, fonds affectés, écritures et lignes, créances individuelles, règlements et leur répartition, dépenses. Montants entiers en centimes. L’export d’identité comprend ces tables.
+
+La [migration 017](apps/nassij/migrations/017-finance-controls.sql) lie une créance au dossier d’inscription, ajoute avoirs, suivi des impayés, remboursements, écritures manuelles proposées, couvertures de fonds, budgets et pièces jointes.
+
+La [migration 016](apps/nassij/migrations/016-configuration.sql) ajoute l'attente d'entrée en vigueur (programmée, remplacée, annulée), suspend les versions enregistrées en avance et crée l'historique des paramètres d'administration ordinaire.

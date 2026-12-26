@@ -20,6 +20,9 @@ const states: Record<string, Text> = {
   submitted: ['À approuver par une autre personne', 'في انتظار مصادقة شخص آخر'],
   approved: ['Approuvée : application par l’opérateur', 'تمت المصادقة: التطبيق من طرف المشغل'],
   rejected: ['Refusée', 'مرفوضة'], applied: ['Appliquée', 'مطبقة'],
+  scheduled: ['Programmée : en attente, rien ne s’applique tout seul', 'مبرمجة: في الانتظار، لا يطبق شيء تلقائيا'],
+  superseded: ['Remplacée par une décision plus récente', 'حل محلها قرار أحدث'],
+  cancelled: ['Annulée', 'ملغاة'],
 };
 
 function limits(lang: Language, data: Data, kind: string, functionCode: string | null, parameter: Parameter) {
@@ -36,7 +39,8 @@ function limits(lang: Language, data: Data, kind: string, functionCode: string |
 export function rulesPage(lang: Language, recette: boolean, data: Data, error?: string) {
   const route = '/governance/rules';
   const title: Text = ['Règles et paramètres', 'القواعد والمعلمات'];
-  const back = `<p><a href="/governance?lang=${lang}">${t(lang, ['Retour à la gouvernance', 'العودة إلى الحوكمة'])}</a></p>`;
+  const back = `<p><a href="/governance?lang=${lang}">${t(lang, ['Retour à la gouvernance', 'العودة إلى الحوكمة'])}</a> ·
+    <a href="/configuration?lang=${lang}">${t(lang, ['Configuration', 'الإعدادات'])}</a></p>`;
   const framework = data.framework;
   if (!framework) {
     return page(lang, title, notice(lang, 'GOVERNANCE_FRAMEWORK_REQUIRED') + back, recette, route);
@@ -64,11 +68,19 @@ export function rulesPage(lang: Language, recette: boolean, data: Data, error?: 
     return `<section class="panel"><h2>${esc(organ.label[lang])}</h2><ul>${lines.join('')}</ul></section>`;
   }).join('');
   const proposals = data.proposals.map((item) => {
-    const decide = data.manage && item.state === 'submitted' && item.proposed_account !== data.account
-      ? (['approved', 'rejected'] as const).map((outcome) => action(lang, '/governance/command',
-        hidden('action', 'rule.decide') + hidden('returnTo', route) + hidden('proposalId', item.id) + hidden('outcome', outcome) +
-        ref(lang).replace('name="reference"', `name="reference" id="${outcome}-${item.id}"`) +
-        button(lang, outcome === 'approved' ? ['Approuver', 'مصادقة'] : ['Refuser', 'رفض']))).join('') : '';
+    const own = item.proposed_account === data.account;
+    const form = (name: string, label: Text, extra: Record<string, string> = {}, key = name) => action(lang, '/governance/command',
+      hidden('action', name) + hidden('returnTo', route) + hidden('proposalId', item.id) +
+      Object.entries(extra).map(([field, value]) => hidden(field, value)).join('') +
+      ref(lang).replace('name="reference"', `name="reference" id="${key}-${item.id}"`) + button(lang, label));
+    const due = item.state === 'scheduled' && item.effective_from <= data.today;
+    const decide = !data.manage ? '' : (item.state === 'submitted' && !own
+      ? form('rule.decide', ['Approuver', 'مصادقة'], { outcome: 'approved' }, 'approved') +
+        form('rule.decide', ['Refuser', 'رفض'], { outcome: 'rejected' }, 'rejected') : '') +
+      (due && !own ? '<p>' + t(lang, ['La date est atteinte. La décision, les limites et les habilitations seront revérifiées.',
+        'حل التاريخ. سيعاد فحص القرار والحدود والصلاحيات.']) + '</p>' +
+        form('rule.take-effect', ['Valider l’entrée en vigueur', 'تأكيد دخول القاعدة حيز التنفيذ']) : '') +
+      (['submitted', 'approved', 'scheduled'].includes(item.state) ? form('rule.cancel', ['Annuler', 'إلغاء']) : '');
     const organ = framework.rules.organs.find((entry) => entry.code === item.organ_code);
     return `<li><strong>${esc(organ?.label[lang] ?? item.organ_code)}${item.function_code ? ' · ' + esc(item.function_code) : ''} ·
       ${t(lang, names[item.parameter])}</strong> : <bdi dir="ltr">${esc(item.previous_value)} → ${esc(item.value)}</bdi><br>
@@ -89,7 +101,8 @@ export function rulesPage(lang: Language, recette: boolean, data: Data, error?: 
     : data.manage ? '<p>' + t(lang, ['Une modification exige une résolution adoptée par l’assemblée, avec procès-verbal approuvé.',
       'يتطلب التعديل لائحة صادقت عليها الجمعية العامة بمحضر معتمد.']) + '</p>' : '';
   const history = data.versions.map((item) => `<li>${t(lang, ['Version', 'النسخة'])} ${item.version} · ${dateLine(item.effective_from)}
-    · <bdi>${esc(item.reference)}</bdi></li>`).join('');
+    · <bdi>${esc(item.reference)}</bdi>${item.effect_state === 'cancelled'
+      ? ' · ' + t(lang, ['suspendue : enregistrée en avance, à reprendre à sa date', 'معلقة: سجلت مسبقا، يجب إعادتها في تاريخها']) : ''}</li>`).join('');
   return page(lang, title, notice(lang, error) + back +
     '<p>' + t(lang, ['Les limites publiées priment sur les statuts. « À qualifier » signifie qu’aucune conformité n’est affirmée.',
       'تسمو الحدود المنشورة على القانون الأساسي. «يجب التأهيل» تعني أنه لا يتم إثبات أي مطابقة.']) + '</p>' + sections +

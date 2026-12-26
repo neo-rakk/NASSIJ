@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { databaseConfig } from '../../../packages/shared/src/database.ts';
 import { isIP } from 'node:net';
 import { readFile } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import { readInstanceKey } from './instance.ts';
 import { licenceTrust } from './licensing.ts';
 import { regulatoryPublication } from './regulatory.ts';
@@ -40,6 +41,10 @@ export type AssociationConfig = {
   continuity?: string;
   // Total size of registration documents this installation accepts.
   documentQuotaBytes?: number;
+  // Antivirus command reading a file on its standard input, such as clamdscan. Without it no file is scanned.
+  documentScanner?: string;
+  // Days a structure has decided to keep the pieces of refused or withdrawn files. NASSIJ assumes no duration.
+  documentRetentionDays?: number;
 };
 
 function parseIdentityKey(value: string | undefined) {
@@ -76,6 +81,12 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
   if (e.NASSIJ_CONTINUITY_FILE) config.continuity = (await readFile(e.NASSIJ_CONTINUITY_FILE, 'utf8')).trim();
   if (e.NASSIJ_DOCUMENT_QUOTA_MB !== undefined) {
     config.documentQuotaBytes = z.coerce.number().int().min(1).max(100_000).parse(e.NASSIJ_DOCUMENT_QUOTA_MB) * 1024 * 1024;
+  }
+  if (e.NASSIJ_DOCUMENT_SCANNER !== undefined) {
+    config.documentScanner = z.string().refine(isAbsolute).parse(e.NASSIJ_DOCUMENT_SCANNER);
+  }
+  if (e.NASSIJ_DOCUMENT_RETENTION_DAYS !== undefined) {
+    config.documentRetentionDays = z.coerce.number().int().min(1).max(36_500).parse(e.NASSIJ_DOCUMENT_RETENTION_DAYS);
   }
   if (mode === 'production') {
     if (e.NASSIJ_LICENCE_PUBLIC_KEYS !== undefined) throw new Error('LOCAL_LICENCE_KEYS_FORBIDDEN');

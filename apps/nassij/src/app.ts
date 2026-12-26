@@ -17,6 +17,7 @@ import { login, logout, readSession, requireSession, requireTechnicalAdmin, sess
 import { registerIdentity } from './identity/http.ts';
 import { registerGovernance } from './governance/http.ts';
 import { registerFinance } from './finance/http.ts';
+import { registerConfiguration } from './configuration/http.ts';
 import { registerActivities } from './activities/http.ts';
 import { auditPage, consolePage, css, language, loginPage, setupPage, wizardScript } from './view.ts';
 
@@ -189,7 +190,8 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   app.addHook('onClose', async () => clearInterval(timer));
   registerIdentity(app, pool, config, token, requireOrigin);
   registerGovernance(app, pool, config, token, requireOrigin);
-  registerFinance(app, pool, config, token, requireOrigin);
+  await registerFinance(app, pool, config, token, requireOrigin);
+  registerConfiguration(app, pool, config, token, requireOrigin);
   await registerActivities(app, pool, config, token, requireOrigin);
   return app;
 }

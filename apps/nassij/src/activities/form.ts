@@ -2,6 +2,7 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 
 const numbers = ['minAge', 'maxAge', 'capacity', 'weeks'];
 const booleans = ['membersOnly', 'feeRequired', 'membersRequired'];
+const lines = (value: string) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
 // One definition per line; the last column marks a mandatory item.
 function definitions(value: string, typed: boolean) {
@@ -32,6 +33,7 @@ export function activityCommand(form: Record<string, string>) {
     if (key.startsWith('status_')) entries.push({ personId: key.slice(7), status: value });
     else if (!value) continue;
     else if (key === 'fields' || key === 'documents') command[key] = definitions(value, key === 'fields');
+    else if (key === 'requiredConditions') command[key] = lines(value);
     else if (key === 'startsAt' || key === 'endsAt') command[key] = instant(value);
     else if (numbers.includes(key)) command[key] = Number(value);
     else if (booleans.includes(key)) command[key] = value === 'yes';

@@ -159,6 +159,54 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 
 26 décembre 2026, après audit (N3-01 à N3-05). Majorité civile retenue à 19 ans (code civil, article 40), à confirmer par la relecture juridique. Critères de groupe obligatoires par défaut ; l'âge seul peut être déclaré indicatif. Doublons : détection et décision humaine motivée, jamais de fusion automatique. Quotas de stockage par défaut modifiables. Détail : [lot 3](architecture/lot-3-activites.md).
 
+## D-041 — Une fiche semblable lie les règles tant qu'un tiers n'a pas conclu
+
+26 décembre 2026 (N3-01). Une ressemblance de nom et de date de naissance suffit à appliquer les règles d'intérêt, d'unicité de siège et de place, jamais à fusionner. Seule une personne habilitée sur les fiches et étrangère aux deux conclut. Une vérification écrite au moment d'une création ou d'une admission autorise l'opération sans lever le rapprochement. Règle de prudence de NASSIJ, non une obligation légale qualifiée.
+
+## D-042 — Critères de groupe prouvés, représentation et consultation bornées par la majorité
+
+26 décembre 2026 (N3-02, N3-03). Catégorie, niveau et conditions sont des intitulés choisis par la structure, satisfaits par une vérification humaine datée. La consultation accordée pendant la minorité cesse à la majorité comme la représentation ; la responsabilité de paiement demeure.
+
+## D-043 — Pièces : antivirus et conservation laissés à la structure
+
+26 décembre 2026 (N3-05). Aucun service payant ni durée légale supposée : antivirus local optionnel qui refuse en cas de panne, durée de conservation facultative qui signale sans purger. Détail : [consolidation du lot 3](architecture/lot-3-consolidation.md).
+
+## D-050 — Aucune règle statutaire programmée ne s'applique seule
+
+26 décembre 2026, mandat NC-01. Une date future ne crée qu'une proposition programmée ; une personne habilitée la valide à échéance après réexamen. `framework.record` refuse une date future : un référentiel entier s'enregistre à sa date.
+
+## D-051 — Approbation caduque
+
+Une approbation dont l'auteur n'est plus habilité ne porte pas une règle non encore entrée en vigueur. C'est une règle de prudence de NASSIJ, et non une obligation légale qualifiée.
+
+## D-052 — Hiérarchie des règles
+
+Mandat NC-02 : loi impérative, réglementation publiée, libertés statutaires, décisions d'assemblée, administration ordinaire, technique. Seuls les paramètres réellement lus par l'application sont présentés ; l'absence de limite publiée ne vaut pas autorisation.
+
+## D-053 — Quotas de pièces jointes
+
+Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota d'installation que l'on peut abaisser sous le plafond fixé par l'opérateur. Détail : [administration des règles](architecture/configuration-regles.md).
+
+## D-060 — Intéressés d'une décision financière
+
+26 décembre 2026 (N4-01). Sont concernés : la personne, son foyer, les personnes qu'elle représente ou pour qui elle paie, celles qui la représentent ou paient pour elle, et les fiches non distinguées des précédentes. Un payeur ou bénéficiaire saisi en texte est aussi rapproché par le nom. Qui a déclaré ne valide pas, qui a demandé n'autorise pas, qui a autorisé ne paie pas. Règle de prudence de NASSIJ, non une obligation légale qualifiée.
+
+## D-061 — Fonds affecté en déficit
+
+26 décembre 2026 (N4-02). Une correction est toujours enregistrée, même si elle met un fonds en déficit. Le déficit est signalé et bloque les nouvelles demandes et autorisations sur ce fonds jusqu'à une nouvelle recette affectée ou une couverture par des ressources non affectées, approuvée par une seconde personne.
+
+## D-062 — Écritures manuelles
+
+26 décembre 2026 (N4-03). Quatre natures (reprise d'ouverture, frais ou intérêts bancaires, reclassement, régularisation), pièce obligatoire et validation par une autre personne. Elles ne touchent ni les comptes de créances ni les fonds affectés.
+
+## D-063 — Encaissement avant confirmation d'inscription
+
+26 décembre 2026 (N3-04). Pour une offre payante ou une adhésion à un CSA, la confirmation exige une créance liée au dossier et entièrement couverte par des règlements rapprochés ; une référence déclarée ne suffit pas. Une exonération passe par un avoir motivé d'une seconde personne. Chaque dossier est indépendant.
+
+## D-064 — Cycles de créances et budget
+
+26 décembre 2026 (N4-04). Annulation partielle ou totale par avoir ; remboursement du trop-perçu en trois étapes comme une dépense ; relance et report d'échéance sans pénalité ni suspension ; une ligne de budget approuvée plafonne les autorisations sur le même compte et la même section. Détail : [consolidation du lot 4](architecture/lot-4-consolidation.md).
+
 ## D-070 — Bail d'activation, libération et continuité
 
 26 décembre 2026, décision du porteur. Bail de 7 jours par défaut, renouvelé automatiquement toutes les 24 heures, réglable de 1 à 30 jours par le seul serveur éditeur ; aucune prolongation locale ; indisponibilités temporaires tolérées ; révocation appliquée dès réception. Après libération d'un domaine, pas de nouvelle activation avant désactivation vérifiée ou expiration du bail ; exception éditeur contrôlée et journalisée. Durée commerciale et durée du bail sont distinctes. Continuité à prévoir pour l'usage permanent si le service cesse. Domaine envisagé : nassij.org, jamais codé en dur ; les mentions antérieures de nassij.com comme vitrine (D-021, D-023) sont à lire ainsi. Réalisation et points ouverts : [ADR-006](architecture/ADR-006-activation-baux.md).

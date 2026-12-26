@@ -126,17 +126,40 @@ export function trackingPage(lang: Language, recette: boolean, data?: { token: s
 }
 
 /* Staff and member pages */
-// The criteria of a group, entered at its creation.
-const groupCriteria = (lang: Language, club: boolean) =>
-  number(lang, 'minAge', ['Âge minimal', 'السن الأدنى']) + number(lang, 'maxAge', ['Âge maximal', 'السن الأقصى']) +
-  select(lang, 'ageRule', ['Portée du critère d’âge', 'إلزامية شرط السن'], [
+// The criteria of a group, entered at its creation or changed later.
+function groupCriteria(lang: Language, club: boolean, group: Record<string, unknown> = {}, conditions: string[] = []) {
+  const value = (name: string) => group[name] === null || group[name] === undefined ? '' : ` value="${esc(String(group[name]))}"`;
+  const bounded = (name: string, column: string, text: Text) =>
+    input(lang, name, text, 'type="number" min="0" max="10000"' + value(column));
+  const short = (name: string, column: string, text: Text) => input(lang, name, text, 'maxlength="80"' + value(column));
+  const ageRules = [
     { id: 'mandatory', label: t(lang, ['Obligatoire', 'إلزامي']) },
     { id: 'indicative', label: t(lang, ['Indicatif, dérogation motivée possible', 'إرشادي مع إمكانية استثناء معلل']) },
-  ]) +
-  number(lang, 'capacity', ['Capacité', 'سعة الفوج']) +
-  check(lang, 'membersRequired', ['Réservé aux adhérents', 'خاص بالمنخرطين']) +
-  (club ? input(lang, 'requiredDiscipline', ['Discipline du grade exigé', 'اختصاص الدرجة المشترطة'], 'maxlength="80"') +
-    input(lang, 'requiredGrade', ['Grade exigé', 'الدرجة المشترطة'], 'maxlength="80"') : '');
+  ];
+  if (group.age_rule === 'indicative') ageRules.reverse();
+  return bounded('minAge', 'min_age', ['Âge minimal', 'السن الأدنى']) +
+    bounded('maxAge', 'max_age', ['Âge maximal', 'السن الأقصى']) +
+    select(lang, 'ageRule', ['Portée du critère d’âge', 'إلزامية شرط السن'], ageRules) +
+    bounded('capacity', 'capacity', ['Capacité', 'سعة الفوج']) +
+    `<p><label class="check"><input type="checkbox" name="membersRequired" value="yes"${group.members_required ? ' checked' : ''}> ${
+      t(lang, ['Réservé aux adhérents', 'خاص بالمنخرطين'])}</label></p>` +
+    short('requiredCategory', 'required_category', ['Catégorie exigée', 'الصنف المشترط']) +
+    short('requiredLevel', 'required_level', ['Niveau exigé', 'المستوى المشترط']) +
+    `<label>${t(lang, ['Autres conditions exigées, une par ligne (5 au plus)', 'شروط أخرى، شرط في كل سطر (5 على الأكثر)'])}
+      <textarea name="requiredConditions" rows="3">${esc(conditions.join('\n'))}</textarea></label>` +
+    (club ? short('requiredDiscipline', 'required_discipline', ['Discipline du grade exigé', 'اختصاص الدرجة المشترطة']) +
+      short('requiredGrade', 'required_grade', ['Grade exigé', 'الدرجة المشترطة']) : '');
+}
+
+const qualificationKinds: Record<string, Text> = {
+  category: ['Catégorie', 'الصنف'], level: ['Niveau', 'المستوى'], condition: ['Condition', 'شرط'],
+};
+const unmetLabels: Record<string, Text> = {
+  BIRTH_DATE_REQUIRED: ['date de naissance inconnue', 'تاريخ الميلاد غير معروف'],
+  GROUP_AGE_MISMATCH: ['âge', 'السن'], MEMBERSHIP_REQUIRED: ['adhésion', 'الانخراط'], GROUP_GRADE_REQUIRED: ['grade', 'الدرجة'],
+  GROUP_CATEGORY_REQUIRED: ['catégorie', 'الصنف'], GROUP_LEVEL_REQUIRED: ['niveau', 'المستوى'],
+  GROUP_CONDITION_REQUIRED: ['condition', 'شرط'],
+};
 
 const menu = (lang: Language, manage: boolean, decide: boolean, club: boolean) => list([
   link(lang, '/activities', t(lang, ['Sections et groupes', 'الفروع والأفواج'])),
@@ -180,7 +203,10 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
   const active = data.assignments.filter((item) => !item.ended_at);
   const roster = list(data.assignments.map((item) => {
     const line = esc(String(item.name)) + ' · ' + label(lang, states, item.role) + ' · ' + local(item.starts_at) +
-      (item.ended_at ? ' – ' + local(item.ended_at) : '');
+      (item.ended_at ? ' – ' + local(item.ended_at) : '') +
+      (!item.ended_at && data.unmet[String(item.person_id)]?.length
+        ? ' · <strong>' + t(lang, ['Critères non remplis : ', 'شروط غير مستوفاة: ']) + data.unmet[String(item.person_id)]!
+          .map((code) => label(lang, unmetLabels, code)).join(', ') + '</strong>' : '');
     if (!manage || item.ended_at) return line;
     const id = String(item.id);
     return line + `<details><summary>${t(lang, ['Modifier', 'تعديل'])} · ${esc(String(item.name))}</summary>` +
@@ -201,6 +227,24 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
     command(lang, 'person.birth-date', back, select(lang, 'personId', ['Personne', 'الشخص'], data.persons, undefined, 'birth-person') +
       input(lang, 'birthDate', ['Date de naissance', 'تاريخ الميلاد'], 'type="date" required') + reference(lang, 'birth'),
     ['Enregistrer la date', 'حفظ التاريخ']) + '</details>' : '';
+  const criteria = manage ? `<details><summary>${t(lang, ['Modifier le groupe et ses critères', 'تعديل الفوج وشروطه'])}</summary>` +
+    command(lang, 'group.update', back, hidden('groupId', String(data.group.id)) +
+      input(lang, 'label', ['Nom du groupe', 'اسم الفوج'], `required maxlength="120" value="${esc(String(data.group.label))}"`) +
+      input(lang, 'level', ['Niveau', 'المستوى'], `maxlength="80" value="${esc(String(data.group.level ?? ''))}"`) +
+      groupCriteria(lang, data.club, data.group, data.conditions) + reference(lang, 'criteria'),
+    ['Enregistrer les critères', 'حفظ الشروط']) + '</details>' : '';
+  const qualifications = manage ? heading(lang, ['Vérifications des personnes', 'إثباتات الأشخاص']) +
+    list(data.qualifications.map((item) => esc(String(item.name)) + ' · ' + label(lang, qualificationKinds, item.kind) + ' · ' +
+      esc(String(item.label)) + (item.valid_until ? ' · ' + dateLine(String(item.valid_until)) : '') +
+      `<details><summary>${t(lang, ['Retirer', 'سحب'])} · ${esc(String(item.name))} · ${esc(String(item.label))}</summary>` +
+      command(lang, 'qualification.withdraw', back, hidden('qualificationId', String(item.id)) + reference(lang, 'q-' + item.id),
+        ['Confirmer le retrait', 'تأكيد السحب']) + '</details>'), empty(lang)) +
+    command(lang, 'qualification.record', back, select(lang, 'personId', ['Personne', 'الشخص'], data.persons, undefined, 'qualified') +
+      select(lang, 'kind', ['Nature', 'طبيعة الإثبات'],
+        Object.entries(qualificationKinds).map(([id, text]) => ({ id, label: t(lang, text) }))) +
+      input(lang, 'label', ['Intitulé exact exigé par le groupe', 'التسمية المطابقة لشرط الفوج'], 'required maxlength="80"') +
+      input(lang, 'validUntil', ['Valable jusqu’au (facultatif)', 'صالح إلى غاية (اختياري)'], 'type="date"') +
+      reference(lang, 'qualify'), ['Enregistrer la vérification', 'حفظ التحقق']) : '';
   const sessions = list(data.sessions.map((session) => {
     const id = String(session.id);
     const line = local(session.starts_at) + ' – ' + local(session.ends_at) + ' · ' + esc(String(session.place)) +
@@ -238,7 +282,7 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
     '<p>' + link(lang, '/activities', t(lang, ['Retour aux groupes', 'العودة إلى الأفواج'])) + '</p>' +
     '<p>' + esc(`${data.group.section} · ${data.group.season}`) + ' · ' + t(lang, ['effectif', 'العدد']) + ' ' +
     active.filter((item) => item.role === 'member').length + (data.group.capacity === null ? '' : '/' + data.group.capacity) + '</p>' +
-    heading(lang, ['Affectations et historique', 'التعيينات والسجل']) + roster + assignForm +
+    heading(lang, ['Affectations et historique', 'التعيينات والسجل']) + roster + assignForm + criteria + qualifications +
     heading(lang, ['Planning et présences', 'البرنامج والحضور']) + sessions + plan + archive, recette, back);
 }
 
@@ -277,11 +321,19 @@ export function offersAdminPage(lang: Language, recette: boolean, data: Data<typ
 }
 
 export function queuePage(lang: Language, recette: boolean, data: Data<typeof applicationQueue>, error?: string) {
-  const items = list(data.map((file) => link(lang, '/activities/applications/' + file.id,
+  const retention = heading(lang, ['Conservation des pièces', 'حفظ الوثائق']) + (data.days === undefined
+    ? '<p>' + t(lang, ['Aucune durée de conservation n’est définie pour cette installation.',
+      'لم تحدد مدة حفظ لهذا التنصيب.']) + '</p>'
+    : list(data.due.map((file) => link(lang, '/activities/applications/' + file.id, esc(String(file.applicant_name))) + ' · ' +
+      label(lang, states, file.state) + ' · ' + local(file.closed_at)), empty(lang)));
+  const altered = data.altered ? '<p role="alert">' + t(lang, ['Pièces dont le contenu ne correspond plus à l’empreinte : ',
+    'وثائق لم يعد محتواها يطابق البصمة: ']) + data.altered + '</p>' : '';
+  const items = list(data.files.map((file) => link(lang, '/activities/applications/' + file.id,
     esc(String(file.applicant_name)) + ' · ' + title(lang, file)) + ' · ' + label(lang, states, file.state) + ' · ' +
     local(file.submitted_at)), empty(lang));
   return page(lang, ['Dossiers reçus', 'الملفات المستلمة'], notice(lang, error) +
-    '<p>' + link(lang, '/activities', t(lang, ['Retour aux activités', 'العودة إلى النشاطات'])) + '</p>' + items,
+    '<p>' + link(lang, '/activities', t(lang, ['Retour aux activités', 'العودة إلى النشاطات'])) + '</p>' + altered + items +
+    retention,
   recette, '/activities/applications');
 }
 
@@ -345,8 +397,9 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
     ? heading(lang, ['Confirmer', 'تأكيد']) +
       (file.kind === 'membership' ? '<p>' + t(lang, ['La confirmation crée l’adhésion : indiquez la décision de l’organe compétent.',
         'التأكيد ينشئ الانخراط: اذكر قرار الجهاز المختص.']) + '</p>' : '') +
+      (proof ? '<p>' + t(lang, ['La confirmation exige un montant constaté et entièrement rapproché par les finances.',
+        'يشترط التأكيد إثبات المبلغ ومطابقة تسديده كاملا من طرف المالية.']) + '</p>' : '') +
       command(lang, 'application.confirm', back, hiddenId +
-        (proof ? input(lang, 'paymentReference', ['Référence du justificatif de paiement', 'مرجع وصل الدفع'], 'required maxlength="120"') : '') +
         reference(lang, 'confirm'), ['Confirmer l’inscription', 'تأكيد التسجيل'])
     : '';
   return page(lang, [esc(String(file.applicant_name)), esc(String(file.applicant_name))], notice(lang, error) +

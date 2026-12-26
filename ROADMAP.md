@@ -244,15 +244,17 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 | N3-04 (lien inscription–finance) | Non commencé sur cette branche |
 | Intégration | Branche `lot-3/activites`, dépendante de la PR #5 ; audit attendu |
 
-Détail : [lot 3](docs/architecture/lot-3-activites.md).
+Détail : [lot 3](docs/architecture/lot-3-activites.md) et [consolidation après audit](docs/architecture/lot-3-consolidation.md) (N3-05 traité en partie, N3-04 au lot 4).
 
 ## Administration des règles — première tranche (26 décembre 2026)
 
-Consultation sourcée, proposition, approbation et application tracée des paramètres statutaires de gouvernance ; branche `config/administration-regles`, audit attendu. Le reste de CONFIG-REGLES-001 reste à faire. Détail : [administration des règles](docs/architecture/configuration-regles.md).
+Consultation sourcée, proposition, approbation et application tracée des paramètres statutaires de gouvernance ; branche `config/administration-regles`, audit attendu. NC-01 (entrée en vigueur différée validée par une personne) et NC-02 (hiérarchie et `/configuration`) sont réalisés en recette ; versions des statuts, préférences et rappels restent à faire. Détail : [administration des règles](docs/architecture/configuration-regles.md).
 
 ## Lot 4 — Finance, première tranche (26 décembre 2026)
 
 Créances, règlements non monétaires, dépenses, fonds affectés, journal et balance sur `lot-4/finance` ; audit attendu. Plan comptable, fiscalité, cosignature, budget et états officiels **ouverts**. Détail : [lot 4](docs/architecture/lot-4-finance.md).
+
+Consolidation (N3-04, N4-01 à N4-04) réalisée en recette le 26 décembre 2026, audit attendu : [rapport](docs/architecture/lot-4-consolidation.md). Restent ouverts : états officiels, fiscalité, cosignature CSA, import de relevés.
 
 ## Fondations commerciales et serveur de licences (26 décembre 2026)
 
@@ -267,7 +269,7 @@ Créances, règlements non monétaires, dépenses, fonds affectés, journal et b
 | Pages client du portail FR/AR (inscription, commandes, clé, renouvellement, libération) | Testé en recette (navigateur, accessibilité), en attente d'audit ; MFA et notifications non faits |
 | Bail de 7 jours, renouvellement quotidien, avis de révocation, libération vérifiée ou forcée, continuité (D-070) | Testé en recette, en attente d'audit ; séquestre et commande de continuité à définir |
 | Comptes, commandes, rapprochement manuel (API) | Testé en recette, en attente d'audit |
-| Pages web client et éditeur, distributions, support, MFA, notifications | Non commencé |
-| Renouvellement planifié, clés de production, essai sur hébergement cPanel | Non commencé |
+| MFA des comptes clients, notifications, paiement en ligne | Non commencé |
+| Clés de production, essai sur hébergement cPanel | Non commencé |
 
 Branche `socle/editions-activation`, dépendante de `lot-4/finance`. Détail : [ADR-006](docs/architecture/ADR-006-activation-baux.md).

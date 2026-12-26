@@ -4,15 +4,36 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { individualActor, liveGrants } from '../identity/access.ts';
 import { authorisedFamilyMembers } from '../identity/representation.ts';
 import { civilToday } from '../profile.ts';
-import { fundBalance } from './commands.ts';
+import { isSportsClub } from '../activities/rules.ts';
+import { fundBalance, receivableColumns } from './balances.ts';
 
 type Row = RowDataPacket & Record<string, string | number | null>;
 const rows = async (db: PoolConnection, sql: string, values: string[] = []) => (await db.execute<Row[]>(sql, values))[0];
-const paid = `COALESCE((SELECT SUM(a.amount) FROM finance_allocation a JOIN finance_payment p ON p.id=a.payment_id
-  WHERE a.receivable_id=r.id AND p.state='reconciled'),0)`;
-const pending = paid.replace("='reconciled'", "='declared'");
-const receivables = `SELECT r.id,r.person_id,r.kind,r.label,r.amount,r.due_on,r.cancelled_at,p.name,${paid} AS paid,
-  ${pending} AS pending FROM finance_receivable r JOIN identity_person p ON p.id=r.person_id`;
+const receivables = `SELECT r.id,r.person_id,r.kind,r.label,r.amount,r.credited,r.due_on,r.cancelled_at,p.name,
+  ${receivableColumns} FROM finance_receivable r JOIN identity_person p ON p.id=r.person_id`;
+
+// What the books no longer match: nothing is corrected automatically, a person decides.
+async function alerts(db: PoolConnection, org: string[]) {
+  const released = await rows(db,
+    `SELECT a.applicant_name AS name,a.state,r.label FROM finance_receivable r
+     JOIN registration_application a ON a.id=r.application_id JOIN identity_person p ON p.id=r.person_id
+     WHERE p.organisation_id=? AND r.cancelled_at IS NULL AND r.amount>r.credited AND a.state IN ('rejected','withdrawn')`, org);
+  const unsettled = await rows(db,
+    `SELECT * FROM (SELECT a.applicant_name AS name,a.state,r.label,${receivableColumns} FROM finance_receivable r
+     JOIN registration_application a ON a.id=r.application_id JOIN identity_person p ON p.id=r.person_id
+     WHERE p.organisation_id=? AND r.cancelled_at IS NULL AND a.state='confirmed') confirmed WHERE paid<due`, org);
+  return [...released, ...unsettled];
+}
+
+// Accepted files awaiting their debt: the fee becomes exigible here.
+async function toInvoice(db: PoolConnection, org: string[], club: boolean) {
+  return rows(db,
+    `SELECT a.id,a.applicant_name AS name,o.title_fr,o.title_ar FROM registration_application a
+     JOIN activity_offer o ON o.id=a.offer_id WHERE o.organisation_id=? AND a.state='accepted'
+     AND (o.fee_required${club ? " OR o.kind='membership'" : ''})
+     AND NOT EXISTS (SELECT 1 FROM finance_receivable r WHERE r.application_id=a.id AND r.cancelled_at IS NULL)
+     ORDER BY a.submitted_at LIMIT 200`, org);
+}
 
 export async function financeWorkspace(pool: Pool, session: string | undefined) {
   return transaction(pool, async (db) => {
@@ -22,7 +43,7 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
       grant.family_id === null && grant.organ_id === null);
     const rights = { record: holds('finance.record'), approve: holds('finance.approve') };
     if (!rights.record && !rights.approve && !holds('finance.read')) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
-    const [organisation] = await rows(db, 'SELECT id FROM organisation');
+    const [organisation] = await rows(db, 'SELECT id,profile_code FROM organisation');
     const org = [String(organisation!.id)];
     const accounts = await rows(db, 'SELECT id,code,label,kind FROM finance_account WHERE organisation_id=? ORDER BY code', org);
     const exercises = await rows(db,
@@ -31,7 +52,7 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
     const balances: Row[] = [];
     for (const fund of funds) {
       const balance: string | number | null = await fundBalance(db, String(fund.id));
-      balances.push(Object.assign(fund, { balance }));
+      balances.push(Object.assign(fund, { balance: Number(balance) }));
     }
     const sections = await rows(db,
       'SELECT id,label FROM activity_section WHERE organisation_id=? AND archived_at IS NULL ORDER BY label', org);
@@ -43,7 +64,7 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
        ORDER BY state='declared' DESC,received_on DESC LIMIT 200`, org);
     const expenses = await rows(db,
       `SELECT id,label,payee,amount,state,proof_reference FROM finance_expense WHERE organisation_id=?
-       ORDER BY FIELD(state,'requested','approved','paid','rejected'),label LIMIT 200`, org);
+       ORDER BY FIELD(state,'requested','approved','paid','rejected','reversed'),label LIMIT 200`, org);
     const trial = await rows(db,
       `SELECT l.code,l.label,SUM(n.debit) AS debit,SUM(n.credit) AS credit FROM finance_line n
        JOIN finance_account l ON l.id=n.ledger_id WHERE l.organisation_id=? GROUP BY l.id,l.code,l.label ORDER BY l.code`, org);
@@ -54,31 +75,93 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
        WHERE s.organisation_id=? GROUP BY s.id,s.label ORDER BY s.label`, org);
     const journal = await rows(db,
       `SELECT e.id,e.number,e.journal,e.entry_date,e.label,e.reference,e.reverses_id,
+         (EXISTS (SELECT 1 FROM finance_manual m WHERE m.entry_id=e.id) OR
+          EXISTS (SELECT 1 FROM finance_fund_transfer t WHERE t.entry_id=e.id)) AS manual,
          (SELECT SUM(debit) FROM finance_line n WHERE n.entry_id=e.id) AS total
        FROM finance_entry e JOIN finance_exercise x ON x.id=e.exercise_id WHERE x.organisation_id=?
        ORDER BY e.entry_date DESC,e.number DESC LIMIT 200`, org);
+    const manual = await rows(db,
+      `SELECT id,kind,entry_date,label,justification,proof_reference,statement_reference,state FROM finance_manual
+       WHERE organisation_id=? ORDER BY state='requested' DESC,entry_date DESC LIMIT 100`, org);
+    const covers = await rows(db,
+      `SELECT t.id,t.amount,t.reason,t.state,f.label FROM finance_fund_transfer t JOIN finance_fund f ON f.id=t.fund_id
+       WHERE f.organisation_id=? ORDER BY t.state='requested' DESC LIMIT 100`, org);
+    const budgets = await rows(db,
+      `SELECT b.id,b.amount,b.state,l.code,l.label,s.label AS section,x.starts_on,x.ends_on,
+         (SELECT COALESCE(SUM(e.amount),0) FROM finance_expense e WHERE e.expense_id=b.ledger_id AND e.section_id<=>b.section_id
+           AND e.state='approved') AS engaged,
+         (SELECT COALESCE(SUM(e.amount),0) FROM finance_expense e JOIN finance_entry n ON n.id=e.entry_id
+           WHERE e.expense_id=b.ledger_id AND e.section_id<=>b.section_id AND e.state='paid'
+           AND n.entry_date BETWEEN x.starts_on AND x.ends_on) AS spent
+       FROM finance_budget b JOIN finance_exercise x ON x.id=b.exercise_id JOIN finance_account l ON l.id=b.ledger_id
+       LEFT JOIN activity_section s ON s.id=b.section_id WHERE x.organisation_id=? AND b.state IN ('proposed','approved')
+       ORDER BY x.starts_on DESC,l.code LIMIT 200`, org);
+    const results = await rows(db,
+      `SELECT x.starts_on,x.ends_on,
+         SUM(IF(l.kind='revenue',CAST(n.credit AS SIGNED)-CAST(n.debit AS SIGNED),0)) AS revenue,
+         SUM(IF(l.kind='expense',CAST(n.debit AS SIGNED)-CAST(n.credit AS SIGNED),0)) AS expense
+       FROM finance_exercise x JOIN finance_entry e ON e.exercise_id=x.id JOIN finance_line n ON n.entry_id=e.id
+       JOIN finance_account l ON l.id=n.ledger_id WHERE x.organisation_id=? GROUP BY x.id,x.starts_on,x.ends_on
+       ORDER BY x.starts_on DESC`, org);
+    const documents = await rows(db,
+      'SELECT id,subject_id,size FROM finance_document WHERE organisation_id=? ORDER BY uploaded_at', org);
+    const followups = await rows(db,
+      `SELECT f.receivable_id,f.kind,f.note,f.recorded_at FROM finance_followup f
+       JOIN finance_receivable r ON r.id=f.receivable_id JOIN identity_person p ON p.id=r.person_id
+       WHERE p.organisation_id=? ORDER BY f.recorded_at DESC LIMIT 500`, org);
     return { rights, today: civilToday(), accounts, exercises, funds: balances, sections, persons, debts, payments,
-      expenses, trial, analytic, journal };
+      expenses, trial, analytic, journal, manual, covers, budgets, results, documents, followups,
+      alerts: await alerts(db, org),
+      invoicing: await toInvoice(db, org, isSportsClub(String(organisation!.profile_code))) };
   });
 }
 
 // Each person sees their own debts, and those of the people they may pay for or consult.
+async function visiblePersons(db: PoolConnection, agent: string) {
+  const members = await authorisedFamilyMembers(db, agent);
+  const [payable] = await db.execute<(RowDataPacket & { person_id: string })[]>(
+    `SELECT person_id FROM family_authority WHERE agent_id=? AND kind='pay' AND starts_at<=UTC_TIMESTAMP(3)
+     AND ends_at>UTC_TIMESTAMP(3) AND revoked_at IS NULL`, [agent]);
+  return new Set([agent, ...members.filter((person) => person.canConsult).map((person) => person.id),
+    ...payable.map((row) => row.person_id)]);
+}
+
 export async function myAccount(pool: Pool, session: string | undefined) {
   return transaction(pool, async (db) => {
     const actor = await individualActor(db, session);
-    const [self] = await rows(db, 'SELECT id,name FROM identity_person WHERE id=?', [actor.personId]);
-    const members = await authorisedFamilyMembers(db, actor.personId);
-    const [payable] = await db.execute<(RowDataPacket & { person_id: string })[]>(
-      `SELECT person_id FROM family_authority WHERE agent_id=? AND kind='pay' AND starts_at<=UTC_TIMESTAMP(3)
-       AND ends_at>UTC_TIMESTAMP(3) AND revoked_at IS NULL`, [actor.personId]);
-    const ids = new Set([actor.personId, ...members.filter((person) => person.canConsult).map((person) => person.id),
-      ...payable.map((row) => row.person_id)]);
     const people = [];
-    for (const person of ids) {
-      const [found] = person === actor.personId ? [self] : await rows(db, 'SELECT id,name FROM identity_person WHERE id=?', [person]);
+    for (const person of await visiblePersons(db, actor.personId)) {
+      const [found] = await rows(db, 'SELECT id,name FROM identity_person WHERE id=?', [person]);
       people.push({ name: String(found!.name),
-        debts: await rows(db, receivables + ' WHERE r.person_id=? AND r.cancelled_at IS NULL ORDER BY r.due_on', [person]) });
+        debts: await rows(db, receivables + ' WHERE r.person_id=? AND r.cancelled_at IS NULL ORDER BY r.due_on', [person]),
+        receipts: await rows(db,
+          `SELECT DISTINCT p.id,p.received_on,p.state FROM finance_payment p JOIN finance_allocation a ON a.payment_id=p.id
+           JOIN finance_receivable r ON r.id=a.receivable_id WHERE r.person_id=? AND p.state IN ('reconciled','reversed')
+           ORDER BY p.received_on`, [person]) });
     }
     return people;
+  });
+}
+
+// A receipt exists only for money actually reconciled. Others than finance staff see only the lines of their own people.
+export async function receipt(pool: Pool, session: string | undefined, payment: string) {
+  return transaction(pool, async (db) => {
+    const actor = await individualActor(db, session);
+    const staff = (await liveGrants(db, actor.personId)).some((grant) => grant.permission.startsWith('finance.') &&
+      grant.family_id === null && grant.organ_id === null);
+    const [found] = await rows(db,
+      `SELECT p.payer,p.method,p.external_reference,p.amount,p.received_on,p.state,n.number,x.starts_on,i.legal_name
+       FROM finance_payment p JOIN finance_entry n ON n.id=p.entry_id JOIN finance_exercise x ON x.id=n.exercise_id
+       JOIN administrative_identity i ON i.organisation_id=p.organisation_id
+       WHERE p.id=? AND p.state IN ('reconciled','reversed')`, [payment]);
+    if (!found) throw new RequestError(404, 'NOT_FOUND');
+    const lines = await rows(db,
+      `SELECT a.amount,r.person_id,r.label,p.name FROM finance_allocation a JOIN finance_receivable r ON r.id=a.receivable_id
+       JOIN identity_person p ON p.id=r.person_id WHERE a.payment_id=? ORDER BY p.name`, [payment]);
+    const visible = staff ? undefined : await visiblePersons(db, actor.personId);
+    const shown = visible ? lines.filter((line) => visible.has(String(line.person_id))) : lines;
+    if (visible && !shown.length) throw new RequestError(404, 'NOT_FOUND');
+    const total = shown.length ? shown.reduce((sum, line) => sum + Number(line.amount), 0) : Number(found.amount);
+    return { ...found, lines: shown, total };
   });
 }

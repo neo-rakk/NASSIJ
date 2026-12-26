@@ -9,10 +9,11 @@ import { individualActor, liveGrants, reference, requirePerson, sqlTime } from '
 import type { Permission } from '../identity/access.ts';
 import { journalIdentity, requireMutationContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
-import { ageOn, civilMajority, nameKey, similarPersons } from '../identity/civil.ts';
+import { ageOn, civilMajority, identityIndex, nameKey } from '../identity/civil.ts';
+import { assertApplicationSettled } from '../finance/receivables.ts';
 import { civilToday } from '../profile.ts';
-import { assertAge, documentList, fieldList, isSportsClub, offerKind, seatsTaken } from './rules.ts';
-import type { ApplicationState } from './rules.ts';
+import { ageRefusals, documentList, fieldList, isSportsClub, offerKind, seatsTaken, unmetCriteria } from './rules.ts';
+import type { ApplicationState, GroupCriteria } from './rules.ts';
 
 const id = z.uuid();
 const name = z.string().trim().min(1).max(120);
@@ -23,6 +24,8 @@ const criteria = {
   ageRule: z.enum(['mandatory', 'indicative']).default('mandatory'),
   requiredDiscipline: z.string().trim().max(80).optional(), requiredGrade: z.string().trim().max(80).optional(),
   membersRequired: z.boolean().default(false),
+  requiredCategory: z.string().trim().max(80).optional(), requiredLevel: z.string().trim().max(80).optional(),
+  requiredConditions: z.array(z.string().trim().min(1).max(80)).max(5).default([]),
 };
 const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('section.create'), label: name, discipline: z.string().trim().max(80).optional(), reference }),
@@ -57,12 +60,15 @@ const commands = z.discriminatedUnion('action', [
     distinctReference: reference.optional(), reference }),
   z.strictObject({ action: z.literal('application.verify-representation'), applicationId: id,
     representationReference: reference, authorizationReference: reference }),
-  z.strictObject({ action: z.literal('application.confirm'), applicationId: id, paymentReference: reference.optional(),
+  z.strictObject({ action: z.literal('application.confirm'), applicationId: id,
     derogationReference: reference.optional(), reference }),
   z.strictObject({ action: z.literal('application.purge-documents'), applicationId: id, reference }),
   z.strictObject({ action: z.literal('grade.record'), personId: id, discipline: z.string().trim().min(1).max(80),
     grade: z.string().trim().min(1).max(80), awardedOn: z.iso.date(), authority: z.string().trim().min(1).max(160), reference }),
   z.strictObject({ action: z.literal('grade.withdraw'), gradeId: id, reference }),
+  z.strictObject({ action: z.literal('qualification.record'), personId: id, kind: z.enum(['category', 'level', 'condition']),
+    label: z.string().trim().min(1).max(80), validUntil: z.iso.date().optional(), reference }),
+  z.strictObject({ action: z.literal('qualification.withdraw'), qualificationId: id, reference }),
 ]);
 export type ActivityCommand = z.infer<typeof commands>;
 type Of<A extends ActivityCommand['action']> = Extract<ActivityCommand, { action: A }>;
@@ -80,14 +86,14 @@ async function one<T extends RowDataPacket>(db: PoolConnection, sql: string, val
   return rows[0];
 }
 
-type Group = RowDataPacket & {
-  id: string; section_id: string; min_age: number | null; max_age: number | null; capacity: number | null;
-  age_rule: 'mandatory' | 'indicative'; required_discipline: string | null; required_grade: string | null;
-  members_required: number; archived_at: string | null; section_archived: string | null;
+type Group = RowDataPacket & GroupCriteria & {
+  section_id: string; capacity: number | null; age_rule: 'mandatory' | 'indicative'; archived_at: string | null;
+  section_archived: string | null;
 };
 const requireGroup = (operation: Operation, group: string) => one<Group>(operation.db,
   `SELECT g.id,g.section_id,g.min_age,g.max_age,g.capacity,g.age_rule,g.required_discipline,g.required_grade,
-     g.members_required,g.archived_at,s.archived_at AS section_archived
+     g.members_required,g.required_category,g.required_level,g.required_conditions,g.archived_at,
+     s.archived_at AS section_archived
    FROM activity_group g JOIN activity_section s ON s.id=g.section_id WHERE g.id=? AND s.organisation_id=? FOR UPDATE`,
   [group, operation.context.organisationId]);
 
@@ -103,20 +109,7 @@ function assertCriteria(operation: Operation, command: Of<'group.create'> | Of<'
   }
 }
 
-// Every criterion of the group is verified; an unknown date of birth never satisfies an age criterion.
 // Only an age the structure itself declared indicative can be derogated from, with a recorded reason.
-async function assertGroupAge(operation: Operation, group: Group, person: string, derogation?: string) {
-  if (group.min_age === null && group.max_age === null) return;
-  const [known] = await operation.db.execute<(RowDataPacket & { birth_date: string })[]>(
-    'SELECT birth_date FROM person_civil WHERE person_id=?', [person]);
-  try {
-    if (!known[0]) throw new RequestError(409, 'BIRTH_DATE_REQUIRED');
-    assertAge(known[0].birth_date, civilToday(), group.min_age, group.max_age, 'GROUP_AGE_MISMATCH');
-  } catch (error) {
-    if (group.age_rule !== 'indicative' || !derogation) throw error;
-  }
-}
-
 async function assertAssignable(
   operation: Operation, group: Group, person: string, role: 'member' | 'coach', derogation?: string,
 ) {
@@ -126,16 +119,14 @@ async function assertAssignable(
   const [current] = await operation.db.execute<(RowDataPacket & { person_id: string })[]>(
     "SELECT person_id FROM activity_assignment WHERE group_id=? AND role='member' AND ended_at IS NULL", [group.id],
   );
+  const records = (await identityIndex(operation.db, operation.context.organisationId)).expand([person]);
   if (current.some((row) => row.person_id === person)) throw new RequestError(409, 'ALREADY_ASSIGNED');
+  // One person under two records would hold two places.
+  if (current.some((row) => records.has(row.person_id))) throw new RequestError(409, 'DUPLICATE_SUSPECTED');
   if (group.capacity !== null && current.length >= group.capacity) throw new RequestError(409, 'GROUP_FULL');
-  await assertGroupAge(operation, group, person, derogation);
-  if (group.members_required) await requireMember(operation, person);
-  if (group.required_grade) {
-    const [grades] = await operation.db.execute<RowDataPacket[]>(
-      'SELECT id FROM activity_grade WHERE person_id=? AND discipline=? AND grade=? AND withdrawn_at IS NULL',
-      [person, group.required_discipline, group.required_grade]);
-    if (!grades.length) throw new RequestError(409, 'GROUP_GRADE_REQUIRED');
-  }
+  const unmet = (await unmetCriteria(operation.db, group, person))
+    .filter((code) => !(group.age_rule === 'indicative' && derogation && ageRefusals.includes(code)));
+  if (unmet[0]) throw new RequestError(409, unmet[0]);
 }
 
 async function requireMember(operation: Operation, person: string) {
@@ -265,21 +256,25 @@ async function transition(
   return { done: true, state };
 }
 
-// Nobody decides a file concerning themselves, a person they represent or one they pay for.
+// Nobody decides a file concerning themselves, a person they represent or one they pay for, under any record that
+// may be theirs.
 async function assertNoInterest(operation: Operation, ...persons: string[]) {
   const [bound] = await operation.db.execute<(RowDataPacket & { person_id: string })[]>(
     `SELECT person_id FROM family_authority WHERE agent_id=? AND kind IN ('represent','pay') AND revoked_at IS NULL
      AND starts_at<=UTC_TIMESTAMP(3) AND ends_at>UTC_TIMESTAMP(3)`, [operation.personId]);
-  const own = new Set([operation.personId, ...bound.map((row) => row.person_id)]);
+  const own = (await identityIndex(operation.db, operation.context.organisationId))
+    .expand([operation.personId, ...bound.map((row) => row.person_id)]);
   if (persons.some((person) => own.has(person))) throw new RequestError(403, 'DECIDER_CONFLICT');
 }
 
-// Records that may be the applicant, whatever record the decision names: interest is assessed on all of them.
+// Records that may be the applicant, whatever record the decision names: interest is assessed on all of them, except
+// those someone independent has since told apart from the applicant's record.
 async function candidatesOf(operation: Operation, application: Application) {
-  const similar = await similarPersons(operation.db, operation.context.organisationId, application.applicant_name,
-    application.birth_date);
-  const known = application.person_id ? [...similar, application.person_id] : similar;
-  await assertNoInterest(operation, ...known);
+  const index = await identityIndex(operation.db, operation.context.organisationId);
+  const person = application.person_id;
+  const similar = index.resembling(application.applicant_name, application.birth_date)
+    .filter((candidate) => !person || index.verdictOf(candidate, person) !== 'distinct');
+  await assertNoInterest(operation, ...similar, ...(person ? [person] : []));
   return similar;
 }
 
@@ -366,12 +361,10 @@ async function confirm(operation: Operation, command: Of<'application.confirm'>)
   const { db, context } = operation;
   const application = await requireApplication(operation, command.applicationId);
   if (application.state !== 'accepted' || !application.person_id) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  await assertNoInterest(operation, application.person_id);
+  await candidatesOf(operation, application);
   const club = isSportsClub(context.profile);
-  // A club member also pays the annual fee: the proof is declared here, the finance lot will verify it.
-  if ((application.fee_required || application.kind === 'membership' && club) && !command.paymentReference) {
-    throw new RequestError(409, 'PAYMENT_PROOF_REQUIRED');
-  }
+  // N3-04: a paying offer, or joining a club, needs money reconciled by the finance controls.
+  if (application.fee_required || application.kind === 'membership' && club) await assertApplicationSettled(db, application.id);
   if (application.kind === 'membership') {
     await operation.demand('membership.manage');
     const [active] = await db.execute<RowDataPacket[]>(
@@ -382,8 +375,6 @@ async function confirm(operation: Operation, command: Of<'application.confirm'>)
         [randomUUID(), application.person_id, command.reference]);
     }
   }
-  await db.execute('UPDATE registration_application SET payment_reference=? WHERE id=?',
-    [command.paymentReference ?? null, application.id]);
   if (application.group_id) {
     const group = await requireGroup(operation, application.group_id);
     const [member] = await db.execute<RowDataPacket[]>(
@@ -438,6 +429,14 @@ async function run(operation: Operation, command: ActivityCommand) {
     case 'person.birth-date': {
       await requirePerson(db, context.organisationId, command.personId);
       await assertNoInterest(operation, command.personId);
+      const [known] = await db.execute<(RowDataPacket & { birth_date: string; reference: string })[]>(
+        'SELECT birth_date,reference FROM person_civil WHERE person_id=?', [command.personId]);
+      // Changing a recorded date moves age and majority: it needs the authority over records, and the old value stays.
+      if (known[0] && known[0].birth_date !== command.birthDate) {
+        await operation.demand('people.manage');
+        await db.execute('INSERT INTO person_civil_history (person_id,birth_date,reference,replaced_by) VALUES (?,?,?,?)',
+          [command.personId, known[0].birth_date, known[0].reference, operation.accountId]);
+      }
       if (command.birthDate > civilToday() || ageOn(command.birthDate, civilToday()) > 120) {
         throw new RequestError(422, 'INVALID_INPUT');
       }
@@ -459,10 +458,12 @@ async function run(operation: Operation, command: ActivityCommand) {
       const group = randomUUID();
       await db.execute(
         `INSERT INTO activity_group (id,section_id,label,season,level,min_age,max_age,capacity,age_rule,
-           required_discipline,required_grade,members_required,reference) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           required_discipline,required_grade,members_required,reference,required_category,required_level,required_conditions)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [group, command.sectionId, command.label, command.season, command.level ?? null, command.minAge ?? null,
           command.maxAge ?? null, command.capacity ?? null, command.ageRule, command.requiredDiscipline || null,
-          command.requiredGrade || null, command.membersRequired, command.reference]);
+          command.requiredGrade || null, command.membersRequired, command.reference, command.requiredCategory || null,
+          command.requiredLevel || null, JSON.stringify(command.requiredConditions)]);
       await operation.log(group, command.reference);
       return { id: group };
     }
@@ -471,10 +472,12 @@ async function run(operation: Operation, command: ActivityCommand) {
       await requireGroup(operation, command.groupId);
       await db.execute(
         `UPDATE activity_group SET label=?,level=?,min_age=?,max_age=?,capacity=?,age_rule=?,required_discipline=?,
-           required_grade=?,members_required=?,reference=? WHERE id=?`,
+           required_grade=?,members_required=?,reference=?,required_category=?,required_level=?,required_conditions=?
+         WHERE id=?`,
         [command.label, command.level ?? null, command.minAge ?? null, command.maxAge ?? null, command.capacity ?? null,
           command.ageRule, command.requiredDiscipline || null, command.requiredGrade || null, command.membersRequired,
-          command.reference, command.groupId]);
+          command.reference, command.requiredCategory || null, command.requiredLevel || null,
+          JSON.stringify(command.requiredConditions), command.groupId]);
       await operation.log(command.groupId, command.reference);
       return { done: true };
     }
@@ -536,7 +539,7 @@ async function run(operation: Operation, command: ActivityCommand) {
       if (!isSportsClub(context.profile)) throw new RequestError(409, 'PROFILE_ACTIVITY_FORBIDDEN');
       await requirePerson(db, context.organisationId, command.personId);
       if (command.awardedOn > civilToday()) throw new RequestError(422, 'INVALID_DATE_RANGE');
-      if (command.personId === operation.personId) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+      await assertNoInterest(operation, command.personId);
       const grade = randomUUID();
       await db.execute(
         `INSERT INTO activity_grade (id,person_id,discipline,grade,awarded_on,authority,reference,account_id)
@@ -545,6 +548,30 @@ async function run(operation: Operation, command: ActivityCommand) {
           command.reference, operation.accountId]);
       await operation.log(grade, command.reference);
       return { id: grade };
+    }
+    case 'qualification.record': {
+      await requirePerson(db, context.organisationId, command.personId);
+      await assertNoInterest(operation, command.personId);
+      if (command.validUntil && command.validUntil < civilToday()) throw new RequestError(422, 'INVALID_DATE_RANGE');
+      const qualification = randomUUID();
+      await db.execute(
+        `INSERT INTO activity_qualification (id,person_id,kind,label,valid_until,reference,account_id)
+         VALUES (?,?,?,?,?,?,?)`,
+        [qualification, command.personId, command.kind, command.label, command.validUntil ?? null, command.reference,
+          operation.accountId]);
+      await operation.log(qualification, command.reference);
+      return { id: qualification };
+    }
+    case 'qualification.withdraw': {
+      const found = await one<RowDataPacket & { person_id: string }>(db,
+        `SELECT q.person_id FROM activity_qualification q JOIN identity_person p ON p.id=q.person_id
+         WHERE q.id=? AND p.organisation_id=? AND q.withdrawn_at IS NULL FOR UPDATE`,
+        [command.qualificationId, context.organisationId]);
+      await assertNoInterest(operation, found.person_id);
+      await db.execute('UPDATE activity_qualification SET withdrawn_at=UTC_TIMESTAMP(3),withdraw_reference=? WHERE id=?',
+        [command.reference, command.qualificationId]);
+      await operation.log(command.qualificationId, command.reference);
+      return { done: true };
     }
     case 'grade.withdraw': {
       const [result] = await db.execute<ResultSetHeader>(

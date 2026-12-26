@@ -34,10 +34,10 @@ Compte, dossier de personne, adhésion, demande d'inscription, affectation à un
 | N3-01 doublons | Nom normalisé (casse, accents, ordre, variantes arabes) et date de naissance. Un dossier qui ressemble à une fiche ou à un dossier déjà accepté, et une adhésion dont l'homonyme est déjà membre, exigent une vérification motivée. Le conflit d'intérêts est apprécié sur toutes les fiches semblables, y compris pour vérifier, refuser ou purger. Rien n'est fusionné. |
 | N3-02 critères de groupe | Âge, grade, adhésion et capacité vérifiés. Sans date de naissance connue, un critère d'âge n'est jamais réputé rempli. La dérogation n'existe que si la structure a déclaré l'âge indicatif, avec motif tracé. |
 | N3-03 mineurs | Majorité civile à 19 ans (code civil, art. 40 — à confirmer par la relecture juridique ; le code retenait 18 auparavant). Preuve de représentation et autorisation enregistrées avant acceptation. La représentation inscrite pendant la minorité cesse à la majorité ; la responsabilité de paiement reste distincte. |
-| N3-04 lien avec la finance | Traité avec le moteur financier (branche `lot-4/finance`) ; ici la référence reste **déclarée**, pas un encaissement vérifié. |
+| N3-04 lien avec la finance | Traité sur `lot-4/finance` : la confirmation exige un montant rapproché ([consolidation](lot-4-consolidation.md)). |
 | N3-05 pièces | 2 Mo par fichier, 20 Mo par famille, 1 Go par installation (`NASSIJ_DOCUMENT_QUOTA_MB`) ; PDF à contenu actif refusés ; purge manuelle et motivée des dossiers refusés ou retirés, avec conservation de l'empreinte. |
 
-Restent ouverts : fusion des doublons existants ; analyse antivirale (le refus des contenus actifs n'en est pas une et ne lit pas les flux compressés) ; durées de conservation à fixer par la structure après qualification ; la sauvegarde et la restauration des pièces suivent celles de la base.
+Compléments et réserves détaillés dans la [consolidation du lot 3](lot-3-consolidation.md). Restent ouverts : fusion des doublons existants ; antivirus réel à installer et essayer (le refus des contenus actifs n'en est pas une analyse et ne lit pas les flux compressés) ; durées de conservation à fixer par la structure après qualification ; la sauvegarde et la restauration des pièces suivent celles de la base.
 
 ## Sécurité
 
@@ -60,7 +60,7 @@ Restent ouverts : fusion des doublons existants ; analyse antivirale (le refus d
 - Données personnelles (loi 18-07 modifiée 25-11) : base légale, information, durée de conservation, effacement des dossiers refusés ou abandonnés, données de santé des certificats médicaux et formalités restent à qualifier. **Aucune purge n'existe** ; l'ouverture au public en production ne doit pas précéder cette qualification.
 - La preuve de représentation est une référence saisie par l'agent : sa valeur juridique reste à qualifier.
 - Le code de suivi perdu ne peut pas être récupéré ; aucun courriel n'est envoyé.
-- Pas d'analyse antivirale des pièces (voir N3-05).
+- Aucune analyse antivirale sans commande configurée (voir N3-05).
 - Pas d'annulation d'une inscription confirmée : l'affectation peut être terminée, les conséquences financières relèvent du lot 4.
 - Le site public (contenu, actualités, présentation) relève du lot 5.
 

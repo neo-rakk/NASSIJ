@@ -15,6 +15,8 @@ const table = (name: string, order = 'id') => [name, `SELECT * FROM ${name} ORDE
 const activityRecords = [
   table('activity_section'), table('activity_group'), table('activity_assignment'), table('activity_session'),
   table('activity_attendance', 'session_id,person_id'), table('activity_offer'), table('activity_grade'),
+  table('activity_qualification'), table('person_civil', 'person_id'), table('person_civil_history'),
+  table('identity_match', 'person_a,person_b'),
   ['registration_household', 'SELECT id,email,phone,created_at FROM registration_household ORDER BY id'],
   table('registration_application'), table('registration_event'),
   ['registration_document',
@@ -22,6 +24,10 @@ const activityRecords = [
   table('finance_account'), table('finance_exercise'), table('finance_fund'), table('finance_entry'),
   table('finance_line', 'entry_id,position'), table('finance_receivable'), table('finance_payment'),
   table('finance_allocation', 'payment_id,receivable_id'), table('finance_expense'),
+  table('finance_manual'), table('finance_manual_line', 'manual_id,position'), table('finance_fund_transfer'),
+  table('finance_budget'), table('finance_followup'),
+  ['finance_document',
+    'SELECT id,subject_id,mime,size,sha256,account_id,uploaded_at FROM finance_document ORDER BY id'],
 ] as const;
 
 export async function identityArchive(pool: Pool, session: string | undefined, incident?: string) {
@@ -75,6 +81,8 @@ export async function identityArchive(pool: Pool, session: string | undefined, i
       const [rows] = await db.query<RowDataPacket[]>(query);
       activities[name] = rows;
     }
-    return { version: 1, activities, governance, base, persons, accounts, memberships, families, links, authorities, grants, requests, transitions, requestRepresentation, decisionEvidence, events };
+    const [configuration] = await db.query<RowDataPacket[]>(
+      'SELECT * FROM configuration_value ORDER BY organisation_id,parameter,version');
+    return { version: 1, activities, configuration, governance, base, persons, accounts, memberships, families, links, authorities, grants, requests, transitions, requestRepresentation, decisionEvidence, events };
   });
 }

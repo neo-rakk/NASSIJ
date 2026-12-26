@@ -47,6 +47,16 @@ const errors: Record<string, Text> = {
   DUPLICATE_PAYMENT: ['Cette référence de règlement est déjà enregistrée.', 'مرجع التسديد مسجل من قبل.'],
   PAYMENTS_PENDING: ['Des règlements restent à contrôler.', 'توجد تسديدات في انتظار المراقبة.'],
   FUND_EXCEEDED: ['Le fonds affecté n’a pas reçu assez.', 'الأموال المخصصة المستلمة غير كافية.'],
+  FUND_DEFICIT: ['Ce fonds affecté est en déficit : régularisez-le avant tout nouvel engagement.',
+    'هذا الصندوق المخصص في عجز: يجب تسويته قبل أي التزام جديد.'],
+  BUDGET_EXCEEDED: ['La dépense dépasse le budget approuvé.', 'تتجاوز النفقة الميزانية المصادق عليها.'],
+  REFUND_EXCEEDED: ['Le remboursement dépasse le trop-perçu.', 'يتجاوز الاسترداد المبلغ الزائد المقبوض.'],
+  MANUAL_ENTRY_REFUSED: ['Cette écriture doit passer par sa propre fiche (créance, règlement, dépense ou fonds).',
+    'يجب أن يمر هذا القيد عبر ملفه الخاص (دين أو تسديد أو نفقة أو صندوق).'],
+  ENTRIES_PENDING: ['Des écritures manuelles attendent une validation.', 'توجد قيود يدوية في انتظار المصادقة.'],
+  OFFER_FREE: ['Cette inscription est gratuite : aucune créance à créer.', 'هذا التسجيل مجاني: لا يوجد دين يثبت.'],
+  PAYMENT_REQUIRED: ['Le montant dû doit d’abord être constaté dans les finances.', 'يجب أولا إثبات المبلغ المستحق في المالية.'],
+  PAYMENT_NOT_VERIFIED: ['Le règlement n’est pas encore rapproché en totalité.', 'لم تتم مطابقة التسديد كاملا بعد.'],
   APPLICATION_LIMIT: ['Le nombre maximal de dossiers est atteint.', 'بلغ عدد الملفات حده الأقصى.'],
   DECIDER_CONFLICT: ['Vous ne pouvez pas décider d’un dossier qui vous concerne.', 'لا يمكنك البت في ملف يعنيك.'],
   OFFER_CLOSED: ['Cette campagne n’est pas ouverte.', 'هذه الحملة غير مفتوحة.'],
@@ -56,6 +66,11 @@ const errors: Record<string, Text> = {
   GROUP_AGE_MISMATCH: ['L’âge ne correspond pas à ce groupe.', 'السن لا يوافق هذا الفوج.'],
   BIRTH_DATE_REQUIRED: ['La date de naissance doit d’abord être enregistrée.', 'يجب أولا تسجيل تاريخ الميلاد.'],
   BIRTH_DATE_MISMATCH: ['La date de naissance diffère de celle de la fiche.', 'تاريخ الميلاد يختلف عن المسجل في البطاقة.'],
+  GROUP_CATEGORY_REQUIRED: ['La catégorie exigée par ce groupe n’est pas vérifiée pour cette personne.', 'الصنف المشترط في هذا الفوج غير مثبت لهذا الشخص.'],
+  GROUP_LEVEL_REQUIRED: ['Le niveau exigé par ce groupe n’est pas vérifié pour cette personne.', 'المستوى المشترط في هذا الفوج غير مثبت لهذا الشخص.'],
+  GROUP_CONDITION_REQUIRED: ['Une condition exigée par ce groupe n’est pas vérifiée pour cette personne.', 'أحد شروط هذا الفوج غير مثبت لهذا الشخص.'],
+  DOCUMENT_INFECTED: ['L’analyse antivirale a refusé ce fichier.', 'رفض فحص الفيروسات هذا الملف.'],
+  DOCUMENT_SCAN_UNAVAILABLE: ['L’analyse antivirale est indisponible : aucun fichier n’est accepté pour le moment.', 'فحص الفيروسات غير متاح: لا يقبل أي ملف حالياً.'],
   GROUP_GRADE_REQUIRED: ['Le grade exigé par ce groupe n’est pas enregistré.', 'الدرجة المشترطة في هذا الفوج غير مسجلة.'],
   REPRESENTATION_UNVERIFIED: ['La représentation et l’autorisation du mineur ne sont pas vérifiées.',
     'لم يتم التحقق من تمثيل القاصر والترخيص الأبوي.'],
@@ -71,7 +86,6 @@ const errors: Record<string, Text> = {
   NOT_IN_GROUP: ['La personne ne faisait pas partie du groupe à cette séance.', 'لم يكن الشخص ضمن الفوج في هذه الحصة.'],
   PROFILE_ACTIVITY_FORBIDDEN: ['Cette fonction est réservée aux clubs sportifs.', 'هذه الوظيفة خاصة بالنوادي الرياضية.'],
   MEMBERSHIP_REQUIRED: ['Une adhésion active est nécessaire.', 'يشترط انخراط ساري.'],
-  PAYMENT_PROOF_REQUIRED: ['Indiquez la référence du justificatif de paiement.', 'اذكر مرجع وصل الدفع.'],
   DOCUMENT_MISSING: ['Une pièce obligatoire est absente.', 'توجد وثيقة إلزامية ناقصة.'],
   DOCUMENT_TYPE_REFUSED: ['Seuls les fichiers PDF, PNG et JPEG sont acceptés.', 'تقبل ملفات PDF و PNG و JPEG فقط.'],
   DOCUMENT_TOO_LARGE: ['Le fichier dépasse 2 Mo.', 'حجم الملف يتجاوز 2 ميغابايت.'],
@@ -84,6 +98,13 @@ const errors: Record<string, Text> = {
   DOSSIER_UNAVAILABLE: ['Aucun dossier de preuve n’existe pour cette version.', 'لا يوجد ملف إثبات لهذه النسخة.'],
   GOVERNANCE_QUALIFICATION_REQUIRED: ['La publication réglementaire ne qualifie pas encore la gouvernance de ce profil.', 'النشر التنظيمي لا يؤهل بعد حوكمة هذا الملف.'],
   GOVERNANCE_CONSTRAINT_VIOLATION: ['Le référentiel contredit une contrainte réglementaire qualifiée.', 'المرجع يخالف قيداً تنظيمياً مؤهلاً.'],
+  APPROVAL_LAPSED: ['La personne qui a approuvé n’est plus habilitée : une nouvelle proposition est nécessaire.',
+    'لم يعد من صادق مخولا: يلزم تقديم اقتراح جديد.'],
+  RULE_NOT_DUE: ['La date d’effet n’est pas encore arrivée.', 'لم يحن تاريخ السريان بعد.'],
+  GOVERNANCE_SCHEDULE_FORBIDDEN: ['Une règle ne s’enregistre pas à l’avance : passez par une proposition datée.',
+    'لا تسجل قاعدة مسبقا: استعمل اقتراحا بتاريخ سريان.'],
+  CONFIGURATION_OUT_OF_BOUNDS: ['La valeur sort des bornes autorisées.', 'القيمة خارج الحدود المسموح بها.'],
+  CONFIGURATION_LOCKED: ['Ce paramètre n’est pas modifiable ici.', 'هذه المعلمة غير قابلة للتعديل هنا.'],
   GOVERNANCE_REVIEW_REQUIRED: ['Les règles ont changé : un réexamen est requis avant de continuer.', 'تغيرت القواعد: يلزم إعادة الفحص قبل المتابعة.'],
   ATTRIBUTION_MODE_FORBIDDEN: ['Les règles n’autorisent pas ce mode d’attribution pour cette fonction.', 'القواعد لا تسمح بطريقة الإسناد هذه لهذه الوظيفة.'],
   DECISION_REQUIRED: ['Une décision de l’autorité compétente est obligatoire.', 'يلزم قرار من الجهة المختصة.'],
@@ -293,6 +314,7 @@ button{padding:.6rem 1rem;border:1px solid #124840;border-radius:.4rem;backgroun
 .wizard-nav{display:flex;gap:.75rem;margin-block:1rem}.wizard-nav button:first-child{background:#fff;color:#075950}
 .notice,.error{padding:.6rem .8rem;border-inline-start:4px solid;background:#fef3d6;color:#493706}
 .error{background:#ffebeb;color:#6b2121}code,.digest{display:block;overflow-wrap:anywhere}li{overflow-wrap:anywhere}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 `;
 
 
