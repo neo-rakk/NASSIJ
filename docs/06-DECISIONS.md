@@ -148,6 +148,14 @@ Partie double en centimes, aucun plan de comptes inventé, règlements acquis se
 
 Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur chaque organe concerné, et sur les familles pour une décision familiale. Une personne intéressée (titulaire, participant au vote, candidat, auteur de l'acte, membre ou représentant concerné) ne peut pas l'examiner. Un acte non confirmé posé sur une décision ou sa réunion suspend son exécution. Il s'agit d'une règle de prudence de NASSIJ, et non d'une obligation légale qualifiée.
 
+## D-038 — Contrat de licence v3 et activation par domaine
+
+26 décembre 2026, fil de développement, en application de D-OFFRE-004 à 006 et D-ACTIVATION-001. Baux de 30 jours par défaut (1 à 90), un titre actif par instance et domaine, preuve HTTPS, transfert après la fin des baux sauf reprise par la même instance. Les licences v1 et v2 valent édition commune. Détail et limites : [ADR-006](architecture/ADR-006-activation-baux.md). La durée des baux et la règle de libération sont remplacées par D-070.
+
+## D-039 — Paiement : rapprochement manuel seulement
+
+26 décembre 2026. Tant qu'aucun prestataire n'est retenu, une commande Pro n'est honorée qu'après confirmation par l'éditeur avec une référence de paiement unique. Aucun paiement en ligne n'est simulé. L'offre définitive reste fermée à la vente.
+
 ## D-040 — Contrôles d'admission : doublons, critères, mineurs et pièces
 
 26 décembre 2026, après audit (N3-01 à N3-05). Majorité civile retenue à 19 ans (code civil, article 40), à confirmer par la relecture juridique. Critères de groupe obligatoires par défaut ; l'âge seul peut être déclaré indicatif. Doublons : détection et décision humaine motivée, jamais de fusion automatique. Quotas de stockage par défaut modifiables. Détail : [lot 3](architecture/lot-3-activites.md).
@@ -239,3 +247,42 @@ La séparation instruction / validation compare les personnes : les fiches rappr
 ## D-066 — États de travail
 
 Les états d’un exercice sont calculés à partir des écritures ; la classe est le premier chiffre du compte, qui doit concorder avec la nature du compte. Ils ne valent ni certification ni format légal. Pour un club, les deux signatures manuscrites prévues par le décret 15-74 (art. 34) sont réservées sur la page, sans être simulées.
+
+## D-070 — Bail d'activation, libération et continuité
+
+26 décembre 2026, décision du porteur. Bail de 7 jours par défaut, renouvelé automatiquement toutes les 24 heures, réglable de 1 à 30 jours par le seul serveur éditeur ; aucune prolongation locale ; indisponibilités temporaires tolérées ; révocation appliquée dès réception. Après libération d'un domaine, pas de nouvelle activation avant désactivation vérifiée ou expiration du bail ; exception éditeur contrôlée et journalisée. Durée commerciale et durée du bail sont distinctes. Continuité à prévoir pour l'usage permanent si le service cesse. Domaine envisagé : nassij.org, jamais codé en dur ; les mentions antérieures de nassij.com comme vitrine (D-021, D-023) sont à lire ainsi. Réalisation et points ouverts : [ADR-006](architecture/ADR-006-activation-baux.md).
+
+## D-071 — Distribution des paquets et assistance
+
+26 décembre 2026, choix du développement, à auditer. Un même paquet pour toutes les éditions (la licence fait l'édition). Publication par l'éditeur en ligne de commande, empreinte et manifeste signé ; téléchargement réservé aux comptes ayant un titre ni révoqué ni échu. Vérification avant mise à jour par `licence.js verify-package`. Assistance en texte seul, sans pièce jointe ni donnée d'adhérent, cinq demandes ouvertes au plus. À décider par le porteur : versions auxquelles un achat définitif donne droit (aujourd'hui toute version publiée), délais et niveaux de service.
+
+## D-072 — Espace web éditeur
+
+26 décembre 2026, choix du développement, à auditer. Comptes créés et désactivés seulement en ligne de commande sur le serveur ; mot de passe et code à usage unique obligatoires, secret chiffré par `LICENCE_OPERATOR_KEY` ; cinq essais par quart d'heure et par compte ; session de 30 minutes ; mot de passe redemandé pour paiement, libération, libération exceptionnelle, révocation et retrait d'un paquet ; chaque acte journalisé à l'adresse de l'opérateur. Publication d'un paquet : ligne de commande seulement. Non traités : rôles distincts entre opérateurs, double validation, restriction par adresse, et le risque qu'un tiers bloque un compte en multipliant les essais.
+
+## D-073 — Continuité : clé séparée et autorisation limitée
+
+26 décembre 2026, mandat du porteur (NL-01/02), modalités proposées par le développement, à auditer. La déclaration de continuité est signée par une clé propre, conservée hors ligne, distincte des clés d'exploitation, avec succession ou tiers possibles par plusieurs clés dans la liste de confiance. Elle ne concerne que les titres à usage permanent, ne neutralise ni révocation, ni transfert, ni liste de confiance, et ne lève la liaison au domaine que si elle le dit. À décider par le porteur : détenteur et séquestre de la clé, condition juridique de publication, diffusion, choix de la levée du domaine. Détail : [ADR-006](architecture/ADR-006-activation-baux.md).
+
+## D-074 — Registre des versions acquises et distributions dues
+
+26 décembre 2026, mandat du porteur (NL-03), application de D-OFFRE-005, modalités à auditer. Chaque titre conserve la version acquise (la dernière publiée et maintenue à sa délivrance), les versions offertes publiées ensuite pendant qu'il est utilisable, et les remplacements d'une version retirée ; le registre ne perd aucune ligne. L'éditeur dit à chaque publication si la version est offerte, selon la même règle pour toutes les éditions. Tout ce qui est dû reste listé, sans limite aux dernières versions. Une version retirée n'est plus servie et reste signalée (motif, sécurité ou non) ; une version archivée reste servie et dite non maintenue ; aucun fichier n'est supprimé. Choix à confirmer par le porteur : un titre échu ou révoqué ne télécharge plus rien ; le renouvellement rend les versions offertes publiées entre-temps. Remplace le point ouvert de D-071 sur les versions d'un achat définitif.
+
+## D-075 — Limitation des essais de connexion
+
+26 décembre 2026, mandat du porteur (NL-05), seuils proposés par le développement, à auditer. Sur un quart d'heure, pour les comptes clients et éditeur : cinq échecs par compte et par adresse (un préfixe IPv6 /64 compte pour une adresse) ; trente échecs par adresse tous comptes confondus ; cinquante échecs par compte, qui ne ferment que les appareils inconnus. Un navigateur déjà connecté porte pendant 90 jours une marque qui le dispense des deux dernières limites. Le second facteur n'est compté qu'après le bon mot de passe, cinq échecs par compte : un tiers sans mot de passe ne peut donc pas l'épuiser. Seules des empreintes sont conservées. Limite connue : pendant une attaque répartie, un titulaire sur un appareil jamais connecté attend. Remplace les « cinq essais par compte » de D-072.
+
+## D-076 — Comptes clients : vérification, double authentification, récupération, avis
+
+26 décembre 2026, mandat du porteur (NL-06), modalités proposées par le développement, à auditer. Les messages passent par la commande de courrier du serveur (compatible `sendmail`), sans service payant ; sans elle, ni vérification ni récupération par courriel, et les pages le disent. Quand elle est configurée, une adresse vérifiée est exigée avant une commande ou une clé. Liens à usage unique (24 h pour la vérification, 30 min pour le mot de passe), trois par heure et par compte au plus, réponse identique pour une adresse inconnue. La double authentification du client est facultative, par code à usage unique avec huit codes de secours ; la récupération du mot de passe ne la retire pas ; son retrait sur perte est un acte d'opérateur motivé et journalisé. Changer le mot de passe, activer le second facteur ou le demander ferme les autres sessions. Avis envoyés : sécurité du compte, licence délivrée, libérée, révoquée, rappel 60 jours avant l'échéance. À décider par le porteur : double authentification obligatoire ou non avant vente, adresse d'expédition, procédure de vérification d'identité pour un retrait du second facteur.
+
+## D-077 — Double authentification obligatoire, téléchargements après échéance, garde de la clé de continuité
+
+26 décembre 2026, décisions du porteur, modalités proposées par le développement, à auditer.
+
+**Double authentification.** Obligatoire pour tout compte client du serveur central, gratuit ou payant. Sans elle, le compte n'atteint que sa propre sécurité (activation, mot de passe, adresse, déconnexion) : ni commande, ni clé, ni renouvellement, ni libération, ni téléchargement, ni assistance, ni historique. La génération d'une clé, la libération d'un domaine, le changement de mot de passe et le retrait du facteur redemandent le mot de passe et un code neuf. Le code qui active le facteur ne peut pas être rejoué. Retirer le facteur ferme les autres sessions ; l'usage d'un code de secours est signalé. La récupération reste celle de D-076 ; l'authentification des adhérents sur les installations locales ne change pas. Sans la clé qui chiffre les facteurs, le serveur ferme ces fonctions. Remplace le caractère facultatif de D-076.
+
+**Téléchargements.** Titre utilisable : les versions du registre. Gratuit échu : rien avant renouvellement. Pro annuel échu : aucune nouvelle distribution ; les versions déjà téléchargées pendant la période restent disponibles. Ce dernier point est la lecture retenue de « aucune nouvelle distribution » et reste à confirmer par le porteur. Achat définitif : retéléchargement permanent. Titre révoqué : rien. Une version retirée n'est jamais servie. La consultation et l'export des données sur l'installation n'exigent aucune réactivation. Précise D-074.
+
+**Continuité.** Clé distincte des clés d'exploitation, hors ligne chez l'éditeur, sauvegardée chiffrée ; l'outil de signature refuse en production une clé privée en clair. La déclaration n'est publiée qu'en cas de cessation définitive ; elle ne convertit aucun titre gratuit ou annuel en permanent, ne réactive aucun titre révoqué et préserve les droits acquis. À formaliser avant commercialisation : succession, conditions de déclenchement, migration des installations en mode continuité et choix de la levée du domaine. Précise D-073.
+

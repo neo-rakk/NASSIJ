@@ -1,0 +1,349 @@
+// Customer pages of the licence portal, in a real browser on real MariaDB. Every account and domain is fictive.
+import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import AxeBuilder from '@axe-core/playwright';
+import { generateKeyPair } from 'jose';
+import { createConnection } from 'mysql2/promise';
+import type { RowDataPacket } from 'mysql2/promise';
+import { chromium } from 'playwright-core';
+import { Secret, TOTP } from 'otpauth';
+import { createOperator, disableOperator } from '../../apps/licence-server/src/operator.ts';
+import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
+import { authenticator } from '../../packages/shared/src/totp.ts';
+import { publishDistribution, withdrawDistribution } from '../../apps/licence-server/src/distribution.ts';
+import { answerSupport } from '../../apps/licence-server/src/support.ts';
+import { verifyPackage } from '../../apps/nassij/src/distribution.ts';
+import { confirmPayment } from '../../apps/licence-server/src/register.ts';
+import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
+
+const licenceMigrations = new URL('../../apps/licence-server/migrations/', import.meta.url);
+const password = 'mot de passe fictif de recette';
+
+test('portail client FR/AR : inscription, commandes, clé, libération', { timeout: 180_000 }, async (t) => {
+  const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
+  const port = Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306);
+  const rootPassword = process.env.NASSIJ_TEST_DB_PASSWORD;
+  assert.ok(rootPassword, 'NASSIJ_TEST_DB_PASSWORD is required for the dedicated test server');
+  const admin = await createConnection({ host, port, user: process.env.NASSIJ_TEST_DB_USER ?? 'root', password: rootPassword });
+  const cleanup: Array<() => Promise<unknown>> = [() => admin.end()];
+  t.after(async () => {
+    for (const step of cleanup.reverse()) await step();
+  });
+  const name = 'nassij_portal_' + randomBytes(5).toString('hex');
+  const user = name.slice(7);
+  const accountPassword = randomBytes(24).toString('hex');
+  await admin.query('CREATE DATABASE `' + name + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+  await admin.query(`CREATE USER '${user}'@'%' IDENTIFIED BY ?`, [accountPassword]);
+  await admin.query('GRANT ALL ON `' + name + "`.* TO '" + user + "'@'%'");
+  const pool = openDatabase({ host, port, database: name, user, password: accountPassword });
+  cleanup.push(async () => {
+    await pool.end();
+    await admin.query('DROP DATABASE IF EXISTS `' + name + '`');
+    await admin.query(`DROP USER IF EXISTS '${user}'@'%'`);
+  });
+  await migrate(pool, 'licence', licenceMigrations);
+
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA', { extractable: true });
+  const files = await mkdtemp(join(tmpdir(), 'nassij-portal-test-'));
+  cleanup.push(() => rm(files, { recursive: true, force: true }));
+  const distributions = join(files, 'distributions');
+  await mkdir(distributions, { mode: 0o700 });
+  const config = { mode: 'recette' as const, keyId: 'recette-portail', privateKey, issueSecret: randomBytes(24).toString('hex'),
+    origin: '', distributionDirectory: distributions, operatorKey: randomBytes(32) };
+  // The origin is known only once the port is: it is read at each request.
+  const app = await createLicenceApp(pool, config, licenceMigrations);
+  cleanup.push(() => app.close());
+  const origin = config.origin = await app.listen({ host: '127.0.0.1', port: 0 });
+
+  const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME });
+  cleanup.push(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 375, height: 800 } });
+  const page = await context.newPage();
+  const text = () => page.locator('main').innerText();
+  async function accessible() {
+    const result = await new AxeBuilder({ page }).analyze();
+    assert.deepEqual(result.violations.map((violation) => violation.id + ' ' + violation.nodes[0]?.target), []);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'débordement horizontal');
+  }
+  async function register(organisation: string, nature: string, email: string) {
+    await page.goto(origin + '/inscription');
+    await page.getByLabel('Nom de l’organisation').fill(organisation);
+    await page.getByLabel('Statut').selectOption(nature);
+    await page.getByLabel('Courriel').fill(email);
+    await page.getByLabel('Mot de passe').fill(password);
+    await page.getByRole('button', { name: 'Créer le compte' }).click();
+  }
+  const seeds = new Map<string, Secret>();
+  // Stands for waiting until the next code.
+  async function code(email: string) {
+    await pool.execute('UPDATE customer SET last_step=NULL WHERE email=?', [email]);
+    return authenticator(seeds.get(email)!, email).generate();
+  }
+  async function enrol(email: string) {
+    await page.getByText('Activer la double authentification', { exact: true }).click();
+    await page.getByLabel('Mot de passe pour activer').fill(password);
+    await page.getByRole('button', { name: 'Préparer' }).click();
+    seeds.set(email, Secret.fromBase32(await page.locator('output').first().innerText()));
+    await page.getByLabel(/Code affiché par/).fill(await code(email));
+    await page.getByRole('button', { name: 'Activer' }).click();
+    await page.goto(origin + '/compte');
+  }
+  async function login(email: string) {
+    await page.goto(origin + '/connexion');
+    await page.getByLabel('Courriel').fill(email);
+    await page.getByLabel('Mot de passe').fill(password);
+    if (seeds.has(email)) await page.getByLabel(/Code à usage unique/).fill(await code(email));
+    await page.getByRole('button', { name: 'Se connecter' }).click();
+  }
+  const card = (heading: string) => page.locator('section', { has: page.getByRole('heading', { name: heading, exact: true }) });
+
+  await t.test('les offres et les formulaires sont lisibles en français et en arabe', async () => {
+    await page.goto(origin + '/');
+    assert.match(await text(), /35\s000\sDZD/);
+    assert.match(await text(), /hébergées en Algérie/);
+    await accessible();
+    await page.goto(origin + '/?lang=ar');
+    assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+    await accessible();
+    for (const path of ['/inscription', '/connexion', '/inscription?lang=ar', '/connexion?lang=ar']) {
+      await page.goto(origin + path);
+      await accessible();
+    }
+    await page.goto(origin + '/compte');
+    assert.match(page.url(), /\/connexion/);
+  });
+
+  await t.test('inscription, offre gratuite, commande Pro en attente puis délivrée', async () => {
+    await register('Association fictive du portail', 'association', 'portail@example.invalid');
+    assert.match(await text(), /Compte créé/);
+    await login('portail@example.invalid');
+    // Until the second factor is enrolled, the account reaches its security settings only.
+    assert.match(await text(), /double authentification est obligatoire/);
+    assert.equal(await page.getByRole('heading', { name: 'Nouvelle commande' }).count(), 0);
+    const session = (await context.cookies()).map((value) => value.name + '=' + value.value).join('; ');
+    const early = await app.inject({ method: 'POST', url: '/compte/commandes', payload: 'offer=essentiel&acceptedTerms=recette-1',
+      headers: { origin, cookie: session, 'content-type': 'application/x-www-form-urlencoded' } });
+    assert.match(String(early.headers.location), /erreur=SECOND_FACTOR_ENROLMENT_REQUIRED/);
+    await accessible();
+    await enrol('portail@example.invalid');
+    await card('Nouvelle commande').getByLabel(/Gratuit/).check();
+    await page.getByLabel(/J’accepte les conditions/).check();
+    await page.getByRole('button', { name: 'Commander' }).click();
+    assert.match(await text(), /Gratuit/);
+    await card('Nouvelle commande').getByLabel(/Pro annuel/).check();
+    await page.getByLabel(/J’accepte les conditions/).check();
+    await page.getByRole('button', { name: 'Commander' }).click();
+    assert.match(await text(), /En attente de paiement/);
+    const [orders] = await pool.query<(RowDataPacket & { id: string })[]>(
+      "SELECT id FROM purchase_order WHERE state='pending-payment'");
+    await confirmPayment(pool, { orderId: orders[0]!.id, reference: 'RECU-FICTIF-PORTAIL', operator: 'operateur fictif' });
+    await page.reload();
+    assert.doesNotMatch(await text(), /En attente de paiement/);
+    await accessible();
+  });
+
+  await t.test('clé affichée une fois, après confirmation du mot de passe', async () => {
+    const form = page.locator('article').first()
+      .locator('form', { has: page.getByRole('button', { name: 'Générer une clé' }) });
+    const ask = async (secret: string, proof: string) => {
+      await form.getByLabel('Mot de passe du compte').fill(secret);
+      await form.getByLabel(/Code à usage unique/).fill(proof);
+      await form.getByRole('button', { name: 'Générer une clé' }).click();
+    };
+    await ask('mauvais mot de passe fictif', await code('portail@example.invalid'));
+    assert.match(await text(), /Mot de passe incorrect/);
+    await ask(password, '000000');
+    assert.match(await text(), /Code refusé/);
+    await ask(password, await code('portail@example.invalid'));
+    const shown = await page.locator('output').innerText();
+    assert.match(shown, /^[A-Za-z0-9_-]{43}$/);
+    await page.goto(origin + '/compte');
+    assert.ok(!(await page.content()).includes(shown), 'la clé ne doit pas être réaffichée');
+  });
+
+  await t.test('libération : motif, confirmation, attente de la désactivation vérifiée', async () => {
+    const [titles] = await pool.query<(RowDataPacket & { id: string })[]>("SELECT id FROM title WHERE edition='pro'");
+    await pool.execute(
+      `INSERT INTO activation (id,title_id,installation_id,domain,instance_jwk,thumbprint,challenge,challenge_expires_at,
+         state,generation,lease_until,activated_at)
+       VALUES (?,?,?,'club.example.dz','{}',?,?,UTC_TIMESTAMP(3),'active',1,UTC_TIMESTAMP(3)+INTERVAL 7 DAY,UTC_TIMESTAMP(3))`,
+      [randomUUID(), titles[0]!.id, randomUUID(), 'a'.repeat(43), 'b'.repeat(43)]);
+    await page.reload();
+    const title = page.locator('article', { hasText: 'club.example.dz' });
+    assert.match(await title.innerText(), /Bail technique/);
+    assert.match(await title.innerText(), /Licence jusqu’au/);
+    await title.getByText('Libérer ce domaine').click();
+    await title.getByLabel('Motif').fill('Changement d’hébergeur');
+    await title.getByLabel(/Je comprends/).check();
+    await title.getByLabel('Mot de passe pour libérer').fill(password);
+    await title.locator('details').getByLabel(/Code à usage unique/).fill(await code('portail@example.invalid'));
+    await title.getByRole('button', { name: 'Libérer', exact: true }).click();
+    assert.match(await text(), /En attente de la désactivation/);
+    await accessible();
+    await page.goto(origin + '/compte?lang=ar');
+    assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+    await accessible();
+  });
+
+  await t.test('distribution : publication signée, téléchargement avec titre, intégrité vérifiable', async () => {
+    const source = join(files, 'nassij-0.1.0.tar.gz');
+    const content = randomBytes(2048);
+    await writeFile(source, content);
+    const published = await publishDistribution(pool, { privateKey, keyId: config.keyId }, distributions,
+      { file: source, version: '0.1.0', offered: true, operator: 'operateur fictif' });
+    assert.equal(published.sha256, createHash('sha256').update(content).digest('hex'));
+    await assert.rejects(publishDistribution(pool, { privateKey, keyId: config.keyId }, distributions,
+      { file: source, version: '0.1.0', offered: true, operator: 'operateur fictif' }), /ALREADY_EXISTS/);
+    await assert.rejects(publishDistribution(pool, { privateKey, keyId: config.keyId }, distributions,
+      { file: source, version: '../0.2.0', offered: true, operator: 'operateur fictif' }), /INVALID_REQUEST/);
+
+    await login('portail@example.invalid');
+    assert.match(await text(), new RegExp(published.sha256));
+    const download = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Télécharger la version 0.1.0' }).click();
+    const file = await (await download).path();
+    assert.deepEqual(await readFile(file), content);
+    const manifest = await (await page.request.get(origin + '/compte/distributions/' + published.id + '/manifeste')).text();
+    const keys = new Map([[config.keyId, publicKey]]);
+    assert.equal((await verifyPackage(file, manifest, 'recette', keys)).version, '0.1.0');
+    await writeFile(file, Buffer.concat([content, Buffer.from('x')]));
+    await assert.rejects(verifyPackage(file, manifest, 'recette', keys), /PACKAGE_ALTERED/);
+    await accessible();
+
+    await register('Organisation sans titre', 'association', 'sanstitre@example.invalid');
+    await login('sanstitre@example.invalid');
+    assert.equal((await page.request.get(origin + '/compte/distributions/' + published.id)).status(), 403);
+    await enrol('sanstitre@example.invalid');
+    assert.equal(await page.getByRole('link', { name: /Télécharger/ }).count(), 0);
+    assert.equal((await page.request.get(origin + '/compte/distributions/' + published.id)).status(), 403);
+
+    await withdrawDistribution(pool, { id: published.id, reason: 'défaut fictif', operator: 'operateur fictif' });
+    await login('portail@example.invalid');
+    assert.equal(await page.getByRole('link', { name: /Télécharger/ }).count(), 0);
+  });
+
+  await t.test('support : demande, réponse de l’éditeur, isolement entre comptes', async () => {
+    const support = card('Assistance');
+    await support.getByLabel('Objet').fill('Installation <b>fictive</b>');
+    await support.getByLabel('Message').fill('Question fictive sur l’installation.');
+    await support.getByRole('button', { name: 'Envoyer la demande' }).click();
+    assert.match(await text(), /Installation <b>fictive<\/b>/);
+    const [requests] = await pool.query<(RowDataPacket & { id: string })[]>('SELECT id FROM support_request');
+    await answerSupport(pool, { requestId: requests[0]!.id, body: 'Réponse fictive de l’éditeur.', operator: 'operateur fictif' });
+    await page.reload();
+    assert.match(await text(), /Réponse fictive de l’éditeur/);
+    await accessible();
+    await page.goto(origin + '/compte?lang=ar');
+    await accessible();
+
+    await login('sanstitre@example.invalid');
+    assert.doesNotMatch(await text(), /Réponse fictive/);
+    const intruder = (await context.cookies()).map((value) => value.name + '=' + value.value).join('; ');
+    const refused = await app.inject({ method: 'POST', url: '/compte/assistance/' + requests[0]!.id,
+      payload: 'body=intrusion+fictive', headers: { origin, cookie: intruder, 'content-type': 'application/x-www-form-urlencoded' } });
+    assert.match(String(refused.headers.location), /erreur=NOT_FOUND/);
+    await login('portail@example.invalid');
+  });
+
+  await t.test('espace éditeur : double authentification, paiement, assistance, révocation journalisée', async () => {
+    const operatorPassword = 'phrase éditeur fictive de recette';
+    const created = await createOperator(pool, config.operatorKey, { email: 'editeur@example.invalid', password: operatorPassword });
+    const totp = new TOTP({ secret: Secret.fromBase32(created.secret), algorithm: 'SHA1', digits: 6, period: 30 });
+    const [stored] = await pool.query<(RowDataPacket & { factor: Buffer })[]>('SELECT factor FROM operator');
+    assert.ok(!stored[0]!.factor.includes(Buffer.from(Secret.fromBase32(created.secret).buffer)), 'secret chiffré au repos');
+
+    const enter = async (code: string) => {
+      await page.goto(origin + '/editeur/connexion');
+      await page.getByLabel('Courriel').fill('editeur@example.invalid');
+      await page.getByLabel('Mot de passe').fill(operatorPassword);
+      await page.getByLabel('Code à six chiffres').fill(code);
+      await page.getByRole('button', { name: 'Se connecter' }).click();
+    };
+    await page.goto(origin + '/editeur');
+    assert.match(page.url(), /\/editeur\/connexion/);
+    await enter(totp.generate({ timestamp: Date.now() - 3_600_000 }));
+    assert.match(await text(), /refusée/);
+    const code = totp.generate();
+    await enter(code);
+    assert.match(await text(), /Commandes à rapprocher/);
+    await accessible();
+    // A code serves once.
+    await context.clearCookies();
+    await enter(code);
+    assert.match(await text(), /refusée/);
+    await enter(totp.generate({ timestamp: Date.now() + 30_000 }));
+
+    await login('sanstitre@example.invalid');
+    await card('Nouvelle commande').getByLabel(/Pro annuel/).check();
+    await page.getByLabel(/J’accepte les conditions/).check();
+    await page.getByRole('button', { name: 'Commander' }).click();
+    await page.goto(origin + '/editeur');
+    const order = page.locator('article', { hasText: 'Organisation sans titre' }).filter({ hasText: '35' });
+    await order.getByLabel('Référence du paiement reçu').fill('RECU-FICTIF-EDITEUR');
+    await order.getByLabel('Votre mot de passe').fill('mauvais mot de passe fictif');
+    await order.getByRole('button', { name: 'Confirmer le paiement' }).click();
+    assert.match(await text(), /Mot de passe incorrect/);
+    await order.getByLabel('Référence du paiement reçu').fill('RECU-FICTIF-EDITEUR');
+    await order.getByLabel('Votre mot de passe').fill(operatorPassword);
+    await order.getByRole('button', { name: 'Confirmer le paiement' }).click();
+    assert.match(await text(), /Opération enregistrée/);
+
+    const request = page.locator('article', { hasText: 'Installation <b>fictive</b>' });
+    await request.getByLabel('Réponse').fill('Seconde réponse fictive.');
+    await request.getByRole('button', { name: 'Répondre' }).click();
+    assert.match(await text(), /Seconde réponse fictive/);
+
+    const title = page.locator('article', { hasText: 'Organisation sans titre' }).filter({ hasText: 'Licence' });
+    await title.locator('summary', { hasText: 'Révoquer' }).click();
+    await title.getByLabel('Motif de la révocation').fill('Essai fictif de révocation');
+    await title.getByLabel('Votre mot de passe pour révoquer').fill(operatorPassword);
+    await title.getByRole('button', { name: 'Révoquer la licence' }).click();
+    const [events] = await pool.query<(RowDataPacket & { actor: string })[]>(
+      "SELECT actor FROM commerce_event WHERE action IN ('order.payment-confirmed','title.revoked') ORDER BY id DESC LIMIT 2");
+    assert.deepEqual(events.map((event) => event.actor), ['editeur@example.invalid', 'editeur@example.invalid']);
+    await page.goto(origin + '/editeur?lang=ar');
+    assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+    await accessible();
+
+    // A customer session is not an editor session; a disabled operator loses theirs at once.
+    const cookies = await context.cookies();
+    const customerOnly = cookies.filter((value) => value.name === 'nassij_portal').map((v) => v.name + '=' + v.value).join('; ');
+    const denied = await app.inject({ method: 'GET', url: '/editeur', headers: { cookie: customerOnly } });
+    assert.equal(denied.statusCode, 303);
+    await disableOperator(pool, 'editeur@example.invalid');
+    await page.goto(origin + '/editeur');
+    assert.match(page.url(), /\/editeur\/connexion/);
+  });
+
+  await t.test('refus : autre origine, titre d’autrui, offre inéligible, session fermée', async () => {
+    const [titles] = await pool.query<(RowDataPacket & { id: string })[]>("SELECT id FROM title WHERE edition='pro'");
+    const cookie = (await context.cookies()).map((value) => value.name + '=' + value.value).join('; ');
+    const attributes = (await context.cookies())[0]!;
+    assert.equal(attributes.httpOnly, true);
+    assert.equal(attributes.sameSite, 'Strict');
+    const post = (from: string, url: string, payload: string, session = cookie) => app.inject({ method: 'POST', url, payload,
+      headers: { origin: from, cookie: session, 'content-type': 'application/x-www-form-urlencoded' } });
+    const release = '/compte/titres/' + titles[0]!.id + '/liberation';
+    const body = new URLSearchParams({ password, reason: 'essai fictif', confirm: 'yes' }).toString();
+    assert.equal((await post('https://ailleurs.example', release, body)).statusCode, 403);
+
+    await page.goto(origin + '/compte');
+    await page.getByRole('button', { name: 'Se déconnecter' }).click();
+    const gone = await post(origin, release, body);
+    assert.equal(gone.statusCode, 303);
+    assert.match(String(gone.headers.location), /^\/connexion/);
+
+    await register('Club fictif du portail', 'csa-unisport', 'club@example.invalid');
+    await login('club@example.invalid');
+    await enrol('club@example.invalid');
+    assert.equal(await card('Nouvelle commande').getByLabel(/Gratuit/).count(), 0, 'un CSA ne se voit pas proposer le gratuit');
+    const intruder = (await context.cookies()).map((value) => value.name + '=' + value.value).join('; ');
+    const stolen = await post(origin, '/compte/titres/' + titles[0]!.id + '/cle',
+      new URLSearchParams({ password, code: await code('club@example.invalid') }).toString(), intruder);
+    assert.match(String(stolen.headers.location), /erreur=NOT_FOUND/);
+  });
+});

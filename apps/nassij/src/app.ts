@@ -10,6 +10,8 @@ import { requireMigrations } from '../../../packages/shared/src/database.ts';
 import { createHttpApp, RequestError, verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from './config.ts';
 import { civilToday, listProfiles } from './profile.ts';
+import { activationStore, autoRenew } from './activate.ts';
+import { ensureInstanceKey, readChallenge } from './instance.ts';
 import { bindInstallationMode, installed, setup } from './setup.ts';
 import { login, logout, readSession, requireSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
 import { registerIdentity } from './identity/http.ts';
@@ -48,6 +50,7 @@ type Audit = RowDataPacket & { action: string; occurred_at: string };
 export async function createAssociationApp(pool: Pool, config: Config, options: { appRoot: string; migrations: URL }) {
   await requireMigrations(pool, 'nassij', options.migrations);
   await verifyPrivateStorage(config.privateStorage, options.appRoot);
+  config.instanceKey = (await ensureInstanceKey(config.privateStorage)).thumbprint;
   const state = await installed(pool);
   if (state && (state.mode !== config.mode || state.id !== config.installationId)) {
     throw new Error('INSTALLATION_CONFIGURATION_MISMATCH');
@@ -78,6 +81,13 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   app.get('/health', async () => {
     await pool.query('SELECT singleton FROM installation_guard WHERE singleton=1');
     return { status: 'ready', application: 'nassij' };
+  });
+  // Domain proof of an activation in progress: the server reads here the key it was asked to bind.
+  app.get('/.well-known/nassij-activation/:challenge', async (request, reply) => {
+    const { challenge } = z.object({ challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
+    const proof = await readChallenge(config.privateStorage);
+    if (proof !== challenge) throw new RequestError(404, 'NOT_FOUND');
+    return reply.type('text/plain; charset=utf-8').send(config.instanceKey);
   });
   app.get('/wizard.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(wizardScript));
   app.get('/base.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(css));
@@ -140,7 +150,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     );
     return reply.type('text/html; charset=utf-8').send(
       consolePage(language(request.query), recette, periods, licence.state,
-        z.object({ licenceError: z.enum(['LICENCE_INVALID', 'LICENCE_RENEWAL_CONFLICT']) }).safeParse(request.query).data?.licenceError),
+        z.object({ licenceError: z.enum(['LICENCE_INVALID', 'LICENCE_RENEWAL_CONFLICT', 'LICENCE_EDITION_INCOMPATIBLE']) }).safeParse(request.query).data?.licenceError),
     );
   });
 
@@ -171,6 +181,13 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     const accent = rows[0]?.accent ?? '';
     return reply.type('text/css; charset=utf-8').send(/^#[\da-f]{6}$/i.test(accent) ? ':root{--accent:' + accent + '}' : '');
   });
+  // Lease renewal needs no cron and no permanent worker: the running server checks hourly whether a day has passed.
+  const renewals = activationStore(config.privateStorage);
+  const renewIfDue = () => void autoRenew(pool, config, renewals)
+    .catch(() => app.log.error({ code: 'LICENCE_RENEWAL_FAILED' }));
+  const timer = setInterval(renewIfDue, 3_600_000).unref();
+  app.addHook('onReady', async () => renewIfDue());
+  app.addHook('onClose', async () => clearInterval(timer));
   registerIdentity(app, pool, config, token, requireOrigin);
   registerGovernance(app, pool, config, token, requireOrigin);
   await registerFinance(app, pool, config, token, requireOrigin);

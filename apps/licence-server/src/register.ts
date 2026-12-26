@@ -1,0 +1,232 @@
+// Customers, offers, orders and titles. Prices and durations are decided here, never by a browser.
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { z } from 'zod';
+import { editionServes } from '../../../packages/contracts/src/editions.ts';
+import type { Nature } from '../../../packages/contracts/src/editions.ts';
+import { transaction } from '../../../packages/shared/src/database.ts';
+import { checkPassword, hashPassword } from '../../../packages/shared/src/password.ts';
+import { RequestError } from '../../../packages/shared/src/runtime.ts';
+import { checkSecondFactor } from './account.ts';
+import { attempting } from './attempts.ts';
+import { notify } from './mail.ts';
+import type { Source } from './attempts.ts';
+import { acquire, grantOffered, marketedVersion } from './versions.ts';
+
+// D-OFFRE-004. The perpetual offer is not on sale until its legal duration is qualified.
+export const catalogue = {
+  version: 1,
+  offers: {
+    essentiel: { edition: 'essentiel', term: 'annual', priceDzd: 0, onSale: true },
+    'pro-annual': { edition: 'pro', term: 'annual', priceDzd: 35_000, onSale: true },
+    'pro-perpetual': { edition: 'pro', term: 'perpetual', priceDzd: 250_000, onSale: false },
+  },
+} as const;
+const year = 365 * 86_400_000;
+const renewalWindow = 60 * 86_400_000;
+
+export const digest = (value: string) => createHash('sha256').update(value).digest();
+const secretToken = () => randomBytes(32).toString('base64url');
+
+export async function record(db: PoolConnection, subject: string, action: string, actor: string, detail?: object) {
+  await db.execute('INSERT INTO commerce_event (subject_id,action,actor,detail) VALUES (?,?,?,?)',
+    [subject, action, actor, detail ? JSON.stringify(detail) : null]);
+}
+
+const registration = z.strictObject({
+  organisationName: z.string().trim().min(2).max(200),
+  nature: z.enum(['association', 'csa-unisport', 'csa-omnisports']),
+  email: z.email().max(254).transform((value) => value.toLowerCase()),
+  password: z.string().min(15).max(128),
+});
+
+export async function registerCustomer(pool: Pool, body: unknown) {
+  const parsed = registration.safeParse(body);
+  if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
+  const data = parsed.data;
+  const id = randomUUID();
+  const hash = await hashPassword(data.password);
+  await transaction(pool, async (db) => {
+    const [result] = await db.execute<ResultSetHeader>(
+      'INSERT IGNORE INTO customer (id,organisation_name,nature,email,password_hash) VALUES (?,?,?,?,?)',
+      [id, data.organisationName, data.nature, data.email, hash]);
+    if (!result.affectedRows) throw new RequestError(409, 'CUSTOMER_EXISTS');
+    await record(db, id, 'customer.registered', id);
+  });
+  return { id };
+}
+
+const credentials = z.strictObject({ email: z.email().max(254), password: z.string().min(1).max(128),
+  code: z.string().max(40).optional() });
+
+export async function loginCustomer(pool: Pool, body: unknown, from: Source, factorKey?: Buffer) {
+  const parsed = credentials.safeParse(body);
+  if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
+  return attempting(pool, 'customer', parsed.data.email, from, async () => {
+    const [rows] = await pool.execute<(RowDataPacket & { id: string; password_hash: string; protected: number })[]>(
+      'SELECT id,password_hash,factor IS NOT NULL AS protected FROM customer WHERE email=?', [parsed.data.email.toLowerCase()]);
+    if (!await checkPassword(parsed.data.password, rows[0]?.password_hash)) throw new RequestError(401, 'LOGIN_DENIED');
+    if (rows[0]!.protected) {
+      // Without the key that reads it, a protected account stays closed.
+      if (!factorKey) throw new RequestError(503, 'SECOND_FACTOR_UNAVAILABLE');
+      const code = parsed.data.code?.replace(/\s/g, '').toLowerCase();
+      if (!code) throw new RequestError(401, 'SECOND_FACTOR_REQUIRED');
+      await checkSecondFactor(pool, factorKey, rows[0]!.id, code);
+    }
+    const token = secretToken();
+    await pool.execute('INSERT INTO customer_session VALUES (?,?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)',
+      [digest(token), rows[0]!.id]);
+    return { token };
+  });
+}
+
+export async function requireCustomer(pool: Pool, authorization: string | undefined) {
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization ?? '')?.[1];
+  const [rows] = token ? await pool.execute<(RowDataPacket & { customer_id: string })[]>(
+    'SELECT customer_id FROM customer_session WHERE token_digest=? AND expires_at>UTC_TIMESTAMP(3)', [digest(token)]) : [[]];
+  if (!rows[0]) throw new RequestError(401, 'LOGIN_DENIED');
+  return rows[0].customer_id;
+}
+
+export async function confirmPassword(pool: Pool, customer: string, password: string) {
+  const [rows] = await pool.execute<(RowDataPacket & { password_hash: string })[]>(
+    'SELECT password_hash FROM customer WHERE id=?', [customer]);
+  if (!await checkPassword(password, rows[0]?.password_hash)) throw new RequestError(401, 'PASSWORD_DENIED');
+}
+
+export async function endSession(pool: Pool, token: string | undefined) {
+  if (token) await pool.execute('DELETE FROM customer_session WHERE token_digest=?', [digest(token)]);
+}
+
+export async function customerAccount(pool: Pool, customer: string) {
+  const [rows] = await pool.execute<(RowDataPacket & { organisationName: string; nature: Nature })[]>(
+    'SELECT organisation_name AS organisationName,nature FROM customer WHERE id=?', [customer]);
+  return rows[0]!;
+}
+
+type Order = RowDataPacket & { id: string; customer_id: string; offer: keyof typeof catalogue.offers; state: string };
+
+// Delivers the title of a settled order, exactly once.
+async function fulfil(db: PoolConnection, order: Pick<Order, 'id' | 'customer_id' | 'offer'>, actor: string) {
+  const offer = catalogue.offers[order.offer];
+  const id = randomUUID();
+  const version = await marketedVersion(db);
+  await db.execute(
+    `INSERT INTO title (id,customer_id,order_id,edition,term,software_version,valid_until) VALUES (?,?,?,?,?,?,?)`,
+    [id, order.customer_id, order.id, offer.edition, offer.term, version,
+      offer.term === 'annual' ? new Date(Date.now() + year) : null]);
+  await acquire(db, { id, version, edition: offer.edition });
+  await db.execute("UPDATE purchase_order SET state='fulfilled',fulfilled_at=UTC_TIMESTAMP(3) WHERE id=?", [order.id]);
+  await record(db, id, 'title.issued', actor, { order: order.id, offer: order.offer });
+  await notify(db, order.customer_id, 'title-issued');
+  return id;
+}
+
+const ordering = z.strictObject({ offer: z.enum(['essentiel', 'pro-annual', 'pro-perpetual']),
+  acceptedTerms: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/) });
+export type Sale = { termsVersion: string; offerUnqualified: boolean };
+
+export async function orderOffer(pool: Pool, customer: string, body: unknown, sale: Sale) {
+  const parsed = ordering.safeParse(body);
+  if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
+  const { offer: code, acceptedTerms } = parsed.data;
+  const offer = catalogue.offers[code];
+  if (acceptedTerms !== sale.termsVersion) throw new RequestError(409, 'TERMS_NOT_ACCEPTED');
+  if (!offer.onSale && !sale.offerUnqualified) throw new RequestError(409, 'OFFER_NOT_AVAILABLE');
+  return transaction(pool, async (db) => {
+    const [owners] = await db.execute<(RowDataPacket & { nature: Nature })[]>(
+      'SELECT nature FROM customer WHERE id=? FOR UPDATE', [customer]);
+    if (!editionServes(offer.edition, owners[0]!.nature)) throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
+    if (offer.priceDzd === 0) {
+      // Asking again returns the title already held: free issue is idempotent.
+      const [held] = await db.execute<(RowDataPacket & { id: string })[]>(
+        `SELECT id FROM title WHERE customer_id=? AND edition='essentiel' AND revoked_at IS NULL
+         AND valid_until>UTC_TIMESTAMP(3) LIMIT 1`, [customer]);
+      if (held[0]) return { titleId: held[0].id, state: 'fulfilled' as const };
+    } else {
+      const [waiting] = await db.execute<Order[]>(
+        "SELECT id FROM purchase_order WHERE customer_id=? AND offer=? AND state='pending-payment' LIMIT 1", [customer, code]);
+      if (waiting[0]) return { orderId: waiting[0].id, state: 'pending-payment' as const };
+    }
+    const id = randomUUID();
+    await db.execute(
+      `INSERT INTO purchase_order (id,customer_id,offer,catalogue_version,price_dzd,terms_version,state)
+       VALUES (?,?,?,?,?,?,'pending-payment')`, [id, customer, code, catalogue.version, offer.priceDzd, acceptedTerms]);
+    await record(db, id, 'order.created', customer, { offer: code, priceDzd: offer.priceDzd });
+    if (offer.priceDzd > 0) return { orderId: id, state: 'pending-payment' as const };
+    return { titleId: await fulfil(db, { id, customer_id: customer, offer: code }, customer), state: 'fulfilled' as const };
+  });
+}
+
+// Manual reconciliation by the publisher: the only payment adapter today. No online provider is simulated.
+export async function confirmPayment(pool: Pool, input: { orderId: string; reference: string; operator: string }) {
+  return transaction(pool, async (db) => {
+    const [rows] = await db.execute<Order[]>('SELECT id,customer_id,offer,state FROM purchase_order WHERE id=? FOR UPDATE',
+      [input.orderId]);
+    const order = rows[0];
+    if (!order) throw new RequestError(404, 'NOT_FOUND');
+    if (order.state !== 'pending-payment') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    const [used] = await db.execute<RowDataPacket[]>(
+      "SELECT id FROM purchase_order WHERE payment_method='manual' AND payment_reference=?", [input.reference]);
+    if (used.length) throw new RequestError(409, 'PAYMENT_ALREADY_USED');
+    await db.execute("UPDATE purchase_order SET payment_method='manual',payment_reference=?,confirmed_by=? WHERE id=?",
+      [input.reference, input.operator, order.id]);
+    await record(db, order.id, 'order.payment-confirmed', input.operator, { reference: input.reference });
+    return { titleId: await fulfil(db, order, input.operator) };
+  });
+}
+
+type Title = RowDataPacket & {
+  id: string; edition: 'essentiel' | 'pro'; term: 'annual' | 'perpetual'; valid_until: string | null;
+  revoked_at: string | null; nature: Nature;
+};
+
+async function ownTitle(db: PoolConnection, customer: string, id: string) {
+  const [rows] = await db.execute<Title[]>(
+    `SELECT t.id,t.edition,t.term,t.valid_until,t.revoked_at,c.nature FROM title t JOIN customer c ON c.id=t.customer_id
+     WHERE t.id=? AND t.customer_id=? FOR UPDATE`, [id, customer]);
+  if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+  if (rows[0].revoked_at) throw new RequestError(409, 'TITLE_REVOKED');
+  return rows[0];
+}
+
+// The key is shown once and stored as a digest; asking again replaces it.
+export async function issueKey(pool: Pool, customer: string, titleId: string) {
+  return transaction(pool, async (db) => {
+    await ownTitle(db, customer, titleId);
+    const licenceKey = secretToken();
+    await db.execute('UPDATE title SET key_digest=? WHERE id=?', [digest(licenceKey), titleId]);
+    await record(db, titleId, 'title.key-issued', customer);
+    return { licenceKey };
+  });
+}
+
+// Essentiel renews free of charge, near its end, after the terms in force are accepted again.
+export async function renewFree(pool: Pool, customer: string, titleId: string, body: unknown, sale: Sale) {
+  const parsed = z.strictObject({ acceptedTerms: z.string() }).safeParse(body);
+  if (!parsed.success || parsed.data.acceptedTerms !== sale.termsVersion) throw new RequestError(409, 'TERMS_NOT_ACCEPTED');
+  return transaction(pool, async (db) => {
+    const title = await ownTitle(db, customer, titleId);
+    if (title.edition !== 'essentiel' || !editionServes('essentiel', title.nature)) {
+      throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
+    }
+    const end = new Date(title.valid_until!.replace(' ', 'T') + 'Z').getTime();
+    if (end - Date.now() > renewalWindow) throw new RequestError(409, 'RENEWAL_TOO_EARLY');
+    const next = new Date(Math.max(end, Date.now()) + year);
+    await db.execute('UPDATE title SET valid_until=? WHERE id=?', [next, titleId]);
+    await grantOffered(db, titleId);
+    await record(db, titleId, 'title.renewed', customer, { terms: parsed.data.acceptedTerms });
+    return { validUntil: next.toISOString() };
+  });
+}
+
+export async function customerHistory(pool: Pool, customer: string) {
+  const [orders] = await pool.execute<RowDataPacket[]>(
+    'SELECT id,offer,price_dzd,state,created_at,fulfilled_at FROM purchase_order WHERE customer_id=? ORDER BY created_at', [customer]);
+  const [titles] = await pool.execute<RowDataPacket[]>(
+    `SELECT t.id,t.edition,t.term,t.software_version,t.valid_until,t.revoked_at,a.id AS activation_id,a.domain,
+       a.installation_id,a.state AS activation_state,a.lease_until,a.released_at,a.release_confirmed_at FROM title t
+     LEFT JOIN activation a ON a.title_id=t.id AND a.state<>'pending' WHERE t.customer_id=? ORDER BY t.issued_at,a.activated_at`,
+    [customer]);
+  return { orders, titles };
+}

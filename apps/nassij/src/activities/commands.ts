@@ -7,8 +7,8 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { individualActor, liveGrants, reference, requirePerson, sqlTime } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
-import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
-import type { Context } from '../identity/context.ts';
+import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
+import type { Context, Rights } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
 import { assertApplicationSettled } from '../finance/receivables.ts';
 import { civilToday } from '../profile.ts';
@@ -81,7 +81,7 @@ export type ActivityCommand = z.infer<typeof commands>;
 type Of<A extends ActivityCommand['action']> = Extract<ActivityCommand, { action: A }>;
 
 type Operation = {
-  db: PoolConnection; context: Context; personId: string; accountId: string; ninKeys: NinKeys | undefined;
+  db: PoolConnection; context: Context & Partial<Rights>; personId: string; accountId: string; ninKeys: NinKeys | undefined;
   demand(permission: Permission): Promise<void>;
   holds(permission: Permission): Promise<boolean>;
   log(subject: string, proof?: string): Promise<void>;
@@ -111,9 +111,7 @@ function assertRange(min?: number, max?: number) {
 function assertCriteria(operation: Operation, command: Of<'group.create'> | Of<'group.update'>) {
   assertRange(command.minAge, command.maxAge);
   if (Boolean(command.requiredDiscipline) !== Boolean(command.requiredGrade)) throw new RequestError(422, 'INVALID_INPUT');
-  if (command.requiredGrade && !isSportsClub(operation.context.profile)) {
-    throw new RequestError(409, 'PROFILE_ACTIVITY_FORBIDDEN');
-  }
+  if (command.requiredGrade) requireFeature(operation.context, 'ED-030');
 }
 
 // Only an age the structure itself declared indicative can be derogated from, with a recorded reason.
@@ -220,9 +218,7 @@ async function recordAttendance(operation: Operation, command: Of<'attendance.re
 async function createOffer(operation: Operation, command: Of<'offer.create'>) {
   assertRange(command.minAge, command.maxAge);
   if (command.closesOn < command.opensOn) throw new RequestError(422, 'INVALID_DATE_RANGE');
-  if (command.kind === 'grade-exam' && !isSportsClub(operation.context.profile)) {
-    throw new RequestError(409, 'PROFILE_ACTIVITY_FORBIDDEN');
-  }
+  if (command.kind === 'grade-exam') requireFeature(operation.context, 'ED-030');
   if (command.groupId) {
     if (command.kind === 'membership') throw new RequestError(422, 'INVALID_INPUT');
     await requireGroup(operation, command.groupId);
@@ -616,7 +612,7 @@ async function run(operation: Operation, command: ActivityCommand) {
     case 'application.waitlist': return decide(operation, command);
     case 'grade.record': {
       // Passing an exam never awards a grade: the awarding authority and its proof are recorded separately.
-      if (!isSportsClub(context.profile)) throw new RequestError(409, 'PROFILE_ACTIVITY_FORBIDDEN');
+      requireFeature(context, 'ED-030');
       await requirePerson(db, context.organisationId, command.personId);
       if (command.awardedOn > civilToday()) throw new RequestError(422, 'INVALID_DATE_RANGE');
       await assertNoInterest(operation, command.personId);

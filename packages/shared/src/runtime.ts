@@ -82,9 +82,12 @@ export async function createHttpApp(proxyPeers?: ReadonlySet<string>) {
   });
   app.setErrorHandler((error, request, reply) => {
     const statusCode = (error as { statusCode?: unknown } | null)?.statusCode;
-    const status = error instanceof RequestError ? error.status
+    // Every database connection is taken and the waiting line is full: the visitor can simply try again.
+    const busy = error instanceof Error && error.message === 'Queue limit reached.';
+    if (busy) reply.header('retry-after', '2');
+    const status = busy ? 503 : error instanceof RequestError ? error.status
       : typeof statusCode === 'number' && statusCode >= 400 && statusCode <= 599 ? statusCode : 500;
-    const code = error instanceof RequestError ? error.code
+    const code = busy ? 'SERVER_BUSY' : error instanceof RequestError ? error.code
       : status === 429 ? 'RATE_LIMITED'
       : status >= 500 ? 'INTERNAL_ERROR' : 'INVALID_REQUEST';
     if (status >= 500) console.error(JSON.stringify({ request: request.id, code }));

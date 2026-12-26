@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { assessLicence } from './licensing.ts';
+import { assessLicence, editionOf } from './licensing.ts';
+import { editionServes } from '../../../packages/contracts/src/editions.ts';
 import { publisherCheckpoint } from './publisher.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError, secretMatches } from '../../../packages/shared/src/runtime.ts';
@@ -53,6 +54,9 @@ export async function setup(pool: Pool, config: Config, secret: string | undefin
     const profile = (await listProfiles(db, today, config.mode, config.publication)).find((row) => row.code === data.profile);
     if (!profile) throw new RequestError(422, 'PROFILE_UNQUALIFIED');
     validatePolicy(profile, data, today);
+    if (!editionServes(editionOf(currentLicence.claims), profile.nature)) {
+      throw new RequestError(422, 'LICENCE_EDITION_INCOMPATIBLE');
+    }
     await db.execute('INSERT INTO installation (singleton,id,mode,licence_id,licence_token) VALUES (1,?,?,?,?)',
       [config.installationId, config.mode, licence.jti, data.licence]);
     await db.execute(

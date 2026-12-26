@@ -260,6 +260,28 @@ Créances, règlements non monétaires, dépenses, fonds affectés, journal et b
 
 Consolidation (N3-04, N4-01 à N4-04) réalisée en recette le 26 décembre 2026, audit attendu : [rapport](docs/architecture/lot-4-consolidation.md). Restent ouverts : états officiels, fiscalité, cosignature CSA, import de relevés.
 
+## Fondations commerciales et serveur de licences (26 décembre 2026)
+
+Suivi d'ensemble après audit : [rapport consolidé](docs/architecture/rapport-final-consolidation.md).
+
+| Point | État |
+| --- | --- |
+| Matrice consolidée Gratuit / Pro (EDITIONS-001 §6) | Développé, en attente d'audit |
+| Moteur central d'éditions et contrôle serveur CSA = Pro | Testé, en attente d'audit |
+| Contrat v3, activation par domaine, baux, libération, révocation | Testé en recette, en attente d'audit |
+| Espace web éditeur avec double authentification (D-072) | Testé en recette, en attente d'audit |
+| Distributions signées et assistance (D-071) | Testé en recette ; aucun paquet réel publié |
+| Mesures locales de ressources et correction de la file d'attente SQL | Mesuré hors cPanel ; hébergement gratuit visé non qualifié (Node.js non annoncé) |
+| Pages client du portail FR/AR (inscription, commandes, clé, renouvellement, libération) | Testé en recette (navigateur, accessibilité), en attente d'audit ; MFA et notifications non faits |
+| Bail de 7 jours, renouvellement quotidien, avis de révocation, libération vérifiée ou forcée, continuité à clé hors ligne (D-070, D-073) | Testé en recette, en attente d'audit ; succession, déclenchement et migration à formaliser avant commercialisation |
+| Registre des versions acquises, offertes, remplacées, archivées (D-074, NL-03) | Testé en recette, en attente d'audit |
+| Droits de la matrice par un contrôle serveur unique (NL-04) ; essais sans blocage par un tiers (D-075) ; comptes clients : vérification, récupération, sessions, avis (D-076), double authentification obligatoire et téléchargements après échéance (D-077) | Testé en recette, en attente d'audit ; envoi réel de courriels à qualifier sur l'hébergement |
+| Comptes, commandes, rapprochement manuel (API) | Testé en recette, en attente d'audit |
+| MFA des comptes clients, notifications, paiement en ligne | Non commencé |
+| Clés de production, essai sur hébergement cPanel | Non commencé |
+
+Branche `socle/editions-activation`, dépendante de `lot-4/finance`. Détail : [ADR-006](docs/architecture/ADR-006-activation-baux.md).
+
 ## 13. Consolidation de `main` — 26 décembre 2026
 
 La [PR #5](https://github.com/neo-rakk/NASSIJ/pull/5) a été synchronisée avec `main` `3c74de5` (`cded6f5`). L’écart avec la tête fonctionnelle auditée `4bfe780` porte uniquement sur les documents apportés par `main`. Recette locale puis CI vertes sur la branche et sur le merge commit. La branche `lot-2/gouvernance` est conservée. L’[issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) reste à clore par le porteur.
@@ -270,12 +292,12 @@ Les lots suivants sont intégrés un par un, dans l’ordre #7, #8, #9, #10, cha
 | --- | --- | --- |
 | N2-01 à N2-16, QJ-01 | Lot 2 | Corrigées et intégrées ; qualification juridique ouverte |
 | N3-01, N3-06 à N3-11, D-IDENTITE-001 | PR #7 | Développées et testées sur la branche (migration 019), audit attendu : [rapport](docs/architecture/lot-3-identite-nin.md) |
-| N4-01 et moteur d’identité en finance | PR #9 | Corrigée sur la branche ; raccordement au moteur de la PR #7 à vérifier après synchronisation |
+| N4-01 et moteur d’identité en finance | PR #9 | Corrigée sur la branche avec l’index d’identité commun ; règle d’intéressés unifiée dans `interestSet`, audit attendu |
 | N3-02, N3-03 | PR #7 | Corrigées sur la branche, audit attendu |
 | N3-04, N4-02, N4-03 | PR #9 | Corrigées sur la branche, audit attendu |
 | N3-05 | PR #7 | Partielle : antivirus réel non essayé, durées de conservation à qualifier |
 | N4-04 | PR #9 | Partielle : états officiels et fiscalité |
 | NC-01, NC-02 | PR #8 | Partielles : rappels et tableau des échéances |
-| NL-01 à NL-06 | PR #10 | En cours (migrations du serveur de licences 006 et 007 réservées) |
+| NL-01 à NL-06 | PR #10 | Développées et testées sur la branche (licences 006 et 007), audit attendu |
 
 Aucune de ces corrections non fusionnées n’est présente dans `main`.
