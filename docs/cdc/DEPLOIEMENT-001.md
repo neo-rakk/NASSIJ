@@ -30,3 +30,9 @@ Qualifier cPanel et VPS avant commercialisation, ne vendre que les configuration
 ## Consolidation du lot 0
 
 Le plan [H01–H12](../architecture/qualification-hebergement.md) distingue les preuves locales et CI des essais encore requis sur cPanel/VPS réel.
+
+## Exigence H13 — Territorialité exclusive Algérie (décision du porteur 26/12/2026)
+
+Toutes les installations exploitées en production, y compris le serveur commercial de licences, sont limitées aux infrastructures situées physiquement en Algérie, quel que soit le mode contractuel. Avant activation commerciale réelle : recueillir justificatif contractuel de localisation du centre de données, cartographie stockage/traitement, prestataires et sous-traitants, réplication/sauvegardes/journaux et support ; contrôler changements d'hébergeur. Pas de preuve simpliste par géolocalisation IP ou nom de domaine. La recette fictive isolée (aucune donnée réelle) ne qualifie pas un hébergement de production ; le dépôt de code et la CI ne doivent contenir aucune donnée utilisateur réelle ni secret de production.
+
+Test H13 : hébergeur cPanel algérien, VPS algérien, serveur propre local, restauration en Algérie, refus de qualification d'un hébergement dont la localisation ou la sauvegarde reste indéterminée/étrangère, contrôle des dépendances et flux sortants. Aucun dispositif de surveillance invasive ou blocage sur IP seule. Respecter le cycle de licence et les droits légitimes de lecture/export ; procédure de régularisation contractuelle. Voir [COMMERCIAL-002](COMMERCIAL-002.md) et [SECURITE-001](SECURITE-001.md). Preuve H13 ouverte, pas de qualification ni test déclaré réalisé par cette décision.
