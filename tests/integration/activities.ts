@@ -37,7 +37,8 @@ function multipart(fields: Record<string, string>, files: Record<string, Buffer>
   return { payload: Buffer.concat(parts), contentType: 'multipart/form-data; boundary=' + boundary };
 }
 
-export async function activityScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, sport: boolean) {
+export async function activityScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, sport: boolean,
+  expired: string) {
   const h = harness(app, pool, config);
   const user = async (name: string) => {
     const account = await h.actor(name);
@@ -550,7 +551,16 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.doesNotMatch(await queue(), /ne correspond plus/);
   await pool.execute("UPDATE registration_document SET content='%PDF-altere' WHERE application_id=?", [old]);
   assert.match(await queue(), /ne correspond plus à l’empreinte : 1/);
+  // An expired licence stops ordinary work, never a deletion that is due; the mandates still apply.
+  const [installation] = await rows('SELECT licence_token FROM installation');
+  await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [expired]);
+  await refused(manager, { action: 'section.create', label: 'Sous licence échue', reference }, 'LICENCE_MUTATIONS_UNAVAILABLE');
+  await refused(secretary, rule, 'IDENTITY_ACCESS_DENIED');
+  await ok(manager, rule);
+  await refused(stranger, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference },
+    'IDENTITY_ACCESS_DENIED');
   await ok(secretary, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference });
+  await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [String(installation!.licence_token)]);
   assert.doesNotMatch(await queue(), /ne correspond plus/);
 
   // HTML forms: a refusal returns to the page with a bilingual message.

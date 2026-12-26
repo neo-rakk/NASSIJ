@@ -40,8 +40,9 @@ export async function requireSecurityContext(db: PoolConnection, config: Securit
 
 // The single server-side gate of EDITIONS-001: an operation of class P or S names its function here.
 export type Rights = { edition: Edition; nature: Nature };
-export function requireFeature(rights: Rights, feature: FeatureId) {
-  if (!featureAvailable(feature, rights.edition, rights.nature)) throw new RequestError(409, 'PROFILE_ACTIVITY_FORBIDDEN');
+// Fail closed: a context obtained without the licence carries no right to any optional function.
+export function requireFeature({ edition, nature }: Partial<Rights>, feature: FeatureId) {
+  if (!edition || !nature || !featureAvailable(feature, edition, nature)) throw new RequestError(409, 'PROFILE_ACTIVITY_FORBIDDEN');
 }
 
 export async function requireMutationContext(db: PoolConnection, config: AssociationConfig): Promise<Context & Rights> {

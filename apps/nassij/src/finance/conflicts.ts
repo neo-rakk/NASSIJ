@@ -2,27 +2,13 @@
 // pay for, and those who represent or pay for them.
 import type { RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
-import { identityIndex, nameKey } from '../identity/civil.ts';
+import { identityIndex, interests, nameKey } from '../identity/civil.ts';
 import type { Operation } from './ledger.ts';
-
-const live = `a.kind IN ('represent','pay') AND a.starts_at<=UTC_TIMESTAMP(3) AND a.ends_at>UTC_TIMESTAMP(3)
-  AND a.revoked_at IS NULL`;
 
 const marks = (values: readonly unknown[]) => values.map(() => '?').join();
 
 async function concernedPersons(operation: Operation) {
-  // Records nobody has told apart count as the same person, so a duplicate is no way around: the actor's duplicates
-  // may carry the relations, and so may the duplicates of those they lead to.
-  const index = await identityIndex(operation.db, operation.context.organisationId);
-  const self = [...index.expand([operation.personId])];
-  const [rows] = await operation.db.execute<(RowDataPacket & { id: string })[]>(
-    `SELECT p.id FROM identity_person p WHERE p.id IN (${marks(self)})
-       OR p.id IN (SELECT a.person_id FROM family_authority a WHERE a.agent_id IN (${marks(self)}) AND ${live})
-       OR p.id IN (SELECT a.agent_id FROM family_authority a WHERE a.person_id IN (${marks(self)}) AND ${live})
-       OR p.id IN (SELECT other.person_id FROM family_link mine JOIN family_link other ON other.family_id=mine.family_id
-         WHERE mine.person_id IN (${marks(self)}) AND mine.ended_at IS NULL AND other.ended_at IS NULL)`,
-    [...self, ...self, ...self, ...self]);
-  const ids = index.expand(rows.map((row) => row.id));
+  const { index, ids } = await interests(operation.db, operation.context.organisationId, operation.personId, true);
   return { ids, keys: new Set(index.persons.filter((person) => ids.has(person.id)).map((person) => nameKey(person.name))) };
 }
 

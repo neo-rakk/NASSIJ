@@ -98,15 +98,25 @@ export async function identityIndex(db: Database, organisation: string) {
 
 // Every record that concerns the actor: their own, those they represent or pay for, and all records linked to these.
 // One rule for conflicts of interest, shared by activities and finance.
-export async function interestSet(db: Database, organisation: string, actor: string) {
+export async function interestSet(
+  db: Database, organisation: string, actor: string, { circle = false }: { circle?: boolean } = {},
+) {
+  return (await interests(db, organisation, actor, circle)).ids;
+}
+
+// The index is returned too: a caller that also matches by name reads the persons once. The wider circle serves money
+// decisions only: who represents or pays the actor, and their household, count as well. It never opens a record.
+export async function interests(db: Database, organisation: string, actor: string, circle: boolean) {
   const index = await identityIndex(db, organisation);
   const own = [...index.expand([actor])];
-  const bound: string[] = [];
-  for (const record of own) {
-    const [rows] = await db.execute<(RowDataPacket & { person_id: string })[]>(
-      `SELECT person_id FROM family_authority WHERE agent_id=? AND kind IN ('represent','pay') AND revoked_at IS NULL
-       AND starts_at<=UTC_TIMESTAMP(3) AND ends_at>UTC_TIMESTAMP(3)`, [record]);
-    bound.push(...rows.map((row) => row.person_id));
-  }
-  return index.expand([...own, ...bound]);
+  const marks = own.map(() => '?').join();
+  const live = `kind IN ('represent','pay') AND revoked_at IS NULL AND starts_at<=UTC_TIMESTAMP(3)
+    AND ends_at>UTC_TIMESTAMP(3)`;
+  const wider = circle ? ` UNION SELECT agent_id FROM family_authority WHERE person_id IN (${marks}) AND ${live}
+    UNION SELECT other.person_id FROM family_link mine JOIN family_link other ON other.family_id=mine.family_id
+    WHERE mine.person_id IN (${marks}) AND mine.ended_at IS NULL AND other.ended_at IS NULL` : '';
+  const [rows] = await db.execute<(RowDataPacket & { person_id: string })[]>(
+    `SELECT person_id FROM family_authority WHERE agent_id IN (${marks}) AND ${live}${wider}`,
+    circle ? [...own, ...own, ...own] : own);
+  return { index, ids: index.expand([...own, ...rows.map((row) => row.person_id)]) };
 }

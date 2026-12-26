@@ -7,7 +7,7 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { individualActor, liveGrants, reference, requirePerson, sqlTime } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
-import { journalIdentity, requireFeature, requireMutationContext } from '../identity/context.ts';
+import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context, Rights } from '../identity/context.ts';
 import { ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
 import { assertApplicationSettled } from '../finance/receivables.ts';
@@ -80,7 +80,7 @@ export type ActivityCommand = z.infer<typeof commands>;
 type Of<A extends ActivityCommand['action']> = Extract<ActivityCommand, { action: A }>;
 
 type Operation = {
-  db: PoolConnection; context: Context & Rights; personId: string; accountId: string; ninKeys: NinKeys | undefined;
+  db: PoolConnection; context: Context & Partial<Rights>; personId: string; accountId: string; ninKeys: NinKeys | undefined;
   demand(permission: Permission): Promise<void>;
   holds(permission: Permission): Promise<boolean>;
   log(subject: string, proof?: string): Promise<void>;
@@ -647,7 +647,9 @@ export async function operateActivities(pool: Pool, config: AssociationConfig, i
   if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
   const command = parsed.data;
   return transaction(pool, async (db) => {
-    const context = await requireMutationContext(db, config);
+    // Deleting what has reached its term does not depend on the licence; the same authorities are required.
+    const context = command.action === 'application.purge-documents' || command.action === 'retention.set'
+      ? await requireSecurityContext(db, config) : await requireMutationContext(db, config);
     const actor = await individualActor(db, session);
     const grants = await liveGrants(db, actor.personId);
     const holds = async (permission: Permission) => grants.some((grant) => grant.permission === permission &&
