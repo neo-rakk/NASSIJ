@@ -9,6 +9,10 @@ export type Notice = { erreur?: string; info?: 'compte' | 'liberation' | 'renouv
 const notices = z.object({ erreur: z.string().regex(/^[A-Z_]{1,40}$/).optional(),
   info: z.enum(['compte', 'liberation', 'renouvellement', 'commande', 'assistance', 'operation']).optional() }).catch({});
 
+const deviceCookie = 'nassij_device';
+const readCookie = (request: FastifyRequest, name: string) => (request.headers.cookie ?? '').split(';')
+  .map((part) => part.trim()).find((part) => part.startsWith(name + '='))?.slice(name.length + 1);
+
 export function web(site: { origin?: string }, cookieName: string, cookiePath: string) {
   const language = (request: FastifyRequest): Language =>
     z.object({ lang: z.literal('ar') }).safeParse(request.query).success ? 'ar' : 'fr';
@@ -23,8 +27,11 @@ export function web(site: { origin?: string }, cookieName: string, cookiePath: s
     html: (reply: FastifyReply, body: string) => reply.type('text/html; charset=utf-8').send(body),
     cookie: (value: string, age: number) => cookieName + '=' + value + '; Path=' + cookiePath +
       '; HttpOnly; SameSite=Strict; Max-Age=' + age + (site.origin!.startsWith('https:') ? '; Secure' : ''),
-    session: (request: FastifyRequest) => (request.headers.cookie ?? '').split(';').map((part) => part.trim())
-      .find((part) => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1),
+    session: (request: FastifyRequest) => readCookie(request, cookieName),
+    // Where a sign-in comes from: the address, and the mark left on this browser by an earlier one.
+    source: (request: FastifyRequest) => ({ address: request.ip, device: readCookie(request, deviceCookie) }),
+    remember: (token: string) => deviceCookie + '=' + token + '; Path=' + cookiePath +
+      '; HttpOnly; SameSite=Strict; Max-Age=7776000' + (site.origin!.startsWith('https:') ? '; Secure' : ''),
     form: (request: FastifyRequest) => z.record(z.string(), z.string()).catch({}).parse(request.body),
     id: (request: FastifyRequest) => {
       const parsed = z.object({ id: z.uuid() }).safeParse(request.params);

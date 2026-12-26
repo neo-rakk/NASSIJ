@@ -1,6 +1,7 @@
 // Publisher web area. Same operations as the server command line, journalled under the operator's address.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'mysql2/promise';
+import { rememberDevice } from './attempts.ts';
 import { z } from 'zod';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { forceRelease, releaseTitle, revokeTitle } from './activation.ts';
@@ -17,15 +18,16 @@ const reason = z.string().trim().min(3).max(120);
 const evidence = z.object({ reason: z.string().trim().min(10).max(300), evidence: z.string().trim().min(3).max(120) });
 
 export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?: string; operatorKey: Buffer }) {
-  const { cookie, session, to, html, submit, attempt, form, id, language, notice } = web(site, 'nassij_editor', '/editeur');
+  const { cookie, session, to, html, submit, attempt, form, id, language, notice, source, remember } = web(site, 'nassij_editor', '/editeur');
   const home = '/editeur';
   const login = '/editeur/connexion';
 
   app.get(login, async (request, reply) => html(reply, editorLogin(language(request), notice(request))));
   app.post(login, { ...submit, config: { rateLimit: { max: 8, timeWindow: '1 minute' } } },
     async (request, reply) => attempt(request, reply, login, async () => {
-      const { token } = await loginOperator(pool, site.operatorKey, form(request));
-      return to(reply.header('set-cookie', cookie(token, 1800)), request, home);
+      const { token } = await loginOperator(pool, site.operatorKey, form(request), source(request));
+      const device = await rememberDevice(pool, 'operator', form(request).email ?? '');
+      return to(reply.header('set-cookie', cookie(token, 1800)).header('set-cookie', remember(device)), request, home);
     }));
   app.post('/editeur/deconnexion', submit, async (request, reply) => {
     await endOperatorSession(pool, session(request));

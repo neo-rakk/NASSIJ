@@ -1,5 +1,6 @@
 // Customer pages of the portal, French and Arabic, without client script. Same rules as the API: this file only
 // presents them. The publisher has no web area yet.
+import { rememberDevice } from './attempts.ts';
 import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -19,7 +20,7 @@ import { account, home, loginForm, registrationForm, shownKey, stylesheet } from
 
 export function registerPortal(app: FastifyInstance, pool: Pool,
   site: { origin?: string; distributionDirectory?: string }, sale: Sale) {
-  const { cookie, session, to, html, submit, attempt: refusal, form, id: itemId, language, notice } =
+  const { cookie, session, to, html, submit, attempt: refusal, form, id: itemId, language, notice, source, remember } =
     web(site, 'nassij_portal', '/');
   // An ended session sends back to the login page.
   const attempt = (request: FastifyRequest, reply: FastifyReply, back: string, work: () => Promise<unknown>) =>
@@ -56,8 +57,9 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   }));
   app.post('/connexion', { ...submit, config: { rateLimit: { max: 8, timeWindow: '1 minute' } } },
     async (request, reply) => attempt(request, reply, '/connexion', async () => {
-      const { token } = await loginCustomer(pool, form(request));
-      return to(reply.header('set-cookie', cookie(token, 3600)), request, '/compte');
+      const { token } = await loginCustomer(pool, form(request), source(request));
+      const device = await rememberDevice(pool, 'customer', form(request).email ?? '');
+      return to(reply.header('set-cookie', cookie(token, 3600)).header('set-cookie', remember(device)), request, '/compte');
     }));
   app.post('/deconnexion', submit, async (request, reply) => {
     await endSession(pool, session(request));

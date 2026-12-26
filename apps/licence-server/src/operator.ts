@@ -7,11 +7,12 @@ import { transaction } from '../../../packages/shared/src/database.ts';
 import { checkPassword, hashPassword } from '../../../packages/shared/src/password.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { authenticator, encryptFactor, readFactor, totpStep } from '../../../packages/shared/src/totp.ts';
+import { attempting, secondFactor } from './attempts.ts';
+import type { Source } from './attempts.ts';
 import { digest, record } from './register.ts';
 
 const account = z.object({ email: z.email().max(120).transform((value) => value.toLowerCase()),
   password: z.string().min(15).max(128) });
-const attemptLimit = 5;
 
 export async function createOperator(pool: Pool, key: Buffer, input: { email: string; password: string }) {
   const parsed = account.safeParse(input);
@@ -44,37 +45,25 @@ export async function disableOperator(pool: Pool, email: string) {
 
 type Operator = RowDataPacket & { id: string; email: string; password_hash: string; factor: Buffer; last_step: number | null };
 
-// Five tries per quarter hour and per account, whatever the address they come from.
-async function attempt(pool: Pool, email: string) {
-  const [rows] = await pool.execute<(Operator & { attempts: number })[]>(
-    `SELECT id,email,password_hash,factor,last_step,
-       IF(attempts_since>UTC_TIMESTAMP(3)-INTERVAL 15 MINUTE,attempts,0) AS attempts
-     FROM operator WHERE email=? AND disabled_at IS NULL`, [email]);
-  const found = rows[0];
-  if (!found) return undefined;
-  await pool.execute(
-    `UPDATE operator SET attempts=?,attempts_since=IF(?=1,UTC_TIMESTAMP(3),attempts_since) WHERE id=?`,
-    [Number(found.attempts) + 1, Number(found.attempts) + 1, found.id]);
-  if (Number(found.attempts) >= attemptLimit) throw new RequestError(429, 'RATE_LIMITED');
-  return found;
-}
-
-export async function loginOperator(pool: Pool, key: Buffer, body: Record<string, string>) {
+export async function loginOperator(pool: Pool, key: Buffer, body: Record<string, string>, from: Source) {
   const email = (body.email ?? '').toLowerCase();
-  const found = await attempt(pool, email);
-  const valid = await checkPassword(body.password ?? '', found?.password_hash);
-  if (!found || !valid) throw new RequestError(401, 'LOGIN_DENIED');
-  const step = totpStep(readFactor(found.factor, key, found.id), body.code ?? '',
-    found.last_step === null ? null : Number(found.last_step));
-  if (step === null) throw new RequestError(401, 'LOGIN_DENIED');
-  const token = randomBytes(32).toString('base64url');
-  await transaction(pool, async (db) => {
-    const [used] = await db.execute<ResultSetHeader>(
-      'UPDATE operator SET last_step=?,attempts=0 WHERE id=? AND (last_step IS NULL OR last_step<?)', [step, found.id, step]);
-    if (!used.affectedRows) throw new RequestError(401, 'LOGIN_DENIED');
-    await db.execute('INSERT INTO operator_session VALUES (?,?,UTC_TIMESTAMP(3)+INTERVAL 30 MINUTE)', [digest(token), found.id]);
+  return attempting(pool, 'operator', email, from, async () => {
+    const [rows] = await pool.execute<Operator[]>(
+      'SELECT id,email,password_hash,factor,last_step FROM operator WHERE email=? AND disabled_at IS NULL', [email]);
+    const found = rows[0];
+    const valid = await checkPassword(body.password ?? '', found?.password_hash);
+    if (!found || !valid) throw new RequestError(401, 'LOGIN_DENIED');
+    const step = await secondFactor(pool, 'operator', email, () => totpStep(readFactor(found.factor, key, found.id),
+      body.code ?? '', found.last_step === null ? null : Number(found.last_step)));
+    const token = randomBytes(32).toString('base64url');
+    await transaction(pool, async (db) => {
+      const [used] = await db.execute<ResultSetHeader>(
+        'UPDATE operator SET last_step=? WHERE id=? AND (last_step IS NULL OR last_step<?)', [step, found.id, step]);
+      if (!used.affectedRows) throw new RequestError(401, 'LOGIN_DENIED');
+      await db.execute('INSERT INTO operator_session VALUES (?,?,UTC_TIMESTAMP(3)+INTERVAL 30 MINUTE)', [digest(token), found.id]);
+    });
+    return { token };
   });
-  return { token };
 }
 
 export async function requireOperator(pool: Pool, token: string | undefined) {

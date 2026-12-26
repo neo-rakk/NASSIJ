@@ -21,7 +21,7 @@ export function registerCommerce(app: FastifyInstance, pool: Pool, issuer: Issue
     hosting: 'NASSIJ est destiné exclusivement à des installations hébergées en Algérie.' }));
   app.post('/api/v1/customers', limited, async (request, reply) => reply.code(201).send(await registerCustomer(pool, request.body)));
   app.post('/api/v1/customer/session', { config: { rateLimit: { max: 8, timeWindow: '1 minute' } } },
-    async (request) => loginCustomer(pool, request.body));
+    async (request) => loginCustomer(pool, request.body, { address: request.ip }));
   app.get('/api/v1/customer', async (request) => customerHistory(pool, await customer(request)));
   app.post('/api/v1/customer/orders', limited, async (request, reply) =>
     reply.code(201).send(await orderOffer(pool, await customer(request), request.body, sale)));

@@ -7,6 +7,8 @@ import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { checkPassword, hashPassword } from '../../../packages/shared/src/password.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
+import { attempting } from './attempts.ts';
+import type { Source } from './attempts.ts';
 import { acquire, grantOffered, marketedVersion } from './versions.ts';
 
 // D-OFFRE-004. The perpetual offer is not on sale until its legal duration is qualified.
@@ -54,16 +56,18 @@ export async function registerCustomer(pool: Pool, body: unknown) {
 
 const credentials = z.strictObject({ email: z.email().max(254), password: z.string().min(1).max(128) });
 
-export async function loginCustomer(pool: Pool, body: unknown) {
+export async function loginCustomer(pool: Pool, body: unknown, from: Source) {
   const parsed = credentials.safeParse(body);
   if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
-  const [rows] = await pool.execute<(RowDataPacket & { id: string; password_hash: string })[]>(
-    'SELECT id,password_hash FROM customer WHERE email=?', [parsed.data.email.toLowerCase()]);
-  if (!await checkPassword(parsed.data.password, rows[0]?.password_hash)) throw new RequestError(401, 'LOGIN_DENIED');
-  const token = secretToken();
-  await pool.execute('INSERT INTO customer_session VALUES (?,?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)',
-    [digest(token), rows[0]!.id]);
-  return { token };
+  return attempting(pool, 'customer', parsed.data.email, from, async () => {
+    const [rows] = await pool.execute<(RowDataPacket & { id: string; password_hash: string })[]>(
+      'SELECT id,password_hash FROM customer WHERE email=?', [parsed.data.email.toLowerCase()]);
+    if (!await checkPassword(parsed.data.password, rows[0]?.password_hash)) throw new RequestError(401, 'LOGIN_DENIED');
+    const token = secretToken();
+    await pool.execute('INSERT INTO customer_session VALUES (?,?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)',
+      [digest(token), rows[0]!.id]);
+    return { token };
+  });
 }
 
 export async function requireCustomer(pool: Pool, authorization: string | undefined) {
