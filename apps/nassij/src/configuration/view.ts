@@ -1,5 +1,6 @@
 import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
+import { ninPurposeLabels } from '../identity/processing.ts';
 import { action, button, dateLine, hidden, ref } from '../identity/view.ts';
 import { levels } from './settings.ts';
 import type { configurationRegister, Level, SettingCode } from './settings.ts';
@@ -52,6 +53,27 @@ function editor(lang: Language, data: Data, code: SettingCode) {
   return `<li>${t(lang, names[code]!)} : ${value(setting.value)} (${value(setting.min)} – ${value(setting.max)})${form}</li>`;
 }
 
+// The purposes are kept and enforced by the identity module; here they are only shown, with their history.
+function identifier(lang: Language, data: Data) {
+  const basis = (value: 'consent' | 'legal') => value === 'consent' ? t(lang, ['consentement', 'الموافقة'])
+    : t(lang, ['obligation légale déclarée', 'التزام قانوني مصرح به']);
+  const { current, history } = data.identifier;
+  const active = current
+    ? `<p>${t(lang, ['Version', 'النسخة'])} ${current.version} · ${basis(current.basis)} ·
+      <strong>${t(lang, ['à qualifier', 'يجب التأهيل'])}</strong></p>
+      <ul>${current.purposes.map((code) => `<li>${t(lang, ninPurposeLabels[code])}</li>`).join('')}</ul>`
+    : '<p>' + t(lang, ['Aucune finalité active : aucun numéro national n’est collecté.',
+      'لا توجد غاية مفعلة: لا يجمع أي رقم تعريف وطني.']) + '</p>';
+  const past = history.map((entry) => `<li>${t(lang, ['Version', 'النسخة'])} ${entry.version} · ${basis(entry.basis)} ·
+    ${entry.purposes.map((code) => t(lang, ninPurposeLabels[code])).join(', ')}<br>${dateLine(entry.recordedAt.slice(0, 10))}${entry.retiredAt
+      ? ' → ' + dateLine(entry.retiredAt.slice(0, 10)) : ''}</li>`).join('');
+  return `<h3>${t(lang, ['Numéro national d’identification', 'رقم التعريف الوطني'])}</h3>
+    <p>${t(lang, ['Traitement de données personnelles : ni la finalité ni la base ne sont validées par ce logiciel.',
+      'معالجة معطيات شخصية: لا تصادق التطبيقة على الغاية ولا على الأساس.'])}</p>${active}` +
+    (past ? '<ul>' + past + '</ul>' : '') + (data.identifierRight
+    ? `<p><a href="/identity/identifiers?lang=${lang}">${t(lang, ['Modifier les finalités', 'تعديل الغايات'])}</a></p>` : '');
+}
+
 export function configurationPage(lang: Language, recette: boolean, data: Data, error?: string) {
   const rules = `<p><a href="/governance/rules?lang=${lang}">${t(lang, ['Voir et proposer les règles statutaires', 'عرض القواعد النظامية واقتراح تعديلها'])}</a></p>`;
   const limits = data.constraints.length ? '<ul>' + data.constraints.map((bound) =>
@@ -59,7 +81,8 @@ export function configurationPage(lang: Language, recette: boolean, data: Data, 
     .join('') + '</ul>' : '<p>' + t(lang, ['Aucune limite publiée connue. Cela ne vaut pas autorisation.',
       'لا يوجد حد منشور معروف. وهذا لا يعني الإذن.']) + '</p>';
   const content: Record<Level, string> = {
-    legal: '<ul>' + Object.entries(data.fixed.legal).map(([code, number]) => item(lang, code, number)).join('') + '</ul>',
+    legal: '<ul>' + Object.entries(data.fixed.legal).map(([code, number]) => item(lang, code, number)).join('') + '</ul>' +
+      identifier(lang, data),
     regulatory: limits,
     statutory: rules,
     assembly: '',
