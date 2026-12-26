@@ -142,3 +142,7 @@ Une modification se propose sur une résolution adoptée par l’assemblée, s�
 ## D-036 — Finance : première tranche
 
 Partie double en centimes, aucun plan de comptes inventé, règlements acquis seulement après rapprochement par une autre personne, espèces et paiement en ligne absents, créances individuelles. La cosignature CSA et les états officiels restent à faire et à qualifier. Voir [lot 4](architecture/lot-4-finance.md).
+
+## D-037 — Périmètre et impartialité des réexamens
+
+Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur chaque organe concerné, et sur les familles pour une décision familiale. Une personne intéressée (titulaire, participant au vote, candidat, auteur de l'acte, membre ou représentant concerné) ne peut pas l'examiner. Un acte non confirmé posé sur une décision ou sa réunion suspend son exécution. Il s'agit d'une règle de prudence de NASSIJ, et non d'une obligation légale qualifiée.

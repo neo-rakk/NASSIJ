@@ -227,6 +227,7 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 | Point | État |
 | --- | --- |
 | N2-15 — mandats différés commencés sans vérification | Corrigé (migration 011, examen des actes dépendants) ; preuves dans le [rapport de consolidation](docs/architecture/lot-2-consolidation.md) ; nouvel audit attendu |
+| N2-16 — périmètre et impartialité des réexamens | Corrigé et testé (D-037) ; en attente d'audit |
 | QJ-01 — citation art.4 de l’annexe du décret 15-74 | Corrigée ; qualification juridique toujours requise |
 | Fusion de la PR #5 | Non faite : audit indépendant favorable et autorisation du porteur requis |
 

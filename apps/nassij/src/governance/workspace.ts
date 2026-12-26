@@ -2,10 +2,12 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import type { AssociationConfig } from '../config.ts';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
-import { coversOrgan, individualActor, liveGrants } from '../identity/access.ts';
+import { coversOrgan, coversPermission, individualActor, liveGrants } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
 import { civilToday } from '../profile.ts';
 import { knownConstraints } from './constraints.ts';
+import { dependencyPerimeter, interested } from './dependencies.ts';
+import type { DependencyType } from './dependencies.ts';
 import { readDossier } from './dossier.ts';
 import { eligibilityIssues, exercisable } from './eligibility.ts';
 import { attributionsOf, findFramework, frameworkVersion, json } from './framework.ts';
@@ -138,7 +140,7 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
 
   // Acts resting on a mandate that was never verified, still to be examined or contested.
   const [open] = await pool.query<(RowDataPacket & {
-    office_id: string; subject_type: string; subject_id: string; finding: string | null; organ_id: string;
+    office_id: string; subject_type: DependencyType; subject_id: string; finding: string | null; organ_id: string;
     organ_label: string; person_id: string; person_name: string; detail: string | null;
   })[]>(
     `SELECT d.office_id,d.subject_type,d.subject_id,d.finding,f.organ_id,o.label AS organ_label,f.person_id,
@@ -154,9 +156,20 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
      WHERE o.organisation_id=? AND d.subject_type<>'mandate' AND (d.finding IS NULL OR d.finding='contested')
      ORDER BY d.detected_at,d.office_id,d.subject_type,d.subject_id LIMIT 200`, [organisation],
   );
-  const dependencies = open.filter((row) => can('governance.manage', row.organ_id) && row.person_id !== actor.personId)
-    .map((row) => ({ officeId: row.office_id, type: row.subject_type, subjectId: row.subject_id,
-      contested: row.finding === 'contested', organ: row.organ_label, person: row.person_name, detail: row.detail }));
+  // Listed only to whom the command would accept: every perimeter covered, and no interest in the matter.
+  const grants = await transaction(pool, (db) => liveGrants(db, actor.personId));
+  const dependencies = await transaction(pool, async (db) => {
+    const found = [];
+    for (const row of open.filter((item) => can('governance.manage', item.organ_id))) {
+      const perimeter = await dependencyPerimeter(db, organisation, row, row.subject_type, row.subject_id);
+      if (!perimeter.organs.every((organ) => can('governance.manage', organ ?? undefined)) ||
+        perimeter.family && !coversPermission(grants, 'family.decide', perimeter.family.scopes) ||
+        await interested(db, perimeter, actor)) continue;
+      found.push({ officeId: row.office_id, type: row.subject_type, subjectId: row.subject_id,
+        contested: row.finding === 'contested', organ: row.organ_label, person: row.person_name, detail: row.detail });
+    }
+    return found;
+  });
 
   const [meetings] = await pool.query<(RowDataPacket & {
     id: string; organ_id: string; organ_label: string; scheduled_at: string; place: string; state: string;
