@@ -579,7 +579,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
         payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
       assert.equal(setup.statusCode, 201, setup.body);
       const nature = sport ? 'csa-unisport' : 'association';
-      if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport));
+      if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1));
       else if (kind === 'audit') await governanceAudit(app, appDb.pool, config, nature);
       else await governanceScenarios(app, appDb.pool, config, nature, await sign(now - 1));
     });
