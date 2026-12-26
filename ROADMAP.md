@@ -313,7 +313,7 @@ Aucune anomalie P0 ou P1 connue ouverte. La PR #10 a été relue par son auteur 
 | P2 | Réexamen `resolution.recount` sans écran ; mandat issu d'une décision suspendue non signalé sur sa fiche | intervention de l'opérateur | chantier B |
 | P2 | N3-05 : antivirus réel non essayé | pièces jointes non qualifiées | chantier C1 |
 | P2 | N4-04 : états officiels et fiscalité ; NC-01/02 : rappels et échéances | fonctions partielles | chantiers C2 et C3 |
-| P2 | Licences : relais de confiance, double titre gratuit, adresse non vérifiée, limite de confirmation du mot de passe | voir [rapport-licences](docs/architecture/rapport-licences.md) | avant ouverture de la production |
+| P2 | Licences : double titre gratuit, adresse non vérifiée, limite de confirmation du mot de passe | voir [rapport-licences](docs/architecture/rapport-licences.md) | avant ouverture de la production |
 | P3 | Paiement partiel non configurable ; alerte des doublons recalculée à la lecture ; points P3 des licences | confort et performance | à la demande |
 
 ### Réserves avant production

@@ -319,3 +319,8 @@ Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; h
 ## D-078 — Intégration continue et audits aux jalons
 
 26 décembre 2026, décision du porteur. Le développement peut être corrigé, commité, poussé et fusionné sans autorisation par PR. Trois niveaux distincts : intégration (code cohérent, tests et CI verts, aucune anomalie P0 ou P1 sur le périmètre, migrations maîtrisées, documentation à jour), validation de la V1, autorisation de commercialisation et de production. P0 (sécurité critique, perte ou corruption de données, fuite) et P1 (contournement d'habilitations, incohérence financière ou métier majeure, régression importante) bloquent une fusion ; P2 et P3 sont suivis au registre. Audits indépendants aux jalons majeurs. Sans décision spécifique : ni donnée réelle, ni vente, ni clé de production, ni mise en production, ni opération destructive ni engagement financier. Remplace l'audit et l'autorisation exigés avant chaque fusion.
+
+## D-079 — Paquets d'installation et préparation depuis le serveur
+
+26 décembre 2026, chantier D, modalités proposées par le développement, à auditer au jalon. Deux archives reproductibles, sans dépendances embarquées, avec un fichier d'entrée compatible Passenger. La configuration d'une instance est produite sur le serveur (`install.js prepare`), hors de l'application, sans écraser l'existant ; `install.js check` ne rapporte que des codes. Le serveur de licences n'écoute les adresses transmises que de mandataires déclarés. Aucun essai cPanel ou VPS réel. Détail : [installation](architecture/installation.md).
+

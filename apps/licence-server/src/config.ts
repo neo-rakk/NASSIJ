@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { isAbsolute } from 'node:path';
 import { importPKCS8 } from 'jose';
 import { z } from 'zod';
@@ -34,5 +35,9 @@ export async function licenceConfig(e: NodeJS.ProcessEnv = process.env) {
   const mail = e.LICENCE_MAIL_COMMAND ? {
     command: z.string().refine(isAbsolute).parse(e.LICENCE_MAIL_COMMAND), from: z.email().max(254).parse(e.LICENCE_MAIL_FROM),
   } : undefined;
-  return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin, distributionDirectory, operatorKey, mail } as const;
+  // Immediate reverse proxies whose forwarded client address is believed; without them limits see the proxy.
+  const proxyPeers = new Set((e.LICENCE_TRUSTED_PROXY_IPS ?? '').split(',').map((ip) => ip.trim()).filter(Boolean)
+    .map((ip) => z.string().refine((candidate) => isIP(candidate) !== 0).parse(ip)));
+  return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin, distributionDirectory, operatorKey, mail,
+    proxyPeers } as const;
 }

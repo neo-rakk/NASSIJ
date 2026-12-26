@@ -73,7 +73,6 @@ Passe P0/P1 du 26 décembre 2026 (relecture du serveur de licences et du raccord
 
 | Gravité | Point |
 | --- | --- |
-| P2 | Le serveur de licences ne déclare aucun relais de confiance : derrière un mandataire, toutes les connexions partagent une adresse et les limites d'essais peuvent bloquer des tiers. À régler avec l'hébergement. |
 | P2 | La révocation d'un titre gratuit n'empêche pas le compte d'en commander un nouveau ; après expiration, l'ancien titre et le nouveau peuvent tous deux rester actifs. Règle à fixer par le porteur. |
 | P2 | Une adresse non vérifiée permet à un tiers de créer le compte et d'y enrôler son second facteur ; le titulaire réel doit passer par un opérateur. |
 | P2 | La confirmation du mot de passe en session (client et éditeur) n'est limitée que par la limite de débit de la route. |

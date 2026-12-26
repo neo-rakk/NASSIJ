@@ -1,0 +1,19 @@
+# VPS ou serveur propre : /etc/systemd/system/nassij.service. Compte non privilégié « nassij », application dans
+# /srv/nassij/app, configuration et pièces hors de ce dossier.
+[Unit]
+Description=NASSIJ
+After=network.target mariadb.service
+
+[Service]
+User=nassij
+WorkingDirectory=/srv/nassij/app
+ExecStart=/usr/bin/node --env-file=/srv/nassij/nassij.env apps/nassij/src/main.js
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/nassij/private
+
+[Install]
+WantedBy=multi-user.target

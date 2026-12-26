@@ -1,0 +1,53 @@
+# Installation sur cPanel ou VPS
+
+Procédure préparée et vérifiée en recette sur Linux avec MariaDB 11.4. Aucun essai sur un hébergement cPanel ou un VPS réel n'a été fait ([H01 à H12](qualification-hebergement.md) restent ouverts). Hébergement et données en Algérie uniquement.
+
+## Paquets
+
+`npm run package` produit dans `dist/packages/` les archives `nassij-<version>.tar.gz` et `nassij-licences-<version>.tar.gz`, identiques pour des sources identiques, et affiche leur empreinte SHA-256. Elles contiennent l'application compilée, les migrations, le fichier d'entrée `app.cjs`, les modèles de `deploy/` et le verrou npm. Les dépendances s'installent sur le serveur avec `npm ci --omit=dev`. Une archive se publie ensuite sur le portail avec `distribution.publish`, qui signe son manifeste ; le client la contrôle avec `licence.js verify-package`.
+
+## Prérequis
+
+Node.js 22.24 ou 24, une base MariaDB dédiée en `utf8mb4` avec un compte limité à elle, un domaine en HTTPS, un dossier privé hors de l'application et hors du site web.
+
+## Préparer l'instance
+
+Depuis le dossier de l'application, après extraction et `npm ci --omit=dev` :
+
+```sh
+node apps/nassij/src/install.js prepare ~/nassij/nassij.env ~/nassij/private https://votre-domaine.dz
+```
+
+La commande crée le fichier de configuration (mode `0600`) avec un identifiant d'installation et des secrets neufs, et le dossier privé (mode `0700`). Elle refuse d'écraser un fichier existant et d'écrire dans le dossier de l'application. Renseigner ensuite la base, puis :
+
+```sh
+export NASSIJ_ENV_FILE=~/nassij/nassij.env
+node apps/nassij/src/install.js check
+node --env-file="$NASSIJ_ENV_FILE" apps/nassij/src/migrate.js
+node apps/nassij/src/install.js check
+```
+
+`check` écrit une ligne par contrôle (`OK`, `AVERTISSEMENT`, `ÉCHEC`) avec un code, sans aucune valeur de configuration, et sort en erreur s'il reste un échec. En production, l'ancre des licences et l'ancre des profils de l'éditeur sont nécessaires : tant qu'elles ne sont pas distribuées, les deux avertissements correspondants persistent et la mise en production n'est pas possible.
+
+Sauvegarder le fichier de configuration à part de la base : il contient la clé des seconds facteurs.
+
+## cPanel (« Setup Node.js App »)
+
+1. Vérifier que l'hébergeur propose Node.js 22.24 ou plus, Passenger et MariaDB, par écrit.
+2. Extraire l'archive dans un dossier hors de `public_html`, choisir ce dossier comme racine de l'application et `app.cjs` comme fichier de démarrage.
+3. Lancer « Run NPM Install », ou `npm ci --omit=dev` dans le terminal.
+4. Déclarer dans l'interface la variable `NASSIJ_ENV_FILE` avec le chemin absolu du fichier préparé, puis redémarrer.
+5. Ajouter la tâche planifiée de `deploy/crontab.txt` (chemins à adapter) si l'hébergeur arrête les applications inactives.
+6. Relever l'adresse du mandataire avant de renseigner `NASSIJ_TRUSTED_PROXY_IPS` ; sans elle, les limites d'essais ne distinguent pas les visiteurs.
+
+## VPS ou serveur propre
+
+Créer un compte non privilégié, extraire dans `/srv/nassij/app`, préparer la configuration dans `/srv/nassij/`, installer `deploy/nassij.service` sous `/etc/systemd/system/` et `deploy/nginx.conf` comme site HTTPS après avoir remplacé le domaine. Avec ce mandataire, `NASSIJ_TRUSTED_PROXY_IPS=127.0.0.1`.
+
+## Serveur de licences
+
+Le paquet de recette se configure comme décrit dans [l'exploitation](lot-0-exploitation.md) ; `LICENCE_TRUSTED_PROXY_IPS` déclare le mandataire immédiat. En recette il n'écoute que sur la boucle locale. Son mode production reste fermé : il ne sert que `/health`.
+
+## Non couvert par cette procédure
+
+Mise à jour d'une installation existante, sauvegarde et restauration outillées : tranches suivantes du même chantier.
