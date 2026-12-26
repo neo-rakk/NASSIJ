@@ -1,9 +1,10 @@
 // Acceptance of the independent audit anomalies N2-04 to N2-09, on several instances of the same organ type.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import type { FastifyInstance } from 'fastify';
-import type { Pool, RowDataPacket } from 'mysql2/promise';
+import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { chromium } from 'playwright-core';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { operateGovernance } from '../../apps/nassij/src/governance/commands.ts';
@@ -951,6 +952,71 @@ export async function governanceAudit(
   await refused(secretary, examine('resolution', casting), 'IDENTITY_ACCESS_DENIED');
   const listed = (await workspace(manager) as unknown as { dependencies: { subjectId: string }[] }).dependencies;
   assert.ok([designee, casting].every((subject) => listed.some((item) => item.subjectId === subject)));
+  // N2-16 — every perimeter a re-examined object belongs to is required, not only the source mandate's organ.
+  const reviewer = await user('examinateur');
+  const onOrgan = (who: User, organId: string | null) => pool.execute(`INSERT INTO identity_grant
+      (id,person_id,kind,function_label,permission,organ_id,starts_at,ends_at,reference)
+    VALUES (UUID(),?,'mandate','Examen fictif','governance.manage',?,UTC_TIMESTAMP(3)-INTERVAL 1 DAY,
+      UTC_TIMESTAMP(3)+INTERVAL 30 DAY,'RECETTE-PERIMETRE')`, [who.personId, organId]);
+  const flag = (type: string, subject: string) => pool.execute(
+    'INSERT INTO governance_dependency (office_id,subject_type,subject_id) VALUES (?,?,?)', [startedId, type, subject]);
+  const [bureauOffice] = await rows('SELECT id FROM governance_office WHERE organ_id=? ORDER BY starts_at LIMIT 1', bureau);
+  const [bureauAct] = await rows(`SELECT id FROM governance_evidence WHERE subject_id=? AND action='governance.office-recorded'`,
+    String(bureauOffice!['id']));
+  const [tieAct] = await rows(
+    "SELECT id FROM governance_evidence WHERE subject_id=? AND action='governance.minutes-approval'", tie);
+  const foreign: [string, string][] = [['office', String(bureauOffice!['id'])], ['resolution', decided.id],
+    ['act', String(bureauAct!['id'])]];
+  for (const [type, subject] of foreign) await flag(type, subject);
+  await flag('act', String(tieAct!['id']));
+  await onOrgan(reviewer, sectionC);
+  await refresh(reviewer);
+  const visible = async (who: User) => (await workspace(who) as unknown as { dependencies: { subjectId: string }[] })
+    .dependencies.map((item) => item.subjectId);
+  for (const [type, subject] of foreign) await refused(reviewer, examine(type, subject), 'IDENTITY_ACCESS_DENIED');
+  assert.ok((await visible(reviewer)).includes(casting));
+  assert.ok(!(await visible(reviewer)).some((item) => foreign.some(([, subject]) => subject === item)));
+  await refused(reviewer, examine('resolution', randomUUID()), 'NOT_FOUND');
+  // Voting on a decision, or recording an act oneself, forbids judging it.
+  await onOrgan(challenger, null);
+  await refresh(challenger);
+  await refused(challenger, examine('resolution', decided.id), 'IDENTITY_ACCESS_DENIED');
+  assert.ok(!(await visible(challenger)).includes(decided.id));
+  await refused(approver, examine('act', String(tieAct!['id'])), 'IDENTITY_ACCESS_DENIED');
+  // A contested act of a meeting holds back the execution of its decisions.
+  await ok(reviewer, examine('resolution', casting));
+  await ok(reviewer, examine('act', String(tieAct!['id']), 'contested'));
+  await refused(manager, done(castTask), 'DEPENDENCY_REVIEW_REQUIRED');
+  // With the second organ, the same person may examine it, and both habilitations are journalled.
+  await onOrgan(reviewer, bureau);
+  await refresh(reviewer);
+  await ok(reviewer, examine('office', String(bureauOffice!['id'])));
+  const [journalled] = await rows(`SELECT basis FROM governance_evidence WHERE subject_id=? AND
+    action='governance.dependency-reviewed' ORDER BY id DESC LIMIT 1`, startedId);
+  const basis = typeof journalled!['basis'] === 'string' ? JSON.parse(journalled!['basis']) : journalled!['basis'];
+  assert.equal(basis.grants.length, 2);
+  assert.deepEqual([...basis.organs].sort(), [bureau, sectionC].sort());
+  await ok(reviewer, examine('act', String(tieAct!['id'])));
+  // A family decision also requires the family right, and stays closed to the people it concerns.
+  const request = randomUUID();
+  await pool.execute(`INSERT INTO family_request (id,version,person_id,submitted_by,state,reason_ref)
+    VALUES (?,1,?,?,'applied','RECETTE-PERIMETRE')`, [request, chiefA.personId, chiefA.personId]);
+  const [transition] = await pool.execute<ResultSetHeader>(`INSERT INTO family_transition
+    (request_id,account_id,next_state,reference) VALUES (?,?,'applied','RECETTE-PERIMETRE')`, [request, approver.accountId]);
+  const familyCase = String(transition.insertId);
+  await flag('family-transition', familyCase);
+  foreign.push(['family-transition', familyCase]);
+  await refused(reviewer, examine('family-transition', familyCase), 'IDENTITY_ACCESS_DENIED');
+  await h.mandate(reviewer.personId, 'family.decide');
+  await refresh(reviewer);
+  assert.ok((await visible(reviewer)).includes(familyCase));
+  await ok(reviewer, examine('family-transition', familyCase));
+  await pool.execute("UPDATE identity_grant SET revoked_at=UTC_TIMESTAMP(3) WHERE reference='RECETTE-PERIMETRE'");
+  for (const [type, subject] of foreign) {
+    await pool.execute('DELETE FROM governance_dependency WHERE office_id=? AND subject_type=? AND subject_id=?',
+      [startedId, type, subject]);
+  }
+  await pool.execute("UPDATE governance_dependency SET finding=NULL WHERE office_id=? AND subject_type='resolution'", [startedId]);
   await ok(manager, examine('resolution', casting, 'contested'));
   await refused(manager, done(castTask), 'DEPENDENCY_REVIEW_REQUIRED');
   await ok(manager, examine('resolution', casting));

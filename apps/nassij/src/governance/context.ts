@@ -2,7 +2,7 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
-import { grantEvidence, individualActor, liveGrants, reference } from '../identity/access.ts';
+import { grantEvidence, individualActor, liveGrants, reference, requireGrant } from '../identity/access.ts';
 import type { Actor, Permission } from '../identity/access.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
@@ -13,6 +13,8 @@ export type Operation = {
   db: PoolConnection; config: AssociationConfig; context: Context; actor?: Actor; today: string;
   holds(action: Permission, organ?: string): Promise<boolean>;
   require(action: Permission, organ?: string): Promise<void>;
+  // A right over families: organisation-wide, or on every family named.
+  requireScoped(action: Permission, families: readonly string[]): Promise<void>;
   // Records a right that does not come from a grant, such as holding the responsible office.
   note(office: string): void;
   log(action: string, subject: string, reference?: string, details?: Record<string, unknown>): Promise<void>;
@@ -45,6 +47,12 @@ export async function governed<T>(
       db, config, context, actor, today: civilToday(), holds,
       async require(action, organ) {
         if (!await holds(action, organ)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+      },
+      async requireScoped(action, families) {
+        if (!actor) return;
+        for (const found of await requireGrant(db, actor.personId, action, families)) {
+          if (!grants.some((entry) => entry.id === found.id)) grants.push(grantEvidence(found));
+        }
       },
       note: (office) => { offices.push(office); },
       async log(action, subject, proof, details) {

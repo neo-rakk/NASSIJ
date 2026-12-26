@@ -134,3 +134,7 @@ La migration 011 ferme les droits de tout mandat différé commencé sans vérif
 ## D-034 — Lot 3 : dépôt public sans compte et confirmation sans paiement simulé
 
 Le dépôt public ne crée ni compte, ni personne, ni adhésion ; un code de suivi aléatoire sert au dossier familial. L’acceptation, la confirmation, l’adhésion, l’affectation, le paiement et le grade restent distincts. Une cotisation est un justificatif déclaré, jamais un encaissement simulé. Le lot est développé avant l’audit final du lot 2, sur une branche dépendante, à la demande du porteur. Voir [lot 3](architecture/lot-3-activites.md) et ses points à qualifier.
+
+## D-037 — Périmètre et impartialité des réexamens
+
+Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur chaque organe concerné, et sur les familles pour une décision familiale. Une personne intéressée (titulaire, participant au vote, candidat, auteur de l'acte, membre ou représentant concerné) ne peut pas l'examiner. Un acte non confirmé posé sur une décision ou sa réunion suspend son exécution. Il s'agit d'une règle de prudence de NASSIJ, et non d'une obligation légale qualifiée.

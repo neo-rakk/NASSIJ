@@ -7,7 +7,7 @@ import { permission, reference, requirePerson, revokePersonSessions, sqlTime } f
 import { insertGrant } from '../identity/people.ts';
 import { fingerprint } from '../publisher.ts';
 import { knownConstraints, qualifiedConstraints, violations } from './constraints.ts';
-import { assertReviewed } from './dependencies.ts';
+import { assertReviewed, dependencyPerimeter, interested } from './dependencies.ts';
 import { governed, organInstances, requireOrganRecord } from './context.ts';
 import type { Channel, Operation } from './context.ts';
 import { assertDecisionEvidence, decisionEvidence, recordsDigest } from './dossier.ts';
@@ -406,24 +406,25 @@ async function reviewDependency(operation: Operation, command: Of<'dependency.re
   const { db, context, actor } = operation;
   const source = await requireOffice(db, context.organisationId, command.officeId);
   await operation.require('governance.manage', source.organ_id);
-  const subject = command.subjectType === 'office'
-    ? await requireOffice(db, context.organisationId, command.subjectId) : undefined;
-  if (actor && [source.person_id, subject?.person_id].includes(actor.personId)) {
-    throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
-  }
+  const perimeter = await dependencyPerimeter(db, context.organisationId, source, command.subjectType, command.subjectId);
+  for (const organ of perimeter.organs) await operation.require('governance.manage', organ ?? undefined);
+  if (perimeter.family) await operation.requireScoped('family.decide', perimeter.family.scopes);
+  if (actor && await interested(db, perimeter, actor)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   const [open] = await db.execute<RowDataPacket[]>(
-    `SELECT office_id FROM governance_dependency WHERE office_id=? AND subject_type=? AND subject_id=?
+    `SELECT finding FROM governance_dependency WHERE office_id=? AND subject_type=? AND subject_id=?
      AND (finding IS NULL OR finding='contested') FOR UPDATE`,
     [source.id, command.subjectType, command.subjectId],
   );
   if (!open.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  const previous: unknown = open[0]!['finding'];
   await db.execute(
     `UPDATE governance_dependency SET finding=?,reviewed_at=UTC_TIMESTAMP(3),reviewed_account=?,reference=?
      WHERE office_id=? AND subject_type=? AND subject_id=?`,
     [command.finding, actor?.accountId ?? null, command.reference, source.id, command.subjectType, command.subjectId],
   );
   await operation.log('governance.dependency-reviewed', source.id, command.reference,
-    { subjectType: command.subjectType, subjectId: command.subjectId, finding: command.finding });
+    { subjectType: command.subjectType, subjectId: command.subjectId, finding: command.finding,
+      previous, organs: perimeter.organs });
   return { done: true };
 }
 
