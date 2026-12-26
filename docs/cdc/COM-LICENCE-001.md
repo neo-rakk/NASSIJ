@@ -4,7 +4,7 @@ Statut : catalogue de licences et prix validés D-OFFRE-004 ; D-012 et D-022 res
 
 ## Besoin
 
-Le client obtient un droit d'utilisation gratuit ou payant selon l'édition et le profil éligible, reçoit un lien de téléchargement et sa licence. Les trois titres d'usage sont Essentiel annuel gratuit, Pro annuel et Pro à Vie selon D-OFFRE-004. Le logiciel est fourni seul, sans infrastructure ni prestation périphérique incluse. Préserver l'autonomie par installation.
+Le client obtient un droit d'utilisation gratuit ou payant selon l'édition et le profil éligible, reçoit un lien de téléchargement et sa licence. Les trois titres d'usage sont Essentiel annuel gratuit, Pro annuel et Pro Achat définitif selon D-OFFRE-004. Le logiciel est fourni seul, sans infrastructure ni prestation périphérique incluse. Préserver l'autonomie par installation.
 
 ## Catalogue commercial validé — D-OFFRE-004 (26 décembre 2026)
 
@@ -12,7 +12,7 @@ Le client obtient un droit d'utilisation gratuit ou payant selon l'édition et l
 | --- | --- | --- |
 | NASSIJ Essentiel | 0 | 12 mois ; renouvellement gratuit automatisé après contrôle d'éligibilité, actualisation des informations et acceptation des conditions applicables. |
 | NASSIJ Pro Annuel | 35 000 | 12 mois, renouvelable après paiement confirmé. |
-| NASSIJ Pro à Vie | 250 000 | Paiement unique ; droit d'usage de la version acquise sans renouvellement payant, sous réserve de qualification juridique et rédaction contractuelle de la durée. Non commercialisable avant cette qualification. |
+| NASSIJ Pro Achat définitif | 250 000 | Paiement unique ; droit d'usage de la version acquise sans renouvellement payant, sous réserve de qualification juridique et rédaction contractuelle de la durée. Non commercialisable avant cette qualification. |
 
 Catalogue initial limité à ces trois offres ; les hypothèses 5 ans et 45 ans ne constituent plus des offres du catalogue. Prix commerciaux validés par le porteur ; traitement fiscal et affichage TTC ou régime applicable à préciser avant vente. La politique des versions est fixée par D-OFFRE-005 ; restent à contractualiser grâce, durée de maintenance et modalités techniques/contractuelles des attributions futures. Pas de promesse de support perpétuel.
 
@@ -20,11 +20,17 @@ Catalogue initial limité à ces trois offres ; les hypothèses 5 ans et 45 ans 
 
 ## Politique de versions — D-OFFRE-005 (26 décembre 2026)
 
-Le paiement unique de 250 000 DZD pour Pro à Vie acquiert le droit d'usage de la **version de NASSIJ Pro commercialisée et identifiée lors de l'achat**, sans renouvellement payant, sous réserve de qualification juridique de cette durée et des conditions d'usage. Il ne constitue pas un achat anticipé de toutes les versions futures. Le contrat et la preuve d'achat identifient la version acquise ; la décision de publier une nouvelle version ne retire pas à elle seule le droit d'usage déjà acquis. Aucun droit à l'exploitation d'une version devenue illégale, non qualifiée ou dangereuse n'est créé ; préserver les contrôles, la lecture et l'export prévus.
+Le paiement unique de 250 000 DZD pour Pro Achat définitif acquiert le droit d'usage de la **version de NASSIJ Pro commercialisée et identifiée lors de l'achat**, sans renouvellement payant, sous réserve de qualification juridique de cette durée et des conditions d'usage. Il ne constitue pas un achat anticipé de toutes les versions futures. Le contrat et la preuve d'achat identifient la version acquise ; la décision de publier une nouvelle version ne retire pas à elle seule le droit d'usage déjà acquis. Aucun droit à l'exploitation d'une version devenue illégale, non qualifiée ou dangereuse n'est créé ; préserver les contrôles, la lecture et l'export prévus.
 
 Les mises à jour et nouvelles versions que l'éditeur choisit d'offrir constituent un avantage commun, accordé sans surcoût et selon une politique de publication et d'éligibilité identique pour Essentiel et Pro (annuel et à vie), dans le périmètre de chaque édition. Pas de calendrier ni d'accès illimité garanti à toute future version majeure, ni de maintenance/support perpétuel. L'éditeur précise chaque version offerte et ses conditions de compatibilité/droits ; la licence annuelle doit rester valide pour l'exploitation normale. Les fonctions Pro restent réservées à Pro, les obligations de sécurité/réglementaires applicables et les garanties impératives restent respectées, et aucun supplément commercial ne doit conditionner la conformité du profil éligible dans une version maintenue. Les obligations légales de l'éditeur ne sont pas assimilées à des cadeaux facultatifs.
 
 La distribution doit tracer version acquise, versions offertes, droits et compatibilité, sans modifier rétroactivement le titre d'usage ni rendre un achat à vie annuel. Préserver les paquets acquis et leurs preuves selon politique de conservation et intégrité ; informer du statut maintenu ou non maintenu. Les modalités techniques et contractuelles des futures attributions, durées de maintenance, garanties et fins de support doivent être spécifiées, sans présumer une garantie perpétuelle.
+
+## Acquisition définitive et activation — D-OFFRE-006 / D-ACTIVATION-001
+
+La désignation commerciale « Pro à Vie » est remplacée par **NASSIJ Pro — Achat définitif** : 250 000 DZD en paiement unique pour un exemplaire de la version commercialisée à l'achat et un droit d'usage sans renouvellement commercial, selon conditions de distribution, sans cession de propriété intellectuelle ni droit de redistribution. Les articles 27, 52–53 et 64 de l'[ordonnance 03-05 (JO n°44, 2003)](https://www.joradp.dz/FTP/jo-francais/2003/F2003044.pdf) distinguent notamment exploitation de l'œuvre, usage de l'exemplaire acquis et cession des droits patrimoniaux. Cette orientation n'est pas une attestation juridique ; la qualification contractuelle, fiscale et les règles impératives restent à vérifier avant vente. La politique commune des versions offertes D-OFFRE-005 reste applicable.
+
+Toutes les offres disposent d'un titre signé, lié à une entité, à un domaine canonique et à une seule instance active de production. Le titre d'achat définitif est un certificat numérique d'acquisition sans expiration commerciale ; son bail opérationnel est borné, périodiquement renouvelé gratuitement, selon [ACTIVATION-001](ACTIVATION-001.md). La première liaison est autorisée par le serveur éditeur. Libération de domaine/instance depuis espace client ou instance locale authentifiée, procédures de récupération, nouvelle activation contrôlée sans nouvel achat, lecture/export conservés sur l'ancienne instance. Pas de nouvel engagement payant, ni de deuxième bail opérationnel chevauchant. Le contrôle hors ligne reste possible jusqu'à la borne signée, pas de révocation instantanée garantie. Aucun service périphérique inclus.
 
 ## Hypothèses historiques de prestations distinctes (non incluses, non commercialisées par cette décision)
 
@@ -61,7 +67,7 @@ Le choix du profil juridique reste fidèle à la situation réelle de l'entité 
 
 ## Licence et cycle de vie
 
-Appliquer le catalogue D-OFFRE-004 ; Pro à Vie à qualifier juridiquement avant vente. L'ordonnance 03-05 ne permet pas de déduire un maximum de 45 ou 50 ans de licence de la seule durée de protection des droits patrimoniaux (art. 54 et suivants) ; art. 64 vise le contrat de cession de droits. Contrat d'autorisation d'usage à distinguer de la cession de propriété intellectuelle ; faire examiner conditions commerciales/fiscales et durée par juriste compétent.
+Appliquer le catalogue D-OFFRE-004 ; Pro Achat définitif à qualifier juridiquement avant vente. L'ordonnance 03-05 ne permet pas de déduire un maximum de 45 ou 50 ans de licence de la seule durée de protection des droits patrimoniaux (art. 54 et suivants) ; art. 64 vise le contrat de cession de droits. Contrat d'autorisation d'usage à distinguer de la cession de propriété intellectuelle ; faire examiner conditions commerciales/fiscales et durée par juriste compétent.
 
 Propositions : licence liée à l'entité juridique et à une instance de production, transfert lors de migration autorisée, instance de test et sauvegardes à définir. Administration des droits sans serveur central obligatoire ; fonctionnement raisonnable hors ligne en cas de panne du service de vente. Téléchargement authentifié et paquet vérifié. Avant expiration : notifications et renouvellement sans perte. En fin de licence, principe retenu : accès aux données et export préservés, période de grâce / mode lecture seule ; ne pas désactiver brutalement l'accès aux dossiers et justificatifs. Définir modalités des mises à jour de sécurité et versions maintenues.
 
@@ -69,15 +75,15 @@ Le client choisit et finance son hébergement cPanel/VPS ou serveur propre, excl
 
 ## À arbitrer
 
-Restent à préciser : traitement fiscal, durée juridiquement valable du titre Pro à Vie, transfert, modalités des versions offertes selon D-OFFRE-005, garanties, maintenance de sécurité des versions maintenues, activation et renouvellement, facturation, propriété intellectuelle, conditions générales, confidentialité, responsabilités et export. Qualifier cPanel et VPS avant toute déclaration de compatibilité.
+Restent à préciser : traitement fiscal, durée juridiquement valable du titre Pro Achat définitif, transfert, modalités des versions offertes selon D-OFFRE-005, garanties, maintenance de sécurité des versions maintenues, activation et renouvellement, facturation, propriété intellectuelle, conditions générales, confidentialité, responsabilités et export. Qualifier cPanel et VPS avant toute déclaration de compatibilité.
 
 ## Serveur commercial (D-021)
 
-Le portail de vente, compte client, paiement, délivrance de licence et téléchargement sera développé dans le même dépôt que l'application NASSIJ, puis déployé séparément sur le futur cPanel mutualisé conforme à D-023. Voir [LICENCE-SRV-001](LICENCE-SRV-001.md) : protocole commun, distribution compatible par offre et autonomie des instances. Les prix sont validés par D-OFFRE-004 ; moyens de paiement et durée juridiquement applicable à Pro à Vie restent à qualifier.
+Le portail de vente, compte client, paiement, délivrance de licence et téléchargement sera développé dans le même dépôt que l'application NASSIJ, puis déployé séparément sur le futur cPanel mutualisé conforme à D-023. Voir [LICENCE-SRV-001](LICENCE-SRV-001.md) : protocole commun, distribution compatible par offre et autonomie des instances. Les prix sont validés par D-OFFRE-004 ; moyens de paiement et durée juridiquement applicable à Pro Achat définitif restent à qualifier.
 
 ## Arbitrage Règle 0
 
-Les six composantes restent distinctes ; seul le catalogue D-OFFRE-004 de licences logiciel est retenu, sans SLA périphérique. Une licence couvre une entité et une instance de production (instance de test non productive autorisée), transfert contrôlé lors d'une migration ; droit d'accès et d'export des données conservé en fin de contrat, sans destruction ni prise en otage. Version et maintenance de sécurité contractuellement définies ; licence Pro à Vie non commercialisable avant validation juridique. Portail : si loi 18-05 applicable, .com.dz et hébergement en Algérie ; nassij.com vitrine, nassij.com.dz candidat non réservé. Vérifier qualité juridique du vendeur, fiscalité, CGV, rétractation/remboursement applicables, prestataire de paiement, prix réels et capacité de support avant vente.
+Les six composantes restent distinctes ; seul le catalogue D-OFFRE-004 de licences logiciel est retenu, sans SLA périphérique. Une licence couvre une entité et une instance de production (instance de test non productive autorisée), transfert contrôlé lors d'une migration ; droit d'accès et d'export des données conservé en fin de contrat, sans destruction ni prise en otage. Version et maintenance de sécurité contractuellement définies ; licence Pro Achat définitif non commercialisable avant validation juridique. Portail : si loi 18-05 applicable, .com.dz et hébergement en Algérie ; nassij.com vitrine, nassij.com.dz candidat non réservé. Vérifier qualité juridique du vendeur, fiscalité, CGV, rétractation/remboursement applicables, prestataire de paiement, prix réels et capacité de support avant vente.
 
 ## Mise à jour D-024
 
