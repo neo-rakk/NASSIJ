@@ -8,6 +8,7 @@ const governanceTables = [
   ['framework', 'organisation_id,version'], ['organ', 'id'], ['member', 'id'], ['office', 'id'],
   ['office_grant', 'office_id,grant_id'], ['meeting', 'id'], ['elector', 'meeting_id,person_id'], ['resolution', 'id'],
   ['minutes', 'meeting_id,version'], ['obligation', 'id'], ['handover', 'office_id'],
+  ['evidence', 'id'], ['dossier', 'meeting_id,minutes_version'], ['invalidation', 'resolution_id'],
 ] as const;
 
 export async function identityArchive(pool: Pool, session: string | undefined, incident?: string) {

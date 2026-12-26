@@ -15,6 +15,15 @@ const reference = 'RECETTE-GOUVERNANCE';
 const day = 86_400_000;
 const after = (days: number) => new Date(Date.now() + days * day).toISOString();
 
+// Simulates the passing of time: the meeting is now, and its convocation happened a month earlier.
+export async function elapse(pool: Pool, meetingId: string) {
+  await pool.execute(`UPDATE governance_meeting SET scheduled_at=UTC_TIMESTAMP(3),
+    convened_at=convened_at-INTERVAL 30 DAY WHERE id=?`, [meetingId]);
+  await pool.execute(`UPDATE governance_elector SET notice_at=notice_at-INTERVAL 30 DAY,
+    notice_sent_at=notice_sent_at-INTERVAL 30 DAY,notice_received_at=notice_received_at-INTERVAL 30 DAY
+    WHERE meeting_id=?`, [meetingId]);
+}
+
 export async function governanceScenarios(
   app: FastifyInstance, pool: Pool, config: AssociationConfig, nature: FrameworkRules['natures'][number], expired: string,
 ) {
@@ -49,7 +58,7 @@ export async function governanceScenarios(
   const treasurer = await user('tresorier');
   const first = await user('adherent-un');
   const second = await user('adherent-deux');
-  for (const permission of ['governance.manage', 'meeting.manage', 'meeting.certify']) {
+  for (const permission of ['governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify']) {
     await h.mandate(manager.personId, permission);
   }
 
@@ -79,24 +88,27 @@ export async function governanceScenarios(
     action: 'office.record', organId: bureau, personId: who.personId, functionCode, basis: 'designation',
     startsAt: after(-1), endsAt: after(365), reference, ...extra,
   });
+  const existing = (who: User, functionCode: string, extra: Body = {}) =>
+    office(who, functionCode, { basis: 'existing', ...extra });
   await refused(manager, office(president, 'president', { permissions: ['governance.manage'] }), 'IDENTITY_ACCESS_DENIED');
-  const presidency = (await local(office(president, 'president',
-    { basis: 'existing', permissions: ['governance.manage', 'meeting.manage', 'meeting.certify'] }))).id;
-  await assert.rejects(local(office(second, 'secretaire')), /MEMBER_REQUIRED/);
-  await ok(manager, office(secretary, 'secretaire'));
-  await ok(manager, office(treasurer, 'tresorier'));
-  await refused(manager, office(first, 'president'), 'SEATS_FILLED');
+  const presidency = (await local(existing(president, 'president',
+    { permissions: ['governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify'] }))).id;
+  await assert.rejects(local(existing(second, 'secretaire')), /MEMBER_REQUIRED/);
+  const secretariat = (await local(existing(secretary, 'secretaire'))).id;
+  await local(existing(treasurer, 'tresorier'));
+  await refused(manager, office(first, 'president'), 'ATTRIBUTION_MODE_FORBIDDEN');
+  await assert.rejects(local(existing(first, 'president')), /SEATS_FILLED/);
   // Two simultaneous records cannot both take the last seat.
-  const race = await Promise.all([first, secretary].map((who) => send(manager, office(who, 'vice-president'))));
-  assert.deepEqual(race.map((response) => response.statusCode).sort(), [200, 409]);
-  const winner = race.find((response) => response.statusCode === 200)!.json() as { id: string };
+  const race = await Promise.allSettled([first, secretary].map((who) => local(existing(who, 'vice-president'))));
+  assert.deepEqual(race.map((result) => result.status).sort(), ['fulfilled', 'rejected']);
+  const winner = race.find((result) => result.status === 'fulfilled')!.value;
   await ok(manager, { action: 'office.end', officeId: winner.id, reason: 'error', reference });
   // Ending an office, even a mistaken one, closes the holder's sessions.
   for (const who of [first, secretary]) who.cookie = await h.fixtureSession(who.accountId);
   await refused(manager, office(first, 'vice-president', { endsAt: after(2000) }), 'TERM_EXCEEDED');
-  await refused(manager, office(first, 'vice-president', { basis: 'election' }), 'ELECTION_MISMATCH');
-  await assert.rejects(local(office(first, 'tresorier', { permissions: ['meeting.certify'] })), /SEATS_FILLED/);
-  await assert.rejects(local(office(first, 'vice-president', { permissions: ['meeting.manage'] })), /PERMISSION_NOT_ALLOWED/);
+  await refused(manager, office(first, 'president', { basis: 'election' }), 'DECISION_REQUIRED');
+  await assert.rejects(local(existing(first, 'tresorier', { permissions: ['meeting.certify'] })), /SEATS_FILLED/);
+  await assert.rejects(local(existing(first, 'vice-president', { permissions: ['meeting.manage'] })), /PERMISSION_NOT_ALLOWED/);
   assert.equal(await count('SELECT COUNT(*) AS total FROM governance_office WHERE person_id=? AND ended_at IS NULL', first.personId), 0);
   await refused(manager, { action: 'member.end', memberId: treasurerSeat.id, reference }, 'OFFICE_ACTIVE');
 
@@ -134,6 +146,9 @@ export async function governanceScenarios(
     await refused(president, { action: 'meeting.open', meetingId }, 'NOTICE_PROOF_MISSING');
     await ok(president, { action: 'meeting.notice', meetingId, channel: 'hand', reference,
       personIds: [president, secretary, treasurer, first, second].map((who) => who.personId) });
+    // Transmitted after the fact: recording a date never cures a late convocation.
+    await refused(president, { action: 'meeting.open', meetingId }, 'NOTICE_PERIOD');
+    await elapse(pool, meetingId);
     await ok(president, { action: 'meeting.open', meetingId });
   };
   const sheet = (meetingId: string, entries: [User, string, User?][]) => ({
@@ -160,9 +175,9 @@ export async function governanceScenarios(
   await ok(president, { action: 'meeting.convene', meetingId: again });
   // The late member joined before the second call and is therefore entitled to it.
   await member(bureau, second, 'consultatif');
-  await pool.execute('UPDATE governance_meeting SET scheduled_at=UTC_TIMESTAMP(3) WHERE id=?', [again]);
   await ok(president, { action: 'meeting.notice', meetingId: again, channel: 'posting', reference,
     personIds: [president, secretary, treasurer, first, second, late].map((who) => who.personId) });
+  await elapse(pool, again);
   await ok(president, { action: 'meeting.open', meetingId: again });
   await ok(president, sheet(again, [[president, 'present'], [first, 'present'], [second, 'proxy', first]]));
   await refused(president, vote(again, 1, { method: 'open', votesFor: 2 }), 'SECRET_BALLOT_REQUIRED');
@@ -185,7 +200,9 @@ export async function governanceScenarios(
   await refused(manager, { action: 'minutes.approve', meetingId: again, version: 1 }, 'SELF_APPROVAL');
   await refused(secretary, { action: 'minutes.approve', meetingId: again, version: 1 }, 'IDENTITY_ACCESS_DENIED');
   assert.match((await ok(president, { action: 'minutes.approve', meetingId: again, version: 1 })).digest, /^[0-9a-f]{64}$/);
-  assert.equal((await ok(manager, { action: 'minutes.save', meetingId: again, body: 'Rectificatif fictif' })).version, 2);
+  await refused(manager, { action: 'minutes.save', meetingId: again, body: 'Rectificatif fictif' }, 'CORRECTION_REASON_REQUIRED');
+  assert.equal((await ok(manager, { action: 'minutes.save', meetingId: again, body: 'Rectificatif fictif',
+    reason: 'Erreur matérielle fictive' })).version, 2);
   assert.equal(await count("SELECT COUNT(*) AS total FROM governance_minutes WHERE state='approved' AND body='Projet fictif'"), 1);
   assert.equal(await count('SELECT COUNT(*) AS total FROM governance_obligation WHERE trigger_id=?', again), 1);
 
@@ -228,7 +245,11 @@ export async function governanceScenarios(
   const interim = (extra: Body) => office(first, 'president', { basis: 'interim', replacesId: presidency, ...extra });
   await refused(manager, interim({ endsAt: after(200) }), 'TERM_EXCEEDED');
   await refused(manager, office(first, 'president', { basis: 'interim' }), 'INVALID_INPUT');
-  const temporary = (await ok(manager, interim({ startsAt: after(0), endsAt: after(40) }))).id;
+  await refused(manager, interim({ startsAt: after(0), endsAt: after(40) }), 'DECISION_REQUIRED');
+  // Only the competent holder takes the individual designation, never a third party in their name.
+  await refused(manager, interim({ startsAt: after(0), endsAt: after(40), decidedByOfficeId: secretariat }),
+    'ORGAN_NOT_COMPETENT');
+  const temporary = (await local(interim({ startsAt: after(0), endsAt: after(40), decidedByOfficeId: secretariat }))).id;
   await ok(manager, { action: 'office.end', officeId: temporary, reason: 'term', reference });
   await refused(manager, office(second, 'president', { basis: 'election', resolutionId: chosen.id }), 'ELECTION_MISMATCH');
   const successor = (await ok(manager,
@@ -309,6 +330,7 @@ export async function governanceScenarios(
     await browser.close();
   }
 
+  await local({ action: 'resolution.invalidate', resolutionId: decided.id, reference });
   await h.mandate(viewer.personId, 'archives.read');
   const archive = await identityArchive(pool, viewer.cookie.split('=')[1]);
   assert.ok(Object.values(archive.governance).every((rows) => rows.length > 0));

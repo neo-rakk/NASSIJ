@@ -1,36 +1,43 @@
 import type { Pool, RowDataPacket } from 'mysql2/promise';
+import type { AssociationConfig } from '../config.ts';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { coversOrgan, individualActor, liveGrants } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
 import { civilToday } from '../profile.ts';
-import { findFramework, json } from './framework.ts';
+import { knownConstraints } from './constraints.ts';
+import { readDossier } from './dossier.ts';
+import { eligibilityIssues } from './eligibility.ts';
+import { attributionsOf, findFramework, frameworkVersion, json } from './framework.ts';
 import type { Framework } from './framework.ts';
-import { attendanceCount, requireMeeting } from './meetings.ts';
+import { attendanceCount, requireMeeting, reviewReason } from './meetings.ts';
 import { addMonths, fromSql } from './rules.ts';
 
 type Bilingual = { fr: string; ar: string };
 type OfficeRow = RowDataPacket & {
   id: string; organ_id: string; organ_code: string; organ_label: string; person_id: string; person_name: string;
   function_code: string; basis: string; starts_at: string; ends_at: string; ended_at: string | null;
+  access_suspended_at: string | null;
 };
 const officeSelect = `SELECT f.id,f.organ_id,o.code AS organ_code,o.label AS organ_label,f.person_id,p.name AS person_name,
-  f.function_code,f.basis,f.starts_at,f.ends_at,f.ended_at
+  f.function_code,f.basis,f.starts_at,f.ends_at,f.ended_at,f.access_suspended_at
   FROM governance_office f JOIN governance_organ o ON o.id=f.organ_id JOIN identity_person p ON p.id=f.person_id`;
 
 type ObligationView = {
   id: string; title: Bilingual; source: { citation?: string; article?: string; verification?: string };
   dueAt: string; overdue: boolean; evidenceExpected: string; state: 'pending' | 'done';
-  organ: string; function: string; holder: string | null; evidence: string | null;
+  organ: string; organId: string | null; organLabel: string | null; function: string; holder: string | null;
+  evidence: string | null;
 };
 type ObligationRow = RowDataPacket & {
   id: string; title: unknown; source: unknown; due_at: string; evidence_expected: string; state: 'pending' | 'done';
-  organ_code: string; function_code: string; holder: string | null; evidence_ref: string | null;
+  organ_code: string; organ_id: string | null; organ_label: string | null; function_code: string; holder: string | null;
+  evidence_ref: string | null;
 };
 const obligationSelect = `SELECT b.id,b.title,b.source,b.due_at,b.evidence_expected,b.state,b.organ_code,b.function_code,
+  b.organ_id,(SELECT o.label FROM governance_organ o WHERE o.id=b.organ_id) AS organ_label,
   b.evidence_ref,(SELECT GROUP_CONCAT(DISTINCT p.name SEPARATOR ', ') FROM governance_office f
-    JOIN governance_organ o ON o.id=f.organ_id JOIN identity_person p ON p.id=f.person_id
-    WHERE o.organisation_id=b.organisation_id AND o.code=b.organ_code AND f.function_code=b.function_code
+    JOIN identity_person p ON p.id=f.person_id WHERE f.organ_id=b.organ_id AND f.function_code=b.function_code
     AND f.ended_at IS NULL AND f.starts_at<=UTC_TIMESTAMP(3) AND f.ends_at>UTC_TIMESTAMP(3)) AS holder
   FROM governance_obligation b`;
 
@@ -38,7 +45,7 @@ const obligation = (row: ObligationRow): ObligationView => ({
   id: row.id, title: json(row.title) as Bilingual, source: json(row.source) as ObligationView['source'],
   dueAt: row.due_at, overdue: row.state === 'pending' && fromSql(row.due_at) < new Date(),
   evidenceExpected: row.evidence_expected, state: row.state, organ: row.organ_code, function: row.function_code,
-  holder: row.holder, evidence: row.evidence_ref,
+  organId: row.organ_id, organLabel: row.organ_label, holder: row.holder, evidence: row.evidence_ref,
 });
 
 async function viewer(pool: Pool, session: string | undefined) {
@@ -68,7 +75,25 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
   );
   const manager = can('governance.manage');
   const obligations = rows.map(obligation).filter((item) =>
-    manager || current.some((office) => office.organ_code === item.organ && office.function_code === item.function));
+    manager || item.organId !== null && (can('governance.manage', item.organId) ||
+      current.some((office) => office.organ_id === item.organId && office.function_code === item.function)));
+  // Offices whose holder no longer meets the recorded conditions wait for an explicit human decision.
+  const [running] = await pool.query<OfficeRow[]>(
+    officeSelect + ` WHERE o.organisation_id=? AND f.ended_at IS NULL AND f.ends_at>UTC_TIMESTAMP(3)`, [organisation],
+  );
+  const reviews = await transaction(pool, async (db) => {
+    const found = [];
+    for (const office of running.filter((row) => can('governance.manage', row.organ_id))) {
+      const rule = functionRule(framework, office.organ_code, office.function_code);
+      if (!rule) continue;
+      const organ = { id: office.organ_id, code: office.organ_code };
+      if ((await eligibilityIssues(db, organisation, rule, organ, office.person_id)).length) {
+        found.push({ id: office.id, organ: office.organ_label, label: rule.label, person: office.person_name,
+          suspended: Boolean(office.access_suspended_at) });
+      }
+    }
+    return found;
+  });
 
   const [meetings] = await pool.query<(RowDataPacket & {
     id: string; organ_id: string; organ_label: string; scheduled_at: string; place: string; state: string;
@@ -124,7 +149,7 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
       return { id: office.id, organ: office.organ_label, organId: office.organ_id, label: rule?.label,
         mission: rule?.mission, code: office.function_code, endsAt: office.ends_at };
     }),
-    obligations, upcoming, documents, toPrepare: toPrepare.map((row) => ({
+    obligations, reviews, upcoming, documents, toPrepare: toPrepare.map((row) => ({
       id: row.id, organ: row.organ_label, label: functionRule(framework, row.organ_code, row.function_code)?.label,
       code: row.function_code,
     })), toReceive, cadence, manager, framework: framework && { version: framework.version, reference: framework.reference },
@@ -148,7 +173,7 @@ export async function organDetail(pool: Pool, session: string | undefined, organ
   const directory = await organDirectory(pool, session);
   const organ = directory.organs.find((item) => item.id === organId);
   if (!organ) throw new RequestError(404, 'NOT_FOUND');
-  const { framework, can, organisation } = await viewer(pool, session);
+  const { actor, framework, can, organisation } = await viewer(pool, session);
   const [members] = await pool.query<(RowDataPacket & {
     id: string; person_id: string; name: string; category: string; voting: number; starts_at: string; ended_at: string | null;
   })[]>(
@@ -168,8 +193,14 @@ export async function organDetail(pool: Pool, session: string | undefined, organ
   const [elections] = await pool.query<(RowDataPacket & { id: string; text: string })[]>(
     `SELECT r.id,r.text FROM governance_resolution r JOIN governance_meeting m ON m.id=r.meeting_id
      JOIN governance_organ o ON o.id=m.organ_id WHERE o.organisation_id=? AND r.outcome='adopted'
-     AND r.function_code LIKE CONCAT(?,'.%') ORDER BY r.recorded_at DESC LIMIT 50`, [organisation, organ.code],
+     AND (r.target_organ_id=? OR r.target_organ_id IS NULL AND r.function_code LIKE CONCAT(?,'.%'))
+     ORDER BY r.recorded_at DESC LIMIT 50`, [organisation, organId, organ.code],
   );
+  // The offices whose holder may take an individual designation, for the signed-in holder only.
+  const deciders = await pool.query<OfficeRow[]>(
+    officeSelect + ` WHERE o.organisation_id=? AND f.person_id=? AND f.ended_at IS NULL
+     AND f.starts_at<=UTC_TIMESTAMP(3) AND f.ends_at>UTC_TIMESTAMP(3)`, [organisation, actor.personId],
+  ).then(([rows]) => rows);
   const now = new Date();
   const vacancies = (rule?.functions ?? []).map((entry) => ({ label: entry.label, missing: entry.seats - offices.filter((office) =>
     office.function_code === entry.code && !office.ended_at && fromSql(office.ends_at) > now).length }))
@@ -178,11 +209,30 @@ export async function organDetail(pool: Pool, session: string | undefined, organ
   const [people] = manage
     ? await pool.query<(RowDataPacket & { id: string; name: string })[]>('SELECT id,name FROM identity_person ORDER BY name LIMIT 500')
     : [[]];
-  return { organ, rule, members, offices, meetings, vacancies, elections, manage, convene: can('meeting.manage', organId), people };
+  return { organ, rule, members, offices, meetings, vacancies, elections, deciders, manage,
+    convene: can('meeting.manage', organId), people };
 }
 
-export async function meetingDetail(pool: Pool, session: string | undefined, meetingId: string) {
-  const { actor, organisation, can, framework } = await viewer(pool, session);
+export async function decisionDossier(pool: Pool, session: string | undefined, meetingId: string, version: number) {
+  const { organisation, can } = await viewer(pool, session);
+  return transaction(pool, async (db) => {
+    const meeting = await requireMeeting(db, organisation, meetingId);
+    // The file holds names, attendance and rights: only those who prepare, approve or oversee the organ read it.
+    if (!can('meeting.manage', meeting.organ_id) && !can('meeting.certify', meeting.organ_id) &&
+      !can('governance.manage', meeting.organ_id) && !can('archives.read')) {
+      throw new RequestError(404, 'NOT_FOUND');
+    }
+    const dossier = await readDossier(db, meetingId, version);
+    // Minutes approved before the evidence file existed are reported as such, never rebuilt.
+    if (!dossier) throw new RequestError(404, 'DOSSIER_UNAVAILABLE');
+    return dossier;
+  });
+}
+
+export async function meetingDetail(
+  pool: Pool, config: AssociationConfig, session: string | undefined, meetingId: string,
+) {
+  const { actor, organisation, can } = await viewer(pool, session);
   return transaction(pool, async (db) => {
     const meeting = await requireMeeting(db, organisation, meetingId);
     const [electors] = await db.query<(RowDataPacket & {
@@ -194,9 +244,10 @@ export async function meetingDetail(pool: Pool, session: string | undefined, mee
       [meetingId],
     );
     const manage = can('meeting.manage', meeting.organ_id);
+    const record = can('meeting.record', meeting.organ_id);
     const certify = can('meeting.certify', meeting.organ_id);
     const entitled = electors.some((entry) => entry.person_id === actor.personId);
-    if (!manage && !certify && !entitled && !can('governance.read', meeting.organ_id) &&
+    if (!manage && !record && !certify && !entitled && !can('governance.read', meeting.organ_id) &&
       !can('governance.manage', meeting.organ_id)) throw new RequestError(404, 'NOT_FOUND');
     const [resolutions] = await db.query<(RowDataPacket & {
       id: string; position: number; text: string; method: string; votes_for: number; votes_against: number;
@@ -206,19 +257,37 @@ export async function meetingDetail(pool: Pool, session: string | undefined, mee
       version: number; body: string; state: 'draft' | 'approved'; digest: string | null; author_account: string;
     })[]>('SELECT version,body,state,digest,author_account FROM governance_minutes WHERE meeting_id=? ORDER BY version DESC', [meetingId]);
     // Drafts are working documents: only those who prepare or approve them read them.
-    const readable = minutes.filter((item) => item.state === 'approved' || manage || certify);
+    const readable = minutes.filter((item) => item.state === 'approved' || manage || record || certify);
+    const [profile] = await db.query<(RowDataPacket & { profile_code: string; profile_version: number })[]>(
+      'SELECT profile_code,profile_version FROM organisation',
+    );
+    const review = await reviewReason(db, meeting, organisation, civilToday(), knownConstraints(config,
+      { profile: profile[0]!.profile_code, version: profile[0]!.profile_version }));
+    const framework = await frameworkVersion(db, organisation, meeting.framework_version);
+    const [instances] = await db.query<(RowDataPacket & { id: string; code: string; label: string })[]>(
+      'SELECT id,code,label FROM governance_organ WHERE organisation_id=? ORDER BY label', [organisation],
+    );
+    // What this organ may attribute, instance by instance, by the version that the meeting holds.
+    const roles = instances.flatMap((instance) => (framework.rules.organs.find((item) => item.code === instance.code)
+      ?.functions ?? []).map((item) => ({
+      id: instance.code + '.' + item.code + '.' + instance.id, organ: instance.label, label: item.label,
+      elect: attributionsOf(item).some((way) => way.mode === 'election' && way.organ === meeting.organ_code),
+      designate: attributionsOf(item).some((way) => way.mode === 'designation' && way.organ === meeting.organ_code),
+    })));
+    const [people] = record
+      ? await db.query<(RowDataPacket & { id: string; name: string })[]>('SELECT id,name FROM identity_person ORDER BY name LIMIT 500')
+      : [[]];
     return {
       id: meeting.id, organId: meeting.organ_id, kind: meeting.kind, state: meeting.state, scheduledAt: meeting.scheduled_at,
       place: meeting.place, secondCall: Boolean(meeting.previous_id), quorumMet: meeting.quorum_met,
       agenda: json(meeting.agenda) as { title: string; kind: string }[],
-      count: attendanceCount(electors), manage, certify, entitled,
+      count: attendanceCount(electors), manage, record, certify, entitled, review,
       acknowledged: electors.some((entry) => entry.person_id === actor.personId && entry.acknowledged_at),
-      electors: manage || certify ? electors : electors.map((entry) => ({ ...entry, acknowledged_at: null, proxy_holder: null })),
+      electors: manage || record || certify ? electors : electors.map((entry) => ({ ...entry, acknowledged_at: null, proxy_holder: null })),
       resolutions,
       minutes: readable.map((item) => ({ version: item.version, body: item.body, state: item.state, digest: item.digest,
         own: item.author_account === actor.accountId })),
-      functions: framework?.rules.organs.flatMap((organ) => organ.functions.map((item) =>
-        ({ id: organ.code + '.' + item.code, label: item.label }))) ?? [],
+      functions: roles, people,
     };
   });
 }

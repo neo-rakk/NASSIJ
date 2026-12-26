@@ -4,10 +4,14 @@ import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { reference, requirePerson, sqlTime } from '../identity/access.ts';
-import { fingerprint } from '../publisher.ts';
-import { governed, requireOrganRecord } from './context.ts';
+import { journalIdentity } from '../identity/context.ts';
+import { knownConstraints, qualifiedConstraints, violations } from './constraints.ts';
+import { governed, organInstances, requireOrganRecord, targetOrgan } from './context.ts';
 import type { Channel, Operation } from './context.ts';
-import { json, meetingRules, organRule, requireFramework } from './framework.ts';
+import { buildDossier, dossierFormat, sha256 } from './dossier.ts';
+import { eligibilityIssues } from './eligibility.ts';
+import { attributionsOf, frameworkVersion, functionRule, json, meetingRules, organRule, requireFramework } from './framework.ts';
+import type { Framework } from './framework.ts';
 import { addObligation, triggerObligations } from './obligations.ts';
 import { addDays, electedCandidates, fromSql, quorumMet, voteOutcome } from './rules.ts';
 
@@ -24,8 +28,10 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('meeting.recall'), meetingId: id, scheduledAt: z.iso.datetime(),
     place: z.string().trim().min(1).max(200), reference }),
   z.strictObject({ action: z.literal('meeting.convene'), meetingId: id }),
+  z.strictObject({ action: z.literal('meeting.review'), meetingId: id, reference }),
   z.strictObject({ action: z.literal('meeting.notice'), meetingId: id, personIds: z.array(id).min(1).max(2000),
-    channel: z.enum(['hand', 'post', 'email', 'posting', 'other']), reference }),
+    channel: z.enum(['hand', 'post', 'email', 'posting', 'other']), reference,
+    sentAt: z.iso.datetime().optional(), receivedAt: z.iso.datetime().optional() }),
   z.strictObject({ action: z.literal('meeting.acknowledge'), meetingId: id }),
   z.strictObject({ action: z.literal('meeting.open'), meetingId: id }),
   z.strictObject({ action: z.literal('meeting.attendance'), meetingId: id, entries: z.array(z.strictObject({
@@ -35,13 +41,17 @@ const commands = z.discriminatedUnion('action', [
     text: z.string().trim().min(1).max(2000), method: z.enum(['open', 'secret']),
     votesFor: amount.default(0), votesAgainst: amount.default(0), abstentions: amount.default(0),
     castingVote: z.enum(['for', 'against']).optional(),
-    election: z.strictObject({ organ: code, function: code, seats: z.int().min(1).max(100),
-      tallies: z.array(z.strictObject({ personId: id, votes: amount })).min(1).max(200) }).optional(),
-    execution: z.strictObject({ organ: code, function: code, dueAt: z.iso.datetime(),
+    election: z.strictObject({ organ: code, function: code, organId: id.optional(), seats: z.int().min(1).max(100),
+      tallies: z.array(z.strictObject({ personId: id, votes: amount, eligibilityReference: reference.optional() }))
+        .min(1).max(200) }).optional(),
+    designation: z.strictObject({ organ: code, function: code, organId: id.optional(),
+      people: z.array(z.strictObject({ personId: id, eligibilityReference: reference.optional() })).min(1).max(100) }).optional(),
+    execution: z.strictObject({ organ: code, function: code, organId: id.optional(), dueAt: z.iso.datetime(),
       evidence: z.string().trim().min(1).max(300) }).optional() }),
   z.strictObject({ action: z.literal('meeting.close'), meetingId: id }),
   z.strictObject({ action: z.literal('meeting.cancel'), meetingId: id, reference }),
-  z.strictObject({ action: z.literal('minutes.save'), meetingId: id, body: z.string().trim().min(1).max(20_000) }),
+  z.strictObject({ action: z.literal('minutes.save'), meetingId: id, body: z.string().trim().min(1).max(20_000),
+    reason: z.string().trim().min(1).max(300).optional() }),
   z.strictObject({ action: z.literal('minutes.approve'), meetingId: id, version: z.int().min(1) }),
 ]);
 type Command = z.infer<typeof commands>;
@@ -51,9 +61,11 @@ export type Meeting = RowDataPacket & {
   id: string; organ_id: string; organ_code: string; framework_version: number; kind: 'ordinary' | 'extraordinary';
   previous_id: string | null; scheduled_at: string; place: string; agenda: unknown; rules: unknown;
   state: 'draft' | 'convened' | 'open' | 'closed' | 'cancelled'; quorum_met: number | null;
+  reviewed_version: number | null; convened_at: string | null;
 };
 type Elector = RowDataPacket & {
-  person_id: string; voting: number; notice_at: string | null; attendance: 'present' | 'proxy' | 'absent' | null;
+  person_id: string; voting: number; notice_at: string | null; notice_sent_at: string | null;
+  notice_received_at: string | null; attendance: 'present' | 'proxy' | 'absent' | null;
 };
 
 export async function requireMeeting(db: PoolConnection, organisation: string, meeting: string) {
@@ -67,7 +79,8 @@ export async function requireMeeting(db: PoolConnection, organisation: string, m
 
 async function electors(db: PoolConnection, meeting: string) {
   const [rows] = await db.execute<Elector[]>(
-    'SELECT person_id,voting,notice_at,attendance FROM governance_elector WHERE meeting_id=?', [meeting],
+    `SELECT person_id,voting,notice_at,notice_sent_at,notice_received_at,attendance
+     FROM governance_elector WHERE meeting_id=?`, [meeting],
   );
   return rows;
 }
@@ -81,8 +94,55 @@ export function attendanceCount(list: readonly { voting: number; attendance: str
 function hasQuorum(meeting: Meeting, list: readonly Elector[]) {
   const rules = meetingRules.parse(json(meeting.rules));
   const count = attendanceCount(list);
-  const waived = Boolean(meeting.previous_id && rules.secondCall?.quorumWaived);
-  return quorumMet(count.represented, count.electors, rules.quorum, waived);
+  const second = meeting.previous_id ? rules.secondCall : undefined;
+  return quorumMet(count.represented, count.electors, second?.quorum ?? rules.quorum, Boolean(second?.quorumWaived));
+}
+
+// Why a pending procedure may not go on under the version it holds.
+export async function reviewReason(
+  db: PoolConnection, meeting: Meeting, organisation: string, today: string,
+  constraints: Parameters<typeof violations>[1],
+) {
+  if (meeting.state === 'closed' || meeting.state === 'cancelled') return undefined;
+  const held = await frameworkVersion(db, organisation, meeting.framework_version);
+  if (violations(held.rules, constraints).length) return 'inapplicable' as const;
+  const current = await requireFramework(db, organisation, today);
+  const seen = Math.max(meeting.framework_version, meeting.reviewed_version ?? 0);
+  if (current.version <= seen) return undefined;
+  // Nothing has been issued for a draft: it is always brought up to date.
+  if (meeting.state === 'draft') return 'draft' as const;
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT version FROM governance_framework WHERE organisation_id=? AND version>? AND version<=?
+     AND pending_policy='review' AND effective_from<=?`, [organisation, seen, current.version, today],
+  );
+  return rows.length ? 'superseded' as const : undefined;
+}
+
+async function assertApplicable(operation: Operation, meeting: Meeting) {
+  const { db, config, context, today } = operation;
+  const constraints = qualifiedConstraints(config, context);
+  if (await reviewReason(db, meeting, context.organisationId, today, constraints)) {
+    throw new RequestError(409, 'GOVERNANCE_REVIEW_REQUIRED');
+  }
+}
+
+// A procedure keeps one version from start to end; adopting or keeping one is an explicit, recorded act.
+async function review(operation: Operation, meeting: Meeting) {
+  expect(meeting, 'draft', 'convened', 'open');
+  const { db, config, context, today } = operation;
+  const current = await requireFramework(db, context.organisationId, today);
+  const constraints = qualifiedConstraints(config, context);
+  if (meeting.state === 'draft') {
+    if (violations(current.rules, constraints).length) throw new RequestError(409, 'GOVERNANCE_CONSTRAINT_VIOLATION');
+    const rules = organRule(current.rules, meeting.organ_code).meetings;
+    await db.execute('UPDATE governance_meeting SET framework_version=?,reviewed_version=?,rules=? WHERE id=?',
+      [current.version, current.version, JSON.stringify(rules), meeting.id]);
+    return;
+  }
+  const held = await frameworkVersion(db, context.organisationId, meeting.framework_version);
+  // Inapplicable rules cannot be confirmed: the meeting is cancelled and convened again.
+  if (violations(held.rules, constraints).length) throw new RequestError(409, 'GOVERNANCE_CONSTRAINT_VIOLATION');
+  await db.execute('UPDATE governance_meeting SET reviewed_version=? WHERE id=?', [current.version, meeting.id]);
 }
 
 function expect(meeting: Meeting, ...states: Meeting['state'][]) {
@@ -94,6 +154,9 @@ async function create(operation: Operation, command: Of<'meeting.create'>) {
   const organ = await requireOrganRecord(db, context.organisationId, command.organId);
   await operation.require('meeting.manage', organ.id);
   const framework = await requireFramework(db, context.organisationId, today);
+  if (violations(framework.rules, qualifiedConstraints(operation.config, context)).length) {
+    throw new RequestError(409, 'GOVERNANCE_REVIEW_REQUIRED');
+  }
   const meeting = randomUUID();
   await db.execute(
     `INSERT INTO governance_meeting
@@ -117,6 +180,9 @@ async function recall(operation: Operation, meeting: Meeting, command: Of<'meeti
   );
   if (existing.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   if (sqlTime(command.scheduledAt) <= meeting.scheduled_at) throw new RequestError(422, 'INVALID_DATE_RANGE');
+  if (new Date(command.scheduledAt) > addDays(fromSql(meeting.scheduled_at), rules.secondCall.maxDays)) {
+    throw new RequestError(409, 'SECOND_CALL_EXPIRED');
+  }
   const next = randomUUID();
   await operation.db.execute(
     `INSERT INTO governance_meeting
@@ -129,24 +195,61 @@ async function recall(operation: Operation, meeting: Meeting, command: Of<'meeti
   return { id: next };
 }
 
-async function convene(operation: Operation, meeting: Meeting) {
-  expect(meeting, 'draft');
-  const { db } = operation;
+function noticeDays(meeting: Meeting) {
+  const rules = meetingRules.parse(json(meeting.rules));
+  if (meeting.previous_id) return rules.secondCall?.noticeDays ?? 0;
+  return meeting.kind === 'ordinary' ? rules.ordinaryNoticeDays : rules.extraordinaryNoticeDays;
+}
+
+// The second meeting itself, planned or actually opened, stays within the delay after the first one.
+async function assertSecondCall(db: PoolConnection, meeting: Meeting, now: Date) {
+  if (!meeting.previous_id) return;
+  const [previous] = await db.execute<(RowDataPacket & { scheduled_at: string })[]>(
+    'SELECT scheduled_at FROM governance_meeting WHERE id=?', [meeting.previous_id],
+  );
+  const limit = addDays(fromSql(previous[0]!.scheduled_at), meetingRules.parse(json(meeting.rules)).secondCall!.maxDays);
+  if (now > limit || fromSql(meeting.scheduled_at) > limit) throw new RequestError(409, 'SECOND_CALL_EXPIRED');
+}
+
+// Delays are counted in elapsed days from the event that the recorded rules retain.
+async function assertNotified(db: PoolConnection, meeting: Meeting) {
   const rules = meetingRules.parse(json(meeting.rules));
   const scheduled = fromSql(meeting.scheduled_at);
-  const now = new Date();
-  if (meeting.previous_id) {
-    const [previous] = await db.execute<(RowDataPacket & { scheduled_at: string })[]>(
-      'SELECT scheduled_at FROM governance_meeting WHERE id=?', [meeting.previous_id],
-    );
-    if (now > addDays(fromSql(previous[0]!.scheduled_at), rules.secondCall!.maxDays)) {
-      throw new RequestError(409, 'SECOND_CALL_EXPIRED');
-    }
-    if (scheduled <= now) throw new RequestError(409, 'NOTICE_PERIOD');
-  } else {
-    const days = meeting.kind === 'ordinary' ? rules.ordinaryNoticeDays : rules.extraordinaryNoticeDays;
-    if (scheduled < addDays(now, days)) throw new RequestError(409, 'NOTICE_PERIOD');
+  for (const entry of await electors(db, meeting.id)) {
+    const event = rules.noticeFrom === 'receipt' ? entry.notice_received_at : entry.notice_sent_at ?? entry.notice_at;
+    if (!entry.notice_at || !event) throw new RequestError(409, 'NOTICE_PROOF_MISSING');
+    if (addDays(fromSql(event), noticeDays(meeting)) > scheduled) throw new RequestError(409, 'NOTICE_PERIOD');
   }
+}
+
+async function notice(operation: Operation, meeting: Meeting, command: Of<'meeting.notice'>) {
+  expect(meeting, 'convened');
+  const now = new Date();
+  const sent = command.sentAt ? new Date(command.sentAt) : now;
+  const received = command.receivedAt ? new Date(command.receivedAt) : undefined;
+  // A declared date never precedes the convocation nor follows its recording.
+  if (sent > now || sent < fromSql(meeting.convened_at!) || received && (received > now || received < sent)) {
+    throw new RequestError(422, 'NOTICE_DATE_INVALID');
+  }
+  for (const person of new Set(command.personIds)) {
+    const [result] = await operation.db.execute<ResultSetHeader>(
+      `UPDATE governance_elector SET notice_at=UTC_TIMESTAMP(3),notice_sent_at=?,notice_received_at=?,
+       notice_channel=?,notice_ref=? WHERE meeting_id=? AND person_id=? AND notice_at IS NULL`,
+      [sqlTime(sent.toISOString()), received ? sqlTime(received.toISOString()) : null, command.channel,
+        command.reference, meeting.id, person],
+    );
+    if (!result.affectedRows) throw new RequestError(409, 'NOT_ENTITLED');
+  }
+}
+
+async function convene(operation: Operation, meeting: Meeting) {
+  expect(meeting, 'draft');
+  await assertApplicable(operation, meeting);
+  const { db } = operation;
+  const now = new Date();
+  const scheduled = fromSql(meeting.scheduled_at);
+  await assertSecondCall(db, meeting, now);
+  if (scheduled <= now || scheduled < addDays(now, noticeDays(meeting))) throw new RequestError(409, 'NOTICE_PERIOD');
   // The list of entitled members is frozen at convocation.
   const [result] = await db.execute<ResultSetHeader>(
     `INSERT INTO governance_elector (meeting_id,person_id,category,voting)
@@ -195,45 +298,74 @@ async function chairPresent(db: PoolConnection, meeting: Meeting, chair: { organ
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT f.id FROM governance_office f JOIN governance_organ o ON o.id=f.organ_id
      JOIN governance_elector e ON e.person_id=f.person_id AND e.meeting_id=?
-     WHERE o.code=? AND f.function_code=? AND f.ended_at IS NULL AND e.attendance='present' AND e.voting=1
+     WHERE o.code=? AND f.function_code=? AND (o.code<>? OR o.id=?) AND f.ended_at IS NULL
+     AND e.attendance='present' AND e.voting=1
      AND f.starts_at<=UTC_TIMESTAMP(3) AND f.ends_at>UTC_TIMESTAMP(3)`,
-    [meeting.id, chair.organ, chair.function],
+    [meeting.id, chair.organ, chair.function, meeting.organ_code, meeting.organ_id],
   );
   return rows.length > 0;
 }
 
+type Target = { organ: string; function: string; organId?: string };
+type Candidate = { personId: string; eligibilityReference?: string };
+
+// Only the competent organ, for the very instance concerned, attributes a function; candidates must be eligible.
+async function attributionTarget(
+  operation: Operation, meeting: Meeting, framework: Framework, mode: 'election' | 'designation',
+  target: Target, candidates: readonly Candidate[],
+) {
+  const { db, context } = operation;
+  const rule = functionRule(framework.rules, target.organ, target.function);
+  if (!attributionsOf(rule).some((way) => way.mode === mode && way.organ === meeting.organ_code)) {
+    throw new RequestError(409, attributionsOf(rule).some((way) => way.mode === mode)
+      ? 'ORGAN_NOT_COMPETENT' : 'ATTRIBUTION_MODE_FORBIDDEN');
+  }
+  const organ = target.organ === meeting.organ_code && !target.organId
+    ? await requireOrganRecord(db, context.organisationId, meeting.organ_id)
+    : await targetOrgan(db, context.organisationId, target.organ, target.organId);
+  if (target.organ === meeting.organ_code && organ.id !== meeting.organ_id) {
+    throw new RequestError(409, 'ORGAN_NOT_COMPETENT');
+  }
+  if (new Set(candidates.map((entry) => entry.personId)).size !== candidates.length) {
+    throw new RequestError(422, 'INVALID_INPUT');
+  }
+  for (const entry of candidates) {
+    await requirePerson(db, context.organisationId, entry.personId);
+    if ((await eligibilityIssues(db, context.organisationId, rule, organ, entry.personId)).length ||
+      rule.eligibility?.attestation && !entry.eligibilityReference) throw new RequestError(409, 'NOT_ELIGIBLE');
+  }
+  return { rule, organ };
+}
+
 async function resolve(operation: Operation, meeting: Meeting, command: Of<'meeting.resolve'>) {
   expect(meeting, 'open');
-  const { db, context, today } = operation;
+  await assertApplicable(operation, meeting);
+  const { db, context } = operation;
   const rules = meetingRules.parse(json(meeting.rules));
+  const framework = await frameworkVersion(db, context.organisationId, meeting.framework_version);
   const list = await electors(db, meeting.id);
   if (!hasQuorum(meeting, list)) throw new RequestError(409, 'QUORUM_NOT_MET');
   const item = agendaSchema.parse(json(meeting.agenda))[command.position - 1];
-  if (!item || item.kind === 'information' || (item.kind === 'election') !== Boolean(command.election)) {
-    throw new RequestError(422, 'INVALID_INPUT');
-  }
+  if (!item || item.kind === 'information' || (item.kind === 'election') !== Boolean(command.election) ||
+    command.designation && item.kind !== 'decision') throw new RequestError(422, 'INVALID_INPUT');
   if (rules.secretKinds.includes(item.kind) && command.method !== 'secret') {
     throw new RequestError(422, 'SECRET_BALLOT_REQUIRED');
   }
   const count = attendanceCount(list);
   let outcome: 'adopted' | 'rejected' | 'inconclusive';
+  let attributed: { mode: 'election' | 'designation'; organ: string; function: string; candidates: readonly Candidate[] } | undefined;
   let elected: string[] | undefined;
   if (command.election) {
-    const { tallies, seats, organ, function: target } = command.election;
-    const framework = await requireFramework(db, context.organisationId, today);
-    const rule = organRule(framework.rules, organ).functions.find((entry) => entry.code === target);
-    // Only the organ that the recorded rules make competent can fill the function.
-    if (rule?.electedBy !== meeting.organ_code) throw new RequestError(409, 'ORGAN_NOT_COMPETENT');
-    if (seats > rule.seats || new Set(tallies.map((entry) => entry.personId)).size !== tallies.length) {
-      throw new RequestError(422, 'INVALID_INPUT');
-    }
-    for (const entry of tallies) await requirePerson(db, context.organisationId, entry.personId);
+    const { tallies, seats } = command.election;
+    const { rule, organ } = await attributionTarget(operation, meeting, framework, 'election', command.election, tallies);
+    if (seats > rule.seats) throw new RequestError(422, 'INVALID_INPUT');
     if (tallies.some((entry) => entry.votes > count.represented) || command.castingVote ||
       tallies.reduce((sum, entry) => sum + entry.votes, 0) > count.represented * seats) {
       throw new RequestError(422, 'VOTE_COUNT_INVALID');
     }
     elected = electedCandidates(tallies, seats);
     outcome = elected ? 'adopted' : 'inconclusive';
+    attributed = { mode: 'election', organ: organ.id, function: command.election.organ + '.' + rule.code, candidates: tallies };
   } else {
     const { votesFor, votesAgainst, abstentions, castingVote, method } = command;
     if (votesFor + votesAgainst + abstentions > count.represented || votesFor + votesAgainst + abstentions === 0) {
@@ -248,97 +380,122 @@ async function resolve(operation: Operation, meeting: Meeting, command: Of<'meet
     }
     outcome = voteOutcome({ for: votesFor, against: votesAgainst, casting: castingVote },
       count.represented, count.electors, rules.majority);
+    if (command.designation) {
+      const { people } = command.designation;
+      const { rule, organ } = await attributionTarget(operation, meeting, framework, 'designation', command.designation, people);
+      if (people.length > rule.seats) throw new RequestError(422, 'INVALID_INPUT');
+      if (outcome === 'adopted') elected = people.map((entry) => entry.personId);
+      attributed = { mode: 'designation', organ: organ.id, function: command.designation.organ + '.' + rule.code, candidates: people };
+    }
   }
   const [existing] = await db.execute<RowDataPacket[]>(
     'SELECT id FROM governance_resolution WHERE meeting_id=? AND position=?', [meeting.id, command.position],
   );
   if (existing.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   const resolution = randomUUID();
+  const attestations = attributed?.candidates.flatMap((entry) => entry.eligibilityReference
+    ? [{ personId: entry.personId, reference: entry.eligibilityReference }] : []);
   await db.execute(
     `INSERT INTO governance_resolution (id,meeting_id,position,text,method,votes_for,votes_against,abstentions,
-      casting_vote,function_code,tallies,elected,outcome) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      casting_vote,function_code,tallies,elected,outcome,mode,target_organ_id,eligibility)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [resolution, meeting.id, command.position, command.text, command.method, command.votesFor, command.votesAgainst,
-      command.abstentions, command.castingVote ?? null,
-      command.election ? command.election.organ + '.' + command.election.function : null,
-      command.election ? JSON.stringify(command.election.tallies) : null,
-      elected ? JSON.stringify(elected) : null, outcome],
+      command.abstentions, command.castingVote ?? null, attributed?.function ?? null,
+      command.election ? JSON.stringify(command.election.tallies.map(({ personId, votes }) => ({ personId, votes }))) : null,
+      elected ? JSON.stringify(elected) : null, outcome, attributed?.mode ?? null, attributed?.organ ?? null,
+      attestations?.length ? JSON.stringify(attestations) : null],
   );
   if (command.execution && outcome === 'adopted') {
     const { organ, function: target, dueAt, evidence } = command.execution;
-    const framework = await requireFramework(db, context.organisationId, today);
-    if (!organRule(framework.rules, organ).functions.some((entry) => entry.code === target)) {
-      throw new RequestError(422, 'GOVERNANCE_RULE_UNKNOWN');
-    }
+    functionRule(framework.rules, organ, target);
+    const instances = await organInstances(db, context.organisationId, organ);
+    const responsible = organ === meeting.organ_code && !command.execution.organId ? meeting.organ_id
+      : command.execution.organId || instances.length > 1
+        ? (await targetOrgan(db, context.organisationId, organ, command.execution.organId)).id : instances[0]?.id ?? null;
     const title = command.text.slice(0, 250);
     await addObligation(db, { organisationId: context.organisationId, code: 'decision', trigger: 'resolution',
       triggerId: resolution, title: { fr: title, ar: title }, source: { kind: 'decision', resolution },
-      responsible: { organ, function: target }, dueAt: new Date(dueAt), evidence });
+      responsible: { organ, function: target, organId: responsible }, frameworkVersion: meeting.framework_version,
+      dueAt: new Date(dueAt), evidence });
   }
   await operation.log('governance.resolution', resolution);
   return { id: resolution, outcome };
 }
 
+// Events of a meeting create the obligations of the version that the meeting holds, within the law in force.
+async function meetingObligations(operation: Operation, meeting: Meeting, trigger: 'meeting.closed' | 'minutes.approved') {
+  const { db, config, context } = operation;
+  const framework = await frameworkVersion(db, context.organisationId, meeting.framework_version);
+  await triggerObligations(db, framework, knownConstraints(config, context), { organisationId: context.organisationId, trigger,
+    organ: { id: meeting.organ_id, code: meeting.organ_code }, triggerType: trigger, triggerId: meeting.id,
+    occurredAt: new Date() });
+}
+
 async function close(operation: Operation, meeting: Meeting) {
   expect(meeting, 'open');
-  const { db, context, today } = operation;
+  const { db } = operation;
   const met = hasQuorum(meeting, await electors(db, meeting.id));
   await db.execute("UPDATE governance_meeting SET state='closed',quorum_met=?,closed_at=UTC_TIMESTAMP(3) WHERE id=?",
     [met, meeting.id]);
-  if (met) {
-    const framework = await requireFramework(db, context.organisationId, today);
-    await triggerObligations(db, framework.rules, { organisationId: context.organisationId, trigger: 'meeting.closed',
-      organ: meeting.organ_code, triggerType: 'meeting.closed', triggerId: meeting.id, occurredAt: new Date() });
-  }
+  if (met) await meetingObligations(operation, meeting, 'meeting.closed');
   return { id: meeting.id, quorumMet: met };
 }
 
-async function saveMinutes(operation: Operation, meeting: Meeting, body: string) {
+async function saveMinutes(operation: Operation, meeting: Meeting, command: Of<'minutes.save'>) {
   expect(meeting, 'closed');
   const { db, actor } = operation;
   if (!actor) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   const [rows] = await db.execute<(RowDataPacket & { version: number; state: string })[]>(
-    'SELECT version,state FROM governance_minutes WHERE meeting_id=? ORDER BY version DESC LIMIT 1', [meeting.id],
+    'SELECT version,state FROM governance_minutes WHERE meeting_id=? ORDER BY version DESC LIMIT 2', [meeting.id],
   );
   const last = rows[0];
-  // An approved version is immutable: a correction is a new version.
+  // An approved version is immutable: a correction is a new, motivated version that names the one it corrects.
+  const approved = rows.find((row) => row.state === 'approved');
+  if (approved && !command.reason) throw new RequestError(422, 'CORRECTION_REASON_REQUIRED');
   const version = last?.state === 'draft' ? last.version : (last?.version ?? 0) + 1;
   await db.execute(
-    `INSERT INTO governance_minutes (meeting_id,version,body,state,author_account) VALUES (?,?,?,'draft',?)
-     ON DUPLICATE KEY UPDATE body=VALUES(body),author_account=VALUES(author_account)`,
-    [meeting.id, version, body, actor.accountId],
+    `INSERT INTO governance_minutes (meeting_id,version,body,state,author_account,rectifies_version,correction_reason)
+     VALUES (?,?,?,'draft',?,?,?) ON DUPLICATE KEY UPDATE body=VALUES(body),author_account=VALUES(author_account),
+     correction_reason=VALUES(correction_reason)`,
+    [meeting.id, version, command.body, actor.accountId, approved?.version ?? null, approved ? command.reason! : null],
   );
   await operation.log('governance.minutes-saved', meeting.id);
   return { version };
 }
 
 async function approveMinutes(operation: Operation, meeting: Meeting, version: number) {
-  const { db, context, actor, today } = operation;
+  const { db, context, actor } = operation;
   if (!actor) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
-  const [rows] = await db.execute<(RowDataPacket & { body: string; state: string; author_account: string })[]>(
-    'SELECT body,state,author_account FROM governance_minutes WHERE meeting_id=? AND version=? FOR UPDATE',
+  const [rows] = await db.execute<(RowDataPacket & { state: string; author_account: string })[]>(
+    'SELECT state,author_account FROM governance_minutes WHERE meeting_id=? AND version=? FOR UPDATE',
     [meeting.id, version],
   );
   const minutes = rows[0];
   if (!minutes) throw new RequestError(404, 'NOT_FOUND');
   if (minutes.state !== 'draft') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   if (minutes.author_account === actor.accountId) throw new RequestError(403, 'SELF_APPROVAL');
-  const [resolutions] = await db.execute<RowDataPacket[]>(
-    `SELECT position,text,method,votes_for,votes_against,abstentions,casting_vote,elected,outcome
-     FROM governance_resolution WHERE meeting_id=? ORDER BY position`, [meeting.id],
-  );
-  const digest = fingerprint({ body: minutes.body, resolutions: resolutions.map((row) => ({ ...row })) });
   await db.execute(
-    `UPDATE governance_minutes SET state='approved',digest=?,approver_account=?,approved_at=UTC_TIMESTAMP(3)
-     WHERE meeting_id=? AND version=?`, [digest, actor.accountId, meeting.id, version],
+    `UPDATE governance_minutes SET state='approved',approver_account=?,approved_at=UTC_TIMESTAMP(3)
+     WHERE meeting_id=? AND version=?`, [actor.accountId, meeting.id, version],
   );
-  if (meeting.quorum_met) {
-    const framework = await requireFramework(db, context.organisationId, today);
-    await triggerObligations(db, framework.rules, { organisationId: context.organisationId, trigger: 'minutes.approved',
-      organ: meeting.organ_code, triggerType: 'minutes.approved', triggerId: meeting.id, occurredAt: new Date() });
-  }
-  await operation.log('governance.minutes-approved', meeting.id);
+  await operation.log('governance.minutes-approval', meeting.id);
+  const content = await buildDossier(db, meeting.id, version);
+  const digest = sha256(content);
+  await db.execute('INSERT INTO governance_dossier (meeting_id,minutes_version,format,content,digest) VALUES (?,?,?,?,?)',
+    [meeting.id, version, dossierFormat, content, digest]);
+  await db.execute('UPDATE governance_minutes SET digest=? WHERE meeting_id=? AND version=?', [digest, meeting.id, version]);
+  if (meeting.quorum_met) await meetingObligations(operation, meeting, 'minutes.approved');
+  await journalIdentity(db, context, { actor: actor.accountId, action: 'governance.minutes-approved', subject: meeting.id,
+    reference: digest });
   return { digest };
 }
+
+const permissions = {
+  'meeting.recall': 'meeting.manage', 'meeting.convene': 'meeting.manage', 'meeting.notice': 'meeting.manage',
+  'meeting.cancel': 'meeting.manage', 'meeting.open': 'meeting.manage', 'meeting.review': 'meeting.certify',
+  'meeting.attendance': 'meeting.record', 'meeting.resolve': 'meeting.record', 'meeting.close': 'meeting.record',
+  'minutes.save': 'meeting.record', 'minutes.approve': 'meeting.certify',
+} as const;
 
 export async function operateMeeting(pool: Pool, config: AssociationConfig, input: unknown, channel: Channel) {
   const parsed = commands.safeParse(input);
@@ -361,7 +518,7 @@ export async function operateMeeting(pool: Pool, config: AssociationConfig, inpu
       if (!result.affectedRows) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
       return { done: true };
     }
-    await operation.require(command.action === 'minutes.approve' ? 'meeting.certify' : 'meeting.manage', meeting.organ_id);
+    await operation.require(permissions[command.action], meeting.organ_id);
     switch (command.action) {
       case 'meeting.recall': return recall(operation, meeting, command);
       case 'meeting.resolve': return resolve(operation, meeting, command);
@@ -370,34 +527,28 @@ export async function operateMeeting(pool: Pool, config: AssociationConfig, inpu
         await operation.log('governance.meeting-closed', meeting.id);
         return result;
       }
-      case 'minutes.save': return saveMinutes(operation, meeting, command.body);
+      case 'minutes.save': return saveMinutes(operation, meeting, command);
       case 'minutes.approve': return approveMinutes(operation, meeting, command.version);
       case 'meeting.convene': await convene(operation, meeting); break;
+      case 'meeting.review': await review(operation, meeting); break;
       case 'meeting.attendance': await attendance(operation, meeting, command); break;
-      case 'meeting.notice': {
-        expect(meeting, 'convened');
-        for (const person of new Set(command.personIds)) {
-          const [result] = await db.execute<ResultSetHeader>(
-            `UPDATE governance_elector SET notice_at=UTC_TIMESTAMP(3),notice_channel=?,notice_ref=?
-             WHERE meeting_id=? AND person_id=? AND notice_at IS NULL`,
-            [command.channel, command.reference, meeting.id, person],
-          );
-          if (!result.affectedRows) throw new RequestError(409, 'NOT_ENTITLED');
-        }
-        break;
-      }
+      case 'meeting.notice': await notice(operation, meeting, command); break;
       case 'meeting.open': {
         expect(meeting, 'convened');
-        if (fromSql(meeting.scheduled_at) > new Date()) throw new RequestError(409, 'REQUEST_NOT_EFFECTIVE');
-        if ((await electors(db, meeting.id)).some((entry) => !entry.notice_at)) {
-          throw new RequestError(409, 'NOTICE_PROOF_MISSING');
-        }
+        await assertApplicable(operation, meeting);
+        const now = new Date();
+        if (fromSql(meeting.scheduled_at) > now) throw new RequestError(409, 'REQUEST_NOT_EFFECTIVE');
+        await assertSecondCall(db, meeting, now);
+        await assertNotified(db, meeting);
         await db.execute("UPDATE governance_meeting SET state='open',opened_at=UTC_TIMESTAMP(3) WHERE id=?", [meeting.id]);
         break;
       }
       case 'meeting.cancel': {
         expect(meeting, 'draft', 'convened');
-        await db.execute("UPDATE governance_meeting SET state='cancelled' WHERE id=?", [meeting.id]);
+        await db.execute(
+          "UPDATE governance_meeting SET state='cancelled',cancelled_at=UTC_TIMESTAMP(3),cancel_reference=? WHERE id=?",
+          [command.reference, meeting.id],
+        );
         break;
       }
     }

@@ -37,4 +37,17 @@ export function addMonths(instant: Date, months: number) {
   return result;
 }
 
+export const civilDate = (instant: Date) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(instant);
+
+// Canonical form covered by evidence digests: object keys sorted, arrays in recorded order.
+export function canonical(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.entries(value).filter(([, entry]) => entry !== undefined).sort(([a], [b]) => a < b ? -1 : 1)
+      .map(([key, entry]) => JSON.stringify(key) + ':' + canonical(entry)).join(',') + '}';
+  }
+  return JSON.stringify(value ?? null);
+}
+
 export const fromSql = (value: string) => new Date(value.replace(' ', 'T') + 'Z');

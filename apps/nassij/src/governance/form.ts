@@ -17,7 +17,7 @@ export function formCommand(form: Form): Record<string, unknown> {
   const { action, ...fields } = form;
   delete fields.returnTo;
   const times: Record<string, unknown> = {};
-  for (const key of ['scheduledAt', 'startsAt', 'endsAt']) {
+  for (const key of ['scheduledAt', 'startsAt', 'endsAt', 'sentAt', 'receivedAt']) {
     if (fields[key]) times[key] = algiersInstant(fields[key]);
   }
   switch (action) {
@@ -27,7 +27,7 @@ export function formCommand(form: Form): Record<string, unknown> {
         return title.length ? { kind: kind!.trim(), title: title.join('|').trim() } : { kind: 'decision', title: line };
       }) });
     case 'meeting.notice':
-      return { action, meetingId: fields.meetingId, channel: fields.channel, reference: fields.reference,
+      return { action, meetingId: fields.meetingId, channel: fields.channel, reference: fields.reference, ...times,
         personIds: prefixed(form, 'notify_').map(([id]) => id) };
     case 'meeting.attendance':
       return { action, meetingId: fields.meetingId, reference: fields.reference,
@@ -35,15 +35,24 @@ export function formCommand(form: Form): Record<string, unknown> {
           present({ personId, status, proxyHolderId: status === 'proxy' ? form['holder_' + personId] : undefined })) };
     case 'meeting.resolve': {
       const tallies = prefixed(form, 'tally_').filter(([, votes]) => votes !== '')
-        .map(([personId, votes]) => ({ personId, votes: Number(votes) }));
-      const [organ, role] = (fields.electedFunction ?? '').split('.');
-      const [executor, executorRole] = (fields.executionFunction ?? '').split('.');
+        .map(([personId, votes]) => present({ personId, votes: Number(votes), eligibilityReference: form['proof_' + personId] }));
+      // Function choices are "type.function.instance": the instance travels with the type.
+      const target = (value = '') => {
+        const [organ, role, organId] = value.split('.');
+        return role ? present({ organ, function: role, organId }) : undefined;
+      };
+      const elected = target(fields.electedFunction);
+      const designated = target(fields.designatedFunction);
+      const executor = target(fields.executionFunction);
+      const people = prefixed(form, 'designate_').map(([personId]) =>
+        present({ personId, eligibilityReference: form['proof_' + personId] }));
       return present({ action, meetingId: fields.meetingId, position: number(fields.position), text: fields.text,
         method: fields.method, votesFor: number(fields.votesFor), votesAgainst: number(fields.votesAgainst),
         abstentions: number(fields.abstentions), castingVote: fields.castingVote,
-        election: role ? { organ, function: role, seats: number(fields.seats), tallies } : undefined,
-        execution: executorRole && fields.dueAt ? { organ: executor, function: executorRole,
-          dueAt: algiersInstant(fields.dueAt), evidence: fields.evidence } : undefined });
+        election: elected ? { ...elected, seats: number(fields.seats), tallies } : undefined,
+        designation: designated && people.length ? { ...designated, people } : undefined,
+        execution: executor && fields.dueAt ? { ...executor, dueAt: algiersInstant(fields.dueAt), evidence: fields.evidence }
+          : undefined });
     }
     case 'minutes.approve':
       return { action, meetingId: fields.meetingId, version: number(fields.version) };

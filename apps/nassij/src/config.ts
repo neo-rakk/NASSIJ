@@ -4,6 +4,7 @@ import { databaseConfig } from '../../../packages/shared/src/database.ts';
 import { isIP } from 'node:net';
 import { licenceTrust } from './licensing.ts';
 import { regulatoryPublication } from './regulatory.ts';
+import type { GovernanceConstraint } from './regulatory.ts';
 import { readEditorFile } from './publisher.ts';
 import { readMode, readOrigin } from '../../../packages/shared/src/runtime.ts';
 
@@ -27,6 +28,8 @@ export type AssociationConfig = {
   keys: ReadonlyMap<string, CryptoKey>;
   trust?: Awaited<ReturnType<typeof licenceTrust>>;
   publication?: ReturnType<typeof regulatoryPublication>;
+  // Fictive constraints for recette only; never read from the environment and ignored in production.
+  recetteConstraints?: readonly GovernanceConstraint[];
   proxyPeers?: ReadonlySet<string>;
   identityKey?: Buffer;
 };

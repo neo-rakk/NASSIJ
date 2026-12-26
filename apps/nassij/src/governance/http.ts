@@ -8,7 +8,7 @@ import { operateGovernance } from './commands.ts';
 import { formCommand } from './form.ts';
 import { operateMeeting } from './meetings.ts';
 import { meetingPage, organPage, organsPage, workspacePage } from './view.ts';
-import { meetingDetail, officerWorkspace, organDetail, organDirectory } from './workspace.ts';
+import { decisionDossier, meetingDetail, officerWorkspace, organDetail, organDirectory } from './workspace.ts';
 
 const form = z.record(z.string(), z.string());
 const returnPath = /^\/governance(?:\/(?:organs|meetings)(?:\/[0-9a-f-]{36})?)?$/;
@@ -40,7 +40,8 @@ export function registerGovernance(
   app.get('/governance/organs/:id', async (request, reply) => reply.type(html).send(
     organPage(language(request.query), recette, await organDetail(pool, session(request), param(request)), err(request))));
   app.get('/governance/meetings/:id', async (request, reply) => reply.type(html).send(
-    meetingPage(language(request.query), recette, await meetingDetail(pool, session(request), param(request)), err(request))));
+    meetingPage(language(request.query), recette, await meetingDetail(pool, config, session(request), param(request)),
+      err(request))));
   app.post('/governance/command', submit, async (request, reply) => {
     const parsed = form.safeParse(request.body);
     if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
@@ -60,5 +61,10 @@ export function registerGovernance(
     return operate(parsed.data, request);
   });
   app.get('/api/v1/governance/workspace', async (request) => officerWorkspace(pool, session(request)));
-  app.get('/api/v1/governance/meetings/:id', async (request) => meetingDetail(pool, session(request), param(request)));
+  app.get('/api/v1/governance/meetings/:id', async (request) => meetingDetail(pool, config, session(request), param(request)));
+  app.get('/api/v1/governance/meetings/:id/dossier', async (request) => {
+    const query = z.object({ version: z.coerce.number().int().min(1) }).safeParse(request.query);
+    if (!query.success) throw new RequestError(422, 'INVALID_INPUT');
+    return decisionDossier(pool, session(request), param(request), query.data.version);
+  });
 }

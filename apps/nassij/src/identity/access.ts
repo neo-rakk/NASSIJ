@@ -5,9 +5,10 @@ import { requireSession } from '../session.ts';
 
 export const permission = z.enum([
   'people.manage', 'membership.manage', 'family.manage', 'family.request', 'family.decide',
-  'access.delegate', 'archives.read', 'governance.read', 'governance.manage', 'meeting.manage', 'meeting.certify',
+  'access.delegate', 'archives.read', 'governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify',
 ]);
-export const organScopable: readonly string[] = ['governance.read', 'governance.manage', 'meeting.manage', 'meeting.certify'];
+export const organPermissions = ['governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify'] as const;
+export const organScopable: readonly string[] = organPermissions;
 export type Permission = z.infer<typeof permission>;
 export type Actor = { accountId: string; personId: string };
 export type Database = Pool | PoolConnection;
@@ -89,7 +90,7 @@ export async function requireGrant(db: Database, person: string, action: Permiss
   return grants;
 }
 
-function snapshot(grant: Grant): z.infer<typeof grantSnapshot> {
+export function grantEvidence(grant: Grant): z.infer<typeof grantSnapshot> {
   return {
     id: grant.id, personId: grant.person_id, permission: grant.permission, familyId: grant.family_id,
     kind: grant.kind, functionLabel: grant.function_label, reference: grant.reference,
@@ -104,7 +105,7 @@ function snapshot(grant: Grant): z.infer<typeof grantSnapshot> {
 
 export async function authorizeDecision(db: Database, person: string, action: Permission, scopes: readonly string[]) {
   const grants = await requireGrant(db, person, action, scopes);
-  return { version: 1 as const, permission: action, requiredScopes: [...new Set(scopes)].sort(), grants: grants.map(snapshot) };
+  return { version: 1 as const, permission: action, requiredScopes: [...new Set(scopes)].sort(), grants: grants.map(grantEvidence) };
 }
 
 export async function revalidateDecision(
@@ -119,7 +120,7 @@ export async function revalidateDecision(
   const sameGrants = (await liveGrants(db, person)).filter((grant) => {
     const prior = original.get(grant.id);
     return prior !== undefined &&
-      JSON.stringify(grantSnapshot.parse(snapshot(grant))) === JSON.stringify(prior);
+      JSON.stringify(grantSnapshot.parse(grantEvidence(grant))) === JSON.stringify(prior);
   });
   return sameGrants.length === original.size && sameGrants.length === basis.data.grants.length &&
     coversPermission(sameGrants, action, required);
