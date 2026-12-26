@@ -6,6 +6,10 @@ Statut : besoin validé (D-014), détails et critères à consolider. Source : d
 
 NASSIJ permet depuis sa landing page les nouvelles adhésions avec gestion du dossier d'inscription et les inscriptions aux activités proposées : stages, formations, passages de grade, etc. Les activités, documents et circuits possibles sont adaptés au profil d'organisation sélectionné à l'installation (INSTALL-PROFIL-001), à l'objet statutaire et aux sections et disciplines applicables. CSA et association culturelle ne disposent pas nécessairement des mêmes activités. La gestion de ligues/fédérations demeure exclue (D-013).
 
+## Identification et consentement (D-IDENTITE-001)
+
+Le parcours d'inscription utilise le moteur commun [IDENTITE-001](IDENTITE-001.md) : NIN personnel vérifié lorsque licite et disponible, consentement selon le fondement applicable, rapprochement sans duplication ni divulgation et validation des identités provisoires. Le représentant légal dispose de son propre NIN ; ne jamais utiliser celui-ci pour identifier ses enfants. À la majorité, réexaminer les droits sans créer une nouvelle fiche ni perdre l'historique.
+
 ## Modèle transversal proposé
 
 - Types de demande distincts : candidature à l'adhésion, renouvellement (à valider), inscription à une discipline, stage/formation, événement, passage de grade ou autre activité compatible.
