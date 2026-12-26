@@ -11,6 +11,7 @@ import { mutateFamily, personalView, reviewQueue } from './families.ts';
 import { operatePeople } from './people.ts';
 import { identityIndex } from './civil.ts';
 import { identifierRegister, myIdentifiers, operateIdentifiers } from './nin.ts';
+import { ninPurposes } from './processing.ts';
 import { enrolPage, identifiersPage, managementPage, memberPage, reviewPage } from './view.ts';
 
 const form = z.record(z.string(), z.string());
@@ -150,7 +151,11 @@ export function registerIdentity(
   app.post('/identity/identifiers', submit, async (request, reply) => {
     try {
       const data = formBody(request.body);
-      await operateIdentifiers(pool, config, data, { channel: 'http', session: session(request) });
+      // One checkbox per purpose.
+      const purposes = ninPurposes.filter((entry) => data['purpose_' + entry] === 'yes');
+      const command = Object.fromEntries(Object.entries(data).filter(([key]) => !key.startsWith('purpose_')));
+      await operateIdentifiers(pool, config, data.action === 'nin.policy' ? { ...command, purposes } : command,
+        { channel: 'http', session: session(request) });
       return reply.redirect(redirectPath('/identity/identifiers', request), 303);
     } catch (error) {
       return reply.redirect(redirectPath('/identity/identifiers', request, error), 303);

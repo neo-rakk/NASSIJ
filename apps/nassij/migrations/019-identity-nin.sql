@@ -3,6 +3,9 @@ CREATE TABLE IF NOT EXISTS identity_nin_policy (
   organisation_id CHAR(36) NOT NULL,
   version INT UNSIGNED NOT NULL,
   basis ENUM('consent','legal') NOT NULL,
+  -- The last version whose change was substantial: an agreement given since then still covers the processing.
+  consent_version INT UNSIGNED NOT NULL,
+  purposes VARCHAR(200) NOT NULL,
   purpose_fr VARCHAR(600) NOT NULL,
   purpose_ar VARCHAR(600) NOT NULL,
   reference VARCHAR(120) NOT NULL,
@@ -48,12 +51,16 @@ CREATE TABLE IF NOT EXISTS identity_consent (
   person_id CHAR(36),
   application_id CHAR(36),
   policy_version INT UNSIGNED NOT NULL,
-  given_by ENUM('self','representative') NOT NULL,
+  -- Each row is one ground that justifies holding a number: an agreement, or a recorded legal obligation.
+  subject ENUM('applicant','representative') NOT NULL DEFAULT 'applicant',
+  basis ENUM('consent','legal') NOT NULL,
+  given_by ENUM('self','representative','structure') NOT NULL,
   giver_name VARCHAR(120),
   account_id CHAR(36),
   given_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   withdrawn_at DATETIME(3),
   withdraw_reference VARCHAR(120),
+  withdrawn_by CHAR(36),
   INDEX consent_person (person_id),
   CONSTRAINT consent_person_fk FOREIGN KEY (person_id) REFERENCES identity_person(id),
   CONSTRAINT consent_application FOREIGN KEY (application_id) REFERENCES registration_application(id)

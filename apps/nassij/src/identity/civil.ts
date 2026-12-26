@@ -90,10 +90,13 @@ export async function identityIndex(db: Database, organisation: string) {
   const contradicts = (first: string, second: string, verdict: 'same' | 'distinct') => {
     if (verdict === 'distinct') return sameAs(first, [first, second]).has(second);
     const merged = new Set([...sameAs(first, [first, second]), ...sameAs(second, [first, second])]);
-    return verified.has(first) && verified.has(second) || verdicts.some((row) => row.verdict === 'distinct' &&
-      pairKey(row.person_a, row.person_b) !== pairKey(first, second) && merged.has(row.person_a) && merged.has(row.person_b));
+    // The whole group would be one person: two verified numbers, or two records told apart, cannot be in it.
+    return incoherent(merged, pairKey(first, second));
   };
-  return { expand, resembling, verdictOf, contradicts, suspected, persons };
+  const incoherent = (group: Set<string>, ignored?: string) => [...group].filter((id) => verified.has(id)).length > 1 ||
+    verdicts.some((row) => row.verdict === 'distinct' && pairKey(row.person_a, row.person_b) !== ignored &&
+      group.has(row.person_a) && group.has(row.person_b));
+  return { expand, resembling, verdictOf, contradicts, sameAs, incoherent, suspected, persons };
 }
 
 // Every record that concerns the actor: their own, those they represent or pay for, and all records linked to these.
@@ -109,4 +112,23 @@ export async function interestSet(db: Database, organisation: string, actor: str
     bound.push(...rows.map((row) => row.person_id));
   }
   return index.expand([...own, ...bound]);
+}
+
+// Why an admission of this person cannot become final, if it cannot. Confirmed duplicates are followed: a contradiction
+// or a number still in dispute anywhere in the group counts. A written reference lifts none of these.
+export async function admissionBlock(db: Database, organisation: string, person: string) {
+  const index = await identityIndex(db, organisation);
+  const group = index.sameAs(person);
+  if (index.incoherent(group)) return 'VERDICT_CONTRADICTION' as const;
+  const [numbers] = await db.execute<(RowDataPacket & { person_id: string; state: string })[]>(
+    `SELECT n.person_id,n.state FROM identity_nin n JOIN identity_person p ON p.id=n.person_id WHERE p.organisation_id=?`,
+    [organisation]);
+  // A disputed duplicate of a record whose number is verified is settled by that record.
+  const settled = numbers.some((row) => group.has(row.person_id) && row.state === 'verified');
+  const disputed = !settled && numbers.some((row) => group.has(row.person_id) && row.state === 'contested');
+  const [collisions] = await db.execute<(RowDataPacket & { person_a: string; person_b: string })[]>(
+    'SELECT person_a,person_b FROM identity_collision');
+  const open = collisions.some((row) => (group.has(row.person_a) || group.has(row.person_b)) &&
+    index.verdictOf(row.person_a, row.person_b) === undefined);
+  return disputed || open ? 'NIN_COLLISION_UNRESOLVED' as const : undefined;
 }

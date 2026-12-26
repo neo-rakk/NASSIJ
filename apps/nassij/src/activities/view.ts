@@ -68,6 +68,7 @@ function identifierFields(lang: Language, policy: Policy | undefined) {
   const field = (name: string, text: Text) =>
     input(lang, name, text, 'inputmode="numeric" maxlength="24" autocomplete="off" dir="ltr"');
   return `<fieldset><legend>${t(lang, ['Numéro d’identification national (facultatif)', 'رقم التعريف الوطني (اختياري)'])}</legend>
+    ${hidden('ninPolicyVersion', String(policy.version))}
     <p>${esc(lang === 'ar' ? policy.purpose_ar : policy.purpose_fr)}</p>
     ${field('nin', ['18 chiffres de la personne inscrite', '18 رقما للشخص المسجل'])}
     ${field('representativeNin', ['18 chiffres du représentant (personne mineure)', '18 رقما للممثل (للقاصر)'])}` +
@@ -135,10 +136,15 @@ export function trackingPage(lang: Language, recette: boolean, data?: { token: s
       'reply', ['Envoyer le complément', 'إرسال الاستكمال']) : '';
     const withdraw = ['submitted', 'needs-info', 'waitlisted', 'accepted'].includes(file.state)
       ? reply('', 'withdraw', ['Retirer ce dossier', 'سحب هذا الملف']) : '';
-    const revoke = file.consented
-      ? reply('', 'withdraw-consent', ['Retirer l’accord sur le numéro national', 'سحب الموافقة على الرقم الوطني']) : '';
+    const revoke = (file.consented.includes('applicant') && !file.lapsed
+      ? reply('', 'withdraw-consent', ['Retirer l’accord sur le numéro de la personne inscrite', 'سحب الموافقة على رقم المسجل']) : '') +
+      (file.consented.includes('representative')
+        ? reply('', 'withdraw-representative-consent', ['Retirer l’accord sur le numéro du représentant', 'سحب الموافقة على رقم الممثل'])
+        : '');
+    const lapsed = file.lapsed ? '<p>' + t(lang, ['Ce code ne prouve plus la représentation de cette personne. Elle agit depuis son compte, ou auprès de la structure.',
+      'هذا الرمز لم يعد يثبت تمثيل هذا الشخص. يتصرف من حسابه أو لدى الهيكل.']) + '</p>' : '';
     return `<section class="panel"><h2>${esc(file.name)} · ${esc(t(lang, [file.offer.fr, file.offer.ar]))}</h2>
-      <p><strong>${label(lang, states, file.state)}</strong></p>${history}${complement}${withdraw}${revoke}</section>`;
+      <p><strong>${label(lang, states, file.state)}</strong></p>${lapsed}${history}${file.lapsed ? '' : complement + withdraw}${revoke}</section>`;
   }).join('') ?? '';
   return page(lang, ['Suivi des dossiers', 'متابعة الملفات'], notice(lang, error) + files + enter +
     '<p>' + link(lang, '/inscriptions', t(lang, ['Voir les inscriptions ouvertes', 'التسجيلات المفتوحة'])) + '</p>',
