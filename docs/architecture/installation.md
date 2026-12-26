@@ -48,6 +48,33 @@ Créer un compte non privilégié, extraire dans `/srv/nassij/app`, préparer la
 
 Le paquet de recette se configure comme décrit dans [l'exploitation](lot-0-exploitation.md) ; `LICENCE_TRUSTED_PROXY_IPS` déclare le mandataire immédiat. En recette il n'écoute que sur la boucle locale. Son mode production reste fermé : il ne sert que `/health`.
 
+## Sauvegarder et restaurer
+
+La base contient les données, les pièces déposées et les comptes. La sauvegarde n'utilise que la connexion de l'application : aucun outil du serveur de base de données n'est requis. Le fichier est compressé et chiffré (AES-256-GCM, clé dérivée d'une phrase secrète d'au moins 15 caractères), créé en `0600` sans écraser un fichier existant.
+
+```sh
+export NASSIJ_BACKUP_PASSPHRASE='phrase secrète conservée à part'
+node --env-file="$NASSIJ_ENV_FILE" apps/nassij/src/backup.js save ~/sauvegardes/nassij-2026-12-26.nsb
+```
+
+Pour restaurer : préparer une base dédiée vide, installer **la même version** de l'application, renseigner la configuration d'origine (mêmes identifiant d'installation et clés), puis `backup.js restore <fichier>`. La restauration authentifie tout le fichier avant d'écrire, applique les migrations, remet les lignes dans une seule transaction et refuse une base déjà installée. Les sessions ouvertes et les liens à usage unique ne reviennent pas.
+
+Sont à conserver à part, hors de la sauvegarde : le fichier de configuration (clés des seconds facteurs et des NIN) et la phrase secrète. La clé d'instance et l'activation du dossier privé ne sont pas copiées, pour qu'une sauvegarde restaurée ailleurs ne duplique pas une activation : sur un nouveau serveur, libérer le domaine puis activer à nouveau. Après une restauration, revalider les publications de l'éditeur les plus récentes avant réouverture.
+
+Serveur de licences : mêmes commandes avec `apps/licence-server/src/backup.js` et `LICENCE_BACKUP_PASSPHRASE` ; sauvegarder à part ses clés et le dossier des distributions.
+
+Planification : ajouter la commande à cron avec un nom de fichier daté, et copier le résultat hors du serveur, en Algérie.
+
+## Mettre à jour une installation
+
+1. Télécharger l'archive et son manifeste depuis le portail, puis contrôler : `node --env-file="$NASSIJ_ENV_FILE" apps/nassij/src/licence.js verify-package <archive> <manifeste>`.
+2. Sauvegarder avec la version **en place** (`backup.js save`).
+3. Arrêter l'application. Extraire la nouvelle version dans un nouveau dossier, sans écraser l'ancien, puis `npm ci --omit=dev`.
+4. Depuis le nouveau dossier : `migrate.js`, puis `install.js check`.
+5. Pointer le service ou l'application cPanel sur le nouveau dossier et redémarrer ; contrôler `GET /health`.
+
+Retour en arrière : les migrations ne se défont pas. Créer une base vide, y restaurer la sauvegarde de l'étape 2 avec **l'ancienne** version, pointer la configuration sur cette base, puis redémarrer l'ancien dossier. Les saisies faites depuis la mise à jour sont perdues : décider du retour avant de rouvrir aux utilisateurs.
+
 ## Non couvert par cette procédure
 
-Mise à jour d'une installation existante, sauvegarde et restauration outillées : tranches suivantes du même chantier.
+Mise à jour automatique : aucune, la procédure ci-dessus est manuelle. Mise à jour et restauration sur un hébergement réel : non essayées.
