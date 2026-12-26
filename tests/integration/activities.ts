@@ -507,6 +507,20 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await settle(settled, confirm(settled));
   await refused(secretary, confirm(unpaid), 'PAYMENT_REQUIRED');
   await ok(secretary, confirm(settled));
+  // Identity: two records confirmed to be one person are not claimed twice for one offer; told apart, they are.
+  const recordOf = async (applicationId: string) => String((await pool.execute<RowDataPacket[]>(
+    'SELECT person_id FROM registration_application WHERE id=?', [applicationId]))[0][0]!.person_id);
+  const twoRecords = { personId: await recordOf(settled), otherPersonId: await recordOf(unpaid), reference };
+  const invoice = async () => {
+    const { treasurer, debtors, revenue, year } = books!;
+    return h.call('/api/v1/finance/commands', 'POST', { action: 'application.invoice', applicationId: unpaid,
+      amount: '2000', dueOn: year + '-12-31', receivableAccountId: debtors, revenueAccountId: revenue, reference },
+      treasurer.cookie);
+  };
+  await h.local({ action: 'identity.match', ...twoRecords, verdict: 'same' });
+  assert.equal((await invoice()).json().error, 'ALREADY_EXISTS');
+  await h.local({ action: 'identity.match', ...twoRecords, verdict: 'distinct' });
+  assert.equal((await invoice()).statusCode, 200);
 
   // N3-05: an active name spelled in hexadecimal is still refused; a configured antivirus decides before storage.
   const escaped = await submit('/inscriptions/' + children, answer('Enfant Masqué'),

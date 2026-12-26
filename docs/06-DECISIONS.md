@@ -239,3 +239,8 @@ La séparation instruction / validation compare les personnes : les fiches rappr
 ## D-066 — États de travail
 
 Les états d’un exercice sont calculés à partir des écritures ; la classe est le premier chiffre du compte, qui doit concorder avec la nature du compte. Ils ne valent ni certification ni format légal. Pour un club, les deux signatures manuscrites prévues par le décret 15-74 (art. 34) sont réservées sur la page, sans être simulées.
+
+## D-067 — Argent et litige d’identité
+
+Un litige d’identité (numéro contesté, fiches non départagées) n’arrête ni encaissement, ni remboursement, ni correction, ni recouvrement : il n’écarte que les décideurs concernés. L’admission reste le seul verrou. À la facturation d’un dossier, une personne n’est pas facturée deux fois pour la même offre sur deux fiches **confirmées** identiques ; une ressemblance ne suffit pas.
+
