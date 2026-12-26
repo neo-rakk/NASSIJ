@@ -12,6 +12,7 @@ import { findFramework } from '../governance/framework.ts';
 import { parameters } from '../governance/parameters.ts';
 import { individualActor, liveGrants, reference } from '../identity/access.ts';
 import { civilMajority } from '../identity/civil.ts';
+import { ninProcessing } from '../identity/processing.ts';
 import { civilToday } from '../profile.ts';
 
 // From the strongest to the weakest: a lower level never lifts what a higher one imposes.
@@ -60,7 +61,7 @@ const command = z.strictObject({
   expectedVersion: z.number().int().min(0), reference,
 });
 const locked: readonly string[] = ['civil-majority', 'maximum-file-size', 'maximum-files', 'applications-per-household',
-  'applications-per-offer'];
+  'applications-per-offer', 'nin-purposes', 'nin-basis'];
 
 export async function operateConfiguration(pool: Pool, config: AssociationConfig, input: unknown, channel: Channel) {
   const parsed = command.safeParse(input);
@@ -98,7 +99,7 @@ export async function configurationRegister(pool: Pool, config: AssociationConfi
     const holds = (action: string) => grants.some((entry) => entry.permission === action && entry.family_id === null &&
       entry.organ_id === null);
     const manage = settingCodes.filter((code) => holds(rightOver(code)));
-    if (!manage.length && !holds('governance.read')) {
+    if (!manage.length && !holds('governance.read') && !holds('people.manage')) {
       throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     }
     const [rows] = await db.query<(RowDataPacket & { id: string; profile_code: string; profile_version: number })[]>(
@@ -113,7 +114,8 @@ export async function configurationRegister(pool: Pool, config: AssociationConfi
        WHERE organisation_id=? ORDER BY recorded_at DESC,version DESC LIMIT 100`, [organisation.id]);
     const framework = await findFramework(db, organisation.id, civilToday());
     return {
-      manage, settings, history, framework: framework?.version,
+      manage, settings, history, framework: framework?.version, identifier: await ninProcessing(db, organisation.id),
+      identifierRight: holds('people.manage'),
       constraints: knownConstraints(config, { profile: organisation.profile_code, version: organisation.profile_version }),
       fixed: {
         legal: { 'civil-majority': civilMajority },

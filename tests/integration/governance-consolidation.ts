@@ -487,6 +487,13 @@ export async function governanceScenarios(
   assert.equal((await h.call('/api/v1/configuration/commands', 'POST', reminder, outsider.cookie)).statusCode, 403);
   assert.equal((await h.call('/api/v1/configuration/commands', 'POST', reminder, approverTwo.cookie)).statusCode, 200);
   assert.equal((await agenda(approverTwo)).lead, 7);
+  // The NIN purposes are shown in the hierarchy and are not changed from here.
+  const shown = await h.call('/configuration?lang=fr', 'GET', undefined, approverTwo.cookie);
+  assert.match(shown.body, /aucun numéro national n’est collecté/);
+  assert.doesNotMatch(shown.body, /identity\/identifiers/);
+  const locked = await h.call('/api/v1/configuration/commands', 'POST',
+    { ...reminder, parameter: 'nin-purposes' }, approverTwo.cookie);
+  assert.equal(locked.json().error, 'CONFIGURATION_LOCKED');
   await inspect(approverTwo, '/governance/agenda', 'agenda');
   await inspect(approverTwo, '/governance/history', 'history');
   await inspect(approverTwo, '/governance', 'workspace');
