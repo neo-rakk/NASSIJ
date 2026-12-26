@@ -114,6 +114,8 @@ export async function identityScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal((await administration({ action: 'delegation.record', mandateId: reviewGrant, permission: 'family.decide',
     personId: reviewer, functionLabel: 'Délégation fictive', familyId: first, ...term, reference: 'DEMO-DELEG' })).statusCode, 403);
 
+  assert.equal((await administration({ action: 'authority.withdraw', authorityId: representation.id, reference: 'DEMO-RETRAIT' })).statusCode, 403);
+
   const submissions = await Promise.all([familyMutation(request), familyMutation(request)]);
   assert.deepEqual(submissions.map((res) => res.statusCode).sort(), [200, 409]);
   const id = submissions.find((res) => res.statusCode === 200)?.json().id as string;
@@ -153,8 +155,10 @@ export async function identityScenarios(app: FastifyInstance, pool: Pool, config
   await new Promise((resolve) => setTimeout(resolve, 130));
   assert.equal((await familyMutation({ action: 'apply', requestId: transferId, reference: 'DEMO-EFFET' }, r)).statusCode, 200);
   assert.equal((await call('/api/v1/identity/me', 'GET', undefined, wardNew)).statusCode, 401);
-  assert.equal((await administration({ action: 'authority.withdraw', authorityId: representation.id, reference: 'DEMO-RETRAIT' })).statusCode, 403);
-  await operatePeople(pool, config, { action: 'authority.withdraw', authorityId: representation.id, reference: 'DEMO-RETRAIT' }, channel);
+  const [retiredAuthority] = await pool.execute<(RowDataPacket & { revoked_at: string | null })[]>(
+    'SELECT revoked_at FROM family_authority WHERE id=?', [representation.id],
+  );
+  assert.ok(retiredAuthority[0]?.revoked_at, 'Le départ retire automatiquement le droit sur la famille d’origine');
   assert.equal((await call('/api/v1/identity/me', 'GET', undefined, ownerNew)).statusCode, 401);
   // The previously pending transfer is refused even if the applicant cites an old authorization.
   assert.equal((await familyMutation({ ...request, targetFamilyId: second }, o)).statusCode, 401);

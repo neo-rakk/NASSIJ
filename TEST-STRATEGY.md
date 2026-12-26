@@ -99,3 +99,5 @@ Le statut de chaque contrôle est à documenter dans ROADMAP : non lancé, en co
 ## Validation du lot 1
 
 L’issue de suivi [#2](https://github.com/neo-rakk/NASSIJ/issues/2) et les [critères du lot 1](docs/architecture/lot-1-recette.md) complètent T02–T07. Les tests du lot 0 restent exécutés. Les périmètres de paiement de T05 et les traitements financiers sont réservés au lot 4, avec la distinction des autorisations testée dès le lot 1.
+
+Les [tests de consolidation N1-07 à N1-09](docs/architecture/lot-1-consolidation.md) couvrent les sauvegardes de preuve et leur revalidation en contexte dégradé, les retraits de représentation côté origine et destination, et la migration 005 depuis des données historiques du lot 1. La CI conserve les recettes des cinq profils fictifs, les parcours FR/AR et les deux applications indépendantes.

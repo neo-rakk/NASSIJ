@@ -58,6 +58,8 @@ const errors: Record<string, Text> = {
   IDENTITY_KEY_REQUIRED: ['L’enrôlement doit être configuré par l’exploitant.', 'يجب على المشغّل إعداد التسجيل.'],
   FAMILY_CONFLICT_OF_INTEREST: ['Un autre responsable habilité doit instruire cette demande.', 'يجب أن يراجع الطلب مسؤول مفوض آخر.'],
   REQUEST_NOT_EFFECTIVE: ['La date d’effet est encore à venir.', 'تاريخ السريان لم يحن بعد.'],
+  DECISION_REVIEW_REQUIRED: ['La décision doit être réexaminée.', 'القرار يحتاج إلى إعادة دراسة.'],
+  RECOVERY_ACCOUNT_UNAVAILABLE: ['Ce compte ne peut pas être réenrôlé par récupération.', 'لا يمكن إعادة تسجيل هذا الحساب عن طريق الاسترداد.'],
   REQUEST_STATE_CONFLICT: ['La demande a changé. Rechargez la liste.', 'تغير الطلب. أعد تحميل القائمة.'],
   INVALID_INPUT: ['Vérifiez les champs saisis.', 'تحقق من البيانات المدخلة.'],
   SESSION_REQUIRED: ['Connectez-vous pour continuer.', 'سجل الدخول للمتابعة.'],

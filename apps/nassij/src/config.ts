@@ -31,7 +31,7 @@ export type AssociationConfig = {
   identityKey?: Buffer;
 };
 
-export function parseIdentityKey(value: string | undefined) {
+function parseIdentityKey(value: string | undefined) {
   if (value === undefined) return undefined;
   const valid = z.string().regex(/^[A-Za-z0-9_-]{43}$/).parse(value);
   const decoded = Buffer.from(valid, 'base64url');
@@ -39,16 +39,25 @@ export function parseIdentityKey(value: string | undefined) {
   return decoded;
 }
 
-export async function associationConfig(e = process.env): Promise<AssociationConfig> {
-  const mode = readMode(e.NASSIJ_MODE);
-  const config: AssociationConfig = {
-    mode,
-    origin: readOrigin(e.NASSIJ_PUBLIC_ORIGIN, mode),
+export type SecuritySettings = Pick<AssociationConfig, 'mode' | 'installationId' | 'setupSecret' | 'identityKey'>;
+
+export function associationSecuritySettings(e = process.env): SecuritySettings {
+  return {
+    mode: readMode(e.NASSIJ_MODE),
     installationId: z.uuid().parse(e.NASSIJ_INSTALLATION_ID),
     setupSecret: z.string().min(32).max(256).parse(e.NASSIJ_SETUP_SECRET),
+    identityKey: parseIdentityKey(e.NASSIJ_IDENTITY_KEY),
+  };
+}
+
+export async function associationConfig(e = process.env): Promise<AssociationConfig> {
+  const security = associationSecuritySettings(e);
+  const { mode } = security;
+  const config: AssociationConfig = {
+    ...security,
+    origin: readOrigin(e.NASSIJ_PUBLIC_ORIGIN, mode),
     privateStorage: z.string().min(1).parse(e.NASSIJ_PRIVATE_STORAGE),
     keys: new Map(),
-    identityKey: parseIdentityKey(e.NASSIJ_IDENTITY_KEY),
     proxyPeers: new Set((e.NASSIJ_TRUSTED_PROXY_IPS ?? '').split(',').map((ip) => ip.trim()).filter(Boolean)
       .map((ip) => z.string().refine((candidate) => isIP(candidate) !== 0).parse(ip))),
   };

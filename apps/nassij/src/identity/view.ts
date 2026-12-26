@@ -39,10 +39,12 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
   permissions: { review: boolean; manage: boolean; archive: boolean }, error?: string) {
   const enrolments = data.memberships.map((item) =>
     `<li>${dateLine(item.effective_from)}${item.ended_at ? ' – ' + dateLine(item.ended_at) : ''}</li>`).join('');
-  const household = data.members.map((item) => `<li>${esc(item.name)} · ${esc(item.family)}</li>`).join('');
+  const represented = data.members.filter((person) => person.canRepresent);
+  const household = (members: typeof data.members) =>
+    members.map((item) => `<li>${esc(item.name)} · ${esc(item.family)}</li>`).join('');
   const requests = data.requests.map((item) => {
     const details = `<li>${t(lang, states[item.state] ?? ['État inconnu', 'حالة غير معروفة'])} · ${dateLine(item.submitted_at)}`;
-    return details + (item.state === 'needs-info' && item.submitted_by === data.person?.id
+    return details + (item.state === 'needs-info' && item.canResubmit
       ? action(lang, '/identity/family', hidden('action', 'resubmit') + hidden('requestId', item.id) +
         ref(lang) + button(lang, ['Soumettre le complément', 'إرسال الاستكمال'])) : '') + '</li>';
   }).join('');
@@ -50,9 +52,9 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
     permissions.review ? `<a href="/identity/review?lang=${lang}">${t(lang, ['Demandes à examiner', 'طلبات للمراجعة'])}</a>` : '',
     permissions.manage ? `<a href="/identity/management?lang=${lang}">${t(lang, ['Gestion des dossiers', 'إدارة الملفات'])}</a>` : '',
   ].filter(Boolean).map((link) => '<li>' + link + '</li>').join('');
-  const choices = data.person ? [{ id: data.person.id, label: data.person.name }, ...data.members.map((person) =>
+  const choices = data.person ? [{ id: data.person.id, label: data.person.name }, ...represented.map((person) =>
     ({ id: person.id, label: person.name }))] : [];
-  const linked = Boolean(data.family || data.members.length);
+  const linked = Boolean(data.family || represented.length);
   const form = choices.length && (linked || data.eligible.length)
     ? action(lang, '/identity/family', hidden('action', 'submit') +
       select(lang, 'personId', ['Personne concernée', 'الشخص المعني'], choices) +
@@ -63,7 +65,10 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
     (data.person ? '<p>' + esc(data.person.name) + '</p>' : '') + (links ? '<ul>' + links + '</ul>' : '') +
     (enrolments ? '<h2>' + t(lang, ['Adhésions', 'العضويات']) + '</h2><ul>' + enrolments + '</ul>' : '') +
     (data.family ? '<p>' + t(lang, ['Famille', 'الأسرة']) + ' · ' + esc(data.family.label) + '</p>' : '') +
-    (household ? '<h2>' + t(lang, ['Dossiers représentés', 'الملفات الممثلة']) + '</h2><ul>' + household + '</ul>' : '') +
+    (represented.length ? '<h2>' + t(lang, ['Dossiers représentés', 'الملفات الممثلة']) +
+      '</h2><ul>' + household(represented) + '</ul>' : '') +
+    (data.members.some((person) => person.canConsult) ? '<h2>' + t(lang, ['Consultation autorisée', 'الاطلاع المصرح به']) +
+      '</h2><ul>' + household(data.members.filter((person) => person.canConsult)) + '</ul>' : '') +
     (requests ? '<h2>' + t(lang, ['Suivi des demandes', 'متابعة الطلبات']) + '</h2><ol>' + requests + '</ol>' : '') + form +
     (permissions.archive ? action(lang, '/api/v1/identity/archive', button(lang, ['Exporter les archives', 'تصدير الأرشيف'])) : '') +
     action(lang, '/logout', button(lang, ['Se déconnecter', 'تسجيل الخروج'])), recette, '/identity');
@@ -72,14 +77,16 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
 export function reviewPage(lang: Language, recette: boolean, queue: Awaited<ReturnType<typeof reviewQueue>>, error?: string) {
   const fields = queue.map((item) => {
     const options = [
-      item.state === 'submitted' ? ['approve', t(lang, ['Approuver', 'موافقة'])] : undefined,
+      item.state === 'submitted' && item.representationValid ? ['approve', t(lang, ['Approuver', 'موافقة'])] : undefined,
       item.state !== 'needs-info' ? ['request-info', t(lang, ['Demander un complément', 'طلب استكمال'])] : undefined,
-      item.state === 'approved' ? ['apply', t(lang, ['Appliquer', 'تنفيذ'])] : undefined,
+      item.state === 'approved' && !item.reviewRequired ? ['apply', t(lang, ['Appliquer', 'تنفيذ'])] : undefined,
       ['reject', t(lang, ['Refuser', 'رفض'])],
     ].filter((item): item is string[] => !!item);
     return `<li><h2>${esc(item.name)}</h2><p>${t(lang, states[item.state] ?? ['État inconnu', 'حالة غير معروفة'])}
       · ${esc(item.from_name ?? '∅')} → ${esc(item.to_name ?? '∅')} · ${dateLine(item.submitted_at)}</p>
       <p>${t(lang, ['Référence de la demande', 'مرجع الطلب'])} · ${esc(item.reason_ref)}</p>
+      ${item.reviewRequired ? '<p>' + t(lang, ['La décision doit être réexaminée.', 'القرار يحتاج إلى إعادة دراسة.']) + '</p>' : ''}
+      ${!item.representationValid ? '<p>' + t(lang, ['Les habilitations du demandeur ne permettent plus de traiter la demande.', 'لم تعد صلاحيات مقدم الطلب تسمح بمعالجته.']) + '</p>' : ''}
       ${item.effective_at ? '<p>' + dateLine(item.effective_at) + ' UTC</p>' : ''}
       ${action(lang, '/identity/review', hidden('requestId', item.id) +
         select(lang, 'decision-' + item.id, ['Décision', 'القرار'], options.map(([id, label]) => ({ id: id!, label: label! }))) +

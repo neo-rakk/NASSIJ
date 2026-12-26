@@ -126,3 +126,5 @@ Avant la première migration : diagrammes détaillés avec cardinalités, contra
 ## Modèle physique du lot 1
 
 La migration [004](apps/nassij/migrations/004-identity.sql) sépare identité, adhésion, compte et facteurs chiffrés. Les tables de mandats et délégations conservent autorité, date et périmètre. Liens familiaux, représentation et paiement sont distincts. Les demandes et transitions gardent la référence de l’autorisation, la date d’effet et l’historique. Les contraintes de lien et d’adhésion actifs uniques sont couplées au verrou d’installation pour contrôler les transitions concurrentes.
+
+La [migration 005](apps/nassij/migrations/005-identity-consolidation.sql) ajoute les billets de récupération distincts, les preuves de représentation de chaque demande et le fondement complet de chaque transition. Les éléments de décision exportés comprennent les habilitations, leurs références, périodes et périmètres, ainsi que le mandat parent d’une délégation. Les anciennes transitions et liens restent dans leurs tables. Les autorisations attachées à un périmètre historiquement quitté sont révoquées à la migration lorsqu'une réémission ne peut pas être établie.

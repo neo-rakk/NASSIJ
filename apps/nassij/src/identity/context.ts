@@ -1,6 +1,6 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
-import type { AssociationConfig } from '../config.ts';
+import type { AssociationConfig, SecuritySettings } from '../config.ts';
 import { assessLicence } from '../licensing.ts';
 import { civilToday, listProfiles } from '../profile.ts';
 import { publisherCheckpoint } from '../publisher.ts';
@@ -12,7 +12,7 @@ export type Context = {
   sequence?: number;
 };
 
-async function lockedInstallation(db: PoolConnection, config: AssociationConfig) {
+async function lockedInstallation(db: PoolConnection, config: SecuritySettings) {
   await db.query('SELECT singleton FROM installation_guard WHERE singleton=1 FOR UPDATE');
   const [rows] = await db.query<(RowDataPacket & {
     organisation_id: string; profile_code: string; profile_version: number;
@@ -27,7 +27,7 @@ async function lockedInstallation(db: PoolConnection, config: AssociationConfig)
   return organisation;
 }
 
-export async function requireSecurityContext(db: PoolConnection, config: AssociationConfig): Promise<Context> {
+export async function requireSecurityContext(db: PoolConnection, config: SecuritySettings): Promise<Context> {
   const organisation = await lockedInstallation(db, config);
   const [registry] = await db.query<(RowDataPacket & { sequence: number })[]>(
     "SELECT sequence FROM publisher_checkpoint WHERE purpose='nassij-regulatory-v1'",

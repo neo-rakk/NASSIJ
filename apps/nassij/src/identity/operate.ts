@@ -4,15 +4,19 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { openDatabase, requireMigrations } from '../../../../packages/shared/src/database.ts';
-import { readMode, RequestError, verifyPrivateStorage } from '../../../../packages/shared/src/runtime.ts';
-import { associationConfig, associationDatabase, parseIdentityKey } from '../config.ts';
+import { RequestError, verifyPrivateStorage } from '../../../../packages/shared/src/runtime.ts';
+import { associationConfig, associationDatabase, associationSecuritySettings } from '../config.ts';
 import { login, logout } from '../session.ts';
 import { installed } from '../setup.ts';
 import { identityArchive } from './archive.ts';
+import { beginEnrolment, completeEnrolment, recoverAccount } from './enrol.ts';
 import { operatePeople } from './people.ts';
 
 const request = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('operate'), operatorEvidence: z.string(), command: z.unknown() }),
+  z.strictObject({ mode: z.literal('recover'), operatorEvidence: z.string(), accountId: z.uuid(), reference: z.string() }),
+  z.strictObject({ mode: z.literal('recover-start'), invitation: z.string() }),
+  z.strictObject({ mode: z.literal('recover-complete'), invitation: z.string(), password: z.string(), otp: z.string() }),
   z.strictObject({ mode: z.literal('archive'), incident: z.string().min(1).max(120),
     credentials: z.strictObject({ email: z.email(), password: z.string().min(1).max(128), otp: z.string().regex(/^\d{6}$/) }) }),
 ]);
@@ -29,7 +33,7 @@ async function stdin() {
   return request.parse(JSON.parse(Buffer.concat(parts).toString('utf8')));
 }
 
-try {
+async function main() {
   const command = await stdin();
   const pool = openDatabase(associationDatabase());
   try {
@@ -39,15 +43,30 @@ try {
         { channel: 'local', evidence: command.operatorEvidence });
       console.log(JSON.stringify(data));
     } else {
-      const mode = readMode(process.env.NASSIJ_MODE);
+      const config = associationSecuritySettings();
+      if (command.mode === 'recover') {
+        console.log(JSON.stringify(await recoverAccount(pool, config,
+          { accountId: command.accountId, reference: command.reference }, command.operatorEvidence)));
+        return;
+      }
+      if (command.mode === 'recover-start' || command.mode === 'recover-complete') {
+        if (!config.identityKey) throw new Error('IDENTITY_KEY_REQUIRED');
+        const channel = { kind: 'local-recovery', config } as const;
+        if (command.mode === 'recover-start') {
+          console.log(JSON.stringify(await beginEnrolment(pool, config.identityKey, { invitation: command.invitation }, channel)));
+        } else {
+          await completeEnrolment(pool, config.identityKey,
+            { invitation: command.invitation, password: command.password, otp: command.otp }, channel);
+        }
+        return;
+      }
       const state = await installed(pool);
-      if (!state || state.id !== process.env.NASSIJ_INSTALLATION_ID || state.mode !== mode) {
+      if (!state || state.id !== config.installationId || state.mode !== config.mode) {
         throw new Error('INSTALLATION_CONFIGURATION_MISMATCH');
       }
       const privatePath = await realpath(z.string().min(1).parse(process.env.NASSIJ_PRIVATE_STORAGE));
       await verifyPrivateStorage(privatePath, fileURLToPath(new URL('../../', import.meta.url)));
-      const setupSecret = z.string().min(32).parse(process.env.NASSIJ_SETUP_SECRET);
-      const token = await login(pool, command.credentials, setupSecret, undefined, parseIdentityKey(process.env.NASSIJ_IDENTITY_KEY));
+      const token = await login(pool, command.credentials, config.setupSecret, undefined, config.identityKey);
       try {
         const data = await identityArchive(pool, token, command.incident);
         const path = join(privatePath, 'identity-archive-' + randomUUID() + '.json');
@@ -73,6 +92,10 @@ try {
   } finally {
     await pool.end();
   }
+}
+
+try {
+  await main();
 } catch (error) {
   const code = error instanceof RequestError ? error.code
     : error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : 'IDENTITY_OPERATION_FAILED';

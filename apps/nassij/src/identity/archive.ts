@@ -34,7 +34,16 @@ export async function identityArchive(pool: Pool, session: string | undefined, i
     const [grants] = await db.query<RowDataPacket[]>('SELECT * FROM identity_grant ORDER BY id');
     const [requests] = await db.query<RowDataPacket[]>('SELECT * FROM family_request ORDER BY id');
     const [transitions] = await db.query<RowDataPacket[]>('SELECT * FROM family_transition ORDER BY id');
+    const [requestRepresentation] = await db.query<RowDataPacket[]>(
+      'SELECT request_id,family_id,authority_id FROM family_request_representation ORDER BY request_id,family_id',
+    );
+    const [transitionAuthorization] = await db.query<(RowDataPacket & { basis: string | object })[]>(
+      'SELECT transition_id,basis FROM family_transition_authorization ORDER BY transition_id',
+    );
+    const decisionEvidence = transitionAuthorization.map((row) => ({
+      transition_id: row.transition_id, basis: typeof row.basis === 'string' ? JSON.parse(row.basis) as unknown : row.basis,
+    }));
     const [events] = await db.query<RowDataPacket[]>('SELECT * FROM identity_event ORDER BY id');
-    return { version: 1, base, persons, accounts, memberships, families, links, authorities, grants, requests, transitions, events };
+    return { version: 1, base, persons, accounts, memberships, families, links, authorities, grants, requests, transitions, requestRepresentation, decisionEvidence, events };
   });
 }

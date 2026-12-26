@@ -157,3 +157,15 @@ Le [lot 1](docs/architecture/lot-1-recette.md) est suivi dans [l’issue #2](htt
 | N1-06 — Unicité de liaison sur MariaDB | La première définition de colonne calculée dépendait du remplissage des champs CHAR. La migration 004 normalise le résultat de la colonne indexée | Migration neuve et reprise depuis 003 sur MariaDB validées |
 
 La recette sur Node 22.24.0 et MariaDB 11.4 couvre dix tests unitaires et de contrat, ainsi que neuf scénarios d’intégration rapportés dans dix résultats avec la suite parente. Les scénarios comprennent la récupération après perte du facteur, le conflit d’intérêts, le transfert concurrent, la conservation des comptes, sessions et historique après migration, les cinq profils fictifs, les deux applications autonomes et les parcours Chromium. Le nouvel audit indépendant reste une porte à franchir sur la PR du lot 1.
+
+## 10. Consolidation du lot 1 sur la PR #3
+
+| Registre | Comportement initial et cause | Risque et résolution | Preuves et limites |
+| --- | --- | --- | --- |
+| N1-07 — Récupération | Récupération et validation du facteur passaient par le contrôle des mutations métier | Rupture possible de l’accès aux archives. Procédure locale autorisée, billet dédié, MFA et invalidation des anciens accès, sans modification des habilitations | Recette licences valide, expirée et invalide, publications indisponibles, accès légitime restauré et mutations refusées |
+| N1-08 — Représentation | La consultation pouvait se satisfaire de la famille de destination | Visibilité résiduelle. Mêmes preuves côté serveur pour tous les périmètres, séparation de consultation et paiement, retrait des droits au départ | Recette des expirations et retraits origine/destination, de la nouvelle connexion, du retour et des accès personnels |
+| N1-09 — Fondements des décisions | Seule la première habilitation était historisée | Perte de traçabilité et substitution possible. Instantané complet, revalidation exacte et réexamen explicite | Recette globale, multi-périmètres et délégation, remplacement ou retrait d’un fondement et exécution concurrente |
+
+Voir le [rapport N1-07 à N1-09](docs/architecture/lot-1-consolidation.md) et la [migration 005](apps/nassij/migrations/005-identity-consolidation.sql) pour les fichiers, le traitement de reprise des historiques et les tests. La PR #3 reste soumise au nouvel audit indépendant et à l’autorisation explicite du porteur. Les portes E01–E07 et H01–H12 restent distinctes de la consolidation.
+
+Recette locale de consolidation sur Node 22.24.0 et MariaDB 11.4 : 10 tests unitaires et de contrat, 11 scénarios d’intégration (12 résultats avec la suite parente), cinq installations fictives, contrôles FR/AR RTL et démarrage indépendant des deux paquets. La migration 005 préserve les quatre migrations précédentes et les lignes historiques de la recette. L’audit npm ne signale aucune vulnérabilité connue et Gitleaks ne signale aucun secret.

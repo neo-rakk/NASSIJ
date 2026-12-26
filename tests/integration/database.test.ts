@@ -23,6 +23,7 @@ import { signLicenceV2 } from '../../packages/contracts/src/licence-v2.ts';
 import { licenceTrust } from '../../apps/nassij/src/licensing.ts';
 import { regulatoryPublication } from '../../apps/nassij/src/regulatory.ts';
 import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
+import { familyAndDecisionConsolidation, recoveryConsolidation } from './identity-consolidation.ts';
 import { identityScenarios } from './identity.test-support.ts';
 import { operatePeople } from '../../apps/nassij/src/identity/people.ts';
 import { baseInstallation, scenarios } from '../scenarios.ts';
@@ -45,7 +46,7 @@ async function freePort() {
   return address.port;
 }
 
-test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }, async (t) => {
+test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 150_000 }, async (t) => {
   const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
   const port = Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306);
   const password = process.env.NASSIJ_TEST_DB_PASSWORD;
@@ -152,7 +153,46 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
       [Buffer.alloc(32, 7), legacyAccount]);
     const identity = await (await import('node:fs/promises')).readFile(new URL('004-identity.sql', nassijMigrations), 'utf8');
     await appDb.pool.query(identity.split(';')[0]!);
+    await copyFile(new URL('004-identity.sql', nassijMigrations), new URL('004-identity.sql', target));
+    await migrate(appDb.pool, 'nassij', target);
+
+    const [org, member, agent, oldFamily, request, link, representation] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(),
+      randomUUID(), randomUUID(), randomUUID()];
+    await appDb.pool.execute(
+      `INSERT INTO organisation (id,installation_id,profile_code,profile_version,statutory_object,object_category,territory)
+       VALUES (?,?,'association-commune',1,'RECETTE','culture','commune')`, [org, priorInstallation],
+    );
+    await appDb.pool.execute('INSERT INTO identity_person VALUES (?,?,?),(?,?,?)', [member, org, 'RECETTE A', agent, org, 'RECETTE B']);
+    await appDb.pool.execute('INSERT INTO identity_family VALUES (?,?,?)', [oldFamily, org, 'RECETTE FAMILLE']);
+    await appDb.pool.execute(
+      `INSERT INTO family_request (id,version,person_id,submitted_by,to_family_id,state,reason_ref)
+       VALUES (?,1,?,?,?,'applied','RECETTE HISTORIQUE')`, [request, member, agent, oldFamily],
+    );
+    await appDb.pool.execute(
+      `INSERT INTO family_link (id,person_id,family_id,request_id,started_at,ended_at)
+       VALUES (?,?,?,?,UTC_TIMESTAMP(3)-INTERVAL 2 DAY,UTC_TIMESTAMP(3)-INTERVAL 1 DAY)`,
+      [link, member, oldFamily, request],
+    );
+    await appDb.pool.execute(
+      `INSERT INTO family_authority VALUES
+       (?,?,?,?,'represent',UTC_TIMESTAMP(3)-INTERVAL 3 DAY,UTC_TIMESTAMP(3)+INTERVAL 1 DAY,NULL,'RECETTE')`,
+      [representation, member, agent, oldFamily],
+    );
+    await appDb.pool.execute(
+      `INSERT INTO family_transition (request_id,account_id,next_state,reference) VALUES (?,?,'approved','RECETTE HISTORIQUE')`,
+      [request, legacyAccount],
+    );
+    const adjustment = await (await import('node:fs/promises')).readFile(new URL('005-identity-consolidation.sql', nassijMigrations), 'utf8');
+    await appDb.pool.query(adjustment.split(';')[0]!);
     await migrate(appDb.pool, 'nassij', nassijMigrations);
+    const [history] = await appDb.pool.execute<(RowDataPacket & { revoked_at: string | null; link_id: string; basis: unknown })[]>(
+      `SELECT a.revoked_at,l.id AS link_id,b.basis FROM family_authority a JOIN family_link l ON l.person_id=a.person_id
+       JOIN family_transition t ON t.request_id=l.request_id
+       LEFT JOIN family_transition_authorization b ON b.transition_id=t.id WHERE a.id=?`, [representation],
+    );
+    assert.equal(history[0]?.link_id, link);
+    assert.equal(history[0]?.basis, null);
+    assert.ok(history[0]?.revoked_at);
     const [retained] = await appDb.pool.execute<(RowDataPacket & { role: string; password_hash: string })[]>(
       'SELECT a.role,a.password_hash FROM account a JOIN session s ON a.id=s.account_id WHERE a.id=?', [legacyAccount],
     );
@@ -165,7 +205,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
     await Promise.all([migrate(appDb.pool, 'nassij', nassijMigrations), migrate(appDb.pool, 'nassij', nassijMigrations)]);
     const [record] = await appDb.pool.query<RowDataPacket[]>("SELECT code FROM regulatory_profile WHERE code='prior-record'");
     assert.equal(record.length, 1);
-    for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql', '004-identity.sql']) {
+    for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql', '004-identity.sql', '005-identity-consolidation.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -406,6 +446,57 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 100_000 }
     assert.equal((await app.inject({ method: 'POST', url: '/login', headers: { origin: config.origin }, payload: loginBody })).statusCode, 401);
     await identityScenarios(app, appDb.pool, config, appDb.config, root);
   });
+
+  for (const scope of ['recovery', 'familyauth'] as const) {
+    await t.test(scope === 'recovery' ? 'N1-07 — récupération, MFA et archives indépendants' :
+      'N1-08/N1-09 — représentation et fondements des décisions', async (sub) => {
+      const appDb = await provision(sub, scope);
+      await migrate(appDb.pool, 'nassij', nassijMigrations);
+      const id = randomUUID();
+      const now = Math.floor(Date.now() / 1000);
+      const environment = scope === 'recovery' ? 'production' : 'recette';
+      const signingKeyId = environment === 'production' ? 'production-recovery-fixture' : keyId;
+      let regulation: Parameters<typeof createAssociationApp>[1]['publication'];
+      let trust: Parameters<typeof createAssociationApp>[1]['trust'];
+      if (environment === 'production') {
+        const manifest = { version: 1, iat: now, iss: 'urn:nassij:editeur', sequence: 1 };
+        const proof = 'https://example.invalid/recette';
+        trust = await licenceTrust({ ...manifest, aud: 'nassij-licence-trust-v1',
+          keys: [{ id: signingKeyId, spki: await exportSPKI(publicKey), firstIssue: now - 86400 }],
+          revokedKeys: [], revokedLicences: [], transferredLicences: [] });
+        regulation = regulatoryPublication({ ...manifest, aud: 'nassij-regulatory-v1',
+          sources: [{ code: 'fiction-recovery', citation: 'Référence fictive de recette', url: proof }],
+          profiles: [{
+            code: 'association-commune', version: 7, from: '2020-01-01', until: null,
+            nature: 'association', territory: 'commune', evidence: proof, documents: ['statutes'], purposes: ['culture'],
+            minDisciplines: 0, maxDisciplines: 0,
+            rules: [{ feature: 'seasons', effect: 'optional', source: 'fiction-recovery', article: 'Test', proof }],
+          }],
+        });
+      } else {
+        await seedRecetteProfiles(appDb.pool, 'recette');
+      }
+      const grant = (expiry: number) => signLicenceV2({
+        version: 2, installationId: id, sub: id, jti: randomUUID(), environment,
+        iss: 'urn:nassij:licences:' + environment, aud: 'nassij-installation', iat: now - 120, nbf: now - 120,
+        exp: expiry, options: [],
+      }, privateKey, signingKeyId);
+      const config: Parameters<typeof createAssociationApp>[1] = { mode: environment, origin: environment === 'production' ? 'https://test.example.invalid' : origin,
+        installationId: id, setupSecret: secret(), keys, privateStorage: storage, identityKey: randomBytes(32),
+        trust, publication: regulation };
+      const app = await createAssociationApp(appDb.pool, config, { appRoot: root, migrations: nassijMigrations });
+      sub.after(() => app.close());
+      const setup = await app.inject({ method: 'POST', url: '/api/v1/installation',
+        headers: { origin: config.origin, 'x-nassij-setup': config.setupSecret },
+        payload: { ...baseInstallation, licence: await grant(now + 3600) } });
+      assert.equal(setup.statusCode, 201, setup.body);
+      if (scope === 'recovery') {
+        await recoveryConsolidation(app, appDb.pool, config, appDb.config, root, await grant(now - 1));
+      } else {
+        await familyAndDecisionConsolidation(app, appDb.pool, config);
+      }
+    });
+  }
 
   await t.test('processus compilés autonomes, arrêt du serveur de licences', async (sub) => {
     const appDb = await provision(sub, 'smoke');

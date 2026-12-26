@@ -23,6 +23,7 @@ export function registerIdentity(
   origin: (request: FastifyRequest) => Promise<void>,
 ) {
   const recette = config.mode === 'recette';
+  const enrolment = { kind: 'application', config } as const;
   const submit = { preHandler: origin, config: { rateLimit: { max: 12, timeWindow: '1 minute' } } };
   const getKey = () => {
     if (!config.identityKey) throw new RequestError(409, 'IDENTITY_KEY_REQUIRED');
@@ -60,7 +61,7 @@ export function registerIdentity(
     const lang = language(request.query);
     try {
       const data = formBody(request.body);
-      const factor = await beginEnrolment(pool, getKey(), data, config.setupSecret);
+      const factor = await beginEnrolment(pool, getKey(), data, enrolment);
       return reply.type('text/html; charset=utf-8').send(
         enrolPage(lang, recette, undefined, { invitation: data.invitation!, setupKey: factor.setupKey }),
       );
@@ -71,7 +72,7 @@ export function registerIdentity(
   });
   app.post('/identity/enrol/complete', submit, async (request, reply) => {
     try {
-      await completeEnrolment(pool, getKey(), request.body, config);
+      await completeEnrolment(pool, getKey(), request.body, enrolment);
       return reply.redirect(redirectPath('/', request), 303);
     } catch (error) {
       return reply.redirect(redirectPath('/identity/enrol', request, error), 303);
@@ -129,9 +130,9 @@ export function registerIdentity(
   });
 
   app.post('/api/v1/identity/enrol/start', submit, async (request) =>
-    beginEnrolment(pool, getKey(), request.body, config.setupSecret));
+    beginEnrolment(pool, getKey(), request.body, enrolment));
   app.post('/api/v1/identity/enrol/complete', submit, async (request, reply) => {
-    await completeEnrolment(pool, getKey(), request.body, config);
+    await completeEnrolment(pool, getKey(), request.body, enrolment);
     return reply.code(204).send();
   });
   app.get('/api/v1/identity/me', async (request) => personalView(pool, session(request)));

@@ -7,7 +7,7 @@ import type { AssociationConfig } from '../config.ts';
 import { dateRange, individualActor, liveGrants, permission, reference, requireFamily, requireGrant,
   requirePerson, revokePersonSessions, sqlTime } from './access.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from './context.ts';
-import { issueInvitation } from './enrol.ts';
+import { issueInvitation, recoverAccount } from './enrol.ts';
 
 const personId = z.uuid();
 const familyId = z.uuid();
@@ -27,7 +27,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('membership.end'), personId, reference }),
   z.strictObject({ action: z.literal('family.create'), name, reference }),
   z.strictObject({ action: z.literal('authority.record'), personId, agentId: personId, familyId,
-    kind: z.enum(['represent', 'pay']), ...dateRange, reference }),
+    kind: z.enum(['represent', 'pay', 'consult']), ...dateRange, reference }),
   z.strictObject({ action: z.literal('authority.withdraw'), authorityId: z.uuid(), reference }),
   z.strictObject({ action: z.literal('mandate.record'), ...grant }),
   z.strictObject({ action: z.literal('delegation.record'), ...grant, mandateId: z.uuid() }),
@@ -35,12 +35,12 @@ const commands = z.discriminatedUnion('action', [
 ]);
 
 const capabilities = {
-  'person.create': 'people.manage', 'account.invite': 'people.manage', 'account.recover': 'people.manage',
+  'person.create': 'people.manage', 'account.invite': 'people.manage',
   'account.disable': 'people.manage', 'technical.enrol': 'people.manage', 'membership.admit': 'membership.manage', 'membership.end': 'membership.manage',
   'family.create': 'family.manage', 'authority.record': 'family.manage', 'authority.withdraw': 'family.manage',
   'delegation.record': 'access.delegate', 'grant.withdraw': 'access.delegate',
 } as const;
-const localOnly = ['account.recover', 'technical.enrol', 'mandate.record'];
+const localOnly = ['technical.enrol', 'mandate.record'];
 
 async function affectedPerson(db: PoolConnection, account: string) {
   const [rows] = await db.execute<(RowDataPacket & { person_id: string })[]>(
@@ -57,6 +57,10 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
   const parsed = commands.safeParse(input);
   if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
   const command = parsed.data;
+  if (command.action === 'account.recover') {
+    if (actorContext.channel !== 'local') throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    return recoverAccount(pool, config, { accountId: command.accountId, reference: command.reference }, actorContext.evidence);
+  }
   if ('startsAt' in command && sqlTime(command.startsAt) >= sqlTime(command.endsAt)) {
     throw new RequestError(422, 'INVALID_DATE_RANGE');
   }
@@ -101,13 +105,6 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
         await log(command.personId);
         return invitation;
       }
-      case 'account.recover': {
-        if (!config.identityKey) throw new RequestError(409, 'IDENTITY_KEY_REQUIRED');
-        const subject = await affectedPerson(db, command.accountId);
-        const invitation = await issueInvitation(db, { accountId: command.accountId });
-        await log(subject);
-        return invitation;
-      }
       case 'technical.enrol': {
         if (!config.identityKey) throw new RequestError(409, 'IDENTITY_KEY_REQUIRED');
         const [rows] = await db.execute<(RowDataPacket & { id: string })[]>(
@@ -122,7 +119,8 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
         const subject = await affectedPerson(db, command.accountId);
         if (actor?.personId === subject) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
         await db.execute('UPDATE account SET enabled=0 WHERE id=?', [command.accountId]);
-        await db.execute('UPDATE identity_credential SET invitation_digest=NULL,invitation_until=NULL WHERE account_id=?',
+        await db.execute('DELETE FROM identity_recovery WHERE account_id=?', [command.accountId]);
+        await db.execute('UPDATE identity_credential SET invitation_digest=NULL,invitation_until=NULL,factor=NULL,last_step=NULL WHERE account_id=?',
           [command.accountId]);
         await revokePersonSessions(db, subject);
         await log(subject);
