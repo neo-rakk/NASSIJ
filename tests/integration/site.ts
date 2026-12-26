@@ -1,0 +1,177 @@
+// Lot 5, first slice: the public site, its publications and who may write them.
+import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
+import type { FastifyInstance } from 'fastify';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { chromium } from 'playwright-core';
+import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
+import { harness } from './identity-consolidation.ts';
+
+type Body = Record<string, unknown>;
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+function upload(fields: Record<string, string>, file: Uint8Array) {
+  const boundary = 'recette-boundary';
+  const parts: Uint8Array[] = Object.entries(fields).map(([name, value]) =>
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+  parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="photo.png"\r\n` +
+    'Content-Type: image/png\r\n\r\n'), file, Buffer.from(`\r\n--${boundary}--\r\n`));
+  return { payload: Buffer.concat(parts), type: 'multipart/form-data; boundary=' + boundary };
+}
+
+export async function siteScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, expired: string) {
+  const h = harness(app, pool, config);
+  const user = async (name: string, ...permissions: string[]) => {
+    const account = await h.actor(name);
+    for (const permission of permissions) await h.mandate(account.personId, permission);
+    return { ...account, cookie: await h.fixtureSession(account.accountId) };
+  };
+  type User = Awaited<ReturnType<typeof user>>;
+  const editor = await user('redacteur', 'site.edit');
+  const publisher = await user('directeur-publication', 'site.edit', 'site.publish', 'activities.manage');
+  const stranger = await user('sans-mandat-site');
+  const member = await user('adherent-lecteur');
+  await pool.execute(`INSERT INTO identity_membership (id,person_id,effective_from,reference)
+    VALUES (UUID(),?,UTC_TIMESTAMP(3)-INTERVAL 1 DAY,'RECETTE')`, [member.personId]);
+
+  const send = (who: User | undefined, command: Body) => h.call('/api/v1/site/commands', 'POST', command, who?.cookie);
+  const ok = async (who: User, command: Body) => {
+    const response = await send(who, command);
+    assert.equal(response.statusCode, 200, JSON.stringify(command) + response.body);
+    return (response.json() as { id: string }).id;
+  };
+  const refused = async (who: User | undefined, command: Body, error: string) => {
+    const response = await send(who, command);
+    assert.equal(response.json().error, error, JSON.stringify(command) + response.body);
+  };
+  const get = (url: string, who?: User) => h.call(url, 'GET', undefined, who?.cookie);
+  const addImage = async (who: User, file: Buffer, fields: Record<string, string> = {}) => {
+    const body = upload({ altFr: 'Image fictive', consentReference: 'ACCORD-RECETTE', ...fields }, file);
+    const response = await app.inject({ method: 'POST', url: '/communication/media?lang=fr', payload: body.payload,
+      headers: { origin: config.origin, cookie: who.cookie, 'content-type': body.type } });
+    assert.equal(response.statusCode, 303, response.body);
+    return String(response.headers.location);
+  };
+
+  // Nothing is public until someone entitled to publish switches the site on.
+  assert.match((await get('/?lang=fr')).body, /<h1>Connexion<\/h1>/);
+  for (const url of ['/site/news', '/site/theme.css', '/site/pages/charte']) assert.equal((await get(url)).statusCode, 404);
+  const draft = { action: 'post.save', titleFr: 'Reprise <script>alert(1)</script>', titleAr: 'العودة',
+    bodyFr: 'Texte fictif de reprise.', audience: 'public' };
+  await refused(undefined, draft, 'SESSION_REQUIRED');
+  await refused(stranger, draft, 'IDENTITY_ACCESS_DENIED');
+  assert.equal((await get('/communication', stranger)).statusCode, 403);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/site/commands', payload: draft,
+    headers: { cookie: editor.cookie } })).json().error, 'ORIGIN_DENIED');
+
+  const post = await ok(editor, draft);
+  await refused(editor, { action: 'post.state', postId: post, state: 'published' }, 'IDENTITY_ACCESS_DENIED');
+  await refused(editor, { action: 'settings.save', enabled: true }, 'IDENTITY_ACCESS_DENIED');
+  await refused(publisher, { action: 'settings.save', enabled: true, accent: '#ffee88' }, 'SITE_CONTRAST');
+  await ok(publisher, { action: 'settings.save', enabled: true, accent: '#7a1f3d', font: 'serif',
+    newsLabelFr: 'Vie du club', taglineFr: 'Devise fictive', email: 'contact@example.invalid' });
+  assert.equal((await get('/site/news/' + post)).statusCode, 404);
+  assert.match((await get('/site/theme.css')).body, /--accent:#7a1f3d;font-family:Georgia/);
+  await ok(publisher, { action: 'post.state', postId: post, state: 'published' });
+  const published = await get('/site/news/' + post + '?lang=ar');
+  assert.equal(published.statusCode, 200);
+  assert.match(published.body, /<h1>العودة<\/h1>/);
+  assert.match(published.body, /<div lang="fr" dir="ltr"><p>Texte fictif/);
+  const landing = await get('/?lang=fr');
+  assert.match(landing.body, /Vie du club/);
+  assert.match(landing.body, /Reprise &lt;script&gt;/);
+  assert.doesNotMatch(landing.body, /<script/);
+  assert.match(String(landing.headers['content-security-policy']), /img-src 'self'/);
+  assert.match((await get('/login?lang=fr')).body, /name="password"/);
+  // Changing what the public already reads is a publication.
+  await refused(editor, { ...draft, postId: post, titleFr: 'Modifié' }, 'IDENTITY_ACCESS_DENIED');
+
+  const reserved = await ok(publisher, { ...draft, titleFr: 'Réunion des adhérents', audience: 'members' });
+  await ok(publisher, { action: 'post.state', postId: reserved, state: 'published' });
+  const later = await ok(publisher, { ...draft, titleFr: 'Annonce programmée',
+    publishAt: new Date(Date.now() + 86_400_000).toISOString() });
+  await ok(publisher, { action: 'post.state', postId: later, state: 'published' });
+  for (const reader of [undefined, stranger]) {
+    assert.equal((await get('/site/news/' + reserved, reader)).statusCode, 404);
+    assert.doesNotMatch((await get('/site/news', reader)).body, /Réunion des adhérents|Annonce programmée/);
+  }
+  assert.equal((await get('/site/news/' + reserved, member)).statusCode, 200);
+  assert.match((await get('/site/news', member)).body, /Réunion des adhérents/);
+  assert.equal((await get('/site/news/' + later, member)).statusCode, 404);
+
+  const page = { action: 'page.save', slug: 'charte', titleFr: 'Notre charte', bodyFr: '## Engagements\n\n- Respect', inMenu: true };
+  const charter = await ok(editor, page);
+  await refused(editor, page, 'ALREADY_EXISTS');
+  assert.equal((await get('/site/pages/charte')).statusCode, 404);
+  await ok(publisher, { action: 'page.state', pageId: charter, state: 'published' });
+  assert.match((await get('/site/pages/charte')).body, /<h2>Engagements<\/h2><ul><li>Respect/);
+  assert.match((await get('/')).body, /href="\/site\/pages\/charte\?lang=fr"/);
+
+  // A section is shown only once presented.
+  const section = await h.call('/api/v1/activities/commands', 'POST',
+    { action: 'section.create', label: 'Section fictive vitrine', reference: 'RECETTE' }, publisher.cookie);
+  assert.equal(section.statusCode, 200, section.body);
+  assert.doesNotMatch((await get('/')).body, /Section fictive vitrine/);
+  await ok(publisher, { action: 'section.present', sectionId: (section.json() as { id: string }).id,
+    summaryFr: 'Ouverte à tous.', visible: true });
+  assert.match((await get('/')).body, /Section fictive vitrine/);
+
+  // Images: authorised upload only, public only with public content.
+  assert.match(await addImage(stranger, pixel), /error=IDENTITY_ACCESS_DENIED/);
+  assert.match(await addImage(editor, Buffer.from('%PDF-1.4\n')), /error=DOCUMENT_TYPE_REFUSED/);
+  assert.match(await addImage(editor, pixel, { consentReference: '' }), /error=INVALID_INPUT/);
+  assert.doesNotMatch(await addImage(editor, pixel), /error=/);
+  const [stored] = await pool.query<RowDataPacket[]>('SELECT id FROM site_media');
+  const media = String(stored[0]!.id);
+  assert.equal((await get('/site/media/' + media)).statusCode, 404);
+  assert.equal((await get('/site/media/' + media, editor)).statusCode, 200);
+  await ok(publisher, { ...draft, postId: reserved, audience: 'members', mediaId: media });
+  assert.equal((await get('/site/media/' + media)).statusCode, 404);
+  assert.equal((await get('/site/media/' + media, member)).statusCode, 200);
+  await ok(publisher, { ...draft, postId: post, mediaId: media });
+  assert.equal((await get('/site/media/' + media)).headers['content-type'], 'image/png');
+  await refused(publisher, { action: 'media.remove', mediaId: media }, 'MEDIA_IN_USE');
+
+  // The form route gives the same results as the API.
+  const form = await app.inject({ method: 'POST', url: '/communication/command?lang=ar',
+    payload: new URLSearchParams({ action: 'page.save', slug: 'contacts', titleFr: 'Contacts', bodyFr: 'Ligne une\r\nLigne deux',
+      position: '2', inMenu: 'yes', titleAr: '' }).toString(),
+    headers: { origin: config.origin, cookie: editor.cookie, 'content-type': 'application/x-www-form-urlencoded' } });
+  assert.equal(form.headers.location, '/communication?lang=ar');
+
+  const archive = await identityArchive(pool, (await user('archiviste-site', 'archives.read')).cookie.split('=')[1]);
+  assert.ok((archive.activities.site_post?.length ?? 0) >= 3 && archive.activities.site_media?.length === 1);
+
+  // Real browser: mobile width, French and Arabic, WCAG A and AA.
+  const address = new URL(config.origin);
+  await app.listen({ host: address.hostname, port: Number(address.port) });
+  const executablePath = process.env.NASSIJ_TEST_CHROME;
+  assert.ok(executablePath, 'NASSIJ_TEST_CHROME est nécessaire pour le parcours navigateur');
+  const browser = await chromium.launch({ executablePath, headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 375, height: 780 } });
+    const screen = await context.newPage();
+    screen.setDefaultTimeout(8000);
+    const audit = async (path: string) => {
+      await screen.goto(config.origin + path);
+      assert.equal(await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, path);
+      const report = await new AxeBuilder({ page: screen }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+      assert.deepEqual(report.violations.map((entry) => entry.id), [], path);
+    };
+    for (const lang of ['fr', 'ar']) {
+      for (const path of ['/', '/site/news', '/site/news/' + post, '/site/pages/charte']) await audit(path + '?lang=' + lang);
+    }
+    assert.equal(await screen.locator('html').getAttribute('dir'), 'rtl');
+    const [cookieName, cookieValue] = publisher.cookie.split('=');
+    await context.addCookies([{ name: cookieName!, value: cookieValue!, url: config.origin }]);
+    for (const lang of ['fr', 'ar']) await audit('/communication?lang=' + lang + '&post=' + post);
+  } finally {
+    await browser.close();
+  }
+
+  // Without a valid licence nothing changes any more, and what was published stays readable.
+  await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [expired]);
+  await refused(publisher, draft, 'LICENCE_MUTATIONS_UNAVAILABLE');
+  assert.equal((await get('/site/news/' + post)).statusCode, 200);
+}

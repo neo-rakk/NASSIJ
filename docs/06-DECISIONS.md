@@ -319,3 +319,7 @@ Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; h
 ## D-078 — Intégration continue et audits aux jalons
 
 26 décembre 2026, décision du porteur. Le développement peut être corrigé, commité, poussé et fusionné sans autorisation par PR. Trois niveaux distincts : intégration (code cohérent, tests et CI verts, aucune anomalie P0 ou P1 sur le périmètre, migrations maîtrisées, documentation à jour), validation de la V1, autorisation de commercialisation et de production. P0 (sécurité critique, perte ou corruption de données, fuite) et P1 (contournement d'habilitations, incohérence financière ou métier majeure, régression importante) bloquent une fusion ; P2 et P3 sont suivis au registre. Audits indépendants aux jalons majeurs. Sans décision spécifique : ni donnée réelle, ni vente, ni clé de production, ni mise en production, ni opération destructive ni engagement financier. Remplace l'audit et l'autorisation exigés avant chaque fusion.
+
+## D-080 — Site public : deux droits, texte sans code, images nettoyées
+
+Le site public (chantier A, migration `023`) sépare la rédaction (`site.edit`) de la publication (`site.publish`) : tout ce que le public lit, y compris la correction d'un texte déjà publié, relève de la publication. Les rédacteurs saisissent du texte, jamais de HTML. Les métadonnées des images sont retirées et chaque image porte la référence de l'accord de publication. La page `/` ne devient publique que sur décision explicite. Voir [lot-5-site-public](architecture/lot-5-site-public.md).
