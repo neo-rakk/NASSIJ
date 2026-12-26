@@ -121,6 +121,8 @@ export function registerIdentity(
   app.post('/identity/management', submit, async (request, reply) => {
     try {
       const { 'invite-personId': invited, 'membership-personId': member, ...fields } = formBody(request.body);
+      // The optional namesake check is sent empty when unused.
+      if (!fields.distinctReference) delete fields.distinctReference;
       const result = await operatePeople(pool, config, invited || member ? { ...fields, personId: invited ?? member } : fields,
         { channel: 'http', session: session(request) });
       if ('invitation' in result) return reply.type('text/html; charset=utf-8').send(await management(request, result.invitation));

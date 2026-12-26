@@ -32,6 +32,8 @@ export type AssociationConfig = {
   recetteConstraints?: readonly GovernanceConstraint[];
   proxyPeers?: ReadonlySet<string>;
   identityKey?: Buffer;
+  // Total size of registration documents this installation accepts.
+  documentQuotaBytes?: number;
 };
 
 function parseIdentityKey(value: string | undefined) {
@@ -64,6 +66,9 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
     proxyPeers: new Set((e.NASSIJ_TRUSTED_PROXY_IPS ?? '').split(',').map((ip) => ip.trim()).filter(Boolean)
       .map((ip) => z.string().refine((candidate) => isIP(candidate) !== 0).parse(ip))),
   };
+  if (e.NASSIJ_DOCUMENT_QUOTA_MB !== undefined) {
+    config.documentQuotaBytes = z.coerce.number().int().min(1).max(100_000).parse(e.NASSIJ_DOCUMENT_QUOTA_MB) * 1024 * 1024;
+  }
   if (mode === 'production') {
     if (e.NASSIJ_LICENCE_PUBLIC_KEYS !== undefined) throw new Error('LOCAL_LICENCE_KEYS_FORBIDDEN');
     if (e.NASSIJ_TRUST_FILE) config.trust = await licenceTrust(await readEditorFile(e.NASSIJ_TRUST_FILE, 'nassij-licence-trust-v1'));

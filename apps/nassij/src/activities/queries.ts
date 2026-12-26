@@ -122,13 +122,14 @@ export async function applicationDetail(pool: Pool, session: string | undefined,
     const org = await organisation(db);
     const [file] = await rows(db,
       `SELECT a.id,a.state,a.applicant_name,a.birth_date,a.representative_name,a.representative_relation,a.answers,
-         a.person_id,a.decision_reference,a.payment_reference,h.email,h.phone,o.kind,o.title_fr,o.title_ar,o.fields,
+         a.person_id,a.decision_reference,a.payment_reference,a.representation_verified_at,h.email,h.phone,o.kind,o.title_fr,o.title_ar,o.fields,
          o.documents,o.members_only,o.fee_required
        FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
        JOIN registration_household h ON h.id=a.household_id WHERE a.id=? AND o.organisation_id=?`, [application, org.id]);
     if (!file) throw new RequestError(404, 'NOT_FOUND');
     const documents = await rows(db,
-      'SELECT id,code,mime,size,uploaded_at FROM registration_document WHERE application_id=? ORDER BY uploaded_at', [application]);
+      'SELECT id,code,mime,size,uploaded_at,purged_at FROM registration_document WHERE application_id=? ORDER BY uploaded_at',
+      [application]);
     const events = await rows(db,
       'SELECT state,message,occurred_at FROM registration_event WHERE application_id=? ORDER BY id', [application]);
     const persons = await rows(db,
@@ -146,7 +147,7 @@ export async function applicationDocument(pool: Pool, session: string | undefine
     const org = await organisation(db);
     const [found] = await db.execute<(RowDataPacket & { code: string; mime: string; content: Buffer })[]>(
       `SELECT d.code,d.mime,d.content FROM registration_document d JOIN registration_application a ON a.id=d.application_id
-       JOIN activity_offer o ON o.id=a.offer_id WHERE d.id=? AND o.organisation_id=?`, [document, org.id]);
+       JOIN activity_offer o ON o.id=a.offer_id WHERE d.purged_at IS NULL AND d.id=? AND o.organisation_id=?`, [document, org.id]);
     if (!found[0]) throw new RequestError(404, 'NOT_FOUND');
     await db.execute('INSERT INTO audit_event (account_id,action) VALUES (?,?)', [actor.accountId, 'application.document-read']);
     return found[0];

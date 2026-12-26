@@ -7,8 +7,9 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { journalIdentity, requireMutationContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
+import { ageOn, civilMajority } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
-import { ageOn, assertAge, documentList, fieldList, json, seatsTaken } from './rules.ts';
+import { assertAge, documentList, fieldList, json, seatsTaken } from './rules.ts';
 
 export const maxFileBytes = 2 * 1024 * 1024;
 export const maxFiles = 5;
@@ -16,6 +17,8 @@ export type Upload = { code: string; data: Buffer };
 // Bounds on what unauthenticated requests can store.
 const maxPerHousehold = 30;
 const maxPerOffer = 2000;
+const householdQuota = 20 * 1024 * 1024;
+const defaultDocumentQuota = 1024 * 1024 * 1024;
 
 const signatures: [string, number[]][] = [
   ['application/pdf', [0x25, 0x50, 0x44, 0x46, 0x2d]], ['image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
@@ -26,6 +29,10 @@ function sniff(data: Buffer) {
   const found = signatures.find(([, bytes]) => bytes.every((byte, index) => data[index] === byte));
   if (!found) throw new RequestError(422, 'DOCUMENT_TYPE_REFUSED');
   if (data.length > maxFileBytes) throw new RequestError(413, 'DOCUMENT_TOO_LARGE');
+  // A guard against scripted or self-launching PDF files, not an antivirus: compressed content is not inspected.
+  if (found[0] === 'application/pdf' && /\/(JavaScript|JS|Launch|EmbeddedFile|RichMedia|XFA)(?![A-Za-z])/.test(data.toString('latin1'))) {
+    throw new RequestError(422, 'DOCUMENT_ACTIVE_CONTENT');
+  }
   return found[0];
 }
 
@@ -55,7 +62,24 @@ async function requireOpenOffer(db: PoolConnection, context: Context, offer: str
   return rows[0];
 }
 
-async function addDocuments(db: PoolConnection, application: string, allowed: string[], uploads: readonly Upload[]) {
+// Storage is bounded per household and for the whole installation. Submissions are serialised by the installation lock.
+async function assertQuota(db: PoolConnection, config: AssociationConfig, application: string, uploads: readonly Upload[]) {
+  if (!uploads.length) return;
+  const added = uploads.reduce((sum, upload) => sum + upload.data.length, 0);
+  const [used] = await db.execute<(RowDataPacket & { total: string; household: string })[]>(
+    `SELECT COALESCE(SUM(d.size),0) AS total,
+       COALESCE(SUM(IF(a.household_id=(SELECT household_id FROM registration_application WHERE id=?),d.size,0)),0) AS household
+     FROM registration_document d JOIN registration_application a ON a.id=d.application_id WHERE d.purged_at IS NULL`,
+    [application]);
+  if (Number(used[0]!.household) + added > householdQuota ||
+    Number(used[0]!.total) + added > (config.documentQuotaBytes ?? defaultDocumentQuota)) {
+    throw new RequestError(409, 'DOCUMENT_QUOTA');
+  }
+}
+
+async function addDocuments(db: PoolConnection, config: AssociationConfig, application: string, allowed: string[],
+  uploads: readonly Upload[]) {
+  await assertQuota(db, config, application, uploads);
   const [existing] = await db.execute<(RowDataPacket & { total: number })[]>(
     'SELECT COUNT(*) AS total FROM registration_document WHERE application_id=?', [application]);
   // Replaced pieces are kept as history, within a bound.
@@ -81,7 +105,7 @@ export async function submitApplication(
   const today = civilToday();
   const { birthDate, name } = person.data;
   if (birthDate > today || ageOn(birthDate, today) > 120) throw new RequestError(422, 'INVALID_INPUT');
-  if (ageOn(birthDate, today) < 18 && !(person.data.representativeName && person.data.representativeRelation)) {
+  if (ageOn(birthDate, today) < civilMajority && !(person.data.representativeName && person.data.representativeRelation)) {
     throw new RequestError(422, 'REPRESENTATIVE_REQUIRED');
   }
   return transaction(pool, async (db) => {
@@ -130,7 +154,7 @@ export async function submitApplication(
          representative_relation,answers) VALUES (?,?,?,?,?,?,?,?,?)`,
       [application, offer.id, householdId, state, name, birthDate, person.data.representativeName ?? null,
         person.data.representativeRelation ?? null, JSON.stringify(answers)]);
-    await addDocuments(db, application, pieces.map((piece) => piece.code), uploads);
+    await addDocuments(db, config, application, pieces.map((piece) => piece.code), uploads);
     await db.execute('INSERT INTO registration_event (application_id,state) VALUES (?,?)', [application, state]);
     await journalIdentity(db, context, { action: 'application.submit', subject: application });
     return { token: code, state };
@@ -188,7 +212,7 @@ export async function completeApplication(
     if (!allowed.includes(file.state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
     if (input.action === 'reply') {
       if (!message && !uploads.length) throw new RequestError(422, 'INVALID_INPUT');
-      await addDocuments(db, file.id, documentList.parse(json(file.documents)).map((piece) => piece.code), uploads);
+      await addDocuments(db, config, file.id, documentList.parse(json(file.documents)).map((piece) => piece.code), uploads);
     }
     const state = input.action === 'reply' ? 'submitted' : 'withdrawn';
     await db.execute('UPDATE registration_application SET state=? WHERE id=?', [state, file.id]);

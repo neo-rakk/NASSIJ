@@ -27,6 +27,18 @@ Compte, dossier de personne, adhésion, demande d'inscription, affectation à un
 - Aucun paiement n'est demandé ni simulé. Quand l'offre prévoit des frais, ou pour l'adhésion à un CSA (JURIDIQUE-002, Q04-02 : cotisation), la confirmation exige la référence d'un justificatif **déclaré** par l'agent. Le lot finance devra le vérifier.
 - Un examen de grade est une campagne ; le grade s'enregistre séparément avec l'autorité qui l'a attribué.
 
+## Contrôles ajoutés après audit (N3-01 à N3-05, 26 décembre 2026)
+
+| Point | Règle appliquée côté serveur |
+| --- | --- |
+| N3-01 doublons | Nom normalisé (casse, accents, ordre, variantes arabes) et date de naissance. Un dossier qui ressemble à une fiche ou à un dossier déjà accepté, et une adhésion dont l'homonyme est déjà membre, exigent une vérification motivée. Le conflit d'intérêts est apprécié sur toutes les fiches semblables, y compris pour vérifier, refuser ou purger. Rien n'est fusionné. |
+| N3-02 critères de groupe | Âge, grade, adhésion et capacité vérifiés. Sans date de naissance connue, un critère d'âge n'est jamais réputé rempli. La dérogation n'existe que si la structure a déclaré l'âge indicatif, avec motif tracé. |
+| N3-03 mineurs | Majorité civile à 19 ans (code civil, art. 40 — à confirmer par la relecture juridique ; le code retenait 18 auparavant). Preuve de représentation et autorisation enregistrées avant acceptation. La représentation inscrite pendant la minorité cesse à la majorité ; la responsabilité de paiement reste distincte. |
+| N3-04 lien avec la finance | Traité avec le moteur financier (branche `lot-4/finance`) ; ici la référence reste **déclarée**, pas un encaissement vérifié. |
+| N3-05 pièces | 2 Mo par fichier, 20 Mo par famille, 1 Go par installation (`NASSIJ_DOCUMENT_QUOTA_MB`) ; PDF à contenu actif refusés ; purge manuelle et motivée des dossiers refusés ou retirés, avec conservation de l'empreinte. |
+
+Restent ouverts : fusion des doublons existants ; analyse antivirale (le refus des contenus actifs n'en est pas une et ne lit pas les flux compressés) ; durées de conservation à fixer par la structure après qualification ; la sauvegarde et la restauration des pièces suivent celles de la base.
+
 ## Sécurité
 
 - Code de suivi aléatoire de 128 bits, conservé sous forme d'empreinte, transmis seulement dans le corps des requêtes.
@@ -39,16 +51,16 @@ Compte, dossier de personne, adhésion, demande d'inscription, affectation à un
 
 1. Les pièces sont stockées dans MariaDB : une seule sauvegarde cohérente, aucun chemin de fichier exposé. À mesurer face à l'objectif Essentiel (10 Go).
 2. L'âge est apprécié au jour du dépôt. Aucune tranche d'âge ou catégorie sportive n'est codée.
-3. Une personne sans dossier d'inscription n'a pas de date de naissance connue : la limite d'âge d'un groupe ne s'applique alors pas à son affectation manuelle.
+3. La date de naissance vient du dossier accepté ou d'un enregistrement motivé (`person.birth-date`).
 4. Une campagne publiée n'est pas modifiable ; on la ferme et on en crée une autre.
 5. L'export d'identité contient les dossiers et l'empreinte des pièces, pas leur contenu. La restauration complète relève de la sauvegarde de la base.
 
 ## Limites et points à qualifier
 
 - Données personnelles (loi 18-07 modifiée 25-11) : base légale, information, durée de conservation, effacement des dossiers refusés ou abandonnés, données de santé des certificats médicaux et formalités restent à qualifier. **Aucune purge n'existe** ; l'ouverture au public en production ne doit pas précéder cette qualification.
-- Le représentant d'une personne mineure est déclaré, non vérifié.
+- La preuve de représentation est une référence saisie par l'agent : sa valeur juridique reste à qualifier.
 - Le code de suivi perdu ne peut pas être récupéré ; aucun courriel n'est envoyé.
-- Pas d'analyse antivirale des pièces.
+- Pas d'analyse antivirale des pièces (voir N3-05).
 - Pas d'annulation d'une inscription confirmée : l'affectation peut être terminée, les conséquences financières relèvent du lot 4.
 - Le site public (contenu, actualités, présentation) relève du lot 5.
 

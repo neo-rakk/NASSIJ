@@ -9,7 +9,7 @@ import { individualActor, liveGrants, reference, requirePerson, sqlTime } from '
 import type { Permission } from '../identity/access.ts';
 import { journalIdentity, requireMutationContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
-import { authorisedFamilyMembers } from '../identity/representation.ts';
+import { ageOn, civilMajority, nameKey, similarPersons } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
 import { assertAge, documentList, fieldList, isSportsClub, offerKind, seatsTaken } from './rules.ts';
 import type { ApplicationState } from './rules.ts';
@@ -18,18 +18,26 @@ const id = z.uuid();
 const name = z.string().trim().min(1).max(120);
 const age = z.number().int().min(0).max(120);
 const capacity = z.number().int().min(1).max(10_000);
+const criteria = {
+  minAge: age.optional(), maxAge: age.optional(), capacity: capacity.optional(),
+  ageRule: z.enum(['mandatory', 'indicative']).default('mandatory'),
+  requiredDiscipline: z.string().trim().max(80).optional(), requiredGrade: z.string().trim().max(80).optional(),
+  membersRequired: z.boolean().default(false),
+};
 const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('section.create'), label: name, discipline: z.string().trim().max(80).optional(), reference }),
   z.strictObject({ action: z.literal('section.archive'), sectionId: id, reference }),
   z.strictObject({ action: z.literal('group.create'), sectionId: id, label: name, season: z.string().trim().min(1).max(40),
-    level: z.string().trim().max(80).optional(), minAge: age.optional(), maxAge: age.optional(),
-    capacity: capacity.optional(), reference }),
+    level: z.string().trim().max(80).optional(), ...criteria, reference }),
   z.strictObject({ action: z.literal('group.update'), groupId: id, label: name, level: z.string().trim().max(80).optional(),
-    minAge: age.optional(), maxAge: age.optional(), capacity: capacity.optional(), reference }),
+    ...criteria, reference }),
   z.strictObject({ action: z.literal('group.archive'), groupId: id, reference }),
-  z.strictObject({ action: z.literal('assignment.start'), groupId: id, personId: id, role: z.enum(['member', 'coach']), reference }),
+  z.strictObject({ action: z.literal('assignment.start'), groupId: id, personId: id, role: z.enum(['member', 'coach']),
+    derogationReference: reference.optional(), reference }),
+  z.strictObject({ action: z.literal('person.birth-date'), personId: id, birthDate: z.iso.date(), reference }),
   z.strictObject({ action: z.literal('assignment.end'), assignmentId: id, reference }),
-  z.strictObject({ action: z.literal('assignment.transfer'), assignmentId: id, groupId: id, reference }),
+  z.strictObject({ action: z.literal('assignment.transfer'), assignmentId: id, groupId: id,
+    derogationReference: reference.optional(), reference }),
   z.strictObject({ action: z.literal('session.plan'), groupId: id, startsAt: z.iso.datetime(), endsAt: z.iso.datetime(),
     place: z.string().trim().min(1).max(160), weeks: z.number().int().min(1).max(52).default(1), reference }),
   z.strictObject({ action: z.literal('session.cancel'), sessionId: id, reference }),
@@ -46,8 +54,12 @@ const commands = z.discriminatedUnion('action', [
     reference }),
   z.strictObject({ action: z.literal('application.waitlist'), applicationId: id, reference }),
   z.strictObject({ action: z.literal('application.accept'), applicationId: id, personId: z.union([id, z.literal('new')]),
-    reference }),
-  z.strictObject({ action: z.literal('application.confirm'), applicationId: id, paymentReference: reference.optional(), reference }),
+    distinctReference: reference.optional(), reference }),
+  z.strictObject({ action: z.literal('application.verify-representation'), applicationId: id,
+    representationReference: reference, authorizationReference: reference }),
+  z.strictObject({ action: z.literal('application.confirm'), applicationId: id, paymentReference: reference.optional(),
+    derogationReference: reference.optional(), reference }),
+  z.strictObject({ action: z.literal('application.purge-documents'), applicationId: id, reference }),
   z.strictObject({ action: z.literal('grade.record'), personId: id, discipline: z.string().trim().min(1).max(80),
     grade: z.string().trim().min(1).max(80), awardedOn: z.iso.date(), authority: z.string().trim().min(1).max(160), reference }),
   z.strictObject({ action: z.literal('grade.withdraw'), gradeId: id, reference }),
@@ -70,10 +82,12 @@ async function one<T extends RowDataPacket>(db: PoolConnection, sql: string, val
 
 type Group = RowDataPacket & {
   id: string; section_id: string; min_age: number | null; max_age: number | null; capacity: number | null;
-  archived_at: string | null; section_archived: string | null;
+  age_rule: 'mandatory' | 'indicative'; required_discipline: string | null; required_grade: string | null;
+  members_required: number; archived_at: string | null; section_archived: string | null;
 };
 const requireGroup = (operation: Operation, group: string) => one<Group>(operation.db,
-  `SELECT g.id,g.section_id,g.min_age,g.max_age,g.capacity,g.archived_at,s.archived_at AS section_archived
+  `SELECT g.id,g.section_id,g.min_age,g.max_age,g.capacity,g.age_rule,g.required_discipline,g.required_grade,
+     g.members_required,g.archived_at,s.archived_at AS section_archived
    FROM activity_group g JOIN activity_section s ON s.id=g.section_id WHERE g.id=? AND s.organisation_id=? FOR UPDATE`,
   [group, operation.context.organisationId]);
 
@@ -81,8 +95,31 @@ function assertRange(min?: number, max?: number) {
   if (min !== undefined && max !== undefined && min > max) throw new RequestError(422, 'INVALID_INPUT');
 }
 
-// The age of a person is only known through an accepted registration file.
-async function assertAssignable(operation: Operation, group: Group, person: string, role: 'member' | 'coach') {
+function assertCriteria(operation: Operation, command: Of<'group.create'> | Of<'group.update'>) {
+  assertRange(command.minAge, command.maxAge);
+  if (Boolean(command.requiredDiscipline) !== Boolean(command.requiredGrade)) throw new RequestError(422, 'INVALID_INPUT');
+  if (command.requiredGrade && !isSportsClub(operation.context.profile)) {
+    throw new RequestError(409, 'PROFILE_ACTIVITY_FORBIDDEN');
+  }
+}
+
+// Every criterion of the group is verified; an unknown date of birth never satisfies an age criterion.
+// Only an age the structure itself declared indicative can be derogated from, with a recorded reason.
+async function assertGroupAge(operation: Operation, group: Group, person: string, derogation?: string) {
+  if (group.min_age === null && group.max_age === null) return;
+  const [known] = await operation.db.execute<(RowDataPacket & { birth_date: string })[]>(
+    'SELECT birth_date FROM person_civil WHERE person_id=?', [person]);
+  try {
+    if (!known[0]) throw new RequestError(409, 'BIRTH_DATE_REQUIRED');
+    assertAge(known[0].birth_date, civilToday(), group.min_age, group.max_age, 'GROUP_AGE_MISMATCH');
+  } catch (error) {
+    if (group.age_rule !== 'indicative' || !derogation) throw error;
+  }
+}
+
+async function assertAssignable(
+  operation: Operation, group: Group, person: string, role: 'member' | 'coach', derogation?: string,
+) {
   if (group.archived_at || group.section_archived) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   await requirePerson(operation.db, operation.context.organisationId, person);
   if (role === 'coach') return;
@@ -91,19 +128,30 @@ async function assertAssignable(operation: Operation, group: Group, person: stri
   );
   if (current.some((row) => row.person_id === person)) throw new RequestError(409, 'ALREADY_ASSIGNED');
   if (group.capacity !== null && current.length >= group.capacity) throw new RequestError(409, 'GROUP_FULL');
-  if (group.min_age === null && group.max_age === null) return;
-  const [files] = await operation.db.execute<(RowDataPacket & { birth_date: string })[]>(
-    'SELECT birth_date FROM registration_application WHERE person_id=? ORDER BY submitted_at DESC LIMIT 1', [person],
-  );
-  if (files[0]) assertAge(files[0].birth_date, civilToday(), group.min_age, group.max_age, 'GROUP_AGE_MISMATCH');
+  await assertGroupAge(operation, group, person, derogation);
+  if (group.members_required) await requireMember(operation, person);
+  if (group.required_grade) {
+    const [grades] = await operation.db.execute<RowDataPacket[]>(
+      'SELECT id FROM activity_grade WHERE person_id=? AND discipline=? AND grade=? AND withdrawn_at IS NULL',
+      [person, group.required_discipline, group.required_grade]);
+    if (!grades.length) throw new RequestError(409, 'GROUP_GRADE_REQUIRED');
+  }
 }
 
-async function assign(operation: Operation, group: Group, person: string, role: 'member' | 'coach', proof: string) {
-  await assertAssignable(operation, group, person, role);
+async function requireMember(operation: Operation, person: string) {
+  const [membership] = await operation.db.execute<RowDataPacket[]>(
+    'SELECT id FROM identity_membership WHERE active_person=?', [person]);
+  if (!membership.length) throw new RequestError(409, 'MEMBERSHIP_REQUIRED');
+}
+
+async function assign(
+  operation: Operation, group: Group, person: string, role: 'member' | 'coach', proof: string, derogation?: string,
+) {
+  await assertAssignable(operation, group, person, role, derogation);
   const assignment = randomUUID();
   await operation.db.execute('INSERT INTO activity_assignment (id,group_id,person_id,role,reference) VALUES (?,?,?,?,?)',
     [assignment, group.id, person, role, proof]);
-  await operation.log(assignment, proof);
+  await operation.log(assignment, derogation ?? proof);
   return assignment;
 }
 
@@ -197,11 +245,12 @@ type Application = RowDataPacket & {
   id: string; offer_id: string; state: ApplicationState; applicant_name: string; birth_date: string;
   person_id: string | null; decision_reference: string | null; kind: string; capacity: number | null;
   group_id: string | null; members_only: number; fee_required: number; documents: unknown;
+  representation_verified_at: string | null;
 };
 const requireApplication = (operation: Operation, application: string) => one<Application>(operation.db,
   `SELECT a.id,a.offer_id,a.state,a.applicant_name,a.birth_date,a.person_id,a.decision_reference,o.kind,o.capacity,
      o.group_id,o.members_only,o.fee_required,o.documents
-   FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
+   ,a.representation_verified_at FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
    WHERE a.id=? AND o.organisation_id=? FOR UPDATE`, [application, operation.context.organisationId]);
 
 const undecided: ApplicationState[] = ['submitted', 'needs-info', 'waitlisted'];
@@ -216,12 +265,48 @@ async function transition(
   return { done: true, state };
 }
 
-// Nobody decides a file concerning themselves or a person they represent.
-async function assertNoInterest(operation: Operation, person: string) {
-  const represented = await authorisedFamilyMembers(operation.db, operation.personId);
-  if (person === operation.personId || represented.some((member) => member.id === person && member.canRepresent)) {
-    throw new RequestError(403, 'DECIDER_CONFLICT');
+// Nobody decides a file concerning themselves, a person they represent or one they pay for.
+async function assertNoInterest(operation: Operation, ...persons: string[]) {
+  const [bound] = await operation.db.execute<(RowDataPacket & { person_id: string })[]>(
+    `SELECT person_id FROM family_authority WHERE agent_id=? AND kind IN ('represent','pay') AND revoked_at IS NULL
+     AND starts_at<=UTC_TIMESTAMP(3) AND ends_at>UTC_TIMESTAMP(3)`, [operation.personId]);
+  const own = new Set([operation.personId, ...bound.map((row) => row.person_id)]);
+  if (persons.some((person) => own.has(person))) throw new RequestError(403, 'DECIDER_CONFLICT');
+}
+
+// Records that may be the applicant, whatever record the decision names: interest is assessed on all of them.
+async function candidatesOf(operation: Operation, application: Application) {
+  const similar = await similarPersons(operation.db, operation.context.organisationId, application.applicant_name,
+    application.birth_date);
+  const known = application.person_id ? [...similar, application.person_id] : similar;
+  await assertNoInterest(operation, ...known);
+  return similar;
+}
+
+async function verifyRepresentation(operation: Operation, command: Of<'application.verify-representation'>) {
+  const application = await requireApplication(operation, command.applicationId);
+  if (!undecided.includes(application.state) || ageOn(application.birth_date, civilToday()) >= civilMajority) {
+    throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   }
+  await candidatesOf(operation, application);
+  await operation.db.execute(
+    `UPDATE registration_application SET representation_reference=?,authorization_reference=?,
+       representation_verified_by=?,representation_verified_at=UTC_TIMESTAMP(3) WHERE id=?`,
+    [command.representationReference, command.authorizationReference, operation.personId, application.id]);
+  await operation.log(application.id, command.representationReference);
+  return { done: true };
+}
+
+async function purgeDocuments(operation: Operation, command: Of<'application.purge-documents'>) {
+  const application = await requireApplication(operation, command.applicationId);
+  if (!['rejected', 'withdrawn'].includes(application.state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  await candidatesOf(operation, application);
+  // The content goes; size, fingerprint and dates stay as the trace of what was held.
+  await operation.db.execute(
+    "UPDATE registration_document SET content='',purged_at=UTC_TIMESTAMP(3) WHERE application_id=? AND purged_at IS NULL",
+    [application.id]);
+  await operation.log(application.id, command.reference);
+  return { done: true };
 }
 
 async function accept(operation: Operation, command: Of<'application.accept'>) {
@@ -240,23 +325,39 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
   if (pieces.some((piece) => piece.required && !files.some((file) => file.code === piece.code))) {
     throw new RequestError(409, 'DOCUMENT_MISSING');
   }
+  const candidates = await candidatesOf(operation, application);
+  if (ageOn(application.birth_date, civilToday()) < civilMajority && !application.representation_verified_at) {
+    throw new RequestError(409, 'REPRESENTATION_UNVERIFIED');
+  }
   let person = command.personId;
+  // Another accepted file of this campaign may already be the same applicant under another household code.
+  const [namesakes] = await db.execute<(RowDataPacket & { applicant_name: string })[]>(
+    `SELECT applicant_name FROM registration_application WHERE offer_id=? AND birth_date=? AND id<>?
+     AND state IN ('accepted','confirmed')`, [application.offer_id, application.birth_date, application.id]);
+  const suspected = person === 'new'
+    ? candidates.length > 0 || namesakes.some((row) => nameKey(row.applicant_name) === nameKey(application.applicant_name))
+    : candidates.some((candidate) => candidate !== person);
+  if (suspected && !command.distinctReference) throw new RequestError(409, 'DUPLICATE_SUSPECTED');
   if (person === 'new') {
     if (application.members_only) throw new RequestError(409, 'MEMBERSHIP_REQUIRED');
     person = randomUUID();
     await db.execute('INSERT INTO identity_person VALUES (?,?,?)', [person, context.organisationId, application.applicant_name]);
   } else await requirePerson(db, context.organisationId, person);
   await assertNoInterest(operation, person);
-  if (application.members_only) {
-    const [membership] = await db.execute<RowDataPacket[]>('SELECT id FROM identity_membership WHERE active_person=?', [person]);
-    if (!membership.length) throw new RequestError(409, 'MEMBERSHIP_REQUIRED');
+  if (application.members_only) await requireMember(operation, person);
+  const [civil] = await db.execute<(RowDataPacket & { birth_date: string })[]>(
+    'SELECT birth_date FROM person_civil WHERE person_id=?', [person]);
+  if (civil[0] && civil[0].birth_date !== application.birth_date) throw new RequestError(409, 'BIRTH_DATE_MISMATCH');
+  if (!civil[0]) {
+    await db.execute('INSERT INTO person_civil (person_id,birth_date,reference) VALUES (?,?,?)',
+      [person, application.birth_date, command.reference]);
   }
   const [twin] = await db.execute<RowDataPacket[]>(
     "SELECT id FROM registration_application WHERE offer_id=? AND person_id=? AND id<>? AND state IN ('accepted','confirmed')",
     [application.offer_id, person, application.id]);
   if (twin.length) throw new RequestError(409, 'ALREADY_REGISTERED');
-  await db.execute('UPDATE registration_application SET person_id=?,decision_reference=? WHERE id=?',
-    [person, command.reference, application.id]);
+  await db.execute('UPDATE registration_application SET person_id=?,decision_reference=?,distinct_reference=? WHERE id=?',
+    [person, command.reference, command.distinctReference ?? null, application.id]);
   return { ...await transition(operation, application, 'accepted', undefined, command.reference), personId: person };
 }
 
@@ -288,7 +389,9 @@ async function confirm(operation: Operation, command: Of<'application.confirm'>)
     const [member] = await db.execute<RowDataPacket[]>(
       "SELECT id FROM activity_assignment WHERE group_id=? AND person_id=? AND role='member' AND ended_at IS NULL",
       [group.id, application.person_id]);
-    if (!member.length) await assign(operation, group, application.person_id, 'member', command.reference);
+    if (!member.length) {
+      await assign(operation, group, application.person_id, 'member', command.reference, command.derogationReference);
+    }
   }
   return transition(operation, application, 'confirmed', undefined, command.reference);
 }
@@ -297,6 +400,7 @@ async function decide(
   operation: Operation, command: Of<'application.request-info'> | Of<'application.reject'> | Of<'application.waitlist'>,
 ) {
   const application = await requireApplication(operation, command.applicationId);
+  await candidatesOf(operation, application);
   // An accepted file that is never confirmed can still be refused, which frees its place.
   const releasable = command.action === 'application.reject' && application.state === 'accepted';
   if (!undecided.includes(application.state) && !releasable) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
@@ -331,8 +435,21 @@ async function run(operation: Operation, command: ActivityCommand) {
       await operation.log(command.sectionId, command.reference);
       return { done: true };
     }
+    case 'person.birth-date': {
+      await requirePerson(db, context.organisationId, command.personId);
+      await assertNoInterest(operation, command.personId);
+      if (command.birthDate > civilToday() || ageOn(command.birthDate, civilToday()) > 120) {
+        throw new RequestError(422, 'INVALID_INPUT');
+      }
+      await db.execute(
+        `INSERT INTO person_civil (person_id,birth_date,reference) VALUES (?,?,?)
+         ON DUPLICATE KEY UPDATE birth_date=VALUES(birth_date),reference=VALUES(reference),recorded_at=UTC_TIMESTAMP(3)`,
+        [command.personId, command.birthDate, command.reference]);
+      await operation.log(command.personId, command.reference);
+      return { done: true };
+    }
     case 'group.create': {
-      assertRange(command.minAge, command.maxAge);
+      assertCriteria(operation, command);
       await one(db, 'SELECT id FROM activity_section WHERE id=? AND organisation_id=? AND archived_at IS NULL',
         [command.sectionId, context.organisationId]);
       const [same] = await db.execute<RowDataPacket[]>(
@@ -341,18 +458,22 @@ async function run(operation: Operation, command: ActivityCommand) {
       if (same.length) throw new RequestError(409, 'ALREADY_EXISTS');
       const group = randomUUID();
       await db.execute(
-        `INSERT INTO activity_group (id,section_id,label,season,level,min_age,max_age,capacity,reference)
-         VALUES (?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO activity_group (id,section_id,label,season,level,min_age,max_age,capacity,age_rule,
+           required_discipline,required_grade,members_required,reference) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [group, command.sectionId, command.label, command.season, command.level ?? null, command.minAge ?? null,
-          command.maxAge ?? null, command.capacity ?? null, command.reference]);
+          command.maxAge ?? null, command.capacity ?? null, command.ageRule, command.requiredDiscipline || null,
+          command.requiredGrade || null, command.membersRequired, command.reference]);
       await operation.log(group, command.reference);
       return { id: group };
     }
     case 'group.update': {
-      assertRange(command.minAge, command.maxAge);
+      assertCriteria(operation, command);
       await requireGroup(operation, command.groupId);
-      await db.execute('UPDATE activity_group SET label=?,level=?,min_age=?,max_age=?,capacity=?,reference=? WHERE id=?',
+      await db.execute(
+        `UPDATE activity_group SET label=?,level=?,min_age=?,max_age=?,capacity=?,age_rule=?,required_discipline=?,
+           required_grade=?,members_required=?,reference=? WHERE id=?`,
         [command.label, command.level ?? null, command.minAge ?? null, command.maxAge ?? null, command.capacity ?? null,
+          command.ageRule, command.requiredDiscipline || null, command.requiredGrade || null, command.membersRequired,
           command.reference, command.groupId]);
       await operation.log(command.groupId, command.reference);
       return { done: true };
@@ -371,7 +492,7 @@ async function run(operation: Operation, command: ActivityCommand) {
     }
     case 'assignment.start':
       return { id: await assign(operation, await requireGroup(operation, command.groupId), command.personId, command.role,
-        command.reference) };
+        command.reference, command.derogationReference) };
     case 'assignment.end':
       await endAssignment(operation, command.assignmentId, command.reference);
       return { done: true };
@@ -379,7 +500,7 @@ async function run(operation: Operation, command: ActivityCommand) {
       const previous = await endAssignment(operation, command.assignmentId, command.reference);
       if (previous.group_id === command.groupId) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
       return { id: await assign(operation, await requireGroup(operation, command.groupId), previous.person_id, previous.role,
-        command.reference) };
+        command.reference, command.derogationReference) };
     }
     case 'session.plan': return planSessions(operation, command);
     case 'session.cancel': {
@@ -404,6 +525,8 @@ async function run(operation: Operation, command: ActivityCommand) {
       return { done: true };
     }
     case 'application.accept': return accept(operation, command);
+    case 'application.verify-representation': return verifyRepresentation(operation, command);
+    case 'application.purge-documents': return purgeDocuments(operation, command);
     case 'application.confirm': return confirm(operation, command);
     case 'application.request-info':
     case 'application.reject':
