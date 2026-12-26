@@ -1,4 +1,4 @@
-// HTTP surface of the customer account and of activation. The web pages of the portal are not built yet.
+// HTTP surface of the customer account and of activation. The customer pages are in portal.ts.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';

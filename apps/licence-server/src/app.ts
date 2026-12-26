@@ -8,12 +8,13 @@ import { activationRequest, signLicence } from '../../../packages/contracts/src/
 import { requireMigrations } from '../../../packages/shared/src/database.ts';
 import { createHttpApp, RequestError, secretMatches } from '../../../packages/shared/src/runtime.ts';
 import { registerCommerce } from './commerce.ts';
+import { registerPortal } from './portal.ts';
 import { fetchDomainProof } from './domain-proof.ts';
 import type { ProofFetcher } from './domain-proof.ts';
 import type { licenceConfig } from './config.ts';
 
 type Recette = Extract<Awaited<ReturnType<typeof licenceConfig>>, { mode: 'recette' }>;
-type Config = { mode: 'production' } | Omit<Recette, 'leaseSeconds'> & { leaseSeconds?: number };
+type Config = { mode: 'production' } | Omit<Recette, 'leaseSeconds' | 'origin'> & { leaseSeconds?: number; origin?: string };
 
 export async function createLicenceApp(pool: Pool, config: Config, migrations: URL,
   options: { verifyDomain?: ProofFetcher } = {}) {
@@ -30,9 +31,11 @@ export async function createLicenceApp(pool: Pool, config: Config, migrations: U
   });
   // Production stays closed: no publisher key ceremony, terms or payment provider has been qualified.
   if (config.mode === 'recette') {
+    const sale = { termsVersion: 'recette-1', offerUnqualified: false };
     registerCommerce(app, pool, { privateKey: config.privateKey, keyId: config.keyId,
-      leaseSeconds: config.leaseSeconds ?? 7 * 86400, verifyDomain: options.verifyDomain ?? fetchDomainProof },
-    { termsVersion: 'recette-1', offerUnqualified: false });
+      leaseSeconds: config.leaseSeconds ?? 7 * 86400, verifyDomain: options.verifyDomain ?? fetchDomainProof }, sale);
+    // The pages need the public address of the site, to refuse forms sent from elsewhere.
+    if (config.origin !== undefined) registerPortal(app, pool, config, sale);
     // Recette only: a lease without customer, order or domain proof, for tests of the instance alone.
     app.post('/api/v3/recette/leases', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
       if (!secretMatches(request.headers.authorization, 'Bearer ' + config.issueSecret)) {

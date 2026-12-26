@@ -1,7 +1,7 @@
 import { importPKCS8 } from 'jose';
 import { z } from 'zod';
 import { databaseConfig } from '../../../packages/shared/src/database.ts';
-import { readMode } from '../../../packages/shared/src/runtime.ts';
+import { readMode, readOrigin } from '../../../packages/shared/src/runtime.ts';
 
 export function licenceDatabase() {
   const e = process.env;
@@ -22,5 +22,7 @@ export async function licenceConfig(e: NodeJS.ProcessEnv = process.env) {
   const issueSecret = z.string().min(32).max(256).parse(e.LICENCE_RECETTE_ISSUE_SECRET);
   // Set on the publisher server only. It is the longest an installation that lost contact keeps working.
   const leaseSeconds = z.coerce.number().int().min(1).max(30).parse(e.LICENCE_LEASE_DAYS ?? 7) * 86400;
-  return { mode, keyId, privateKey, issueSecret, leaseSeconds } as const;
+  // Public address of the portal pages (no domain is written in the code). Without it only the API is served.
+  const origin = e.LICENCE_ORIGIN ? readOrigin(e.LICENCE_ORIGIN, mode) : undefined;
+  return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin } as const;
 }

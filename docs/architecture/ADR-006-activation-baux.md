@@ -64,6 +64,10 @@ Si le service de licences cesse définitivement, l'éditeur publie une **déclar
 
 À arrêter avant toute vente : qui détient la clé de signature de continuité et sous quel séquestre, quelle condition juridique déclenche sa publication, et comment les clients la reçoivent. Aucune commande de l'éditeur ne produit encore cette déclaration. La levée de la liaison au domaine est un choix de ce document, à confirmer par le porteur.
 
+## Pages client
+
+Servies par le serveur de licences, en français et en arabe, sans script : offres, inscription, connexion, licences (durée commerciale et bail affichés séparément), commandes, clé affichée une fois, renouvellement gratuit, libération. Session par cookie `HttpOnly`, `SameSite=Strict` (`Secure` en HTTPS) d'une heure ; tout formulaire d'une autre origine est refusé. La génération d'une clé et la libération redemandent le mot de passe : ce n'est pas une double authentification, qui reste à faire.
+
 ## Domaine du service
 
 Le domaine envisagé est nassij.org (nassij.com est indisponible). Aucun domaine n'est codé : le serveur est donné à l'activation ou par `NASSIJ_LICENCE_SERVER`, puis mémorisé à côté de la clé d'instance. Changer de domaine du service demande aujourd'hui de relancer l'activation.
@@ -74,4 +78,4 @@ L'administrateur d'un serveur peut modifier le code, l'horloge ou recopier la cl
 
 ## Non réalisé
 
-Pages web des espaces client et éditeur, MFA et notifications du titulaire, journal des tentatives refusées, catalogue et téléchargement des distributions, support, adaptateur de paiement (seul le rapprochement manuel existe), cérémonie de clés de production (le serveur reste fermé en production), preuve DNS, vérification sur hébergement cPanel réel (notamment le passage de `/.well-known/` jusqu'à Node).
+Espace web éditeur, MFA et notifications du titulaire, journal des tentatives refusées, catalogue et téléchargement des distributions, support, adaptateur de paiement (seul le rapprochement manuel existe), cérémonie de clés de production (le serveur reste fermé en production), preuve DNS, vérification sur hébergement cPanel réel (notamment le passage de `/.well-known/` jusqu'à Node).

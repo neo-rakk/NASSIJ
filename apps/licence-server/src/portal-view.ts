@@ -1,0 +1,191 @@
+import { editionServes } from '../../../packages/contracts/src/editions.ts';
+import type { Nature } from '../../../packages/contracts/src/editions.ts';
+import { catalogue } from './register.ts';
+import type { customerAccount, customerHistory, Sale } from './register.ts';
+
+type Language = 'fr' | 'ar';
+type Text = readonly [string, string];
+type Offer = keyof typeof catalogue.offers;
+type History = Awaited<ReturnType<typeof customerHistory>>;
+type Notice = { erreur?: string; info?: 'compte' | 'liberation' | 'renouvellement' | 'commande' };
+
+const offers: Record<Offer, Text> = {
+  essentiel: ['Gratuit', 'مجاني'],
+  'pro-annual': ['Pro annuel', 'المحترف السنوي'],
+  'pro-perpetual': ['Pro, achat définitif', 'المحترف، شراء نهائي'],
+};
+const natures: Record<Nature, Text> = {
+  association: ['Association', 'جمعية'],
+  'csa-unisport': ['Club sportif amateur unisport', 'ناد رياضي هاوٍ أحادي الرياضة'],
+  'csa-omnisports': ['Club sportif amateur omnisports', 'ناد رياضي هاوٍ متعدد الرياضات'],
+};
+const errors: Record<string, Text> = {
+  CUSTOMER_EXISTS: ['Un compte existe déjà pour ce courriel.', 'يوجد حساب بهذا البريد.'],
+  LOGIN_DENIED: ['Courriel ou mot de passe incorrect, ou session terminée.', 'البريد أو كلمة المرور غير صحيحة، أو انتهت الجلسة.'],
+  PASSWORD_DENIED: ['Mot de passe incorrect. Rien n’a été modifié.', 'كلمة المرور غير صحيحة. لم يتغير شيء.'],
+  INVALID_REQUEST: ['Vérifiez les champs : mot de passe d’au moins 15 caractères, tous les champs remplis.',
+    'تحقق من الحقول: كلمة مرور من 15 حرفا على الأقل وكل الحقول مملوءة.'],
+  TERMS_NOT_ACCEPTED: ['Les conditions doivent être acceptées.', 'يجب قبول الشروط.'],
+  OFFER_NOT_AVAILABLE: ['Cette offre n’est pas encore en vente.', 'هذا العرض غير معروض للبيع بعد.'],
+  OFFER_NOT_ELIGIBLE: ['Cette offre ne correspond pas au statut de votre organisation.', 'هذا العرض لا يوافق صفة هيئتكم.'],
+  RENEWAL_TOO_EARLY: ['Le renouvellement ouvre 60 jours avant l’échéance.', 'يفتح التجديد قبل 60 يوما من الانتهاء.'],
+  TITLE_REVOKED: ['Cette licence est révoquée.', 'هذه الرخصة ملغاة.'],
+  ACTIVATION_RELEASED: ['Aucune installation active à libérer.', 'لا يوجد تثبيت نشط لتحريره.'],
+  NOT_FOUND: ['Élément introuvable.', 'العنصر غير موجود.'],
+};
+const informations: Record<NonNullable<Notice['info']>, Text> = {
+  compte: ['Compte créé. Connectez-vous.', 'تم إنشاء الحساب. سجل الدخول.'],
+  commande: ['Commande enregistrée.', 'تم تسجيل الطلب.'],
+  renouvellement: ['Licence renouvelée.', 'تم تجديد الرخصة.'],
+  liberation: ['Libération enregistrée.', 'تم تسجيل التحرير.'],
+};
+
+export const stylesheet = `body{font-family:system-ui,sans-serif;margin:0;color:#14201a;background:#fff;line-height:1.5}
+header,main{max-width:46rem;margin:0 auto;padding:1rem}
+header{display:flex;flex-wrap:wrap;gap:1rem;justify-content:space-between}
+a{color:#0b5d3b}
+article,section{border:1px solid #c9d3cd;border-radius:.5rem;padding:0 1rem 1rem;margin:1rem 0;overflow-wrap:anywhere}
+label{display:block;margin:.75rem 0 .25rem}
+input:not([type=radio],[type=checkbox]),select{box-sizing:border-box;width:100%;padding:.6rem;font:inherit}
+button{font:inherit;padding:.6rem 1rem;margin-top:.75rem;background:#0b5d3b;color:#fff;border:0;border-radius:.3rem;cursor:pointer}
+summary{cursor:pointer;padding:.5rem 0}
+output{display:block;font-family:monospace;font-size:1.1rem;padding:.75rem;background:#eef4f0;direction:ltr}
+.erreur{border-inline-start:.3rem solid #9b1c1c;padding:.5rem .75rem;background:#fdecec}
+.info{border-inline-start:.3rem solid #0b5d3b;padding:.5rem .75rem;background:#eef4f0}`;
+
+const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (char) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
+const t = (lang: Language, text: Text) => text[lang === 'fr' ? 0 : 1];
+const link = (lang: Language, path: string) => path + (lang === 'ar' ? '?lang=ar' : '');
+const day = (value: unknown) => '<bdi>' + esc(String(value).slice(0, 10)) + '</bdi>';
+const price = (lang: Language, value: number) =>
+  value === 0 ? t(lang, ['0 DZD', '0 دج']) : '<bdi>' + value.toLocaleString('fr-FR') + ' DZD</bdi>';
+
+function page(lang: Language, path: string, title: Text, body: string, notice: Notice = {}) {
+  const other = lang === 'fr' ? 'ar' as const : 'fr' as const;
+  const message = notice.erreur ? '<p class="erreur" role="alert">' +
+      t(lang, errors[notice.erreur] ?? ['La demande a été refusée.', 'رُفض الطلب.']) + '</p>'
+    : notice.info ? '<p class="info" role="status">' + t(lang, informations[notice.info]) + '</p>' : '';
+  return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${t(lang, title)} - NASSIJ</title>
+<link rel="stylesheet" href="/portail.css"></head><body><header><a href="${link(lang, '/')}">NASSIJ</a>
+<nav><a href="${link(lang, '/compte')}">${t(lang, ['Mon compte', 'حسابي'])}</a>
+<a href="${link(other, path)}" lang="${other}">${other === 'ar' ? 'العربية' : 'Français'}</a></nav></header>
+<main><h1>${t(lang, title)}</h1>${message}${body}</main></body></html>`;
+}
+
+const field = (lang: Language, id: string, label: Text, attributes: string) =>
+  `<label for="${id}">${t(lang, label)}</label><input id="${id}" ${attributes} required>`;
+const button = (lang: Language, label: Text) => `<button type="submit">${t(lang, label)}</button>`;
+const send = (lang: Language, action: string, content: string) =>
+  `<form method="post" action="${link(lang, action)}">${content}</form>`;
+
+export function home(lang: Language) {
+  const list = (Object.keys(catalogue.offers) as Offer[]).map((code) => {
+    const offer = catalogue.offers[code];
+    const term: Text = offer.term === 'annual' ? ['par an', 'في السنة'] : ['usage permanent', 'استعمال دائم'];
+    return `<li>${t(lang, offers[code])} : ${price(lang, offer.priceDzd)}, ${t(lang, term)}` +
+      (offer.onSale ? '' : ' (' + t(lang, ['pas encore en vente', 'غير معروض للبيع بعد']) + ')') + '</li>';
+  }).join('');
+  return page(lang, '/', ['Licences NASSIJ', 'رخص نسيج'], `<ul>${list}</ul>
+<p>${t(lang, ['Les installations de NASSIJ sont exclusivement hébergées en Algérie.',
+    'تُستضاف تثبيتات نسيج في الجزائر حصرا.'])}</p>
+<p><a href="${link(lang, '/inscription')}">${t(lang, ['Inscrire mon organisation', 'تسجيل هيئتي'])}</a>
+ · <a href="${link(lang, '/connexion')}">${t(lang, ['Se connecter', 'تسجيل الدخول'])}</a></p>`);
+}
+
+export function registrationForm(lang: Language, erreur: string | undefined) {
+  const choices = (Object.keys(natures) as Nature[])
+    .map((nature) => `<option value="${nature}">${t(lang, natures[nature])}</option>`).join('');
+  return page(lang, '/inscription', ['Inscription', 'التسجيل'], send(lang, '/inscription',
+    field(lang, 'organisation', ['Nom de l’organisation', 'اسم الهيئة'], 'name="organisationName" minlength="2" maxlength="200"') +
+    `<label for="nature">${t(lang, ['Statut', 'الصفة'])}</label><select id="nature" name="nature">${choices}</select>` +
+    field(lang, 'email', ['Courriel', 'البريد الإلكتروني'], 'name="email" type="email" autocomplete="email"') +
+    field(lang, 'password', ['Mot de passe (15 caractères au moins)', 'كلمة المرور (15 حرفا على الأقل)'],
+      'name="password" type="password" minlength="15" maxlength="128" autocomplete="new-password"') +
+    button(lang, ['Créer le compte', 'إنشاء الحساب'])), { erreur });
+}
+
+export function loginForm(lang: Language, notice: Notice) {
+  return page(lang, '/connexion', ['Connexion', 'تسجيل الدخول'], send(lang, '/connexion',
+    field(lang, 'email', ['Courriel', 'البريد الإلكتروني'], 'name="email" type="email" autocomplete="email"') +
+    field(lang, 'password', ['Mot de passe', 'كلمة المرور'], 'name="password" type="password" autocomplete="current-password"') +
+    button(lang, ['Se connecter', 'دخول'])) +
+    `<p><a href="${link(lang, '/inscription')}">${t(lang, ['Inscrire mon organisation', 'تسجيل هيئتي'])}</a></p>`, notice);
+}
+
+export function shownKey(lang: Language, key: string) {
+  return page(lang, '/compte', ['Clé de licence', 'مفتاح الرخصة'],
+    `<p>${t(lang, ['Cette clé n’est affichée qu’une fois. Elle remplace toute clé précédente.',
+      'يظهر هذا المفتاح مرة واحدة ويلغي أي مفتاح سابق.'])}</p><output>${esc(key)}</output>
+<p><a href="${link(lang, '/compte')}">${t(lang, ['Retour à mon compte', 'العودة إلى حسابي'])}</a></p>`);
+}
+
+function orderForm(lang: Language, nature: Nature, sale: Sale) {
+  const choices = (Object.keys(catalogue.offers) as Offer[])
+    .filter((code) => (catalogue.offers[code].onSale || sale.offerUnqualified) && editionServes(catalogue.offers[code].edition, nature))
+    .map((code) => `<label><input type="radio" name="offer" value="${code}" required> ${t(lang, offers[code])}, ` +
+      `${price(lang, catalogue.offers[code].priceDzd)}</label>`).join('');
+  return `<section><h2>${t(lang, ['Nouvelle commande', 'طلب جديد'])}</h2>` + send(lang, '/compte/commandes', choices +
+    `<label><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
+    `${t(lang, ['J’accepte les conditions de recette', 'أقبل شروط التجربة'])} (<bdi>${esc(sale.termsVersion)}</bdi>)</label>` +
+    button(lang, ['Commander', 'اطلب'])) +
+    `<p>${t(lang, ['Le paiement d’une offre Pro est rapproché par l’éditeur : aucun paiement en ligne.',
+      'يطابق الناشر دفع العرض المحترف يدويا، ولا يوجد دفع عبر الإنترنت.'])}</p></section>`;
+}
+
+// The licence (commercial right) and the lease of the installation (technical proof) are shown apart.
+function titleCard(lang: Language, rows: History['titles'], sale: Sale) {
+  const last = rows.at(-1)!;
+  const id = String(last.id);
+  const name = offers[last.edition === 'essentiel' ? 'essentiel' : last.term === 'annual' ? 'pro-annual' : 'pro-perpetual'];
+  const lines = [last.revoked_at ? t(lang, ['Licence révoquée', 'رخصة ملغاة'])
+    : last.valid_until ? t(lang, ['Licence jusqu’au ', 'الرخصة صالحة إلى ']) + day(last.valid_until)
+      : t(lang, ['Licence à usage permanent', 'رخصة استعمال دائم'])];
+  const active = last.activation_state === 'active';
+  const waiting = last.activation_state === 'released' && !last.release_confirmed_at && last.lease_until &&
+    Date.parse(String(last.lease_until).replace(' ', 'T') + 'Z') > Date.now();
+  if (last.domain) lines.push(t(lang, ['Domaine : ', 'النطاق: ']) + '<bdi>' + esc(last.domain) + '</bdi>');
+  if (active) lines.push(t(lang, ['Bail technique de l’installation jusqu’au ', 'عقد التشغيل التقني للتثبيت إلى ']) +
+    day(last.lease_until));
+  if (waiting) lines.push(t(lang, ['En attente de la désactivation vérifiée de l’ancienne installation, ou de la fin de son bail le ',
+    'في انتظار تعطيل مؤكد للتثبيت القديم أو انتهاء عقده في ']) + day(last.lease_until));
+  const password = (suffix: string, label: Text) => field(lang, suffix + '-' + id, label,
+    'name="password" type="password" autocomplete="current-password"');
+  const end = last.valid_until ? Date.parse(String(last.valid_until).replace(' ', 'T') + 'Z') : undefined;
+  const actions = last.revoked_at ? '' :
+    send(lang, `/compte/titres/${id}/cle`, password('key', ['Mot de passe du compte', 'كلمة مرور الحساب']) +
+      button(lang, ['Générer une clé', 'إنشاء مفتاح'])) +
+    (last.edition === 'essentiel' && end !== undefined && end - Date.now() <= 60 * 86_400_000
+      ? send(lang, `/compte/titres/${id}/renouvellement`,
+        `<label><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
+        `${t(lang, ['J’accepte les conditions de recette', 'أقبل شروط التجربة'])}</label>` +
+        button(lang, ['Renouveler gratuitement', 'تجديد مجاني'])) : '') +
+    (active ? `<details><summary>${t(lang, ['Libérer ce domaine', 'تحرير هذا النطاق'])}</summary>
+<p>${t(lang, ['L’installation cessera de modifier. Sauvegardez avant. Les données restent chez vous, consultables et exportables.',
+    'سيتوقف التثبيت عن التعديل. أنشئ نسخة احتياطية أولا. تبقى البيانات لديكم قابلة للاطلاع والتصدير.'])}</p>` +
+      send(lang, `/compte/titres/${id}/liberation`,
+        field(lang, 'reason-' + id, ['Motif', 'السبب'], 'name="reason" minlength="3" maxlength="300"') +
+        `<label><input type="checkbox" name="confirm" value="yes" required> ` +
+        `${t(lang, ['Je comprends les conséquences', 'أدرك العواقب'])}</label>` +
+        password('release', ['Mot de passe pour libérer', 'كلمة المرور للتحرير']) +
+        button(lang, ['Libérer', 'تحرير'])) + '</details>' : '');
+  return `<article><h3>${t(lang, name)}</h3>${lines.map((line) => '<p>' + line + '</p>').join('')}${actions}</article>`;
+}
+
+export function account(lang: Language, owner: Awaited<ReturnType<typeof customerAccount>>, history: History, sale: Sale,
+  notice: Notice) {
+  const titles = [...new Set(history.titles.map((row) => String(row.id)))]
+    .map((id) => titleCard(lang, history.titles.filter((row) => row.id === id), sale)).join('');
+  const orders = history.orders.map((order) => `<li>${day(order.created_at)} : ${t(lang, offers[order.offer as Offer])}, ` +
+    `${price(lang, Number(order.price_dzd))}, ${t(lang, order.state === 'fulfilled' ? ['Délivrée', 'سُلّمت']
+      : order.state === 'cancelled' ? ['Annulée', 'ملغاة'] : ['En attente de paiement', 'في انتظار الدفع'])}</li>`).join('');
+  const none: Text = ['Rien pour le moment.', 'لا شيء بعد.'];
+  return page(lang, '/compte', ['Mon compte', 'حسابي'],
+    `<p><bdi>${esc(owner.organisationName)}</bdi> · ${t(lang, natures[owner.nature])}</p>` +
+    send(lang, '/deconnexion', button(lang, ['Se déconnecter', 'تسجيل الخروج'])) +
+    `<h2>${t(lang, ['Mes licences', 'رخصي'])}</h2>${titles || '<p>' + t(lang, none) + '</p>'}` +
+    orderForm(lang, owner.nature, sale) +
+    `<section><h2>${t(lang, ['Mes commandes', 'طلباتي'])}</h2>${orders ? '<ul>' + orders + '</ul>' : '<p>' + t(lang, none) + '</p>'}</section>`,
+    notice);
+}

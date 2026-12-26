@@ -74,6 +74,22 @@ export async function requireCustomer(pool: Pool, authorization: string | undefi
   return rows[0].customer_id;
 }
 
+export async function confirmPassword(pool: Pool, customer: string, password: string) {
+  const [rows] = await pool.execute<(RowDataPacket & { password_hash: string })[]>(
+    'SELECT password_hash FROM customer WHERE id=?', [customer]);
+  if (!await checkPassword(password, rows[0]?.password_hash)) throw new RequestError(401, 'PASSWORD_DENIED');
+}
+
+export async function endSession(pool: Pool, token: string | undefined) {
+  if (token) await pool.execute('DELETE FROM customer_session WHERE token_digest=?', [digest(token)]);
+}
+
+export async function customerAccount(pool: Pool, customer: string) {
+  const [rows] = await pool.execute<(RowDataPacket & { organisationName: string; nature: Nature })[]>(
+    'SELECT organisation_name AS organisationName,nature FROM customer WHERE id=?', [customer]);
+  return rows[0]!;
+}
+
 type Order = RowDataPacket & { id: string; customer_id: string; offer: keyof typeof catalogue.offers; state: string };
 
 // Delivers the title of a settled order, exactly once.
@@ -91,7 +107,7 @@ async function fulfil(db: PoolConnection, order: Pick<Order, 'id' | 'customer_id
 
 const ordering = z.strictObject({ offer: z.enum(['essentiel', 'pro-annual', 'pro-perpetual']),
   acceptedTerms: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/) });
-type Sale = { termsVersion: string; offerUnqualified: boolean };
+export type Sale = { termsVersion: string; offerUnqualified: boolean };
 
 export async function orderOffer(pool: Pool, customer: string, body: unknown, sale: Sale) {
   const parsed = ordering.safeParse(body);
@@ -191,7 +207,7 @@ export async function customerHistory(pool: Pool, customer: string) {
     'SELECT id,offer,price_dzd,state,created_at,fulfilled_at FROM purchase_order WHERE customer_id=? ORDER BY created_at', [customer]);
   const [titles] = await pool.execute<RowDataPacket[]>(
     `SELECT t.id,t.edition,t.term,t.software_version,t.valid_until,t.revoked_at,a.id AS activation_id,a.domain,
-       a.installation_id,a.state AS activation_state,a.lease_until,a.released_at FROM title t
+       a.installation_id,a.state AS activation_state,a.lease_until,a.released_at,a.release_confirmed_at FROM title t
      LEFT JOIN activation a ON a.title_id=t.id AND a.state<>'pending' WHERE t.customer_id=? ORDER BY t.issued_at,a.activated_at`,
     [customer]);
   return { orders, titles };
