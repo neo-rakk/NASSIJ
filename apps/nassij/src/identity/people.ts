@@ -7,7 +7,9 @@ import type { AssociationConfig } from '../config.ts';
 import { dateRange, individualActor, liveGrants, organPermissions, permission, reference, requireFamily, requireGrant,
   requirePerson, revokePersonSessions, sqlTime } from './access.ts';
 import { applyEligibility } from '../governance/eligibility.ts';
+import { admitMember } from './admission.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from './context.ts';
+import { admissionBlock, identityIndex, interestSet } from './civil.ts';
 import { issueInvitation, recoverAccount } from './enrol.ts';
 
 const personId = z.uuid();
@@ -19,12 +21,14 @@ const grant = {
   ...dateRange, reference,
 };
 const commands = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('person.create'), name, reference }),
+  z.strictObject({ action: z.literal('person.create'), name, distinctReference: reference.optional(), reference }),
+  z.strictObject({ action: z.literal('identity.match'), personId, otherPersonId: z.uuid(),
+    verdict: z.enum(['same', 'distinct']), reference }),
   z.strictObject({ action: z.literal('account.invite'), personId, email, reference }),
   z.strictObject({ action: z.literal('account.recover'), accountId: z.uuid(), reference }),
   z.strictObject({ action: z.literal('technical.enrol'), email, reference }),
   z.strictObject({ action: z.literal('account.disable'), accountId: z.uuid(), reference }),
-  z.strictObject({ action: z.literal('membership.admit'), personId, reference }),
+  z.strictObject({ action: z.literal('membership.admit'), personId, paymentReference: reference.optional(), reference }),
   z.strictObject({ action: z.literal('membership.end'), personId, reference }),
   z.strictObject({ action: z.literal('family.create'), name, reference }),
   z.strictObject({ action: z.literal('authority.record'), personId, agentId: personId, familyId,
@@ -36,7 +40,7 @@ const commands = z.discriminatedUnion('action', [
 ]);
 
 const capabilities = {
-  'person.create': 'people.manage', 'account.invite': 'people.manage',
+  'person.create': 'people.manage', 'identity.match': 'people.manage', 'account.invite': 'people.manage',
   'account.disable': 'people.manage', 'technical.enrol': 'people.manage', 'membership.admit': 'membership.manage', 'membership.end': 'membership.manage',
   'family.create': 'family.manage', 'authority.record': 'family.manage', 'authority.withdraw': 'family.manage',
   'delegation.record': 'access.delegate', 'grant.withdraw': 'access.delegate',
@@ -70,6 +74,44 @@ async function affectedPerson(db: PoolConnection, account: string) {
   );
   if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
   return rows[0].person_id;
+}
+
+// A second record of someone already a member would count twice wherever members are counted. A confirmed duplicate
+// can never be admitted; a resemblance nobody has settled needs a recorded verification.
+
+// Every record the actor may be: rules about "oneself" apply to all of them.
+async function recordsOf(db: PoolConnection, organisation: string, person: string) {
+  return (await identityIndex(db, organisation)).expand([person]);
+}
+
+// Telling two records apart, or not, decides which rules bind whom: nobody rules on their own records or on those of
+// someone they represent or pay for.
+async function matchRecords(db: PoolConnection, organisation: string, command: { personId: string; otherPersonId: string;
+  verdict: 'same' | 'distinct'; reference: string }, actor?: { personId: string; accountId: string }) {
+  const [first, second] = [command.personId, command.otherPersonId].sort();
+  if (first === second) throw new RequestError(422, 'INVALID_INPUT');
+  await requirePerson(db, organisation, command.otherPersonId);
+  if (actor) {
+    const own = await interestSet(db, organisation, actor.personId);
+    if (own.has(first!) || own.has(second!)) throw new RequestError(403, 'DECIDER_CONFLICT');
+  }
+  if ((await identityIndex(db, organisation)).contradicts(first!, second!, command.verdict)) {
+    throw new RequestError(409, 'VERDICT_CONTRADICTION');
+  }
+  await db.execute(
+    `INSERT INTO identity_match (person_a,person_b,verdict,reference,account_id) VALUES (?,?,?,?,?)
+     ON DUPLICATE KEY UPDATE verdict=VALUES(verdict),reference=VALUES(reference),account_id=VALUES(account_id),
+       decided_at=UTC_TIMESTAMP(3)`,
+    [first!, second!, command.verdict, command.reference, actor?.accountId ?? null]);
+}
+
+// One person, one access: none is opened beside the one another record of theirs may already have.
+async function assertSingleAccount(db: PoolConnection, organisation: string, person: string) {
+  for (const other of (await identityIndex(db, organisation)).expand([person])) {
+    if (other === person) continue;
+    const [held] = await db.execute<RowDataPacket[]>('SELECT account_id FROM account_person WHERE person_id=?', [other]);
+    if (held.length) throw new RequestError(409, 'DUPLICATE_SUSPECTED');
+  }
 }
 
 export async function operatePeople(pool: Pool, config: AssociationConfig, input: unknown, actorContext: {
@@ -106,10 +148,18 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
 
     switch (command.action) {
       case 'person.create': {
+        const similar = (await identityIndex(db, context.organisationId)).resembling(command.name);
+        if (similar.length && !command.distinctReference) throw new RequestError(409, 'DUPLICATE_SUSPECTED');
         const id = randomUUID();
         await db.execute('INSERT INTO identity_person VALUES (?,?,?)', [id, context.organisationId, command.name]);
         await log(id);
         return { id };
+      }
+      case 'identity.match': {
+        await matchRecords(db, context.organisationId, command, actor);
+        await log(command.personId);
+        await log(command.otherPersonId);
+        return { verdict: command.verdict };
       }
       case 'family.create': {
         const id = randomUUID();
@@ -120,6 +170,7 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
       case 'account.invite': {
         if (!config.identityKey) throw new RequestError(409, 'IDENTITY_KEY_REQUIRED');
         const person = await requirePerson(db, context.organisationId, command.personId);
+        await assertSingleAccount(db, context.organisationId, command.personId);
         const invitation = await issueInvitation(db, {
           installationId: config.installationId, personId: command.personId, email: command.email, name: person.name,
         });
@@ -148,11 +199,11 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
         return { disabled: true };
       }
       case 'membership.admit': {
-        const [rows] = await db.execute<RowDataPacket[]>('SELECT id FROM identity_membership WHERE active_person=?', [command.personId]);
-        if (rows.length) throw new RequestError(409, 'MEMBERSHIP_EXISTS');
-        const id = randomUUID();
-        await db.execute('INSERT INTO identity_membership (id,person_id,effective_from,reference) VALUES (?,?,UTC_TIMESTAMP(3),?)',
-          [id, command.personId, command.reference]);
+        const id = await admitMember(db, context, {
+          person: command.personId, reference: command.reference, paymentReference: command.paymentReference,
+          decider: actor && { person: actor.personId, account: actor.accountId },
+        });
+        if (!id) throw new RequestError(409, 'MEMBERSHIP_EXISTS');
         await log(command.personId);
         return { id };
       }
@@ -168,7 +219,8 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
         return { ended: true };
       }
       case 'authority.record': {
-        if (command.agentId === command.personId || actor?.personId === command.agentId) {
+        if (command.agentId === command.personId ||
+          actor && (await recordsOf(db, context.organisationId, actor.personId)).has(command.agentId)) {
           throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
         }
         await requirePerson(db, context.organisationId, command.agentId);
@@ -196,6 +248,9 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
       case 'delegation.record':
       case 'mandate.record': {
         const id = randomUUID();
+        // A new function is not given to someone whose identification is in dispute; those held are kept.
+        const blocked = await admissionBlock(db, context.organisationId, command.personId);
+        if (blocked) throw new RequestError(409, blocked);
         let parent: string | null = null;
         let organ = command.organId ?? null;
         if (organ && (!(organPermissions as readonly string[]).includes(command.permission) || command.familyId)) {
@@ -203,7 +258,7 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
         }
         if (organ) await requireOrgan(db, context.organisationId, organ);
         if (command.action === 'delegation.record') {
-          if (!actor || actor.personId === command.personId || ['access.delegate', 'archives.read'].includes(command.permission)) {
+          if (!actor || (await recordsOf(db, context.organisationId, actor.personId)).has(command.personId) || ['access.delegate', 'archives.read'].includes(command.permission)) {
             throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
           }
           const source = (await liveGrants(db, actor.personId)).find((entry) => entry.id === command.mandateId);

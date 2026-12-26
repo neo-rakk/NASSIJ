@@ -71,3 +71,7 @@ Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fic
 ## Mise à jour D-024
 
 La matrice de permissions de base est désormais [RBAC-001](RBAC-001.md).
+
+## Identité, vote et nouvelles fonctions
+
+Une personne n'a qu'une voix : une convocation ou un vote est refusé si deux votants peuvent être la même personne. Un nouveau mandat attend la résolution d'un litige d'identité qui le concerne ; les mandats en cours ne sont pas suspendus pour ce seul motif ([IDENTITE-001](IDENTITE-001.md)).
