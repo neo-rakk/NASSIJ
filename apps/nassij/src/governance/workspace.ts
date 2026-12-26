@@ -13,6 +13,7 @@ import { eligibilityIssues, exercisable } from './eligibility.ts';
 import { attributionsOf, findFramework, frameworkVersion, json } from './framework.ts';
 import type { Framework } from './framework.ts';
 import { attendanceCount, requireMeeting, reviewReason } from './meetings.ts';
+import { personRecords } from './persons.ts';
 import { addMonths, fromSql } from './rules.ts';
 import type { Parameter } from './parameters.ts';
 
@@ -365,7 +366,7 @@ export async function meetingDetail(
       id: meeting.id, organId: meeting.organ_id, kind: meeting.kind, state: meeting.state, scheduledAt: meeting.scheduled_at,
       place: meeting.place, secondCall: Boolean(meeting.previous_id), quorumMet: meeting.quorum_met,
       agenda: json(meeting.agenda) as { title: string; kind: string }[],
-      count: attendanceCount(electors), manage, record, certify, entitled, review,
+      count: attendanceCount(electors, await personRecords(db, organisation)), manage, record, certify, entitled, review,
       acknowledged: electors.some((entry) => entry.person_id === actor.personId && entry.acknowledged_at),
       electors: manage || record || certify ? electors : electors.map((entry) => ({ ...entry, acknowledged_at: null, proxy_holder: null })),
       resolutions,

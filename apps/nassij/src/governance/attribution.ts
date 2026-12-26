@@ -9,6 +9,7 @@ import type { Operation, Organ } from './context.ts';
 import { assertDecisionEvidence } from './dossier.ts';
 import { eligibilityIssues, exercisable, running } from './eligibility.ts';
 import { attributionsOf, frameworkVersion, functionRule, json } from './framework.ts';
+import { personRecords } from './persons.ts';
 import type { Framework, FunctionRule } from './framework.ts';
 import { addDays, addMonths, canonical, civilDate, fromSql } from './rules.ts';
 
@@ -145,7 +146,11 @@ async function requireDecider(
   const competent = waysOf(command.basis, rule).some((way) => way.mode === 'designation' &&
     way.officer?.organ === office.organ_code && way.officer.function === office.function_code &&
     (office.organ_code !== organ.code || office.organ_id === organ.id));
-  if (!competent || office.person_id === command.personId) throw new RequestError(409, 'ORGAN_NOT_COMPETENT');
+  const persons = await personRecords(db, context.organisationId);
+  // Nobody designates themselves, under another record either.
+  if (!competent || persons.concerns(command.personId, office.person_id)) {
+    throw new RequestError(409, 'ORGAN_NOT_COMPETENT');
+  }
   if (!recorded) {
     if (!exercisable(office) || actor && actor.personId !== office.person_id) {
       throw new RequestError(409, 'ORGAN_NOT_COMPETENT');
@@ -170,8 +175,10 @@ async function requireDecider(
 }
 
 async function assertSeats(
-  db: PoolConnection, command: Attribution, organ: Organ, rule: FunctionRule, recorded?: Recorded,
+  db: PoolConnection, organisation: string, command: Attribution, organ: Organ, rule: FunctionRule, recorded?: Recorded,
 ) {
+  const persons = await personRecords(db, organisation);
+  const own = (row: Office) => persons.key(row.person_id) === persons.key(command.personId);
   const [rows] = await db.execute<Office[]>(
     `SELECT * FROM governance_office WHERE organ_id=? AND function_code=?
      AND id<>? AND (end_reason IS NULL OR end_reason<>'error') ORDER BY starts_at`,
@@ -182,14 +189,12 @@ async function assertSeats(
   const overlapping = rows.filter((row) => fromSql(row.starts_at) < ends && (row.ended_at
     // Ending and replacing on the same civil day is a succession, not an overlap.
     ? civilDate(starts) < civilDate(fromSql(row.ended_at)) : fromSql(row.ends_at) > starts));
-  if (overlapping.length >= rule.seats || overlapping.some((row) => row.person_id === command.personId)) {
-    throw new RequestError(409, 'SEATS_FILLED');
-  }
+  if (overlapping.length >= rule.seats || overlapping.some(own)) throw new RequestError(409, 'SEATS_FILLED');
   if (!rule.maxConsecutiveTerms || command.basis === 'interim') return;
   let from = starts;
   let consecutive = 0;
   // Examined again, a mandate is only counted against the ones that precede it.
-  const earlier = rows.filter((item) => item.person_id === command.personId && item.basis !== 'interim' &&
+  const earlier = rows.filter((item) => own(item) && item.basis !== 'interim' &&
     (!recorded || fromSql(item.starts_at) < starts));
   for (const row of earlier.reverse()) {
     if (addDays(fromSql(row.ended_at ?? row.ends_at), 1) < from) break;
@@ -288,7 +293,7 @@ export async function assertAttribution(
     if ((await eligibilityIssues(db, context.organisationId, rule, organ, command.personId)).length ||
       rule.eligibility?.attestation && !command.eligibilityReference) throw new RequestError(409, 'NOT_ELIGIBLE');
   }
-  await assertSeats(db, command, organ, rule, recorded);
+  await assertSeats(db, context.organisationId, command, organ, rule, recorded);
   // Last gate before the decision produces an act: its evidence is still there and unchanged.
   return meetingId ? await assertDecisionEvidence(db, meetingId, command.resolutionId!) : undefined;
 }

@@ -25,3 +25,20 @@ Typecheck, lint, knip, docs:check, audit des dépendances (0 vulnérabilité), 2
 - L'historique compare les paramètres statutaires ; les autres changements d'un référentiel sont seulement signalés.
 - Les traductions arabes et les écrans n'ont pas eu de relecture humaine.
 - Une restauration des paramètres depuis l'export n'est pas fournie (CFG-09 partiel).
+
+## Changement d'un moteur du lot 2 à vérifier : une personne n'est jamais comptée deux fois
+
+Décision du porteur (26 décembre 2026). Le lot 3 (N3-12, N3-13) refuse déjà une convocation ou un vote quand deux votants peuvent être la même personne, et un nouveau mandat pendant un litige d'identité. Ce commit isolé, sans migration, couvre le reste avec les mêmes définitions (doublon confirmé, ou numéro partagé non départagé ; un simple homonyme n'est pas concerné) :
+
+- quorum enregistré à la clôture et décompte affiché : une personne compte une fois ;
+- élection et désignation : deux dossiers d'une personne ne sont pas deux candidats ;
+- sièges et mandats consécutifs : les dossiers confirmés d'une personne sont comptés ensemble ;
+- nul ne s'attribue ni ne désigne une fonction par un second dossier (tout dossier rapproché, comme pour l'ajout d'un membre).
+
+Aucun membre ni mandat existant n'est modifié.
+
+Limites à vérifier :
+
+- tant que deux dossiers confirmés d'une personne siègent tous deux avec voix dans un organe, sa convocation et ses votes sont refusés (règle du lot 3) ; sur une réunion déjà ouverte, la liste est figée et aucune résolution ne peut plus y être prise ;
+- le dossier de preuve (`dossier.ts`) garde un décompte par dossier pour ne pas invalider les preuves déjà approuvées ;
+- les sièges, les mandats consécutifs et la désignation par un titulaire n'ont pas de test d'intégration propre pour ce cas.
