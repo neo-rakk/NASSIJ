@@ -81,3 +81,15 @@ export async function representationChangedSince(db: Database, person: string, s
      AND (revoked_at>? OR revoked_at IS NULL AND ends_at>? AND ends_at<=UTC_TIMESTAMP(3)) LIMIT 1`, [person, since, since]);
   return rows.length > 0;
 }
+
+// Who may currently act for each of these persons, inside the family they are in today.
+export async function representativesOf(db: Database, persons: readonly string[]) {
+  const found = new Map<string, string[]>();
+  if (!persons.length) return found;
+  const [rows] = await db.query<(RowDataPacket & { person_id: string; agent_id: string })[]>(
+    `SELECT DISTINCT a.person_id,a.agent_id FROM family_authority a
+     JOIN family_link l ON l.active_person=a.person_id AND l.family_id=a.family_id
+     WHERE a.kind='represent' AND a.person_id IN (?) AND ${active}`, [persons]);
+  for (const row of rows) found.set(row.person_id, [...found.get(row.person_id) ?? [], row.agent_id]);
+  return found;
+}

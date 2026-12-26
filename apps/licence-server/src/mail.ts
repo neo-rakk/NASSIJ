@@ -1,9 +1,10 @@
 // Notices to customers. They are queued with the act that causes them and handed to the server's own mail command,
 // so no paid service is required. Without that command they stay queued.
-import { spawn } from 'node:child_process';
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { deliver } from '../../../packages/shared/src/mail.ts';
+import type { Mail } from '../../../packages/shared/src/mail.ts';
 
-export type Mail = { command: string; from: string };
+export type { Mail };
 type Text = readonly [string, string];
 
 const notices = {
@@ -52,23 +53,6 @@ export async function queueReminders(pool: Pool) {
   for (const title of rows) {
     await notify(pool, title.customer_id, 'renewal', { dedupe: 'renewal:' + title.id + ':' + title.until });
   }
-}
-
-const encoded = (value: string) => Buffer.from(value, 'utf8').toString('base64');
-
-// The message goes to the command's standard input; nothing of it reaches a shell or the argument list.
-function deliver(mail: Mail, to: string, subject: string, body: string) {
-  return new Promise<boolean>((resolve) => {
-    const child = spawn(mail.command, ['-t', '-i'], { stdio: ['pipe', 'ignore', 'ignore'], timeout: 30_000 });
-    child.on('error', () => resolve(false));
-    child.on('close', (status) => resolve(status === 0));
-    child.stdin.on('error', () => undefined);
-    child.stdin.end([
-      'From: ' + mail.from, 'To: ' + to, 'Subject: =?UTF-8?B?' + encoded(subject) + '?=', 'MIME-Version: 1.0',
-      'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '',
-      encoded(body).replace(/.{76}/g, '$&\n'), '',
-    ].join('\n'));
-  });
 }
 
 type Due = RowDataPacket & { id: number; subject: string; body: string; email: string };

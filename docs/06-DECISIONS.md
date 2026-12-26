@@ -332,6 +332,10 @@ Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; h
 
 Le site public (chantier A, migration `023`) sépare la rédaction (`site.edit`) de la publication (`site.publish`) : tout ce que le public lit, y compris la correction d'un texte déjà publié, relève de la publication. Les rédacteurs saisissent du texte, jamais de HTML. Les métadonnées des images sont retirées et chaque image porte la référence de l'accord de publication. La page `/` ne devient publique que sur décision explicite. Voir [lot-5-site-public](architecture/lot-5-site-public.md).
 
+## D-082 — Messages : l'application fait foi, le courriel annonce
+
+Le texte d'un message reste sur l'instance ; le courriel, facultatif et sans service tiers, ne donne que l'objet et un lien. Les destinataires sont calculés par le serveur, représentants légaux des mineurs compris. Aucune demande du formulaire public n'ouvre de compte ni de dossier. Voir [lot-5-communication](architecture/lot-5-communication.md).
+
 ## D-090 — Tarifs et montant des créances
 
 - Un tarif est proposé par une personne et approuvé par une autre, pour une nature de créance ou pour une campagne précise, qui l’emporte sur la nature. Les tarifs remplacés restent dans l’historique ; les créances déjà constatées gardent leur montant.

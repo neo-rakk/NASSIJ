@@ -28,7 +28,7 @@ const newsLabel = (lang: Language, site: Site) => {
 const image = (id: string | undefined | null, alt: string, more = '') =>
   id ? `<img src="/site/media/${esc(id)}" alt="${esc(alt)}"${more}>` : '';
 
-function layout(shell: Shell, route: string, title: string, content: string) {
+export function layout(shell: Shell, route: string, title: string, content: string) {
   const { lang, site, reader } = shell;
   const link = (href: string, text: string) => `<a href="${href}?lang=${lang}">${text}</a>`;
   const nav = [
@@ -58,7 +58,7 @@ function layout(shell: Shell, route: string, title: string, content: string) {
 <nav aria-label="${t(lang, ['Menu principal', 'القائمة الرئيسية'])}">${nav}</nav>
 <nav aria-label="${t(lang, ['Langue', 'اللغة'])}"><a href="${route}?lang=fr" lang="fr">Français</a><a href="${route}?lang=ar" lang="ar">العربية</a></nav></header>
 <main id="main">${shell.recette ? '<p class="notice">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${content}</main>
-<footer>${contact ? `<h2>${t(lang, ['Nous contacter', 'اتصلوا بنا'])}</h2><ul>${contact}</ul>` : ''}${social ? `<ul>${social}</ul>` : ''}
+<footer><h2>${t(lang, ['Nous contacter', 'اتصلوا بنا'])}</h2><ul>${contact}<li>${link('/site/contact', t(lang, ['Nous écrire', 'راسلونا']))}</li></ul>${social ? `<ul>${social}</ul>` : ''}
 ${tag(lang, 'p', site.settings.footerFr, site.settings.footerAr)}<p>${esc(site.name)} · NASSIJ</p></footer></body></html>`;
 }
 

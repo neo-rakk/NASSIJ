@@ -17,6 +17,7 @@ import { signLease } from '../../packages/contracts/src/licence-v3.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
 import { baseInstallation, scenarios } from '../scenarios.ts';
+import { communicationScenarios } from './communication-scenarios.ts';
 import { siteScenarios } from './site-scenarios.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -47,9 +48,10 @@ test('lot 5 — site public : droits, audiences, images, navigateur', { timeout:
   const { privateKey, publicKey } = await generateKeyPair('EdDSA');
   const keys = new Map([[keyId, publicKey]]);
 
-  for (const scenario of [scenarios[0]!, scenarios[2]!]) {
+  const suites = [siteScenarios, communicationScenarios];
+  for (const [scenario, run] of [scenarios[0]!, scenarios[2]!].flatMap((item) => suites.map((suite) => [item, suite] as const))) {
     const sport = 'profile' in scenario;
-    await t.test(scenario.legalName, async (sub) => {
+    await t.test(run.name + ' — ' + scenario.legalName, async (sub) => {
       const name = 'nassij_site_' + randomBytes(5).toString('hex');
       const user = name.slice(7);
       const accountPassword = randomBytes(24).toString('hex');
@@ -81,7 +83,7 @@ test('lot 5 — site public : droits, audiences, images, navigateur', { timeout:
         headers: { origin: config.origin, 'x-nassij-setup': config.setupSecret },
         payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
       assert.equal(setup.statusCode, 201, setup.body);
-      await siteScenarios(app, pool, config, await sign(now - 1));
+      await run(app, pool, config, await sign(now - 1));
     });
   }
 });

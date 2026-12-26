@@ -21,6 +21,7 @@ import { registerConfiguration } from './configuration/http.ts';
 import { registerActivities } from './activities/http.ts';
 import { registerDashboard } from './dashboard/http.ts';
 import { homePage, registerSite } from './site/http.ts';
+import { registerCommunication } from './communication/http.ts';
 import { auditPage, consolePage, css, language, loginPage, setupPage, wizardScript } from './view.ts';
 
 type Config = AssociationConfig;
@@ -207,5 +208,6 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   await registerActivities(app, pool, config, token, requireOrigin);
   registerDashboard(app, pool, config, token);
   await registerSite(app, pool, config, token, requireOrigin);
+  registerCommunication(app, pool, config, token, requireOrigin);
   return app;
 }
