@@ -121,22 +121,40 @@ Rapport destiné au prochain audit. Commits audités : `8a42fbaef1f458d324ce06db
 | Correction | La [migration 010](../../apps/nassij/migrations/010-deferred-office-requeue.sql) traite chaque mandat non terminé, non commencé et jamais vérifié : permissions encore dues et leur périmètre conservés, mandat mis en attente, habilitations et délégations révoquées sans suppression |
 | Habilitations déjà révoquées | Inchangées, et non redemandées. Celles retirées par une suspension du mandat restent demandées pour la vérification, comme une restauration les aurait rendues |
 | Preuves manquantes | Aucune n’est créée. Un mandat sans décision, sans dossier probant ou sans attestation est refusé à la date d’effet ; il faut un réexamen documenté, ou le clore pour erreur et l’enregistrer à nouveau |
-| Situation ambiguë | Mandat différé déjà commencé avant la migration : ses droits sont ouverts depuis sa date sous les anciennes règles. Ils ne sont pas retirés ; le journal porte `governance.office-effect-unverified` pour un réexamen par `office.review`. **Choix à confirmer par l’audit** |
+| Situation ambiguë | Mandat différé déjà commencé avant la migration : ses droits sont ouverts depuis sa date sous les anciennes règles. Ils ne sont pas retirés ; le journal porte `governance.office-effect-unverified` pour un réexamen par `office.review`. Choix refusé par l’audit : voir N2-15 |
 | Historique préservé | Mandats en cours, terminés et leurs habilitations inchangés. Chaque neutralisation laisse `governance.office-effect-requeued` avec les permissions et les habilitations visées |
 | Reprise | Chaque instruction peut être rejouée : après une interruption, la migration repart du début sans perte ni doublon |
 | Preuves | [governance-migration.ts](../../tests/integration/governance-migration.ts) : bases 006, 007 et 008, interruption, double exécution ; [governance-audit.ts](../../tests/integration/governance-audit.ts) : prise d’effet après réexamen d’un mandat migré, suspendu ou remplacé ; installation neuve par l’ensemble de `test:db` |
 
+### N2-15 — Mandats différés commencés sans vérification (haute)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Cause | La migration 010 ne neutralisait que les mandats non commencés ; les autres gardaient leurs droits, seulement signalés |
+| Risque | Exercer des prérogatives (voix prépondérante, désignation, intérim, habilitations) sans que les conditions aient jamais été vérifiées |
+| Correction | La [migration 011](../../apps/nassij/migrations/011-started-office-neutralisation.sql) vise tout mandat commencé après son enregistrement, jamais vérifié, ou dont l’enregistrement n’a laissé aucune trace. En cours, il rejoint le circuit `effect_pending` : habilitations directes et déléguées révoquées, sessions fermées, mandat ni terminé ni modifié. Seule la vérification complète `office.take-effect` rouvre les droits demandés ; les délégations sont à refaire |
+| Actes dépendants | Table `governance_dependency` : désignations en chaîne, voix prépondérantes, actes appuyés sur la fonction ou ses habilitations, décisions familiales. Une désignation dépendante en cours est neutralisée elle aussi. Tant qu’une désignation ou une résolution n’est pas confirmée, elle ne produit plus d’acte (`DEPENDENCY_REVIEW_REQUIRED`) |
+| Réexamen | `dependency.review` (confirmé ou contesté) par une personne disposant de `governance.manage` sur l’organe, autre que l’intéressé ; liste et formulaire FR/AR dans l’espace responsable. Contesté : invalider la résolution ou clore le mandat pour erreur |
+| Preuves manquantes | Aucune n’est créée. Un mandat sans décision ni preuve suffisante reste fermé : le clore pour erreur et l’enregistrer à nouveau |
+| Préservé | Mandats réguliers, mandats terminés ou expirés, droits détenus par un autre titre, habilitations déjà révoquées |
+| Limites | Les actes du module identité (adhésions, personnes) ne journalisent pas l’habilitation utilisée et ne peuvent donc pas être rattachés ; les actes et décisions familiales listés ne sont pas bloqués rétroactivement, seulement soumis à l’examen |
+| Preuves | [governance-migration.ts](../../tests/integration/governance-migration.ts) : bases 006 à 008, interruption, double exécution, délégation, droit indépendant, mandat expiré ; [governance-audit.ts](../../tests/integration/governance-audit.ts) : accès réels, désignation, voix prépondérante, exécution bloquée, suspension puis restauration, réexamen, prise d’effet |
+
+### QJ-01 — Citation de la déclaration à quinze jours
+
+L’obligation relève de l’article 4 de l’annexe du décret exécutif 15-74 (alinéa final), et non de l’article 13. Corrigé dans ADMIN-GOUV-001, la feuille de route, le référentiel de recette et son test. Le délai ne change pas et aucune contrainte de production n’en est déduite.
+
 ## Références réglementaires
 
-Loi 12-06, art. 18, 19 et 25 à 27 ([JORADP n° 02/2012](https://www.joradp.dz/FTP/JO-FRANCAIS/2012/F2012002.pdf)) ; décret exécutif 15-74, statut-type du CSA, art. 13 à 24, 26, 28 à 31, 36, 42 et 43 ([JORADP n° 11/2015](https://www.joradp.dz/FTP/jo-francais/2015/F2015011.pdf)). Ces textes ont été lus par transcription automatisée. **Ils ne sont pas qualifiés** et aucune contrainte de production n’en a été déduite.
+Loi 12-06, art. 18, 19 et 25 à 27 ([JORADP n° 02/2012](https://www.joradp.dz/FTP/JO-FRANCAIS/2012/F2012002.pdf)) ; décret exécutif 15-74, statut-type du CSA, art. 4 (déclaration des changements), 13 à 24, 26, 28 à 31, 36, 42 et 43 ([JORADP n° 11/2015](https://www.joradp.dz/FTP/jo-francais/2015/F2015011.pdf)). Ces textes ont été lus par transcription automatisée. **Ils ne sont pas qualifiés** et aucune contrainte de production n’en a été déduite.
 
 ## Tests et résultats
 
 | Périmètre | Fichier | Résultat |
 | --- | --- | --- |
-| Acceptation N2-04 à N2-14, CSA et association fictifs, deux commissions et deux sections | [governance-audit.ts](../../tests/integration/governance-audit.ts) | Réussi sur MariaDB réelle |
+| Acceptation N2-04 à N2-15, CSA et association fictifs, deux commissions et deux sections | [governance-audit.ts](../../tests/integration/governance-audit.ts) | Réussi sur MariaDB réelle |
 | Refus en production (source locale « vérifiée », publication sans qualification) | [database.test.ts](../../tests/integration/database.test.ts) | Réussi |
-| Reprise d’un schéma 006 rempli jusqu’au schéma 010, sans preuve reconstituée | idem | Réussi |
+| Reprise d’un schéma 006 rempli jusqu’au schéma 011, sans preuve reconstituée | idem | Réussi |
 | Mandats différés depuis les schémas 006, 007 et 008 | [governance-migration.ts](../../tests/integration/governance-migration.ts) | Réussi |
 | Non-régression lots 0, 1 et 2, sauvegarde et restauration, cinq profils fictifs, démarrage indépendant | `npm run test:db` | 19 sur 19 |
 | Contraintes, publication, représentation canonique | [governance.test.ts](../../tests/governance.test.ts), `npm test` | 19 sur 19 |

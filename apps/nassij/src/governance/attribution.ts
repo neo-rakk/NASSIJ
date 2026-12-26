@@ -3,6 +3,7 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { organInstances } from './context.ts';
+import { assertReviewed } from './dependencies.ts';
 import type { Operation, Organ } from './context.ts';
 import { assertDecisionEvidence } from './dossier.ts';
 import { eligibilityIssues, exercisable, running } from './eligibility.ts';
@@ -128,6 +129,7 @@ async function requireDecision(
   );
   if (uses.length) throw new RequestError(409, 'DECISION_ALREADY_USED');
   await assertNotSuperseded(operation, organ, rule, decision.recorded_at);
+  await assertReviewed(db, 'resolution', command.resolutionId!);
   return { decided, meetingId: decision.meeting_id };
 }
 

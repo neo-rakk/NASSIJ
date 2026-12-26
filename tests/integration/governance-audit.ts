@@ -892,6 +892,90 @@ export async function governanceAudit(
   await arrive(legacyReplaced);
   await stillClosed(legacyReplaced, /DECISION_SUPERSEDED/);
   await end(legacyReplaced, 'error');
+  // N2-15 — a mandate recorded ahead that started without verification: everything drawn from it closes until examined.
+  const neutralise = async () => {
+    const source = await readFile(
+      new URL('../../apps/nassij/migrations/011-started-office-neutralisation.sql', import.meta.url), 'utf8');
+    for (const statement of source.split(/;\s*(?:\n|$)/).map((item) => item.trim()).filter(Boolean)) {
+      await pool.query(statement);
+    }
+  };
+  const unverified = await decide();
+  const startedId = (await local({ ...appoint(unverified.id), permissions: ['governance.manage'] })).id;
+  await pool.execute(`UPDATE identity_event e JOIN governance_office f ON f.id=e.subject_id
+    SET e.occurred_at=f.starts_at-INTERVAL 1 DAY WHERE e.subject_id=? AND e.action='governance.office-recorded'`, [startedId]);
+  await refresh(secretary);
+  const [issued] = await rows('SELECT grant_id FROM governance_office_grant WHERE office_id=?', startedId);
+  await pool.execute(`INSERT INTO identity_grant
+      (id,person_id,parent_id,kind,function_label,permission,organ_id,starts_at,ends_at,reference)
+    SELECT UUID(),?,id,'delegation','Délégation fictive',permission,organ_id,starts_at,ends_at,'RECETTE' FROM identity_grant
+    WHERE id=?`, [treasurer.personId, String(issued!['grant_id'])]);
+  await h.mandate(secretary.personId, 'governance.read');
+  const [delegated] = await rows('SELECT id FROM identity_grant WHERE parent_id=?', String(issued!['grant_id']));
+  const designee = (await local({ ...office(sectionC, treasurer, 'adjoint', 'designation',
+    { decidedByOfficeId: startedId }), permissions: ['governance.read'] })).id;
+  const tie = await hold(sectionC, ['decision']);
+  const casting = (await ok(manager, vote(tie, { method: 'open', votesFor: 1, votesAgainst: 1, abstentions: 1,
+    castingVote: 'for', execution: { organ: 'bureau', function: 'secretaire', dueAt: after(10), evidence: 'Accusé' } }))).id;
+  await approve(tie);
+  await refresh(secretary);
+  await neutralise();
+  await neutralise();
+  assert.deepEqual(await activeGrants(startedId), []);
+  assert.deepEqual(await activeGrants(designee), []);
+  assert.equal((await rows('SELECT id FROM identity_grant WHERE id=? AND revoked_at IS NULL',
+    String(delegated!['id']))).length, 0);
+  const independent = await rows(`SELECT permission FROM identity_grant WHERE person_id=? AND revoked_at IS NULL
+    AND reference<>'RECETTE-AUDIT' AND permission='governance.read'`, secretary.personId);
+  assert.ok(independent.length, 'a right held otherwise is untouched');
+  assert.equal((await h.call('/api/v1/governance/workspace', 'GET', undefined, secretary.cookie)).statusCode, 401);
+  const [startedRow] = await rows(
+    'SELECT effect_pending,ended_at,(SELECT COUNT(*) FROM governance_evidence e WHERE e.subject_id=f.id AND e.action=\'governance.office-effect-neutralised\') AS traces FROM governance_office f WHERE id=?', startedId);
+  assert.deepEqual({ ...startedRow }, { effect_pending: 1, ended_at: null, traces: 1 });
+  const flagged = async () => (await rows(
+    `SELECT subject_type,subject_id FROM governance_dependency WHERE office_id=? AND subject_type IN ('office','resolution')
+     ORDER BY subject_type`, startedId)).map((row) => [row['subject_type'], row['subject_id']]);
+  assert.deepEqual(await flagged(), [['office', designee], ['resolution', casting]]);
+  // No prerogative of the function remains: designation, casting vote and execution of what rested on it.
+  await refused(manager, office(sectionC, president, 'adjoint', 'designation', { decidedByOfficeId: startedId }),
+    'ORGAN_NOT_COMPETENT');
+  const again = await hold(sectionC, ['decision']);
+  await refused(manager, vote(again, { method: 'open', votesFor: 1, votesAgainst: 1, abstentions: 1, castingVote: 'for' }),
+    'CASTING_VOTE_INVALID');
+  await ok(manager, { action: 'meeting.close', meetingId: again });
+  const castTask = String((await rows('SELECT id FROM governance_obligation WHERE trigger_id=?', casting))[0]!.id);
+  await refused(manager, done(castTask), 'DEPENDENCY_REVIEW_REQUIRED');
+  const examine = (subjectType: string, subjectId: string, finding = 'confirmed') =>
+    ({ action: 'dependency.review', officeId: startedId, subjectType, subjectId, finding, reference: 'RECETTE-EXAMEN' });
+  await refresh(secretary);
+  await refused(secretary, examine('resolution', casting), 'IDENTITY_ACCESS_DENIED');
+  const listed = (await workspace(manager) as unknown as { dependencies: { subjectId: string }[] }).dependencies;
+  assert.ok([designee, casting].every((subject) => listed.some((item) => item.subjectId === subject)));
+  await ok(manager, examine('resolution', casting, 'contested'));
+  await refused(manager, done(castTask), 'DEPENDENCY_REVIEW_REQUIRED');
+  await ok(manager, examine('resolution', casting));
+  await ok(manager, done(castTask));
+  await refused(manager, examine('resolution', casting), 'REQUEST_STATE_CONFLICT');
+  // Suspension and restoration never bring the rights back; only the full verification does.
+  await ok(manager, suspendReview(startedId, 'access-suspended'));
+  await local(suspendReview(startedId, 'access-restored'));
+  assert.deepEqual(await activeGrants(startedId), []);
+  await assert.rejects(effective(designee), /DEPENDENCY_REVIEW_REQUIRED/);
+  await local({ action: 'resolution.invalidate', resolutionId: unverified.id, reference });
+  await stillClosed(startedId, /DECISION_NOT_FINAL/);
+  await pool.execute('DELETE FROM governance_invalidation WHERE resolution_id=?', [unverified.id]);
+  await effective(startedId);
+  assert.deepEqual(await activeGrants(startedId), ['governance.manage']);
+  assert.equal((await rows('SELECT id FROM identity_grant WHERE id=? AND revoked_at IS NULL',
+    String(delegated!['id']))).length, 0);
+  await ok(manager, examine('office', designee));
+  await effective(designee);
+  assert.deepEqual(await activeGrants(designee), ['governance.read']);
+  // Run once more: what has been verified since stays as it is.
+  await neutralise();
+  assert.deepEqual(await activeGrants(startedId), ['governance.manage']);
+  await end(designee, 'error');
+  await end(startedId, 'error');
   // Left waiting for the screens below; a manager without rights to issue may verify it on screen.
   const awaited = await decide();
   const waiting = (await ok(manager, { ...appoint(awaited.id), startsAt: after(1) })).id;

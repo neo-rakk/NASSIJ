@@ -37,7 +37,7 @@ export function recetteFramework(nature: FrameworkRules['natures'][number]): Fra
     majority, chair, castingVote: true, secretKinds, maxProxiesPerHolder: 1, source: source(article),
   });
   const declaration = sport
-    ? { delayDays: 15, source: source('art. 13', 'decret-15-74'), title: both(
+    ? { delayDays: 15, source: source('art. 4', 'decret-15-74'), title: both(
       'Déclarer le changement aux fédérations, ligues et services locaux', 'التصريح بالتغيير لدى الاتحاديات والرابطات والمصالح المحلية') }
     : { delayDays: 30, source: source('art. 18', 'loi-12-06'), title: both(
       'Notifier le changement de l’organe exécutif à l’autorité', 'تبليغ السلطة بتغيير الجهاز التنفيذي') };

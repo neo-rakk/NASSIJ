@@ -52,6 +52,7 @@ const errors: Record<string, Text> = {
   DECISION_NOT_FINAL: ['La décision n’est pas exploitable : procès-verbal approuvé requis, sans invalidation.', 'القرار غير قابل للتنفيذ: يلزم محضر مصادق عليه دون إبطال.'],
   DECISION_DATE_MISMATCH: ['La date de prise de fonction ne correspond pas à la décision.', 'تاريخ تولي الوظيفة لا يتوافق مع القرار.'],
   DECISION_ALREADY_USED: ['Cette décision a déjà produit un mandat.', 'سبق أن أنشأ هذا القرار عهدة.'],
+  DEPENDENCY_REVIEW_REQUIRED: ['Cet acte repose sur un mandat jamais vérifié : il doit d’abord être examiné.', 'يستند هذا العمل إلى عهدة لم يتم التحقق منها: يجب فحصه أولاً.'],
   DECISION_SUPERSEDED: ['Une décision plus récente remplace celle-ci.', 'قرار أحدث يحل محل هذا القرار.'],
   NOT_ELIGIBLE: ['La personne ne remplit pas les conditions de la fonction, ou leur preuve manque.', 'الشخص لا يستوفي شروط الوظيفة أو ينقص إثباتها.'],
   TERM_LIMIT: ['Le nombre de mandats consécutifs est atteint.', 'بلغ عدد العهدات المتتالية حده.'],

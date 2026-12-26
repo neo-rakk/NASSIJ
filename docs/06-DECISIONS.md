@@ -126,3 +126,7 @@ L’audit de `c3186c1` a validé N2-01 à N2-12 et demandé deux corrections. L�
 ## Audit indépendant du 26 décembre 2026 — lot 2 après synchronisation
 
 La décision D-032 conserve l'historique de l'approche de la migration 010, mais le maintien des droits d'un mandat différé déjà commencé sans preuve explicite à sa date d'effet est refusé par l'audit (N2-15). Aucun acte statutaire historique ne doit être effacé ; les droits opérationnels issus de ce mandat restent neutralisés jusqu'à réexamen habilité et tracé. QJ-01 : la citation art.13 doit être corrigée vers l'art.4 de l'annexe du décret 15-74. Voir [audit de synchronisation](architecture/lot-2-audit-synchronisation.md). PR #5 reste ouverte.
+
+## D-033 — Neutralisation des mandats différés commencés sans vérification
+
+La migration 011 ferme les droits de tout mandat différé commencé sans vérification à sa date d’effet, sans terminer ni modifier le mandat. Un mandat sans trace d’enregistrement est traité de même. Les désignations qu’il a prises sont neutralisées en chaîne et, comme les voix prépondérantes qu’il a données, ne produisent plus d’acte avant un examen explicite. Aucune preuve n’est reconstituée. Cette décision remplace le maintien des droits prévu par D-032. La citation de la déclaration à quinze jours est rétablie en art. 4 de l’annexe du décret 15-74 (QJ-01).

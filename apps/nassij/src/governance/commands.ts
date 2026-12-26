@@ -7,6 +7,7 @@ import { permission, reference, requirePerson, revokePersonSessions, sqlTime } f
 import { insertGrant } from '../identity/people.ts';
 import { fingerprint } from '../publisher.ts';
 import { knownConstraints, qualifiedConstraints, violations } from './constraints.ts';
+import { assertReviewed } from './dependencies.ts';
 import { governed, organInstances, requireOrganRecord } from './context.ts';
 import type { Channel, Operation } from './context.ts';
 import { assertDecisionEvidence, decisionEvidence, recordsDigest } from './dossier.ts';
@@ -27,6 +28,9 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('resolution.review'), resolutionId: id, reference,
     findings: z.string().trim().min(1).max(1000) }),
   z.strictObject({ action: z.literal('office.take-effect'), officeId: id, reference, reviewReference: reference.optional() }),
+  z.strictObject({ action: z.literal('dependency.review'), officeId: id,
+    subjectType: z.enum(['office', 'resolution', 'act', 'family-transition']), subjectId: z.string().min(1).max(40),
+    finding: z.enum(['confirmed', 'contested']), reference }),
   z.strictObject({ action: z.literal('organ.create'), code, label: z.string().trim().min(1).max(120), reference }),
   z.strictObject({ action: z.literal('member.add'), organId: id, personId: id, category: code, reference }),
   z.strictObject({ action: z.literal('member.end'), memberId: id, reference }),
@@ -230,6 +234,7 @@ async function takeEffect(operation: Operation, command: Of<'office.take-effect'
   const requested = z.array(z.object({ permission: z.string(), organ: z.boolean() }))
     .parse(json(office.effect_permissions ?? '[]'));
   if (actor && requested.length) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  await assertReviewed(db, 'office', office.id);
   const framework = await requireFramework(db, context.organisationId, today);
   assertCompliant(operation, framework.rules, 'GOVERNANCE_REVIEW_REQUIRED');
   const rule = functionRule(framework.rules, office.organ_code, office.function_code);
@@ -374,6 +379,7 @@ async function executable(operation: Operation, resolutionId: string) {
   );
   const decision = rows[0];
   if (!decision || decision.invalid || !decision.approved) throw new RequestError(409, 'DECISION_NOT_FINAL');
+  await assertReviewed(db, 'resolution', resolutionId);
   return assertDecisionEvidence(db, decision.meeting_id, resolutionId);
 }
 
@@ -392,6 +398,32 @@ async function reviewDecision(operation: Operation, command: Of<'resolution.revi
   if (status !== 'review-required') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   await operation.log('governance.resolution-reviewed', command.resolutionId, command.reference,
     { recordsDigest: await recordsDigest(db, rows[0].meeting_id), findings: command.findings });
+  return { done: true };
+}
+
+// The examiner records what the documents show. A contested act stays unusable until it is invalidated or ended.
+async function reviewDependency(operation: Operation, command: Of<'dependency.review'>) {
+  const { db, context, actor } = operation;
+  const source = await requireOffice(db, context.organisationId, command.officeId);
+  await operation.require('governance.manage', source.organ_id);
+  const subject = command.subjectType === 'office'
+    ? await requireOffice(db, context.organisationId, command.subjectId) : undefined;
+  if (actor && [source.person_id, subject?.person_id].includes(actor.personId)) {
+    throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  }
+  const [open] = await db.execute<RowDataPacket[]>(
+    `SELECT office_id FROM governance_dependency WHERE office_id=? AND subject_type=? AND subject_id=?
+     AND (finding IS NULL OR finding='contested') FOR UPDATE`,
+    [source.id, command.subjectType, command.subjectId],
+  );
+  if (!open.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  await db.execute(
+    `UPDATE governance_dependency SET finding=?,reviewed_at=UTC_TIMESTAMP(3),reviewed_account=?,reference=?
+     WHERE office_id=? AND subject_type=? AND subject_id=?`,
+    [command.finding, actor?.accountId ?? null, command.reference, source.id, command.subjectType, command.subjectId],
+  );
+  await operation.log('governance.dependency-reviewed', source.id, command.reference,
+    { subjectType: command.subjectType, subjectId: command.subjectId, finding: command.finding });
   return { done: true };
 }
 
@@ -422,7 +454,7 @@ async function handover(operation: Operation, command: Of<'handover.prepare'> | 
   const { db, context, actor } = operation;
   const office = await requireOffice(db, context.organisationId, command.officeId);
   if (command.action === 'handover.prepare') {
-    if (actor && (actor.personId !== office.person_id || office.access_suspended_at)) {
+    if (actor && (actor.personId !== office.person_id || office.access_suspended_at || office.effect_pending)) {
       await operation.require('governance.manage', office.organ_id);
     } else operation.note(office.id);
     const [existing] = await db.execute<RowDataPacket[]>(
@@ -436,7 +468,7 @@ async function handover(operation: Operation, command: Of<'handover.prepare'> | 
   }
   const incoming = await requireOffice(db, context.organisationId, command.incomingOfficeId);
   if (incoming.id === office.id || incoming.organ_id !== office.organ_id || incoming.function_code !== office.function_code ||
-    incoming.ended_at || incoming.person_id === office.person_id) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    incoming.ended_at || incoming.effect_pending || incoming.person_id === office.person_id) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   if (actor && (actor.personId !== incoming.person_id || !exercisable(incoming))) {
     throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   }
@@ -504,6 +536,7 @@ export async function operateGovernance(pool: Pool, config: AssociationConfig, i
       case 'office.review': return reviewOffice(operation, command);
       case 'office.take-effect': return takeEffect(operation, command);
       case 'resolution.invalidate': return invalidate(operation, command);
+      case 'dependency.review': return reviewDependency(operation, command);
       case 'resolution.review': return reviewDecision(operation, command);
       case 'obligation.assign': return assignObligation(operation, command);
       case 'obligation.complete': return completeObligation(operation, command);

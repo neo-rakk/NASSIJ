@@ -105,6 +105,28 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
     person: row.person_name,
   }));
 
+  // Acts resting on a mandate that was never verified, still to be examined or contested.
+  const [open] = await pool.query<(RowDataPacket & {
+    office_id: string; subject_type: string; subject_id: string; finding: string | null; organ_id: string;
+    organ_label: string; person_id: string; person_name: string; detail: string | null;
+  })[]>(
+    `SELECT d.office_id,d.subject_type,d.subject_id,d.finding,f.organ_id,o.label AS organ_label,f.person_id,
+       p.name AS person_name,CASE d.subject_type
+         WHEN 'office' THEN (SELECT CONCAT(x.name,' · ',y.function_code) FROM governance_office y
+           JOIN identity_person x ON x.id=y.person_id WHERE y.id=d.subject_id)
+         WHEN 'resolution' THEN (SELECT r.text FROM governance_resolution r WHERE r.id=d.subject_id)
+         WHEN 'act' THEN (SELECT CONCAT(v.action,' · ',COALESCE(v.reference,'')) FROM governance_evidence v
+           WHERE v.id=d.subject_id)
+         ELSE d.subject_id END AS detail
+     FROM governance_dependency d JOIN governance_office f ON f.id=d.office_id
+     JOIN governance_organ o ON o.id=f.organ_id JOIN identity_person p ON p.id=f.person_id
+     WHERE o.organisation_id=? AND d.subject_type<>'mandate' AND (d.finding IS NULL OR d.finding='contested')
+     ORDER BY d.detected_at,d.office_id,d.subject_type,d.subject_id LIMIT 200`, [organisation],
+  );
+  const dependencies = open.filter((row) => can('governance.manage', row.organ_id) && row.person_id !== actor.personId)
+    .map((row) => ({ officeId: row.office_id, type: row.subject_type, subjectId: row.subject_id,
+      contested: row.finding === 'contested', organ: row.organ_label, person: row.person_name, detail: row.detail }));
+
   const [meetings] = await pool.query<(RowDataPacket & {
     id: string; organ_id: string; organ_label: string; scheduled_at: string; place: string; state: string;
     quorum_met: number | null;
@@ -161,7 +183,7 @@ export async function officerWorkspace(pool: Pool, session: string | undefined) 
         mission: rule?.mission, code: office.function_code, endsAt: office.ends_at,
         suspended: Boolean(office.access_suspended_at), pending: Boolean(office.effect_pending) };
     }),
-    obligations, reviews, awaiting, upcoming, documents, toPrepare: toPrepare.map((row) => ({
+    obligations, reviews, awaiting, dependencies, upcoming, documents, toPrepare: toPrepare.map((row) => ({
       id: row.id, organ: row.organ_label, label: functionRule(framework, row.organ_code, row.function_code)?.label,
       code: row.function_code,
     })), toReceive, cadence, manager, framework: framework && { version: framework.version, reference: framework.reference },

@@ -66,13 +66,27 @@ export async function deferredOfficeUpgrade(database: { pool: Pool }, storage: s
   const enteredUnverified = await office(-3, -20, [{ permission: 'meeting.record' }]);
   const historical = await office(20, -5, [{ permission: 'governance.read', revoked: true }], true);
 
+  // Ran its course without verification: history, left as it is.
+  const lapsed = await office(-200, -250, [{ permission: 'governance.read' }]);
+  await pool.execute('UPDATE governance_office SET ends_at=UTC_TIMESTAMP(3)-INTERVAL 1 DAY WHERE id=?', [lapsed]);
+  const delegate = randomUUID();
+  await pool.execute('INSERT INTO identity_person VALUES (?,?,?)', [delegate, organisation, 'DELEGUE']);
+  await pool.execute(
+    `INSERT INTO identity_grant (id,person_id,parent_id,kind,function_label,permission,starts_at,ends_at,reference)
+     SELECT UUID(),?,g.id,'delegation','Délégation',g.permission,g.starts_at,g.ends_at,'DELEGATION' FROM identity_grant g
+     JOIN governance_office_grant l ON l.grant_id=g.id WHERE l.office_id=?`, [delegate, enteredUnverified]);
+  await pool.execute(
+    `INSERT INTO identity_grant (id,person_id,function_label,permission,starts_at,ends_at,reference)
+     VALUES (UUID(),?,'Mandat','meeting.record',UTC_TIMESTAMP(3)-INTERVAL 1 DAY,UTC_TIMESTAMP(3)+INTERVAL 9 DAY,'INDEPENDANT')`,
+    [delegate]);
+
   const snapshot = async (id: string) => {
     const [rows] = await pool.execute<RowDataPacket[]>(
       `SELECT g.id,g.permission,g.starts_at,g.ends_at,g.revoked_at,g.reference FROM identity_grant g
        JOIN governance_office_grant l ON l.grant_id=g.id WHERE l.office_id=? ORDER BY g.permission`, [id]);
     return rows.map((row) => ({ ...row }) as { permission: string; revoked_at: string | null });
   };
-  const before = new Map(await Promise.all([deferred, active, enteredUnverified, historical]
+  const before = new Map(await Promise.all([deferred, active, enteredUnverified, historical, lapsed]
     .map(async (id) => [id, await snapshot(id)] as const)));
 
   // Interrupted after its first statement: the upgrade starts again from the beginning and loses nothing.
@@ -85,11 +99,18 @@ export async function deferredOfficeUpgrade(database: { pool: Pool }, storage: s
   await migrate(pool, 'nassij', target);
   const requeue = await readFile(new URL('010-deferred-office-requeue.sql', migrations), 'utf8');
   await pool.query(requeue.split(/;\s*\n/)[0]!);
+  // 011 interrupted after its update of the mandates: it starts again and finishes the withdrawal and the trace.
+  await copyFile(new URL('010-deferred-office-requeue.sql', migrations), new URL('010-deferred-office-requeue.sql', target));
+  await migrate(pool, 'nassij', target);
+  const statements = async (name: string) => (await readFile(new URL(name, migrations), 'utf8'))
+    .split(/;\s*(?:\n|$)/).map((item) => item.trim()).filter(Boolean);
+  for (const statement of await statements('010-deferred-office-requeue.sql')) await pool.query(statement);
+  const neutralise = await statements('011-started-office-neutralisation.sql');
+  const interrupted = neutralise.findIndex((statement) => statement.includes('UPDATE governance_office f SET'));
+  for (const statement of neutralise.slice(0, interrupted + 1)) await pool.query(statement);
   await migrate(pool, 'nassij', migrations);
   await migrate(pool, 'nassij', migrations);
-  for (const statement of requeue.split(/;\s*(?:\n|$)/).map((item) => item.trim()).filter(Boolean)) {
-    await pool.query(statement);
-  }
+  for (const statement of neutralise) await pool.query(statement);
 
   const state = async (id: string) => {
     const [rows] = await pool.execute<(RowDataPacket & { effect_pending: number; effect_permissions: unknown })[]>(
@@ -106,7 +127,20 @@ export async function deferredOfficeUpgrade(database: { pool: Pool }, storage: s
   assert.ok(after.every((grant) => grant.revoked_at));
   const revoked = (grants: { permission: string }[]) => grants.find((grant) => grant.permission === 'meeting.certify');
   assert.deepEqual(revoked(after), revoked(before.get(deferred)!));
-  for (const id of [active, enteredUnverified, historical]) {
+  // N2-15 — started without ever being verified: closed by 011, the delegation with it, other rights untouched.
+  assert.ok((await snapshot(enteredUnverified)).every((grant) => grant.revoked_at));
+  assert.deepEqual(await state(enteredUnverified), { pending: 1, checked: null,
+    requested: [{ permission: 'meeting.record', organ: false }] });
+  const [others] = await pool.execute<RowDataPacket[]>(
+    'SELECT reference,revoked_at IS NULL AS live FROM identity_grant WHERE person_id=? ORDER BY reference', [delegate]);
+  assert.deepEqual(others.map((row) => ({ ...row })),
+    [{ reference: 'DELEGATION', live: 0 }, { reference: 'INDEPENDANT', live: 1 }]);
+  assert.deepEqual(await state(lapsed), { pending: 0, checked: null, requested: null });
+  assert.deepEqual(await snapshot(lapsed), before.get(lapsed));
+  const [listed] = await pool.query<(RowDataPacket & { subject_id: string })[]>(
+    "SELECT subject_id FROM governance_dependency WHERE subject_type='mandate' ORDER BY subject_id");
+  assert.deepEqual(listed.map((row) => row.subject_id), [enteredUnverified, lapsed].sort());
+  for (const id of [active, historical]) {
     assert.deepEqual(await snapshot(id), before.get(id));
     assert.deepEqual(await state(id), { pending: 0, checked: null, requested: null });
   }
@@ -120,6 +154,7 @@ export async function deferredOfficeUpgrade(database: { pool: Pool }, storage: s
   };
   assert.deepEqual(await evidence('governance.office-effect-requeued'), [deferred]);
   assert.deepEqual(await evidence('governance.office-effect-unverified'), [enteredUnverified]);
+  assert.deepEqual(await evidence('governance.office-effect-neutralised'), [enteredUnverified]);
   // No decision, dossier or approval is made up for what the earlier schema did not keep.
   const [proofs] = await pool.query<RowDataPacket[]>(
     'SELECT (SELECT COUNT(*) FROM governance_resolution)+(SELECT COUNT(*) FROM governance_dossier) AS total');

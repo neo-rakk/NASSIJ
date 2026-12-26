@@ -279,7 +279,7 @@ export async function governanceScenarios(
   assert.ok(duties.length >= 3, JSON.stringify(duties));
   assert.ok(duties.every((item) => item.function === 'secretaire' && item.holder === 'secretaire'));
   assert.ok(duties.some((item) => item.overdue));
-  assert.ok(duties.some((item) => item.source.article === (sport ? 'art. 13' : 'art. 18')));
+  assert.ok(duties.some((item) => item.source.article === (sport ? 'art. 4' : 'art. 18')));
   assert.equal((await workspace(treasurer)).obligations.length, 0);
   assert.deepEqual((await workspace(treasurer)).offices.map((item) => item.code), ['tresorier']);
   const completion = { action: 'obligation.complete', obligationId: duties[0]!.id, evidence: 'RECETTE-ACCUSE' };
@@ -333,5 +333,6 @@ export async function governanceScenarios(
   await local({ action: 'resolution.invalidate', resolutionId: decided.id, reference });
   await h.mandate(viewer.personId, 'archives.read');
   const archive = await identityArchive(pool, viewer.cookie.split('=')[1]);
-  assert.ok(Object.values(archive.governance).every((rows) => rows.length > 0));
+  // Only a mandate that was never verified leaves something to review; the N2-15 scenario covers it.
+  assert.ok(Object.entries(archive.governance).every(([name, rows]) => name === 'dependency' || rows.length > 0));
 }

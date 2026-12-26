@@ -189,7 +189,7 @@ Suivi dans [l’issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) et le [co
 
 | Anomalie | Cause | Correction et critère d’acceptation |
 | --- | --- | --- |
-| N2-01 — Référence erronée dans ADMIN-GOUV-001 | La déclaration des changements sous 15 jours était rattachée à l’art.4 de l’annexe du décret 15-74 | Corrigée en art.13 d’après le texte publié au JO. Lecture automatisée à confirmer par la qualification juridique |
+| N2-01 — Référence erronée dans ADMIN-GOUV-001 | La déclaration des changements sous 15 jours était rattachée à l’art.4 de l’annexe du décret 15-74 puis déplacée à tort en art.13 | Rétablie en art.4 de l’annexe (QJ-01, [JO n°11/2015, p.24](https://www.joradp.dz/FTP/jo-francais/2015/F2015011.pdf), colonne de gauche). Qualification juridique toujours requise |
 | N2-02 — Test d’enrôlement instable | Le code TOTP du pas précédent pouvait expirer au passage d’une frontière de 30 secondes | Les tests attendent le pas suivant près de la frontière. La fenêtre du serveur est inchangée |
 | N2-03 — Débordement à 360 px de la page de réunion | Empreinte et identifiants longs non sécables | Césure autorisée ; contrôle de largeur en français et en arabe |
 | N2-04 — Contournement des modes d’attribution | Désignation acceptée sans décision ; élection peu contrôlée | Modes et organe compétent par fonction ; décision définitive, éligibilité et non-réutilisation contrôlées |
@@ -221,3 +221,11 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 ## Audit de synchronisation — 26 décembre 2026
 
 [Rapport d'audit](docs/architecture/lot-2-audit-synchronisation.md) : N2-13 confirmé sur relecture ciblée et CI du commit 224d159 ; N2-14 futur conforme en recette ; N2-15 bloquant (mandats différés déjà commencés non vérifiés) et QJ-01 (citation art.4, pas art.13) à corriger avant fusion de la PR #5. Nouveau référentiel main f832223 synchronisé, aucune modification de code. Matrice des éditions EDITIONS-001 et ACTIVATION-001 à intégrer dans l'évolution versionnée du contrat et les recettes des lots concernés ; centre de configuration CFG-01–13 à développer dans la tranche préalable/concomitante au lot 3. Pas de démarrage lot 3 ni production sans décision et preuves requises.
+
+## Clôture technique du lot 2 — N2-15 et QJ-01
+
+| Point | État |
+| --- | --- |
+| N2-15 — mandats différés commencés sans vérification | Corrigé (migration 011, examen des actes dépendants) ; preuves dans le [rapport de consolidation](docs/architecture/lot-2-consolidation.md) ; nouvel audit attendu |
+| QJ-01 — citation art.4 de l’annexe du décret 15-74 | Corrigée ; qualification juridique toujours requise |
+| Fusion de la PR #5 | Non faite : audit indépendant favorable et autorisation du porteur requis |

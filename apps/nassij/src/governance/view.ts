@@ -83,6 +83,17 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
           [{ id: 'maintained', label: lang === 'ar' ? 'الإبقاء' : 'Maintenir' },
             { id: 'access-suspended', label: lang === 'ar' ? 'تعليق الوصول' : 'Suspendre l’accès' }]) + ref(lang),
           ['Enregistrer', 'تسجيل'])));
+  const kinds: Record<string, Text> = { office: ['Désignation dépendante', 'تعيين تابع'],
+    resolution: ['Voix prépondérante à examiner', 'صوت مرجح يجب فحصه'], act: ['Acte à examiner', 'عمل يجب فحصه'],
+    'family-transition': ['Décision familiale à examiner', 'قرار عائلي يجب فحصه'] };
+  const dependencies = data.dependencies.map((item) => `<strong>${t(lang, kinds[item.type]!)}</strong> · <bdi>${esc(item.detail ?? item.subjectId)}</bdi><br>` +
+    t(lang, ['Mandat non vérifié', 'عهدة لم يتم التحقق منها']) + ` : ${esc(item.person)} · ${esc(item.organ)}` +
+    (item.contested ? '<br>' + t(lang, ['Contesté : inutilisable en l’état.', 'محل اعتراض: لا يمكن استعماله على حاله.']) : '') +
+    command(lang, 'dependency.review', back, hidden('officeId', item.officeId) + hidden('subjectType', item.type) +
+      hidden('subjectId', item.subjectId) + select(lang, 'finding', ['Conclusion', 'الخلاصة'],
+        [{ id: 'confirmed', label: lang === 'ar' ? 'مؤكد بعد الفحص' : 'Confirmé après examen' },
+          { id: 'contested', label: lang === 'ar' ? 'محل اعتراض' : 'Contesté' }]) + ref(lang),
+      ['Enregistrer l’examen', 'تسجيل الفحص']));
   const cadence = data.cadence.map((item) => `${esc(item.organ)} : <bdi dir="ltr">${item.held}/${item.expected}</bdi> ` +
     t(lang, [`réunions tenues sur ${item.months} mois (indicateur)`, `اجتماعات خلال ${item.months} أشهر (مؤشر)`]));
   const framework = data.framework ? '<p>' + t(lang, ['Référentiel statutaire', 'المرجع القانوني الأساسي']) + ' · <bdi>' +
@@ -93,6 +104,7 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
     heading(lang, ['Mes fonctions', 'وظائفي']) + list(offices, none(lang)) +
     heading(lang, ['Obligations et décisions à exécuter', 'الالتزامات والقرارات الواجب تنفيذها']) + list(obligations, none(lang)) +
     (awaiting.length ? heading(lang, ['Prises d’effet à vérifier', 'سريان العهدات المطلوب التحقق منه']) + list(awaiting, '') : '') +
+    (dependencies.length ? heading(lang, ['Actes dépendant d’un mandat non vérifié', 'أعمال مرتبطة بعهدة لم يتم التحقق منها']) + list(dependencies, '') : '') +
     (reviews.length ? heading(lang, ['Conditions de fonction à examiner', 'شروط الوظيفة المطلوب فحصها']) + list(reviews, '') : '') +
     heading(lang, ['Réunions à venir', 'الاجتماعات القادمة']) + list(meetings, none(lang)) +
     heading(lang, ['Documents et validations attendus', 'الوثائق والمصادقات المنتظرة']) + list(documents, none(lang)) +
