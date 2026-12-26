@@ -39,6 +39,15 @@ Aucun membre ni mandat existant n'est modifié.
 
 Limites à vérifier :
 
-- tant que deux dossiers confirmés d'une personne siègent tous deux avec voix dans un organe, sa convocation et ses votes sont refusés (règle du lot 3) ; sur une réunion déjà ouverte, la liste est figée et aucune résolution ne peut plus y être prise ;
+- doublon confirmé en réunion ouverte ou après : traitement D-056 (`governance/recount.ts`), sans migration ;
 - le dossier de preuve (`dossier.ts`) garde un décompte par dossier pour ne pas invalider les preuves déjà approuvées ;
 - les sièges, les mandats consécutifs et la désignation par un titulaire n'ont pas de test d'intégration propre pour ce cas.
+
+Registre P2/P3 de ce traitement :
+
+| Niveau | Contexte et conséquence | Traitement prévu |
+| --- | --- | --- |
+| P2 | Le réexamen `resolution.recount` n'a pas d'écran : seul l'opérateur l'enregistre, comme le réexamen des preuves | Écran d'administration avec les réexamens |
+| P2 | Un mandat déjà créé sur une décision suspendue reste en place ; il est visible par l'alerte mais n'est pas signalé sur sa fiche | Signalement sur la fiche du mandat |
+| P3 | L'alerte du tableau recalcule chaque décision adoptée à la lecture | Mémoriser les doublons si le volume l'exige |
+

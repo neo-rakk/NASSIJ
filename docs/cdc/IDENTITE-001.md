@@ -48,7 +48,8 @@ Situations à distinguer : numéro **absent** (parcours provisoire, rien n'est b
 | Compte supplémentaire pour un doublon possible | Refusé |
 | Affectation dans un groupe à inscription obligatoire | Refusée sans inscription déjà confirmée |
 | Nouveau mandat, délégation, attribution de fonction, encadrement | Refusés jusqu'à résolution (réexamen) ; l'existant est conservé |
-| Convocation et vote d'un organe | Refusés si deux votants peuvent être la même personne (doublon confirmé ou numéro partagé non tranché) |
+| Convocation d'un organe | Refusée si deux votants peuvent être la même personne (doublon confirmé ou numéro partagé non tranché) |
+| Vote en réunion | Refusé si deux présents ou représentés peuvent être la même personne ; décisions antérieures suspendues (D-056) |
 | Consultation, régularisation, demande provisoire, activité en cours, affectation à un groupe ouvert | Autorisées selon les habilitations |
 | Paiement d'une cotisation existante, correction comptable | Autorisés (lot finance : ne jamais appliquer le blocage d'admission à un encaissement) |
 

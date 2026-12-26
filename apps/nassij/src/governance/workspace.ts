@@ -1,4 +1,4 @@
-import type { Pool, RowDataPacket } from 'mysql2/promise';
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import type { AssociationConfig } from '../config.ts';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
@@ -14,6 +14,8 @@ import { attributionsOf, findFramework, frameworkVersion, json } from './framewo
 import type { Framework } from './framework.ts';
 import { attendanceCount, requireMeeting, reviewReason } from './meetings.ts';
 import { personRecords } from './persons.ts';
+import type { PersonRecords } from './persons.ts';
+import { suspension } from './recount.ts';
 import { addMonths, fromSql } from './rules.ts';
 import type { Parameter } from './parameters.ts';
 
@@ -313,6 +315,21 @@ export async function decisionDossier(pool: Pool, session: string | undefined, m
   });
 }
 
+// What the responsible people are told when one person may hold two seats of a meeting.
+async function irregularities(
+  db: PoolConnection, persons: PersonRecords, electors: readonly { person_id: string; voting: number }[],
+  resolutions: readonly { id: string; outcome: string }[],
+) {
+  const voting = electors.filter((entry) => entry.voting);
+  const duplicate = new Set(voting.map((entry) => persons.key(entry.person_id))).size < voting.length;
+  const suspended: Record<string, 'suspended' | 'confirmed'> = {};
+  for (const item of resolutions.filter((entry) => entry.outcome === 'adopted')) {
+    const state = await suspension(db, item.id, persons);
+    if (state) suspended[item.id] = state.confirmed ? 'confirmed' : 'suspended';
+  }
+  return { duplicate, suspended };
+}
+
 export async function meetingDetail(
   pool: Pool, config: AssociationConfig, session: string | undefined, meetingId: string,
 ) {
@@ -362,11 +379,12 @@ export async function meetingDetail(
     const [people] = record
       ? await db.query<(RowDataPacket & { id: string; name: string })[]>('SELECT id,name FROM identity_person ORDER BY name LIMIT 500')
       : [[]];
+    const persons = await personRecords(db, organisation);
     return {
       id: meeting.id, organId: meeting.organ_id, kind: meeting.kind, state: meeting.state, scheduledAt: meeting.scheduled_at,
       place: meeting.place, secondCall: Boolean(meeting.previous_id), quorumMet: meeting.quorum_met,
       agenda: json(meeting.agenda) as { title: string; kind: string }[],
-      count: attendanceCount(electors, await personRecords(db, organisation)), manage, record, certify, entitled, review,
+      count: attendanceCount(electors, persons), ...await irregularities(db, persons, electors, resolutions), manage, record, certify, entitled, review,
       acknowledged: electors.some((entry) => entry.person_id === actor.personId && entry.acknowledged_at),
       electors: manage || record || certify ? electors : electors.map((entry) => ({ ...entry, acknowledged_at: null, proxy_holder: null })),
       resolutions,

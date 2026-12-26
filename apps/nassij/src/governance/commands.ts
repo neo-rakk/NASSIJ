@@ -23,6 +23,7 @@ import { triggerObligations } from './obligations.ts';
 import { parameters, readParameter, withParameter } from './parameters.ts';
 import type { Parameter } from './parameters.ts';
 import { personRecords } from './persons.ts';
+import { adoptedResolution, assertCountStands, suspension } from './recount.ts';
 import { canonical, fromSql } from './rules.ts';
 
 const id = z.uuid();
@@ -55,6 +56,8 @@ const commands = z.discriminatedUnion('action', [
     reason: z.enum(['term', 'resignation', 'revocation', 'vacancy', 'error']), reference }),
   z.strictObject({ action: z.literal('office.review'), officeId: id,
     outcome: z.enum(['maintained', 'access-suspended', 'access-restored']), reference }),
+  z.strictObject({ action: z.literal('resolution.recount'), resolutionId: id, reference,
+    findings: z.string().trim().min(1).max(1000) }),
   z.strictObject({ action: z.literal('resolution.invalidate'), resolutionId: id, reference }),
   z.strictObject({ action: z.literal('obligation.assign'), obligationId: id, organId: id, reference }),
   z.strictObject({ action: z.literal('obligation.complete'), obligationId: id, evidence: reference }),
@@ -68,7 +71,7 @@ type Of<A extends Command['action']> = Extract<Command, { action: A }>;
 function localOnly(command: Command) {
   return command.action === 'framework.record' || command.action === 'rule.apply' ||
     command.action === 'resolution.invalidate' ||
-    command.action === 'resolution.review' ||
+    command.action === 'resolution.review' || command.action === 'resolution.recount' ||
     command.action === 'office.review' && command.outcome === 'access-restored' ||
     command.action === 'office.record' && (Boolean(command.permissions?.length) || command.basis === 'existing');
 }
@@ -146,6 +149,7 @@ async function requireAssemblyDecision(operation: Operation, resolutionId: strin
     organRule(current.rules, decision.code).kind !== 'assembly') throw new RequestError(409, 'DECISION_REQUIRED');
   await assertDecisionEvidence(db, decision.meeting_id, resolutionId);
   await assertReviewed(db, 'resolution', resolutionId);
+  await assertCountStands(db, context.organisationId, resolutionId);
   return current;
 }
 
@@ -583,6 +587,7 @@ async function executable(operation: Operation, resolutionId: string) {
   const decision = rows[0];
   if (!decision || decision.invalid || !decision.approved) throw new RequestError(409, 'DECISION_NOT_FINAL');
   await assertReviewed(db, 'resolution', resolutionId);
+  await assertCountStands(db, operation.context.organisationId, resolutionId);
   return assertDecisionEvidence(db, decision.meeting_id, resolutionId);
 }
 
@@ -705,6 +710,26 @@ async function createOrgan(operation: Operation, command: Of<'organ.create'>) {
   return { id: organ };
 }
 
+// A documented re-examination keeps a suspended decision only when one person counted once leads to the same result.
+// Otherwise the decision is invalidated and taken again in a new meeting.
+async function recountDecision(operation: Operation, command: Of<'resolution.recount'>) {
+  const { db, context } = operation;
+  const resolution = await adoptedResolution(db, command.resolutionId);
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT m.id FROM governance_meeting m JOIN governance_organ o ON o.id=m.organ_id
+     WHERE m.id=? AND o.organisation_id=? FOR UPDATE`, [resolution?.meeting_id ?? '', context.organisationId],
+  );
+  if (!resolution || !rows.length) throw new RequestError(404, 'NOT_FOUND');
+  const state = await suspension(db, command.resolutionId, await personRecords(db, context.organisationId));
+  if (!state || state.confirmed) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  if (!state.holds) throw new RequestError(409, 'DECISION_SUSPENDED');
+  await operation.log('governance.resolution-recounted', command.resolutionId, command.reference, {
+    signature: state.signature, electors: state.electors, represented: state.represented, doubled: state.doubled,
+    findings: command.findings,
+  });
+  return { done: true };
+}
+
 async function invalidate(operation: Operation, command: Of<'resolution.invalidate'>) {
   const { db, context } = operation;
   const [rows] = await db.execute<RowDataPacket[]>(
@@ -747,6 +772,7 @@ export async function operateGovernance(pool: Pool, config: AssociationConfig, i
       case 'resolution.invalidate': return invalidate(operation, command);
       case 'dependency.review': return reviewDependency(operation, command);
       case 'resolution.review': return reviewDecision(operation, command);
+      case 'resolution.recount': return recountDecision(operation, command);
       case 'obligation.assign': return assignObligation(operation, command);
       case 'obligation.complete': return completeObligation(operation, command);
       case 'handover.prepare':

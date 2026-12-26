@@ -14,6 +14,7 @@ import { authorisedFamilyMembers } from '../../apps/nassij/src/identity/represen
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { admissionScenarios } from './admission.ts';
 import { harness } from './identity-consolidation.ts';
+import { membershipFees } from './membership-fee.ts';
 import { identifierScenarios } from './identity-nin.ts';
 
 type Body = Record<string, unknown>;
@@ -371,11 +372,12 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await refused(secretary, { ...accept(hidden), distinctReference: 'RECETTE-HOMONYME' }, 'DECIDER_CONFLICT');
   await refused(secretary, { action: 'application.reject', applicationId: hidden, message: 'x', reference }, 'DECIDER_CONFLICT');
 
+  const fees = membershipFees(app, pool, config);
   // N3-01: nor can a second record obtain a second membership outside the registration circuit.
   const namesakeRecord = { action: 'person.create', name: 'Adulte CANDIDAT', reference };
   await assert.rejects(h.local(namesakeRecord), /DUPLICATE_SUSPECTED/);
   const copy = (await h.local({ ...namesakeRecord, distinctReference: 'RECETTE-HOMONYME-VERIFIE' }) as { id: string }).id;
-  const admit = { action: 'membership.admit', personId: copy, paymentReference: 'RECETTE-COTISATION', reference };
+  const admit = { action: 'membership.admit', personId: copy, reference };
   await assert.rejects(h.local(admit), /DUPLICATE_SUSPECTED/);
   // A typed reference lifts nothing (N3-12): only a recorded verdict tells the two members apart.
   await assert.rejects(h.local({ ...admit, distinctReference: 'RECETTE-HOMONYME-VERIFIE' }), /INVALID_INPUT/);
@@ -384,6 +386,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   for (const other of alike) {
     await h.local({ action: 'identity.match', personId: copy, otherPersonId: String(other.id), verdict: 'distinct', reference });
   }
+  if (sport) await fees.pay(copy);
   await h.local(admit);
 
   // N3-03: representation granted to a minor lapses at majority, unless recorded again afterwards.
@@ -467,12 +470,13 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const original = await h.create('person.create', 'Doublon Confirmé');
   const twin = String((await h.local({ action: 'person.create', name: 'confirmé doublon', distinctReference: reference,
     reference }) as { id: string }).id);
-  await h.local({ action: 'membership.admit', personId: original, paymentReference: 'RECETTE-COTISATION', reference });
-  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, paymentReference: 'RECETTE-COTISATION', reference }), /DUPLICATE_SUSPECTED/);
+  if (sport) await fees.pay(original);
+  await h.local({ action: 'membership.admit', personId: original, reference });
+  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, reference }), /DUPLICATE_SUSPECTED/);
   const management = await h.call('/identity/management?lang=ar', 'GET', undefined, registrar.cookie);
   assert.match(management.body, /بطاقات قد تكون مكررة/);
   assert.equal((await match(registrar, original, twin, 'same')).statusCode, 200);
-  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, paymentReference: 'RECETTE-COTISATION', reference }),
+  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, reference }),
     /DUPLICATE_SUSPECTED/);
   await ok(manager, { action: 'assignment.start', groupId: seniors, personId: original, role: 'member', reference });
   await refused(manager, { action: 'assignment.start', groupId: seniors, personId: twin, role: 'member', reference },
@@ -600,7 +604,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   }
   assert.doesNotMatch(JSON.stringify(archive.activities), /token_digest|"content"/);
 
-  await admissionScenarios({ pool, h, sport, ok, refused, submit, codeIn, offer, groupOf, settle, manager, secretary, registrar });
+  await admissionScenarios({ pool, h, sport, ok, refused, submit, codeIn, offer, groupOf, settle, fees, manager, secretary, registrar });
 
   await identifierScenarios({ app, pool, config, h, user, ok, refused, submit, codeIn, answer, manager,
     secretary, registrar, piece });

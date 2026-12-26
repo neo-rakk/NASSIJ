@@ -10,6 +10,7 @@ import { assertDecisionEvidence } from './dossier.ts';
 import { eligibilityIssues, exercisable, running } from './eligibility.ts';
 import { attributionsOf, frameworkVersion, functionRule, json } from './framework.ts';
 import { personRecords } from './persons.ts';
+import { assertCountStands } from './recount.ts';
 import type { Framework, FunctionRule } from './framework.ts';
 import { addDays, addMonths, canonical, civilDate, fromSql } from './rules.ts';
 
@@ -132,6 +133,7 @@ async function requireDecision(
   if (uses.length) throw new RequestError(409, 'DECISION_ALREADY_USED');
   await assertNotSuperseded(operation, organ, rule, decision.recorded_at);
   await assertReviewed(db, 'resolution', command.resolutionId!);
+  await assertCountStands(db, context.organisationId, command.resolutionId!);
   return { decided, meetingId: decision.meeting_id };
 }
 

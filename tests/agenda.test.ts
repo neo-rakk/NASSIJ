@@ -5,7 +5,7 @@ import { frameworkChanges } from '../apps/nassij/src/governance/history.ts';
 import { recetteFramework } from '../scripts/recette-governance.ts';
 
 const empty = { today: '2026-06-15', lead: 30, patience: 14, proposals: [], obligations: [], offices: [], effects: [],
-  minutes: [], dependencies: [], reviews: [] };
+  minutes: [], dependencies: [], reviews: [], suspended: [] };
 const obligation = (dueDay: string, state = 'pending') => ({ title: { fr: dueDay, ar: dueDay }, holder: null, state, dueDay });
 const proposal = (state: string, effective: string, proposedDay = '2026-06-10') => ({
   organ: { fr: 'Assemblée', ar: 'الجمعية' }, parameter: 'proxies', state, effective_from: effective, proposedDay,

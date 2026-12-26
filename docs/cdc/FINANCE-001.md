@@ -46,3 +46,8 @@ Le moteur de taxe comporte nature, statut (hors champ/exonéré/imposable/non qu
 ## Litige d'identité et encaissement
 
 Un litige d'identité n'empêche ni le paiement d'une cotisation existante ni une correction comptable légitime. La condition financière d'une admission se raccorde au moteur unique d'admission ([INSCRIPTION-001](INSCRIPTION-001.md)).
+
+## Règlement obligatoire (D-068)
+
+Voir [D-068](../06-DECISIONS.md) : aucune admission ni inscription définitive soumise à un règlement sans rapprochement ou exonération motivée, quelle que soit la voie (dossier public, admission directe, affectation ou transfert dans un groupe).
+

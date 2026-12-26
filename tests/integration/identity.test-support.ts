@@ -108,8 +108,8 @@ export async function identityScenarios(app: FastifyInstance, pool: Pool, config
 
   assert.equal((await administration({ action: 'mandate.record', permission: 'archives.read', personId: owner,
     functionLabel: 'Fictif', ...term, reference: 'DEMO' })).statusCode, 403);
-  assert.equal((await administration({ action: 'membership.admit', personId: ward, paymentReference: 'RECETTE-COTISATION', reference: 'DEMO-ADH' })).statusCode, 200);
-  assert.equal((await administration({ action: 'membership.admit', personId: ward, paymentReference: 'RECETTE-COTISATION', reference: 'DEMO-ADH' })).statusCode, 409);
+  assert.equal((await administration({ action: 'membership.admit', personId: ward, reference: 'DEMO-ADH' })).statusCode, 200);
+  assert.equal((await administration({ action: 'membership.admit', personId: ward, reference: 'DEMO-ADH' })).statusCode, 409);
   assert.equal((await administration({ action: 'delegation.record', mandateId: reviewGrant, permission: 'family.decide',
     personId: delegate, functionLabel: 'Délégation fictive', familyId: first, ...term, reference: 'DEMO-DELEG' })).statusCode, 200);
   assert.equal((await administration({ action: 'delegation.record', mandateId: reviewGrant, permission: 'family.decide',

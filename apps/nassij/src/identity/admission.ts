@@ -3,8 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
-import { isSportsClub } from '../activities/rules.ts';
-import { assertApplicationSettled } from '../finance/receivables.ts';
+import { membershipFee } from '../finance/fees.ts';
 import { civilToday } from '../profile.ts';
 import { requireGrant } from './access.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet } from './civil.ts';
@@ -16,8 +15,6 @@ export type Admission = {
   reference: string;
   // The file being confirmed: its fee is read from the books, and only reconciled money counts.
   application?: string | undefined;
-  // Declared proof of the statutory fee, for an admission recorded without a file.
-  paymentReference?: string | undefined;
   // Person and account of whoever decides; none for the local operator, who acts on a recorded proof.
   decider?: { person: string; account: string } | undefined;
   // True once the representation of a minor was verified on the file being confirmed.
@@ -69,16 +66,15 @@ export async function admitMember(db: PoolConnection, context: Context, admissio
   if (own.running) return undefined;
   await assertSingleHistory(db, organisation, person, own.any);
   await assertRepresented(db, admission);
-  if (isSportsClub(context.profile)) {
-    if (admission.application) await assertApplicationSettled(db, admission.application);
-    else if (!admission.paymentReference) throw new RequestError(409, 'PAYMENT_PROOF_REQUIRED');
-  }
+  // Every admission reads the books: a typed reference never stands for the money.
+  const receivable = await membershipFee(db, context, admission);
   const id = randomUUID();
-  await db.execute('INSERT INTO identity_membership (id,person_id,effective_from,reference) VALUES (?,?,UTC_TIMESTAMP(3),?)',
-    [id, person, admission.reference]);
-  if (admission.paymentReference) {
+  await db.execute(
+    `INSERT INTO identity_membership (id,person_id,effective_from,reference,receivable_id)
+     VALUES (?,?,UTC_TIMESTAMP(3),?,?)`, [id, person, admission.reference, receivable ?? null]);
+  if (receivable) {
     await journalIdentity(db, context, {
-      actor: decider?.account, action: 'membership.payment-proof', subject: person, reference: admission.paymentReference,
+      actor: decider?.account, action: 'membership.payment-proof', subject: person, reference: receivable,
     });
   }
   return id;
