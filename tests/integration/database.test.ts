@@ -445,7 +445,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
         { channel: 'local', evidence: 'RECETTE' });
       assert.ok('id' in isolatedPerson && typeof isolatedPerson.id === 'string');
       const isolatedMembership = await operatePeople(appDb.pool, config,
-        { action: 'membership.admit', personId: isolatedPerson.id, reference: 'RECETTE' },
+        { action: 'membership.admit', personId: isolatedPerson.id, paymentReference: 'RECETTE-COTISATION', reference: 'RECETTE' },
         { channel: 'local', evidence: 'RECETTE' });
       assert.ok('id' in isolatedMembership);
       assert.equal((await app.inject('/private/audit')).statusCode, 401);

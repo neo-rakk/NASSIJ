@@ -39,7 +39,7 @@ export async function seatsTaken(db: PoolConnection, offer: string) {
 
 export type GroupCriteria = {
   id: string; min_age: number | null; max_age: number | null; required_discipline: string | null;
-  required_grade: string | null; members_required: number; required_category: string | null;
+  required_grade: string | null; members_required: number; enrolment_required: number; required_category: string | null;
   required_level: string | null; required_conditions: unknown;
 };
 export const conditionList = (value: unknown) => z.array(z.string()).parse(json(value) ?? []);
@@ -47,7 +47,8 @@ export const ageRefusals = ['BIRTH_DATE_REQUIRED', 'GROUP_AGE_MISMATCH'];
 
 // Every criterion a person does not meet today. An unknown date of birth never satisfies an age criterion, and a
 // category, level or condition counts only while a recorded verification of it is valid.
-export async function unmetCriteria(db: PoolConnection, group: GroupCriteria, person: string) {
+// `enrolled` says the registration being confirmed right now is the one the group asks for.
+export async function unmetCriteria(db: PoolConnection, group: GroupCriteria, person: string, enrolled = false) {
   const unmet: string[] = [];
   const found = async (sql: string, values: string[]) => (await db.execute<RowDataPacket[]>(sql, values))[0];
   if (group.min_age !== null || group.max_age !== null) {
@@ -62,6 +63,11 @@ export async function unmetCriteria(db: PoolConnection, group: GroupCriteria, pe
   }
   if (group.members_required && !(await found('SELECT id FROM identity_membership WHERE active_person=?', [person])).length) {
     unmet.push('MEMBERSHIP_REQUIRED');
+  }
+  if (group.enrolment_required && !enrolled && !(await found(
+    `SELECT a.id FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
+     WHERE o.group_id=? AND a.person_id=? AND a.state='confirmed'`, [group.id, person])).length) {
+    unmet.push('ENROLMENT_REQUIRED');
   }
   if (group.required_grade && !(await found(
     'SELECT id FROM activity_grade WHERE person_id=? AND discipline=? AND grade=? AND withdrawn_at IS NULL',

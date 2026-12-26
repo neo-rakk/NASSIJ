@@ -1,6 +1,7 @@
 // What a mandate must satisfy to be recorded, and to satisfy again on the day it takes effect.
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
+import { admissionBlock } from '../identity/civil.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { organInstances } from './context.ts';
 import { assertReviewed } from './dependencies.ts';
@@ -266,6 +267,9 @@ export async function assertAttribution(
   if (command.basis === 'existing') {
     assertHistorical(command, organ);
   } else {
+    // A new attribution waits until a dispute over the holder's identification is settled.
+    const blocked = await admissionBlock(db, context.organisationId, command.personId);
+    if (blocked) throw new RequestError(409, blocked);
     if ((command.basis === 'election' || command.basis === 'designation') &&
       !attributionsOf(rule).some((way) => way.mode === command.basis)) {
       throw new RequestError(409, 'ATTRIBUTION_MODE_FORBIDDEN');

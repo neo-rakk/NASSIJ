@@ -13,6 +13,7 @@ import { eligibilityIssues } from './eligibility.ts';
 import { attributionsOf, frameworkVersion, functionRule, json, meetingRules, organRule, requireFramework } from './framework.ts';
 import type { Framework } from './framework.ts';
 import { addObligation, triggerObligations } from './obligations.ts';
+import { countedTwice } from '../identity/civil.ts';
 import { addDays, electedCandidates, fromSql, quorumMet, voteOutcome } from './rules.ts';
 
 const id = z.uuid();
@@ -338,6 +339,13 @@ async function rectifyNotice(operation: Operation, meeting: Meeting, command: Of
   return { id: meeting.id };
 }
 
+async function assertOneVoicePerPerson(operation: Operation, list: readonly Elector[]) {
+  const voting = list.filter((entry) => entry.voting).map((entry) => entry.person_id);
+  if (await countedTwice(operation.db, operation.context.organisationId, voting)) {
+    throw new RequestError(409, 'DUPLICATE_SUSPECTED');
+  }
+}
+
 async function convene(operation: Operation, meeting: Meeting) {
   expect(meeting, 'draft');
   await assertApplicable(operation, meeting);
@@ -355,6 +363,7 @@ async function convene(operation: Operation, meeting: Meeting) {
   if (!result.affectedRows || !(await electors(db, meeting.id)).some((entry) => entry.voting)) {
     throw new RequestError(409, 'MEMBER_REQUIRED');
   }
+  await assertOneVoicePerPerson(operation, await electors(db, meeting.id));
   await db.execute("UPDATE governance_meeting SET state='convened',convened_at=UTC_TIMESTAMP(3) WHERE id=?", [meeting.id]);
 }
 
@@ -441,6 +450,7 @@ async function resolve(operation: Operation, meeting: Meeting, command: Of<'meet
   const framework = await frameworkVersion(db, context.organisationId, meeting.framework_version);
   const list = await electors(db, meeting.id);
   if (!hasQuorum(meeting, list)) throw new RequestError(409, 'QUORUM_NOT_MET');
+  await assertOneVoicePerPerson(operation, list);
   const item = agendaSchema.parse(json(meeting.agenda))[command.position - 1];
   if (!item || item.kind === 'information' || (item.kind === 'election') !== Boolean(command.election) ||
     command.designation && item.kind !== 'decision') throw new RequestError(422, 'INVALID_INPUT');

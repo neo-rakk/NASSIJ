@@ -145,8 +145,8 @@ export function managementPage(lang: Language, recette: boolean, people: { id: s
         { id: 'membership.admit', label: t(lang, ['Enregistrer une adhésion', 'تسجيل عضوية']) },
         { id: 'membership.end', label: t(lang, ['Clore une adhésion', 'إنهاء عضوية']) },
       ]) + select(lang, 'membership-personId', ['Personne adhérente', 'الشخص العضو'], selection) +
-      field(lang, 'distinctReference', ['Vérification d’homonymie (si une fiche semblable est déjà adhérente)',
-        'التحقق من تشابه الأسماء (إذا كانت بطاقة مشابهة منخرطة)'], 'maxlength="120"') +
+      field(lang, 'paymentReference', ['Justificatif de cotisation (admission dans un club sportif)',
+        'إثبات دفع الاشتراك (للانخراط في نادٍ رياضي)'], 'maxlength="120"') +
       ref(lang) + button(lang, ['Enregistrer', 'حفظ'])) : '') +
     (permission.family ? action(lang, '/identity/management', hidden('action', 'family.create') +
       field(lang, 'name', ['Nom de la famille', 'اسم الأسرة'], 'required maxlength="120"') +
