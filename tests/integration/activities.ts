@@ -79,6 +79,41 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     h.call('/api/v1/identity/administration', 'POST',
       { action: 'identity.match', personId, otherPersonId, verdict, reference }, who.cookie);
 
+  // N3-04: the fee is invoiced, declared, then reconciled by another person before confirmation.
+  const openBooks = async () => {
+    const treasurer = await user('tresorier-club');
+    const controller = await user('controleur-club');
+    await h.mandate(treasurer.personId, 'finance.record');
+    await h.mandate(controller.personId, 'finance.approve');
+    const money = async (who: User, command: Body) => {
+      const response = await h.call('/api/v1/finance/commands', 'POST', { reference, ...command }, who.cookie);
+      assert.equal(response.statusCode, 200, response.body);
+      return (response.json() as { id: string }).id;
+    };
+    const account = (code: string, kind: string) =>
+      money(treasurer, { action: 'account.create', code, label: 'Compte fictif ' + code, kind });
+    const bank = await account('5120', 'bank');
+    const debtors = await account('4110', 'receivable');
+    const revenue = await account('7000', 'revenue');
+    const year = civilToday().slice(0, 4);
+    await money(controller, { action: 'exercise.open', startsOn: year + '-01-01', endsOn: year + '-12-31' });
+    return { treasurer, controller, money, bank, debtors, revenue, year };
+  };
+  let books: Awaited<ReturnType<typeof openBooks>> | undefined;
+  const settle = async (applicationId: string, confirmation: Body) => {
+    const { treasurer, controller, money, bank, debtors, revenue, year } = books ??= await openBooks();
+    await refused(secretary, confirmation, 'PAYMENT_REQUIRED');
+    const receivableId = await money(treasurer, { action: 'application.invoice', applicationId, amount: '2000',
+      dueOn: year + '-12-31', receivableAccountId: debtors, revenueAccountId: revenue });
+    await refused(secretary, confirmation, 'PAYMENT_NOT_VERIFIED');
+    const paymentId = await money(treasurer, { action: 'payment.declare', payer: 'Adhérent fictif', method: 'ccp',
+      externalReference: 'CCP-' + applicationId, receivedOn: civilToday(), bankAccountId: bank,
+      allocations: [{ receivableId, amount: '2000' }] });
+    // A declared reference proves nothing until it is reconciled.
+    await refused(secretary, confirmation, 'PAYMENT_NOT_VERIFIED');
+    await money(controller, { action: 'payment.reconcile', paymentId });
+  };
+
   // Sections and groups; a command without mandate or session is refused.
   const sectionCommand = { action: 'section.create', label: sport ? 'Athlétisme' : 'Culture', reference };
   assert.equal((await send(undefined, sectionCommand)).statusCode, 401);
@@ -201,8 +236,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const memberships = () => rows('SELECT id FROM identity_membership WHERE person_id=?', adult);
   assert.equal((await memberships()).length, 0);
   const confirmation = { action: 'application.confirm', applicationId: candidate, reference: 'RECETTE-DECISION-BUREAU' };
-  if (sport) await refused(secretary, confirmation, 'PAYMENT_PROOF_REQUIRED');
-  await ok(secretary, { ...confirmation, ...(sport ? { paymentReference: 'RECETTE-RECU-FICTIF' } : {}) });
+  if (sport) await settle(candidate, confirmation);
+  await ok(secretary, confirmation);
   assert.equal((await memberships()).length, 1);
 
   // Nobody decides for a represented child; an unconfirmed acceptance can be cancelled and frees the place.
@@ -454,7 +489,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal((await rows(`SELECT id FROM family_authority WHERE person_id=? AND kind='pay' AND revoked_at IS NULL`,
     grown)).length, 1);
 
-  // N3-03: one child's missing payment proof does not hold back a brother or sister.
+  // N3-03/04: one child's missing payment does not hold back a brother or sister.
   const paid = await offer({ titleFr: 'Payante', feeRequired: true });
   await ok(manager, { action: 'offer.publish', offerId: paid, reference });
   const sibling = (name: string, code?: string) => submit('/inscriptions/' + paid, { name, birthDate: born(11),
@@ -468,8 +503,10 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     await verified(applicationId);
     await ok(secretary, accept(applicationId));
   }
-  await refused(secretary, { action: 'application.confirm', applicationId: unpaid, reference }, 'PAYMENT_PROOF_REQUIRED');
-  await ok(secretary, { action: 'application.confirm', applicationId: settled, paymentReference: 'RECETTE-RECU', reference });
+  const confirm = (applicationId: string) => ({ action: 'application.confirm', applicationId, reference });
+  await settle(settled, confirm(settled));
+  await refused(secretary, confirm(unpaid), 'PAYMENT_REQUIRED');
+  await ok(secretary, confirm(settled));
 
   // N3-05: an active name spelled in hexadecimal is still refused; a configured antivirus decides before storage.
   const escaped = await submit('/inscriptions/' + children, answer('Enfant Masqué'),

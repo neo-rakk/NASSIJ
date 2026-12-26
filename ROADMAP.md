@@ -254,6 +254,12 @@ Détail : [lot 3](docs/architecture/lot-3-activites.md) et [consolidation après
 
 Consultation sourcée, proposition, approbation et application tracée des paramètres statutaires de gouvernance ; branche `config/administration-regles`, audit attendu. NC-01 (entrée en vigueur différée validée par une personne) et NC-02 (hiérarchie et `/configuration`) sont réalisés en recette ; versions des statuts, préférences et rappels restent à faire. Détail : [administration des règles](docs/architecture/configuration-regles.md).
 
+## Lot 4 — Finance, première tranche (26 décembre 2026)
+
+Créances, règlements non monétaires, dépenses, fonds affectés, journal et balance sur `lot-4/finance` ; audit attendu. Plan comptable, fiscalité, cosignature, budget et états officiels **ouverts**. Détail : [lot 4](docs/architecture/lot-4-finance.md).
+
+Consolidation (N3-04, N4-01 à N4-04) réalisée en recette le 26 décembre 2026, audit attendu : [rapport](docs/architecture/lot-4-consolidation.md). Restent ouverts : états officiels, fiscalité, cosignature CSA, import de relevés.
+
 ## 13. Consolidation de `main` — 26 décembre 2026
 
 La [PR #5](https://github.com/neo-rakk/NASSIJ/pull/5) a été synchronisée avec `main` `3c74de5` (`cded6f5`). L’écart avec la tête fonctionnelle auditée `4bfe780` porte uniquement sur les documents apportés par `main`. Recette locale puis CI vertes sur la branche et sur le merge commit. La branche `lot-2/gouvernance` est conservée. L’[issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) reste à clore par le porteur.

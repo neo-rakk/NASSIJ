@@ -1,0 +1,389 @@
+// Lot 4: balanced entries, separation of duties, partial and grouped payments, restricted funds and closed periods.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
+import type { FastifyInstance } from 'fastify';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { chromium } from 'playwright-core';
+import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { civilToday } from '../../apps/nassij/src/profile.ts';
+import { harness } from './identity-consolidation.ts';
+
+type Body = Record<string, unknown>;
+const reference = 'RECETTE-FINANCE';
+
+export async function financeScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig) {
+  const h = harness(app, pool, config);
+  const user = async (name: string, ...permissions: string[]) => {
+    const account = await h.actor(name);
+    for (const permission of permissions) await h.mandate(account.personId, permission);
+    return { ...account, cookie: await h.fixtureSession(account.accountId) };
+  };
+  type User = Awaited<ReturnType<typeof user>>;
+  const send = (who: User | undefined, command: Body) =>
+    h.call('/api/v1/finance/commands', 'POST', { reference, ...command }, who?.cookie);
+  const ok = async (who: User, command: Body) => {
+    const response = await send(who, command);
+    assert.equal(response.statusCode, 200, JSON.stringify(command) + response.body);
+    return (response.json() as { id: string }).id;
+  };
+  const refused = async (who: User, command: Body, error: string) => {
+    const response = await send(who, command);
+    assert.equal(response.json().error, error, JSON.stringify(command) + response.body);
+  };
+  const rows = async (sql: string, ...values: string[]) => (await pool.execute<RowDataPacket[]>(sql, values))[0];
+  const balanced = async () => {
+    assert.equal((await rows('SELECT entry_id FROM finance_line GROUP BY entry_id HAVING SUM(debit)<>SUM(credit)')).length, 0);
+  };
+
+  const treasurer = await user('tresorier', 'finance.record');
+  const president = await user('president', 'finance.approve', 'finance.record');
+  const auditor = await user('commissaire', 'finance.read');
+  const payer = await user('parent');
+  const year = civilToday().slice(0, 4);
+  const today = civilToday();
+
+  // Fictive chart: real numbers are validated by a professional.
+  const account = (code: string, kind: string) => ok(treasurer, { action: 'account.create', code, label: 'Compte fictif ' + code, kind });
+  const bank = await account('5120', 'bank');
+  const debtors = await account('4110', 'receivable');
+  const revenue = await account('7000', 'revenue');
+  const charges = await account('6000', 'expense');
+  assert.equal((await send(undefined, { action: 'account.create', code: '10', label: 'x', kind: 'other' })).statusCode, 401);
+  await refused(auditor, { action: 'account.create', code: '10', label: 'x', kind: 'other' }, 'IDENTITY_ACCESS_DENIED');
+
+  const child = await h.create('person.create', 'Enfant débiteur');
+  const sibling = await h.create('person.create', 'Autre enfant');
+  const debt = (personId: string, amount: string) => ({ action: 'receivable.create', personId, kind: 'contribution',
+    label: 'Cotisation fictive', amount, dueOn: year + '-01-31', receivableAccountId: debtors, revenueAccountId: revenue });
+  // Nothing is posted outside an open exercise.
+  await refused(treasurer, debt(child, '1000'), 'PERIOD_CLOSED');
+  await refused(treasurer, { action: 'exercise.open', startsOn: year + '-01-01', endsOn: year + '-12-31' }, 'IDENTITY_ACCESS_DENIED');
+  const past = String(Number(year) - 1);
+  const previous = await ok(president, { action: 'exercise.open', startsOn: past + '-01-01', endsOn: past + '-12-31' });
+  const current = await ok(president, { action: 'exercise.open', startsOn: year + '-01-01', endsOn: year + '-12-31' });
+  await refused(president, { action: 'exercise.open', startsOn: year + '-06-01', endsOn: year + '-07-01' }, 'ALREADY_EXISTS');
+  await refused(treasurer, debt(child, '0'), 'INVALID_AMOUNT');
+  await refused(treasurer, { ...debt(child, '10'), receivableAccountId: bank }, 'ACCOUNT_KIND_MISMATCH');
+  const first = await ok(treasurer, debt(child, '1000,50'));
+  const second = await ok(treasurer, debt(sibling, '500'));
+  const mistake = await ok(treasurer, debt(sibling, '70'));
+  await ok(president, { action: 'receivable.cancel', receivableId: mistake });
+  await balanced();
+
+  // Grouped and partial payment: pending until another person reconciles it.
+  const payment = (externalReference: string, shares: [string, string][]) => ({ action: 'payment.declare', payer: 'Parent fictif',
+    method: 'transfer', externalReference, receivedOn: today, bankAccountId: bank,
+    allocations: shares.map(([receivableId, amount]) => ({ receivableId, amount })) });
+  await refused(treasurer, { ...payment('CASH', [[first, '1']]), method: 'cash' }, 'INVALID_INPUT');
+  await refused(treasurer, payment('VIR-0', [[first, '2000']]), 'OVERPAYMENT');
+  const grouped = await ok(treasurer, payment('VIR-1', [[first, '400'], [second, '500']]));
+  await refused(treasurer, payment('VIR-1', [[first, '1']]), 'DUPLICATE_PAYMENT');
+  await refused(treasurer, payment('VIR-2', [[first, '700']]), 'OVERPAYMENT');
+  await refused(treasurer, { action: 'payment.reconcile', paymentId: grouped }, 'IDENTITY_ACCESS_DENIED');
+  const own = await ok(president, payment('VIR-3', [[first, '0,50']]));
+  await refused(president, { action: 'payment.reconcile', paymentId: own }, 'DECIDER_CONFLICT');
+  await ok(president, { action: 'payment.declare', payer: 'x', method: 'ccp', externalReference: 'CCP-9', receivedOn: today,
+    bankAccountId: bank, amount: '1', revenueAccountId: revenue }).then(async (id) => {
+    await refused(president, { action: 'payment.reject', paymentId: id }, 'DECIDER_CONFLICT');
+  });
+  await ok(president, { action: 'payment.reconcile', paymentId: grouped });
+  await refused(president, { action: 'payment.reconcile', paymentId: grouped }, 'REQUEST_STATE_CONFLICT');
+  await refused(president, { action: 'receivable.cancel', receivableId: first }, 'REQUEST_STATE_CONFLICT');
+  await balanced();
+
+  // A restricted subsidy cannot pay more than it received; requester, approver and payer are separated.
+  const fund = await ok(treasurer, { action: 'fund.create', label: 'Subvention fictive', restriction: 'Matériel uniquement' });
+  const subsidy = await ok(treasurer, { action: 'payment.declare', payer: 'Commune fictive', method: 'transfer',
+    externalReference: 'SUB-1', receivedOn: today, bankAccountId: bank, amount: '300', revenueAccountId: revenue, fundId: fund });
+  const request = (amount: string) => ({ action: 'expense.request', label: 'Matériel', payee: 'Fournisseur fictif', amount,
+    expenseAccountId: charges, fundId: fund, proofReference: 'FACTURE-FICTIVE' });
+  const expense = await ok(treasurer, request('250'));
+  const pay = { action: 'expense.pay', expenseId: expense, bankAccountId: bank, paidOn: today };
+  await refused(treasurer, pay, 'REQUEST_STATE_CONFLICT');
+  await ok(president, { action: 'expense.approve', expenseId: expense });
+  await refused(president, pay, 'DECIDER_CONFLICT');
+  await refused(treasurer, pay, 'FUND_EXCEEDED');
+  await ok(president, { action: 'payment.reconcile', paymentId: subsidy });
+  await ok(treasurer, pay);
+  await refused(president, { action: 'payment.reverse', paymentId: randomUUID() }, 'NOT_FOUND');
+  const selfRequested = await ok(president, request('10'));
+  await refused(president, { action: 'expense.approve', expenseId: selfRequested }, 'DECIDER_CONFLICT');
+
+  // N4-03: a manual entry has a nature, a document and a second person; it cannot replace another record.
+  const reserve = await account('1000', 'other');
+  const entry = (kind: string, debit: [string, string], credit: [string, string], extra: Body = {}) => ({
+    action: 'entry.request', kind, entryDate: today, label: 'Écriture fictive', justification: 'Recette', proofReference: 'PIECE',
+    lines: [{ accountId: debit[0], debit: debit[1] }, { accountId: credit[0], credit: credit[1] }], ...extra });
+  const fees = entry('bank-adjustment', [charges, '10'], [bank, '10'], { statementReference: 'RELEVE-1' });
+  await refused(treasurer, entry('bank-adjustment', [charges, '10'], [bank, '10']), 'MANUAL_ENTRY_REFUSED');
+  await refused(treasurer, entry('reclassification', [charges, '10'], [bank, '10']), 'MANUAL_ENTRY_REFUSED');
+  await refused(treasurer, entry('accrual', [charges, '10'], [revenue, '10']), 'MANUAL_ENTRY_REFUSED');
+  await refused(treasurer, entry('accrual', [debtors, '10'], [reserve, '10']), 'MANUAL_ENTRY_REFUSED');
+  await refused(treasurer, entry('opening', [bank, '10'], [reserve, '10'], { entryDate: today === year + '-01-01' ? year + '-01-02' : today }),
+    'MANUAL_ENTRY_REFUSED');
+  await refused(treasurer, { ...fees, lines: [{ accountId: charges, debit: '10' }, { accountId: bank, credit: '9' }] },
+    'ENTRY_UNBALANCED');
+  const entries = async () => (await rows('SELECT id FROM finance_entry')).length;
+  const before = await entries();
+  const manual = await ok(president, fees);
+  assert.equal(await entries(), before);
+  await refused(president, { action: 'entry.approve', manualId: manual }, 'DECIDER_CONFLICT');
+  const requested = await ok(treasurer, fees);
+  await ok(president, { action: 'entry.approve', manualId: requested });
+  const posted = String((await rows('SELECT entry_id FROM finance_manual WHERE id=?', requested))[0]!.entry_id);
+  await ok(president, { action: 'entry.reverse', entryId: posted });
+  await refused(president, { action: 'entry.reverse', entryId: posted }, 'REQUEST_STATE_CONFLICT');
+  const linked = String((await rows('SELECT entry_id FROM finance_receivable WHERE id=?', first))[0]!.entry_id);
+  await refused(president, { action: 'entry.reverse', entryId: linked }, 'REQUEST_STATE_CONFLICT');
+  await ok(president, { action: 'payment.reverse', paymentId: grouped });
+  await ok(president, { action: 'entry.reject', manualId: await ok(treasurer, fees) });
+  await refused(president, { action: 'entry.approve', manualId: manual }, 'DECIDER_CONFLICT');
+  await balanced();
+
+  // N4-02: the correction of a spent subsidy is always recorded; the deficit blocks new spending until covered.
+  const second250 = await ok(treasurer, request('40'));
+  await ok(president, { action: 'payment.reverse', paymentId: subsidy });
+  await refused(treasurer, request('1'), 'FUND_DEFICIT');
+  await refused(president, { action: 'expense.approve', expenseId: second250 }, 'FUND_DEFICIT');
+  const workspace = await h.call('/finance', 'GET', undefined, president.cookie);
+  assert.match(workspace.body, /Fonds en déficit/);
+  const cover = (amount: string) => ({ action: 'fund.cover.request', fundId: fund, bankAccountId: bank, amount,
+    reason: 'Décision fictive du bureau' });
+  await refused(treasurer, cover('251'), 'REQUEST_STATE_CONFLICT');
+  const covering = await ok(president, cover('250'));
+  await refused(president, { action: 'fund.cover.approve', transferId: covering }, 'DECIDER_CONFLICT');
+  const otherCover = await ok(treasurer, cover('250'));
+  // Unrestricted money must exist before it can be reassigned.
+  await refused(president, { action: 'fund.cover.approve', transferId: otherCover }, 'FUND_EXCEEDED');
+  const donation = await ok(treasurer, { action: 'payment.declare', payer: 'Donateur fictif', method: 'transfer',
+    externalReference: 'DON-1', receivedOn: today, bankAccountId: bank, amount: '5000', revenueAccountId: revenue });
+  await ok(president, { action: 'payment.reconcile', paymentId: donation });
+  await ok(president, { action: 'fund.cover.approve', transferId: otherCover });
+  await ok(president, { action: 'expense.approve', expenseId: second250 });
+  await balanced();
+
+  // Money out: a paid expense is reversed by another person; an approved budget caps what may still be authorised.
+  await refused(treasurer, { action: 'expense.reverse', expenseId: expense }, 'IDENTITY_ACCESS_DENIED');
+  await ok(president, { action: 'expense.reverse', expenseId: expense });
+  const budget = await ok(treasurer, { action: 'budget.propose', exerciseId: current, expenseAccountId: charges, amount: '100' });
+  await ok(president, { action: 'budget.approve', budgetId: budget });
+  const plain = { ...request('90'), fundId: undefined };
+  const overBudget = await ok(treasurer, plain);
+  await refused(president, { action: 'expense.approve', expenseId: overBudget }, 'BUDGET_EXCEEDED');
+
+  // N4-01: household members and payers are concerned, as are beneficiaries named by record or by name.
+  const relative = await h.create('person.create', 'Proche Du Président');
+  const household = await h.create('family.create', 'Foyer du président');
+  const link = async (personId: string, familyId: string) => {
+    const linkRequest = randomUUID();
+    await pool.execute(`INSERT INTO family_request (id,version,person_id,submitted_by,to_family_id,state,reason_ref)
+      VALUES (?,1,?,?,?,'applied',?)`, [linkRequest, personId, payer.personId, familyId, reference]);
+    await pool.execute(
+      'INSERT INTO family_link (id,person_id,family_id,request_id,started_at) VALUES (UUID(),?,?,?,UTC_TIMESTAMP(3))',
+      [personId, familyId, linkRequest]);
+  };
+  await link(relative, household);
+  await h.represent(relative, president.personId, household, 'pay');
+  await refused(president, debt(relative, '10'), 'DECIDER_CONFLICT');
+  const relativeDebt = await ok(treasurer, debt(relative, '10'));
+  await refused(president, { action: 'receivable.cancel', receivableId: relativeDebt }, 'DECIDER_CONFLICT');
+  await refused(president, { action: 'receivable.credit', receivableId: relativeDebt, amount: '1', note: 'x' }, 'DECIDER_CONFLICT');
+  const byRecord = await ok(treasurer, { ...plain, amount: '1', payeePersonId: relative });
+  await refused(president, { action: 'expense.approve', expenseId: byRecord }, 'DECIDER_CONFLICT');
+  const byName = await ok(treasurer, { ...plain, amount: '1', payee: 'PROCHE du president' });
+  await refused(president, { action: 'expense.approve', expenseId: byName }, 'DECIDER_CONFLICT');
+
+  // Statements of the exercise: balance sheet, result, ledger, individual arrears, CSV export.
+  await refused(treasurer, { action: 'account.create', code: '6999', label: 'Compte fictif', kind: 'bank' }, 'ACCOUNT_KIND_MISMATCH');
+  const statementsUrl = '/finance/statements/' + current;
+  const statementsScreen = await h.call(statementsUrl, 'GET', undefined, auditor.cookie);
+  assert.equal(statementsScreen.statusCode, 200, statementsScreen.body);
+  for (const title of [/Bilan \(classes 1 à 5\)/, /Compte de résultat/, /Impayés individuels/, /Grand livre/]) {
+    assert.match(statementsScreen.body, title);
+  }
+  const club = String((await rows('SELECT profile_code FROM organisation'))[0]!.profile_code).startsWith('csa-');
+  assert.equal(/décret 15-74/.test(statementsScreen.body), club, 'signature block: clubs only');
+  const totals = await rows(`SELECT SUM(n.debit) AS debit,SUM(n.credit) AS credit FROM finance_line n
+    JOIN finance_entry e ON e.id=n.entry_id WHERE e.exercise_id=?`, current);
+  assert.equal(String(totals[0]!.debit), String(totals[0]!.credit));
+  const csv = await h.call(statementsUrl + '/ledger.csv', 'GET', undefined, auditor.cookie);
+  assert.match(String(csv.headers['content-type']), /text\/csv/);
+  assert.match(csv.body, /"compte";"intitule"/);
+  assert.equal((await h.call(statementsUrl, 'GET', undefined, payer.cookie)).statusCode, 403);
+  assert.equal((await h.call(statementsUrl + '/ledger.csv', 'GET')).statusCode, 401);
+
+  // Two records nobody has told apart are one person: their accounts cannot validate each other, and a relation
+  // carried by the duplicate of the decider still counts.
+  const twin = await user('recette-jumelle', 'finance.record');
+  const otherTwin = await user('recette-jumeau', 'finance.approve');
+  await h.local({ action: 'identity.match', personId: twin.personId, otherPersonId: otherTwin.personId, verdict: 'same',
+    reference });
+  const twinExpense = await ok(twin, { ...plain, amount: '1' });
+  await refused(otherTwin, { action: 'expense.approve', expenseId: twinExpense }, 'DECIDER_CONFLICT');
+  const duplicate = String((await h.local({ action: 'person.create', name: 'Président', reference,
+    distinctReference: reference }) as { id: string }).id);
+  const ward = await h.create('person.create', 'Pupille Du Doublon');
+  const wardHome = await h.create('family.create', 'Foyer du doublon');
+  await link(ward, wardHome);
+  await h.represent(ward, duplicate, wardHome, 'pay');
+  await refused(president, debt(ward, '10'), 'DECIDER_CONFLICT');
+
+  // What finance expects from the identity engine, so that a change there cannot open a decision or a record.
+  const decider = await user('decideur-cercle', 'finance.approve', 'finance.record');
+  const homeOfDecider = await h.create('family.create', 'Foyer du décideur');
+  await link(decider.personId, homeOfDecider);
+  const namedDebt = (personId: string, label: string) => ({ ...debt(personId, '10'), label });
+  const allowed = async (personId: string) => ok(decider, debt(personId, '10'));
+  const blocked = async (personId: string) => refused(decider, debt(personId, '10'), 'DECIDER_CONFLICT');
+  const ownPage = async () => (await h.call('/finance/mine', 'GET', undefined, decider.cookie)).body;
+  // Household: concerned while the link lasts, and never a right to read.
+  const housemate = await h.create('person.create', 'Colocataire Du Foyer');
+  await link(housemate, homeOfDecider);
+  await ok(treasurer, namedDebt(housemate, 'Dette du foyer'));
+  await blocked(housemate);
+  assert.doesNotMatch(await ownPage(), /Dette du foyer/);
+  await pool.execute('UPDATE family_link SET ended_at=UTC_TIMESTAMP(3) WHERE person_id=?', [housemate]);
+  await allowed(housemate);
+  // Who pays for the decider is concerned too, until the authority is revoked.
+  const sponsor = await h.create('person.create', 'Répondant Du Décideur');
+  const sponsoring = await h.represent(decider.personId, sponsor, homeOfDecider, 'pay');
+  await blocked(sponsor);
+  await pool.execute('UPDATE family_authority SET revoked_at=UTC_TIMESTAMP(3) WHERE id=?', [sponsoring]);
+  await allowed(sponsor);
+  // A child now adult: representation recorded in minority no longer opens the record, but money stays refused.
+  const grown = await h.create('person.create', 'Ancien Mineur');
+  const grownHome = await h.create('family.create', 'Foyer de l’ancien mineur');
+  await link(grown, grownHome);
+  const inMinority = await h.represent(grown, decider.personId, grownHome);
+  await h.represent(grown, decider.personId, grownHome, 'consult');
+  await ok(treasurer, namedDebt(grown, 'Dette du majeur'));
+  assert.match(await ownPage(), /Dette du majeur/);
+  const yearsAgo = (years: number) => String(Number(year) - years) + '-01-01';
+  await pool.execute('INSERT INTO person_civil (person_id,birth_date,reference) VALUES (?,?,?)',
+    [grown, yearsAgo(21), reference]);
+  await pool.execute('UPDATE family_authority SET starts_at=? WHERE person_id=?', [yearsAgo(4), grown]);
+  assert.doesNotMatch(await ownPage(), /Dette du majeur/);
+  await blocked(grown);
+  // Payment responsibility is not ended by age: the payer still sees what they pay.
+  const paying = await h.represent(grown, decider.personId, grownHome, 'pay');
+  assert.match(await ownPage(), /Dette du majeur/);
+  await pool.execute('UPDATE family_authority SET revoked_at=UTC_TIMESTAMP(3) WHERE id IN (?,?)', [paying, inMinority]);
+  assert.doesNotMatch(await ownPage(), /Dette du majeur/);
+  await allowed(grown);
+  // Records: one person while nobody has told them apart or once confirmed, followed from one to the next.
+  const namesake = async (name: string) => String((await h.local({ action: 'person.create', name, reference,
+    distinctReference: reference }) as { id: string }).id);
+  const alike = await namesake('cercle-decideur');
+  await blocked(alike);
+  const same = (personId: string, otherPersonId: string, verdict: 'same' | 'distinct') =>
+    h.local({ action: 'identity.match', personId, otherPersonId, verdict, reference });
+  await same(decider.personId, alike, 'distinct');
+  await allowed(alike);
+  const chained = await h.create('person.create', 'Deuxième Fiche Liée');
+  const third = await h.create('person.create', 'Troisième Fiche Liée');
+  await same(decider.personId, chained, 'same');
+  await same(chained, third, 'same');
+  await blocked(third);
+
+  // N4-04: credit note, refund of the excess in three steps, reminder and rescheduling without penalty.
+  const stage = await ok(treasurer, { ...debt(child, '100'), kind: 'stage', label: 'Stage fictif' });
+  const paidStage = await ok(treasurer, payment('VIR-STAGE', [[stage, '100']]));
+  await ok(president, { action: 'payment.reconcile', paymentId: paidStage });
+  const refund = (amount: string) => ({ action: 'refund.request', receivableId: stage, payee: 'Parent fictif', amount,
+    proofReference: 'DEMANDE' });
+  await refused(treasurer, refund('1'), 'REFUND_EXCEEDED');
+  await ok(president, { action: 'receivable.credit', receivableId: stage, amount: '100', note: 'Stage annulé' });
+  await refused(president, { action: 'receivable.credit', receivableId: stage, amount: '1', note: 'x' }, 'OVERPAYMENT');
+  const back = await ok(treasurer, refund('100'));
+  await refused(treasurer, refund('1'), 'REFUND_EXCEEDED');
+  await ok(president, { action: 'expense.approve', expenseId: back });
+  await ok(treasurer, { action: 'expense.pay', expenseId: back, bankAccountId: bank, paidOn: today });
+  await refused(treasurer, refund('1'), 'REFUND_EXCEEDED');
+  await ok(treasurer, { action: 'receivable.remind', receivableId: first, note: 'Courrier fictif' });
+  await refused(president, { action: 'receivable.reschedule', receivableId: first, dueOn: today, note: 'x' }, 'INVALID_DATE_RANGE');
+  await ok(president, { action: 'receivable.reschedule', receivableId: first, dueOn: String(Number(year) + 1) + '-01-31',
+    note: 'Plan convenu' });
+  await balanced();
+
+  // Concurrent commands never pay or collect the same money twice.
+  const outcomes = async (commands: [User, Body][]) =>
+    (await Promise.all(commands.map(([who, command]) => send(who, command)))).map((item) => item.statusCode).sort();
+  const last = await ok(treasurer, debt(child, '50'));
+  assert.deepEqual(await outcomes([[treasurer, payment('VIR-A', [[last, '50']])], [president, payment('VIR-B', [[last, '50']])]]),
+    [200, 409]);
+  const toPay = await ok(treasurer, { ...plain, amount: '5' });
+  await ok(president, { action: 'expense.approve', expenseId: toPay });
+  const twice = { action: 'expense.pay', expenseId: toPay, bankAccountId: bank, paidOn: today };
+  assert.deepEqual(await outcomes([[treasurer, twice], [treasurer, twice]]), [200, 409]);
+  await balanced();
+
+  // Supporting documents and receipts.
+  const upload = (who: User, subject: string, data: Buffer) => {
+    const boundary = 'recette';
+    return app.inject({ method: 'POST', url: '/finance/documents/' + subject, payload: Buffer.concat([Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="p.pdf"\r\nContent-Type: application/pdf\r\n\r\n`),
+    data, Buffer.from(`\r\n--${boundary}--\r\n`)]), headers: { origin: config.origin, cookie: who.cookie,
+      'content-type': 'multipart/form-data; boundary=' + boundary } });
+  };
+  assert.equal((await upload(treasurer, expense, Buffer.from('%PDF-1.4 piece'))).headers.location, '/finance?lang=fr');
+  assert.match(String((await upload(treasurer, expense, Buffer.from('texte'))).headers.location), /DOCUMENT_TYPE_REFUSED/);
+  assert.match(String((await upload(payer, expense, Buffer.from('%PDF-1.4 x'))).headers.location), /IDENTITY_ACCESS_DENIED/);
+  const attached = String((await rows('SELECT id FROM finance_document WHERE subject_id=?', expense))[0]!.id);
+  const download = await h.call('/finance/documents/' + attached, 'GET', undefined, auditor.cookie);
+  assert.match(String(download.headers['content-disposition']), /^attachment/);
+  assert.equal((await h.call('/finance/documents/' + attached, 'GET', undefined, payer.cookie)).statusCode, 403);
+
+  // A closed exercise accepts nothing more.
+  await refused(president, { action: 'exercise.close', exerciseId: current }, 'PAYMENTS_PENDING');
+  await ok(president, { action: 'exercise.close', exerciseId: previous });
+  await refused(treasurer, { ...fees, entryDate: past + '-03-01' }, 'PERIOD_CLOSED');
+
+  // A family payer sees only the persons they are authorised for.
+  const family = await h.create('family.create', 'Famille payeuse');
+  const linkRequest = randomUUID();
+  await pool.execute(`INSERT INTO family_request (id,version,person_id,submitted_by,to_family_id,state,reason_ref)
+    VALUES (?,1,?,?,?,'applied',?)`, [linkRequest, child, payer.personId, family, reference]);
+  await pool.execute(
+    'INSERT INTO family_link (id,person_id,family_id,request_id,started_at) VALUES (UUID(),?,?,?,UTC_TIMESTAMP(3))',
+    [child, family, linkRequest]);
+  await h.represent(child, payer.personId, family, 'pay');
+  payer.cookie = await h.fixtureSession(payer.accountId);
+  const mine = await h.call('/finance/mine', 'GET', undefined, payer.cookie);
+  assert.equal(mine.statusCode, 200, mine.body);
+  assert.match(mine.body, /Enfant débiteur/);
+  assert.doesNotMatch(mine.body, /Autre enfant/);
+  const receipt = await h.call('/finance/receipt/' + paidStage, 'GET', undefined, payer.cookie);
+  assert.equal(receipt.statusCode, 200, receipt.body);
+  assert.match(receipt.body, /ni une facture ni un document fiscal/);
+  assert.equal((await h.call('/finance/receipt/' + donation, 'GET', undefined, payer.cookie)).statusCode, 404);
+  assert.equal((await h.call('/finance', 'GET', undefined, payer.cookie)).statusCode, 403);
+
+  // The same commands through the forms, with a readable refusal.
+  const form = await h.call('/finance/command?lang=ar', 'POST', { action: 'payment.declare', payer: 'x', method: 'transfer',
+    externalReference: 'VIR-F', receivedOn: today, bankAccountId: bank, reference }, treasurer.cookie);
+  assert.equal(form.statusCode, 303);
+  assert.equal(form.headers.location, '/finance?lang=ar&error=INVALID_AMOUNT');
+
+  await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
+  const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
+  try {
+    for (const lang of ['fr', 'ar']) {
+      for (const [who, route] of [[president, '/finance'], [treasurer, '/finance'], [payer, '/finance/mine'], [payer, '/finance/receipt/' + paidStage],
+        [auditor, statementsUrl]] as const) {
+        const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+        const [name, value] = who.cookie.split('=');
+        await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
+        const tab = await context.newPage();
+        assert.equal((await tab.goto(config.origin + route + '?lang=' + lang))?.status(), 200);
+        await tab.evaluate("document.querySelectorAll('details').forEach((item) => { item.open = true; })");
+        const report = await new AxeBuilder({ page: tab }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+        assert.deepEqual(report.violations.map((item) => item.id + ' ' + item.nodes[0]?.html), [], route);
+        assert.ok(await tab.evaluate('document.documentElement.scrollWidth<=window.innerWidth'), 'overflow ' + route);
+        await context.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}

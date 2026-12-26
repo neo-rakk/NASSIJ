@@ -51,6 +51,7 @@ export function registerIdentity(
       review: grants.some((grant) => grant.permission === 'family.decide'),
       manage: allowed('people.manage') || allowed('membership.manage') || allowed('family.manage'),
       archive: allowed('archives.read'),
+      finance: allowed('finance.read') || allowed('finance.record') || allowed('finance.approve'),
       activities: allowed('activities.manage') || allowed('registration.decide'),
       people: allowed('people.manage'), membership: allowed('membership.manage'), family: allowed('family.manage'),
     };
