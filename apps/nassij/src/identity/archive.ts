@@ -22,6 +22,10 @@ const activityRecords = [
   table('finance_account'), table('finance_exercise'), table('finance_fund'), table('finance_entry'),
   table('finance_line', 'entry_id,position'), table('finance_receivable'), table('finance_payment'),
   table('finance_allocation', 'payment_id,receivable_id'), table('finance_expense'),
+  table('finance_manual'), table('finance_manual_line', 'manual_id,position'), table('finance_fund_transfer'),
+  table('finance_budget'), table('finance_followup'),
+  ['finance_document',
+    'SELECT id,subject_id,mime,size,sha256,account_id,uploaded_at FROM finance_document ORDER BY id'],
 ] as const;
 
 export async function identityArchive(pool: Pool, session: string | undefined, incident?: string) {

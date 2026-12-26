@@ -25,7 +25,7 @@ const signatures: [string, number[]][] = [
   ['image/jpeg', [0xff, 0xd8, 0xff]],
 ];
 // The type is read from the content; the name and declared type of the browser are not kept.
-function sniff(data: Buffer) {
+export function sniff(data: Buffer) {
   const found = signatures.find(([, bytes]) => bytes.every((byte, index) => data[index] === byte));
   if (!found) throw new RequestError(422, 'DOCUMENT_TYPE_REFUSED');
   if (data.length > maxFileBytes) throw new RequestError(413, 'DOCUMENT_TOO_LARGE');

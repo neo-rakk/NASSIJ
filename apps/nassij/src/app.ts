@@ -172,7 +172,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   });
   registerIdentity(app, pool, config, token, requireOrigin);
   registerGovernance(app, pool, config, token, requireOrigin);
-  registerFinance(app, pool, config, token, requireOrigin);
+  await registerFinance(app, pool, config, token, requireOrigin);
   await registerActivities(app, pool, config, token, requireOrigin);
   return app;
 }

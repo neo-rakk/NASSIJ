@@ -1,8 +1,9 @@
 import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { action, button, dateLine, hidden, ref, select } from '../identity/view.ts';
+import { manualKinds } from './entries.ts';
 import { dinars } from './money.ts';
-import type { financeWorkspace, myAccount } from './queries.ts';
+import type { financeWorkspace, myAccount, receipt } from './queries.ts';
 
 type Data = Awaited<ReturnType<typeof financeWorkspace>>;
 const words: Record<string, Text> = {
@@ -12,6 +13,13 @@ const words: Record<string, Text> = {
   cheque: ['Chèque', 'صك'], declared: ['Déclaré, à contrôler', 'مصرح به، في انتظار المراقبة'],
   reconciled: ['Rapproché', 'تمت المطابقة'], rejected: ['Rejeté', 'مرفوض'], reversed: ['Contrepassé', 'ملغى بقيد عكسي'],
   requested: ['À autoriser', 'في انتظار الترخيص'], approved: ['Autorisée', 'مرخصة'], paid: ['Payée', 'مدفوعة'],
+  membership: ['Adhésion', 'انخراط'], training: ['Formation', 'تكوين'], stage: ['Stage', 'تربص'],
+  'grade-exam': ['Examen de grade', 'امتحان الدرجة'], service: ['Prestation', 'خدمة'],
+  posted: ['Comptabilisée', 'مقيدة'], proposed: ['Proposé', 'مقترحة'], opening: ['Reprise d’ouverture', 'أرصدة الافتتاح'],
+  'bank-adjustment': ['Frais ou intérêts bancaires', 'مصاريف أو فوائد بنكية'], reclassification: ['Reclassement', 'إعادة تصنيف'],
+  accrual: ['Régularisation', 'تسوية'], reminder: ['Relance', 'تذكير'], reschedule: ['Échéance reportée', 'تأجيل الأجل'],
+  credit: ['Avoir', 'إشعار دائن'], accepted: ['Accepté', 'مقبول'], confirmed: ['Confirmé', 'مؤكد'],
+  withdrawn: ['Retiré', 'مسحوب'],
   sales: ['Produits', 'الإيرادات'], purchases: ['Achats', 'المشتريات'], operations: ['Opérations diverses', 'عمليات متنوعة'],
 };
 const word = (lang: Language, key: unknown) => words[String(key)] ? t(lang, words[String(key)]!) : esc(String(key));
@@ -38,6 +46,21 @@ const input = (lang: Language, name: string, text: Text, attrs = 'required') => 
 const amount = (lang: Language, name: string, text: Text, required = true) =>
   input(lang, name, text, `inputmode="decimal" dir="ltr" maxlength="14"${required ? ' required' : ''}`);
 
+// Supporting documents: sent by a separate form because it carries a file.
+function proofs(lang: Language, data: Data, subject: string, about: string) {
+  const files = data.documents.filter((item) => item.subject_id === subject).map((item, index) =>
+    `<a href="/finance/documents/${esc(String(item.id))}">${t(lang, ['Pièce', 'وثيقة'])} ${index + 1}<span class="sr-only"> · ${about}</span></a>`);
+  const unique = 'd' + (sequence = (sequence + 1) % 1_000_000);
+  const add = data.rights.record || data.rights.approve ? details(t(lang, ['Joindre une pièce', 'إرفاق وثيقة']) + ' · ' + about,
+    `<form class="panel" method="post" enctype="multipart/form-data" action="/finance/documents/${esc(subject)}?lang=${lang}">` +
+    `<div class="field"><label for="${unique}">${t(lang, ['PDF, PNG ou JPEG (2 Mo)', 'PDF أو PNG أو JPEG (2 ميغا)'])}</label>` +
+    `<input id="${unique}" type="file" name="file" accept=".pdf,.png,.jpg,.jpeg" required></div>` +
+    button(lang, ['Joindre', 'إرفاق']) + '</form>') : '';
+  return (files.length ? ' · ' + files.join(' · ') : '') + add;
+}
+const persons = (lang: Language, data: Data, name: string, text: Text) =>
+  select(lang, name, text, data.persons.map((item) => ({ id: String(item.id), label: String(item.label) })), ['Non identifié', 'غير محدد']);
+
 function choices(lang: Language, data: Data, name: string, text: Text, kind: string) {
   return select(lang, name, text, data.accounts.filter((item) => item.kind === kind)
     .map((item) => ({ id: String(item.id), label: item.code + ' · ' + item.label })));
@@ -49,29 +72,69 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
   const { record, approve } = data.rights;
   const open = data.debts.filter((item) => !item.cancelled_at);
   const debts = list(lang, data.debts.map((item) => {
-    const rest = Number(item.amount) - Number(item.paid);
-    const line = `${esc(`${item.name} · ${item.label}`)} · ${word(lang, item.kind)} · ${money(item.amount)} · ` +
-      `${t(lang, ['réglé', 'مسدد'])} ${money(item.paid)} · ${t(lang, ['échéance', 'الأجل'])} ${dateLine(String(item.due_on))}` +
+    const due = Number(item.due);
+    const paid = Number(item.paid);
+    const overdue = !item.cancelled_at && paid < due && String(item.due_on) < data.today;
+    const hiddenId = hidden('receivableId', String(item.id));
+    const who = ' · ' + esc(`${item.name} · ${item.label}`);
+    const history = data.followups.filter((entry) => entry.receivable_id === item.id)
+      .map((entry) => ' · ' + word(lang, entry.kind) + ' <bdi>' + esc(String(entry.note)) + '</bdi>').join('');
+    const line = `${esc(`${item.name} · ${item.label}`)} · ${word(lang, item.kind)} · ${money(due)} · ` +
+      `${t(lang, ['réglé', 'مسدد'])} ${money(paid)} · ${t(lang, ['échéance', 'الأجل'])} ${dateLine(String(item.due_on))}` +
       (item.cancelled_at ? ' · ' + t(lang, ['Annulée', 'ملغاة'])
-        : rest && String(item.due_on) < data.today ? ' · <strong>' + t(lang, ['En retard', 'متأخرة']) + '</strong>' : '');
-    return line + (approve && !item.cancelled_at && !Number(item.paid) && !Number(item.pending)
-      ? details(t(lang, ['Annuler la créance', 'إلغاء الدين']) + ' · ' + esc(String(item.name)),
-        command(lang, 'receivable.cancel', '', ['Confirmer l’annulation', 'تأكيد الإلغاء'], hidden('receivableId', String(item.id)))) : '');
+        : overdue ? ' · <strong>' + t(lang, ['En retard', 'متأخرة']) + '</strong>'
+        : paid > due ? ' · <strong>' + t(lang, ['Trop-perçu à rembourser', 'مبلغ زائد يجب رده']) + '</strong>' : '') + history;
+    if (item.cancelled_at) return line;
+    const actions =
+      (approve && !paid && !Number(item.pending) && !Number(item.credited) ? details(t(lang, ['Annuler la créance', 'إلغاء الدين']) + who,
+        command(lang, 'receivable.cancel', '', ['Confirmer l’annulation', 'تأكيد الإلغاء'], hiddenId)) : '') +
+      (approve && due > 0 ? details(t(lang, ['Accorder un avoir', 'منح إشعار دائن']) + who, command(lang, 'receivable.credit',
+        amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']) + note(lang), ['Enregistrer l’avoir', 'تسجيل الإشعار'], hiddenId)) : '') +
+      (record && overdue ? details(t(lang, ['Noter une relance', 'تسجيل تذكير']) + who,
+        command(lang, 'receivable.remind', note(lang), ['Enregistrer', 'حفظ'], hiddenId)) : '') +
+      (approve && paid < due ? details(t(lang, ['Reporter l’échéance', 'تأجيل الأجل']) + who, command(lang, 'receivable.reschedule',
+        input(lang, 'dueOn', ['Nouvelle échéance', 'الأجل الجديد'], 'type="date" required') + note(lang),
+        ['Reporter', 'تأجيل'], hiddenId)) : '') +
+      (record && paid > due ? details(t(lang, ['Demander un remboursement', 'طلب استرداد']) + who, command(lang, 'refund.request',
+        input(lang, 'payee', ['Bénéficiaire', 'المستفيد'], 'required maxlength="160"') +
+        persons(lang, data, 'payeePersonId', ['Fiche du bénéficiaire', 'بطاقة المستفيد']) +
+        amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']) +
+        input(lang, 'proofReference', ['Référence du justificatif', 'مرجع الوثيقة'], 'required maxlength="120"'),
+        ['Soumettre', 'إرسال'], hiddenId)) : '');
+    return line + actions;
   }));
-  const receivableForm = record ? command(lang, 'receivable.create',
-    select(lang, 'personId', ['Débiteur', 'المدين'], data.persons.map((item) => ({ id: String(item.id), label: String(item.label) }))) +
-    select(lang, 'kind', ['Nature', 'الطبيعة'], ['contribution', 'activity', 'other'].map((id) => ({ id, label: word(lang, id) }))) +
-    input(lang, 'label', ['Libellé', 'البيان'], 'required maxlength="160"') + amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']) +
+  const receivableFields = () => amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']) +
     input(lang, 'dueOn', ['Échéance', 'الأجل'], 'type="date" required') +
     choices(lang, data, 'receivableAccountId', ['Compte de créance', 'حساب الدين'], 'receivable') +
     choices(lang, data, 'revenueAccountId', ['Compte de produit', 'حساب الإيراد'], 'revenue') +
-    optional(lang, 'sectionId', ['Section', 'الفرع'], data.sections), ['Constater la créance', 'إثبات الدين']) : '';
+    optional(lang, 'sectionId', ['Section', 'الفرع'], data.sections);
+  const invoicing = data.invoicing.length ? heading(lang, ['Inscriptions acceptées à constater', 'تسجيلات مقبولة يجب إثبات مبلغها']) +
+    list(lang, data.invoicing.map((item) => {
+      const about = esc(`${item.name} · ${lang === 'ar' ? item.title_ar : item.title_fr}`);
+      return about + (record ? details(t(lang, ['Constater le montant dû', 'إثبات المبلغ المستحق']) + ' · ' + about,
+        command(lang, 'application.invoice', receivableFields(), ['Constater', 'إثبات'], hidden('applicationId', String(item.id)))) : '');
+    })) : '';
+  const warnings = [
+    ...data.funds.filter((item) => Number(item.balance) < 0).map((item) =>
+      t(lang, ['Fonds en déficit', 'صندوق في عجز']) + ' : ' + esc(String(item.label)) + ' · ' + money(item.balance)),
+    ...data.alerts.map((item) => t(lang, ['Inscription à régulariser', 'تسجيل يحتاج تسوية']) + ' : ' +
+      esc(`${item.name} · ${item.label}`) + ' · ' + word(lang, item.state)),
+  ];
+  const alertList = warnings.length
+    ? '<div class="notice" role="status">' + heading(lang, ['Alertes', 'تنبيهات']) + list(lang, warnings) + '</div>' : '';
+  const receivableForm = record ? details(t(lang, ['Constater une créance', 'إثبات دين']), command(lang, 'receivable.create',
+    select(lang, 'personId', ['Débiteur', 'المدين'], data.persons.map((item) => ({ id: String(item.id), label: String(item.label) }))) +
+    select(lang, 'kind', ['Nature', 'الطبيعة'], ['contribution', 'membership', 'activity', 'training', 'stage', 'grade-exam',
+      'service', 'other'].map((id) => ({ id, label: word(lang, id) }))) +
+    input(lang, 'label', ['Libellé', 'البيان'], 'required maxlength="160"') + receivableFields(),
+    ['Constater la créance', 'إثبات الدين'])) : '';
   const common = () => input(lang, 'payer', ['Payeur ou origine des fonds', 'الدافع أو مصدر الأموال'], 'required maxlength="160"') +
+    persons(lang, data, 'payerPersonId', ['Fiche du payeur', 'بطاقة الدافع']) +
     select(lang, 'method', ['Moyen', 'الوسيلة'], ['transfer', 'ccp', 'cheque'].map((id) => ({ id, label: word(lang, id) }))) +
     input(lang, 'externalReference', ['Référence bancaire', 'المرجع البنكي'], 'required maxlength="80" dir="ltr"') +
     input(lang, 'receivedOn', ['Date de réception', 'تاريخ الاستلام'], 'type="date" required') +
     choices(lang, data, 'bankAccountId', ['Compte bancaire', 'الحساب البنكي'], 'bank');
-  const due = open.filter((item) => Number(item.amount) > Number(item.paid) + Number(item.pending));
+  const due = open.filter((item) => Number(item.due) > Number(item.paid) + Number(item.pending));
   const paymentForms = record ? (due.length ? details(t(lang, ['Déclarer un règlement de créances', 'التصريح بتسديد ديون']),
     command(lang, 'payment.declare', common() + '<fieldset><legend>' + t(lang, ['Répartition', 'التوزيع']) + '</legend>' +
       due.slice(0, 50).map((item) => amount(lang, 'pay_' + item.id,
@@ -86,6 +149,9 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     const who = ' · ' + esc(String(item.payer));
     return `${esc(String(item.payer))} · ${money(item.amount)} · ${word(lang, item.method)} <bdi dir="ltr">${esc(String(item.external_reference))}</bdi>
       · ${dateLine(String(item.received_on))} · ${word(lang, item.state)}` +
+      (['reconciled', 'reversed'].includes(String(item.state))
+        ? ` · <a href="/finance/receipt/${esc(String(item.id))}?lang=${lang}">${t(lang, ['Reçu', 'وصل'])}<span class="sr-only">${who}</span></a>`
+        : '') + proofs(lang, data, String(item.id), esc(String(item.payer))) +
       (approve && item.state === 'declared' ? details(t(lang, ['Contrôler', 'مراقبة']) + who,
         command(lang, 'payment.reconcile', '', ['Rapprocher avec le relevé', 'مطابقة مع الكشف'], hiddenId) +
         command(lang, 'payment.reject', '', ['Rejeter', 'رفض'], hiddenId)) : '') +
@@ -96,17 +162,21 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     const hiddenId = hidden('expenseId', String(item.id));
     const who = ' · ' + esc(String(item.label));
     return `${esc(`${item.label} · ${item.payee}`)} · ${money(item.amount)} · ${word(lang, item.state)} · <bdi>${esc(String(item.proof_reference))}</bdi>` +
+      proofs(lang, data, String(item.id), esc(`${item.label} · ${item.payee}`)) +
       (approve && item.state === 'requested' ? details(t(lang, ['Autoriser ou refuser', 'ترخيص أو رفض']) + who,
         command(lang, 'expense.approve', '', ['Autoriser', 'ترخيص'], hiddenId) +
         command(lang, 'expense.reject', '', ['Refuser', 'رفض'], hiddenId)) : '') +
       (record && item.state === 'approved' ? details(t(lang, ['Payer', 'دفع']) + who,
         command(lang, 'expense.pay', choices(lang, data, 'bankAccountId', ['Compte bancaire', 'الحساب البنكي'], 'bank') +
           input(lang, 'paidOn', ['Date du paiement', 'تاريخ الدفع'], 'type="date" required'),
-        ['Enregistrer le paiement', 'تسجيل الدفع'], hiddenId)) : '');
+        ['Enregistrer le paiement', 'تسجيل الدفع'], hiddenId)) : '') +
+      (approve && item.state === 'paid' ? details(t(lang, ['Contrepasser le paiement', 'إلغاء الدفع بقيد عكسي']) + who,
+        command(lang, 'expense.reverse', '', ['Confirmer la contrepassation', 'تأكيد القيد العكسي'], hiddenId)) : '');
   }));
   const expenseForm = record ? details(t(lang, ['Demander une dépense', 'طلب نفقة']), command(lang, 'expense.request',
     input(lang, 'label', ['Objet', 'الموضوع'], 'required maxlength="160"') +
-    input(lang, 'payee', ['Bénéficiaire', 'المستفيد'], 'required maxlength="160"') + amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']) +
+    input(lang, 'payee', ['Bénéficiaire', 'المستفيد'], 'required maxlength="160"') +
+    persons(lang, data, 'payeePersonId', ['Fiche du bénéficiaire', 'بطاقة المستفيد']) + amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']) +
     choices(lang, data, 'expenseAccountId', ['Compte de charge', 'حساب العبء'], 'expense') +
     optional(lang, 'sectionId', ['Section', 'الفرع'], data.sections) + optional(lang, 'fundId', ['Fonds affecté', 'أموال مخصصة'], data.funds) +
     input(lang, 'proofReference', ['Référence du justificatif', 'مرجع الوثيقة'], 'required maxlength="120"'), ['Soumettre', 'إرسال'])) : '';
@@ -125,11 +195,71 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     ' · ' + (item.closed_at ? t(lang, ['Clôturé', 'مقفلة']) : t(lang, ['Ouvert', 'مفتوحة'])) +
     (approve && !item.closed_at && String(item.ends_on) < data.today ? details(t(lang, ['Clôturer', 'إقفال']),
       command(lang, 'exercise.close', '', ['Confirmer la clôture', 'تأكيد الإقفال'], hidden('exerciseId', String(item.id)))) : '')));
+  const entryLine = (index: number) => '<fieldset><legend>' + t(lang, ['Ligne', 'سطر']) + ' ' + (index + 1) + '</legend>' +
+    select(lang, `line${index}_accountId`, ['Compte', 'الحساب'], data.accounts.filter((item) => item.kind !== 'receivable')
+      .map((item) => ({ id: String(item.id), label: item.code + ' · ' + item.label }))) +
+    optional(lang, `line${index}_sectionId`, ['Section', 'الفرع'], data.sections) +
+    amount(lang, `line${index}_debit`, ['Débit', 'مدين'], false) + amount(lang, `line${index}_credit`, ['Crédit', 'دائن'], false) +
+    '</fieldset>';
+  const manualForm = record ? details(t(lang, ['Proposer une écriture manuelle', 'اقتراح قيد يدوي']), command(lang, 'entry.request',
+    select(lang, 'kind', ['Nature', 'الطبيعة'], manualKinds.map((id) => ({ id, label: word(lang, id) }))) +
+    input(lang, 'entryDate', ['Date', 'التاريخ'], 'type="date" required') +
+    input(lang, 'label', ['Libellé', 'البيان'], 'required maxlength="160"') +
+    input(lang, 'justification', ['Justification', 'التبرير'], 'required maxlength="500"') +
+    input(lang, 'proofReference', ['Référence de la pièce', 'مرجع الوثيقة'], 'required maxlength="120"') +
+    input(lang, 'statementReference', ['Référence du relevé bancaire (frais, intérêts)', 'مرجع الكشف البنكي (مصاريف، فوائد)'], 'maxlength="120"') +
+    [0, 1, 2, 3].map(entryLine).join(''), ['Soumettre à validation', 'إرسال للمصادقة'])) : '';
+  const manual = list(lang, data.manual.map((item) => {
+    const hiddenId = hidden('manualId', String(item.id));
+    const about = esc(String(item.label));
+    return `${about} · ${word(lang, item.kind)} · ${dateLine(String(item.entry_date))} · ${word(lang, item.state)} · ` +
+      `<bdi>${esc(String(item.justification))}</bdi> · <bdi>${esc(String(item.proof_reference))}</bdi>` +
+      proofs(lang, data, String(item.id), about) +
+      (approve && item.state === 'requested' ? details(t(lang, ['Valider ou refuser', 'مصادقة أو رفض']) + ' · ' + about,
+        command(lang, 'entry.approve', '', ['Valider', 'مصادقة'], hiddenId) +
+        command(lang, 'entry.reject', '', ['Refuser', 'رفض'], hiddenId)) : '');
+  }));
+  const covers = list(lang, data.covers.map((item) => {
+    const about = esc(String(item.label));
+    return `${about} · ${money(item.amount)} · ${word(lang, item.state)} · <bdi>${esc(String(item.reason))}</bdi>` +
+      proofs(lang, data, String(item.id), about) +
+      (approve && item.state === 'requested' ? details(t(lang, ['Décider', 'البت']) + ' · ' + about,
+        command(lang, 'fund.cover.approve', '', ['Approuver', 'مصادقة'], hidden('transferId', String(item.id))) +
+        command(lang, 'fund.cover.reject', '', ['Refuser', 'رفض'], hidden('transferId', String(item.id)))) : '');
+  }));
+  const coverForms = record ? data.funds.filter((item) => Number(item.balance) < 0).map((item) =>
+    details(t(lang, ['Proposer une régularisation', 'اقتراح تسوية']) + ' · ' + esc(String(item.label)), command(lang,
+      'fund.cover.request', choices(lang, data, 'bankAccountId', ['Compte bancaire', 'الحساب البنكي'], 'bank') +
+      amount(lang, 'amount', ['Montant pris sur les ressources non affectées (DZD)', 'المبلغ من الموارد غير المخصصة (دج)']) +
+      input(lang, 'reason', ['Motif et décision', 'السبب والقرار'], 'required maxlength="500"'), ['Soumettre', 'إرسال'],
+      hidden('fundId', String(item.id))))).join('') : '';
+  const budgets = table(lang, ['Budget', 'الميزانية'],
+    [['Compte', 'الحساب'], ['Section', 'الفرع'], ['Prévu', 'المقدر'], ['Engagé', 'الملتزم'], ['Réalisé', 'المنجز'], ['État', 'الحالة']],
+    data.budgets.map((item) => [esc(`${item.code} · ${item.label}`) + ' · ' + dateLine(String(item.starts_on)),
+      esc(String(item.section ?? '—')), money(item.amount), money(item.engaged), money(item.spent), word(lang, item.state) +
+      (approve && item.state === 'proposed' ? details(t(lang, ['Décider', 'البت']) + ' · ' + esc(String(item.code)),
+        command(lang, 'budget.approve', '', ['Approuver', 'مصادقة'], hidden('budgetId', String(item.id))) +
+        command(lang, 'budget.reject', '', ['Refuser', 'رفض'], hidden('budgetId', String(item.id)))) : '')]));
+  const openExercises = data.exercises.filter((item) => !item.closed_at);
+  const budgetForm = record && openExercises.length ? details(t(lang, ['Proposer une ligne de budget', 'اقتراح بند ميزانية']),
+    command(lang, 'budget.propose', select(lang, 'exerciseId', ['Exercice', 'السنة المالية'], openExercises.map((item) =>
+      ({ id: String(item.id), label: `${item.starts_on} – ${item.ends_on}` }))) +
+      choices(lang, data, 'expenseAccountId', ['Compte de charge', 'حساب العبء'], 'expense') +
+      optional(lang, 'sectionId', ['Section', 'الفرع'], data.sections) + amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']),
+    ['Proposer', 'اقتراح'])) : '';
   const journal = table(lang, ['Journal (200 dernières écritures)', 'اليومية (آخر 200 قيد)'],
     [['N°', 'رقم'], ['Date', 'التاريخ'], ['Journal', 'اليومية'], ['Libellé', 'البيان'], ['Montant', 'المبلغ']],
     data.journal.map((item) => [String(item.number), dateLine(String(item.entry_date)), word(lang, item.journal),
-      esc(String(item.label)), money(item.total)]));
-  const reports = table(lang, ['Balance des comptes', 'ميزان الحسابات'],
+      esc(String(item.label)) + (approve && !item.reverses_id && item.journal !== 'sales' && item.journal !== 'purchases' &&
+        !data.journal.some((other) => other.reverses_id === item.id) && item.manual
+        ? details(t(lang, ['Contrepasser', 'قيد عكسي']) + ' · ' + esc(`${item.number}`),
+          command(lang, 'entry.reverse', '', ['Confirmer la contrepassation', 'تأكيد القيد العكسي'], hidden('entryId', String(item.id))))
+        : ''), money(item.total)]));
+  const reports = table(lang, ['Résultat par exercice (indicatif)', 'نتيجة السنة المالية (إرشادية)'],
+    [['Exercice', 'السنة المالية'], ['Produits', 'الإيرادات'], ['Charges', 'الأعباء'], ['Résultat', 'النتيجة']],
+    data.results.map((item) => [dateLine(String(item.starts_on)) + ' – ' + dateLine(String(item.ends_on)), money(item.revenue),
+      money(item.expense), money(Number(item.revenue) - Number(item.expense))])) +
+    table(lang, ['Balance des comptes', 'ميزان الحسابات'],
     [['Compte', 'الحساب'], ['Débit', 'مدين'], ['Crédit', 'دائن'], ['Solde', 'الرصيد']],
     data.trial.map((item) => [esc(`${item.code} · ${item.label}`), money(item.debit), money(item.credit),
       money(Number(item.debit) - Number(item.credit))])) +
@@ -141,18 +271,41 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     `<p><a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a></p><p>` +
     t(lang, ['Aucun encaissement en espèces ni en ligne. Un règlement n’est acquis qu’après rapprochement par une autre personne. Le plan de comptes et la fiscalité restent à valider par un professionnel.',
       'لا قبض نقدي ولا دفع إلكتروني. لا يعتبر التسديد نهائياً إلا بعد مطابقته من شخص آخر. يبقى المخطط المحاسبي والجباية للتحقق من طرف مختص.']) + '</p>' +
-    heading(lang, ['Créances', 'الديون']) + debts + receivableForm +
+    alertList + invoicing + heading(lang, ['Créances', 'الديون']) + debts + receivableForm +
     heading(lang, ['Règlements et produits', 'التسديدات والإيرادات']) + payments + paymentForms +
     heading(lang, ['Dépenses', 'النفقات']) + expenses + expenseForm +
+    heading(lang, ['Fonds affectés', 'الأموال المخصصة']) + covers + coverForms +
+    heading(lang, ['Budget', 'الميزانية']) + budgets + budgetForm +
+    heading(lang, ['Écritures manuelles', 'القيود اليدوية']) + manual + manualForm +
     heading(lang, ['Comptes et exercices', 'الحسابات والسنوات المالية']) + exercises + setup +
     heading(lang, ['États', 'القوائم']) + reports + journal, recette, '/finance');
 }
 
 export function myAccountPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof myAccount>>) {
   const content = data.map((person) => `<section class="panel"><h2>${esc(person.name)}</h2>` + list(lang, person.debts.map((item) =>
-    `${esc(String(item.label))} · ${money(item.amount)} · ${t(lang, ['réglé', 'مسدد'])} ${money(item.paid)}` +
+    `${esc(String(item.label))} · ${money(item.due)} · ${t(lang, ['réglé', 'مسدد'])} ${money(item.paid)}` +
     (Number(item.pending) ? ` · ${t(lang, ['en cours de contrôle', 'قيد المراقبة'])} ${money(item.pending)}` : '') +
-    ` · ${t(lang, ['échéance', 'الأجل'])} ${dateLine(String(item.due_on))}`)) + '</section>').join('');
+    ` · ${t(lang, ['échéance', 'الأجل'])} ${dateLine(String(item.due_on))}`)) +
+    (person.receipts.length ? '<h3>' + t(lang, ['Reçus', 'الوصولات']) + '</h3>' + list(lang, person.receipts.map((item) =>
+      `<a href="/finance/receipt/${esc(String(item.id))}?lang=${lang}">${t(lang, ['Reçu du', 'وصل بتاريخ'])} ${dateLine(String(item.received_on))}` +
+      `<span class="sr-only"> · ${esc(person.name)}</span></a> · ${word(lang, item.state)}`)) : '') + '</section>').join('');
   return page(lang, ['Mes créances', 'ديوني'], content +
     `<p><a href="/identity?lang=${lang}">${t(lang, ['Retour à mon dossier', 'العودة إلى ملفي'])}</a></p>`, recette, '/finance/mine');
+}
+
+export function receiptPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof receipt>>) {
+  const values = data as unknown as Record<string, unknown>;
+  return page(lang, ['Reçu de règlement', 'وصل تسديد'], '<section class="panel">' +
+    `<p><strong>${esc(String(values.legal_name))}</strong></p>` +
+    `<p>${t(lang, ['Pièce comptable', 'سند محاسبي'])} <bdi dir="ltr">${esc(String(values.starts_on).slice(0, 4))}-${esc(String(values.number))}</bdi> · ` +
+    `${dateLine(String(values.received_on))} · ${word(lang, values.method)} <bdi dir="ltr">${esc(String(values.external_reference))}</bdi></p>` +
+    `<p>${t(lang, ['Reçu de', 'استلم من'])} <bdi>${esc(String(values.payer))}</bdi> · <strong>${money(data.total)}</strong></p>` +
+    list(lang, data.lines.map((line) => `${esc(`${line.name} · ${line.label}`)} · ${money(line.amount)}`)) +
+    (values.state === 'reversed' ? '<p><strong>' + t(lang, ['Règlement contrepassé : ce reçu n’a plus d’effet.',
+      'ألغي التسديد بقيد عكسي: هذا الوصل بلا أثر.']) + '</strong></p>' : '') +
+    '<p>' + t(lang, ['Ce document atteste un règlement rapproché. Ce n’est ni une facture ni un document fiscal.',
+      'يثبت هذا المستند تسديدا تمت مطابقته. وهو ليس فاتورة ولا وثيقة جبائية.']) + '</p></section>', recette, '/finance/mine');
+}
+function note(lang: Language) {
+  return input(lang, 'note', ['Motif', 'السبب'], 'required maxlength="500"');
 }

@@ -110,22 +110,130 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const selfRequested = await ok(president, request('10'));
   await refused(president, { action: 'expense.approve', expenseId: selfRequested }, 'DECIDER_CONFLICT');
 
-  // Manual entries balance and are corrected by reversal only.
-  const lines = (debit: string, credit: string) => ({ action: 'entry.record', entryDate: today, label: 'Écriture fictive',
-    lines: [{ accountId: charges, debit }, { accountId: bank, credit }] });
-  await refused(treasurer, lines('10', '9'), 'ENTRY_UNBALANCED');
-  const manual = await ok(treasurer, lines('10', '10'));
-  await ok(president, { action: 'entry.reverse', entryId: manual });
-  await refused(president, { action: 'entry.reverse', entryId: manual }, 'REQUEST_STATE_CONFLICT');
+  // N4-03: a manual entry has a nature, a document and a second person; it cannot replace another record.
+  const reserve = await account('1000', 'other');
+  const entry = (kind: string, debit: [string, string], credit: [string, string], extra: Body = {}) => ({
+    action: 'entry.request', kind, entryDate: today, label: 'Écriture fictive', justification: 'Recette', proofReference: 'PIECE',
+    lines: [{ accountId: debit[0], debit: debit[1] }, { accountId: credit[0], credit: credit[1] }], ...extra });
+  const fees = entry('bank-adjustment', [charges, '10'], [bank, '10'], { statementReference: 'RELEVE-1' });
+  await refused(treasurer, entry('bank-adjustment', [charges, '10'], [bank, '10']), 'MANUAL_ENTRY_REFUSED');
+  await refused(treasurer, entry('reclassification', [charges, '10'], [bank, '10']), 'MANUAL_ENTRY_REFUSED');
+  await refused(treasurer, entry('accrual', [charges, '10'], [revenue, '10']), 'MANUAL_ENTRY_REFUSED');
+  await refused(treasurer, entry('accrual', [debtors, '10'], [reserve, '10']), 'MANUAL_ENTRY_REFUSED');
+  await refused(treasurer, entry('opening', [bank, '10'], [reserve, '10'], { entryDate: today === year + '-01-01' ? year + '-01-02' : today }),
+    'MANUAL_ENTRY_REFUSED');
+  await refused(treasurer, { ...fees, lines: [{ accountId: charges, debit: '10' }, { accountId: bank, credit: '9' }] },
+    'ENTRY_UNBALANCED');
+  const entries = async () => (await rows('SELECT id FROM finance_entry')).length;
+  const before = await entries();
+  const manual = await ok(president, fees);
+  assert.equal(await entries(), before);
+  await refused(president, { action: 'entry.approve', manualId: manual }, 'DECIDER_CONFLICT');
+  const requested = await ok(treasurer, fees);
+  await ok(president, { action: 'entry.approve', manualId: requested });
+  const posted = String((await rows('SELECT entry_id FROM finance_manual WHERE id=?', requested))[0]!.entry_id);
+  await ok(president, { action: 'entry.reverse', entryId: posted });
+  await refused(president, { action: 'entry.reverse', entryId: posted }, 'REQUEST_STATE_CONFLICT');
   const linked = String((await rows('SELECT entry_id FROM finance_receivable WHERE id=?', first))[0]!.entry_id);
   await refused(president, { action: 'entry.reverse', entryId: linked }, 'REQUEST_STATE_CONFLICT');
   await ok(president, { action: 'payment.reverse', paymentId: grouped });
+  await ok(president, { action: 'entry.reject', manualId: await ok(treasurer, fees) });
+  await refused(president, { action: 'entry.approve', manualId: manual }, 'DECIDER_CONFLICT');
   await balanced();
+
+  // N4-02: the correction of a spent subsidy is always recorded; the deficit blocks new spending until covered.
+  const second250 = await ok(treasurer, request('40'));
+  await ok(president, { action: 'payment.reverse', paymentId: subsidy });
+  await refused(treasurer, request('1'), 'FUND_DEFICIT');
+  await refused(president, { action: 'expense.approve', expenseId: second250 }, 'FUND_DEFICIT');
+  const workspace = await h.call('/finance', 'GET', undefined, president.cookie);
+  assert.match(workspace.body, /Fonds en déficit/);
+  const cover = (amount: string) => ({ action: 'fund.cover.request', fundId: fund, bankAccountId: bank, amount,
+    reason: 'Décision fictive du bureau' });
+  await refused(treasurer, cover('251'), 'REQUEST_STATE_CONFLICT');
+  const covering = await ok(president, cover('250'));
+  await refused(president, { action: 'fund.cover.approve', transferId: covering }, 'DECIDER_CONFLICT');
+  const otherCover = await ok(treasurer, cover('250'));
+  // Unrestricted money must exist before it can be reassigned.
+  await refused(president, { action: 'fund.cover.approve', transferId: otherCover }, 'FUND_EXCEEDED');
+  const donation = await ok(treasurer, { action: 'payment.declare', payer: 'Donateur fictif', method: 'transfer',
+    externalReference: 'DON-1', receivedOn: today, bankAccountId: bank, amount: '5000', revenueAccountId: revenue });
+  await ok(president, { action: 'payment.reconcile', paymentId: donation });
+  await ok(president, { action: 'fund.cover.approve', transferId: otherCover });
+  await ok(president, { action: 'expense.approve', expenseId: second250 });
+  await balanced();
+
+  // Money out: a paid expense is reversed by another person; an approved budget caps what may still be authorised.
+  await refused(treasurer, { action: 'expense.reverse', expenseId: expense }, 'IDENTITY_ACCESS_DENIED');
+  await ok(president, { action: 'expense.reverse', expenseId: expense });
+  const budget = await ok(treasurer, { action: 'budget.propose', exerciseId: current, expenseAccountId: charges, amount: '100' });
+  await ok(president, { action: 'budget.approve', budgetId: budget });
+  const plain = { ...request('90'), fundId: undefined };
+  const overBudget = await ok(treasurer, plain);
+  await refused(president, { action: 'expense.approve', expenseId: overBudget }, 'BUDGET_EXCEEDED');
+
+  // N4-01: household members and payers are concerned, as are beneficiaries named by record or by name.
+  const relative = await h.create('person.create', 'Proche Du Président');
+  const household = await h.create('family.create', 'Foyer du président');
+  const link = async (personId: string, familyId: string) => {
+    const linkRequest = randomUUID();
+    await pool.execute(`INSERT INTO family_request (id,version,person_id,submitted_by,to_family_id,state,reason_ref)
+      VALUES (?,1,?,?,?,'applied',?)`, [linkRequest, personId, payer.personId, familyId, reference]);
+    await pool.execute(
+      'INSERT INTO family_link (id,person_id,family_id,request_id,started_at) VALUES (UUID(),?,?,?,UTC_TIMESTAMP(3))',
+      [personId, familyId, linkRequest]);
+  };
+  await link(relative, household);
+  await h.represent(relative, president.personId, household, 'pay');
+  await refused(president, debt(relative, '10'), 'DECIDER_CONFLICT');
+  const relativeDebt = await ok(treasurer, debt(relative, '10'));
+  await refused(president, { action: 'receivable.cancel', receivableId: relativeDebt }, 'DECIDER_CONFLICT');
+  await refused(president, { action: 'receivable.credit', receivableId: relativeDebt, amount: '1', note: 'x' }, 'DECIDER_CONFLICT');
+  const byRecord = await ok(treasurer, { ...plain, amount: '1', payeePersonId: relative });
+  await refused(president, { action: 'expense.approve', expenseId: byRecord }, 'DECIDER_CONFLICT');
+  const byName = await ok(treasurer, { ...plain, amount: '1', payee: 'PROCHE du president' });
+  await refused(president, { action: 'expense.approve', expenseId: byName }, 'DECIDER_CONFLICT');
+
+  // N4-04: credit note, refund of the excess in three steps, reminder and rescheduling without penalty.
+  const stage = await ok(treasurer, { ...debt(child, '100'), kind: 'stage', label: 'Stage fictif' });
+  const paidStage = await ok(treasurer, payment('VIR-STAGE', [[stage, '100']]));
+  await ok(president, { action: 'payment.reconcile', paymentId: paidStage });
+  const refund = (amount: string) => ({ action: 'refund.request', receivableId: stage, payee: 'Parent fictif', amount,
+    proofReference: 'DEMANDE' });
+  await refused(treasurer, refund('1'), 'REFUND_EXCEEDED');
+  await ok(president, { action: 'receivable.credit', receivableId: stage, amount: '100', note: 'Stage annulé' });
+  await refused(president, { action: 'receivable.credit', receivableId: stage, amount: '1', note: 'x' }, 'OVERPAYMENT');
+  const back = await ok(treasurer, refund('100'));
+  await refused(treasurer, refund('1'), 'REFUND_EXCEEDED');
+  await ok(president, { action: 'expense.approve', expenseId: back });
+  await ok(treasurer, { action: 'expense.pay', expenseId: back, bankAccountId: bank, paidOn: today });
+  await refused(treasurer, refund('1'), 'REFUND_EXCEEDED');
+  await ok(treasurer, { action: 'receivable.remind', receivableId: first, note: 'Courrier fictif' });
+  await refused(president, { action: 'receivable.reschedule', receivableId: first, dueOn: today, note: 'x' }, 'INVALID_DATE_RANGE');
+  await ok(president, { action: 'receivable.reschedule', receivableId: first, dueOn: String(Number(year) + 1) + '-01-31',
+    note: 'Plan convenu' });
+  await balanced();
+
+  // Supporting documents and receipts.
+  const upload = (who: User, subject: string, data: Buffer) => {
+    const boundary = 'recette';
+    return app.inject({ method: 'POST', url: '/finance/documents/' + subject, payload: Buffer.concat([Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="p.pdf"\r\nContent-Type: application/pdf\r\n\r\n`),
+    data, Buffer.from(`\r\n--${boundary}--\r\n`)]), headers: { origin: config.origin, cookie: who.cookie,
+      'content-type': 'multipart/form-data; boundary=' + boundary } });
+  };
+  assert.equal((await upload(treasurer, expense, Buffer.from('%PDF-1.4 piece'))).headers.location, '/finance?lang=fr');
+  assert.match(String((await upload(treasurer, expense, Buffer.from('texte'))).headers.location), /DOCUMENT_TYPE_REFUSED/);
+  assert.match(String((await upload(payer, expense, Buffer.from('%PDF-1.4 x'))).headers.location), /IDENTITY_ACCESS_DENIED/);
+  const attached = String((await rows('SELECT id FROM finance_document WHERE subject_id=?', expense))[0]!.id);
+  const download = await h.call('/finance/documents/' + attached, 'GET', undefined, auditor.cookie);
+  assert.match(String(download.headers['content-disposition']), /^attachment/);
+  assert.equal((await h.call('/finance/documents/' + attached, 'GET', undefined, payer.cookie)).statusCode, 403);
 
   // A closed exercise accepts nothing more.
   await refused(president, { action: 'exercise.close', exerciseId: current }, 'PAYMENTS_PENDING');
   await ok(president, { action: 'exercise.close', exerciseId: previous });
-  await refused(treasurer, { ...lines('5', '5'), entryDate: past + '-03-01' }, 'PERIOD_CLOSED');
+  await refused(treasurer, { ...fees, entryDate: past + '-03-01' }, 'PERIOD_CLOSED');
 
   // A family payer sees only the persons they are authorised for.
   const family = await h.create('family.create', 'Famille payeuse');
@@ -141,6 +249,10 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   assert.equal(mine.statusCode, 200, mine.body);
   assert.match(mine.body, /Enfant débiteur/);
   assert.doesNotMatch(mine.body, /Autre enfant/);
+  const receipt = await h.call('/finance/receipt/' + paidStage, 'GET', undefined, payer.cookie);
+  assert.equal(receipt.statusCode, 200, receipt.body);
+  assert.match(receipt.body, /ni une facture ni un document fiscal/);
+  assert.equal((await h.call('/finance/receipt/' + donation, 'GET', undefined, payer.cookie)).statusCode, 404);
   assert.equal((await h.call('/finance', 'GET', undefined, payer.cookie)).statusCode, 403);
 
   // The same commands through the forms, with a readable refusal.

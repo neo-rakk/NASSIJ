@@ -10,6 +10,7 @@ import type { Permission } from '../identity/access.ts';
 import { journalIdentity, requireMutationContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
 import { ageOn, civilMajority, nameKey, similarPersons } from '../identity/civil.ts';
+import { assertApplicationSettled } from '../finance/receivables.ts';
 import { civilToday } from '../profile.ts';
 import { assertAge, documentList, fieldList, isSportsClub, offerKind, seatsTaken } from './rules.ts';
 import type { ApplicationState } from './rules.ts';
@@ -57,7 +58,7 @@ const commands = z.discriminatedUnion('action', [
     distinctReference: reference.optional(), reference }),
   z.strictObject({ action: z.literal('application.verify-representation'), applicationId: id,
     representationReference: reference, authorizationReference: reference }),
-  z.strictObject({ action: z.literal('application.confirm'), applicationId: id, paymentReference: reference.optional(),
+  z.strictObject({ action: z.literal('application.confirm'), applicationId: id,
     derogationReference: reference.optional(), reference }),
   z.strictObject({ action: z.literal('application.purge-documents'), applicationId: id, reference }),
   z.strictObject({ action: z.literal('grade.record'), personId: id, discipline: z.string().trim().min(1).max(80),
@@ -368,10 +369,8 @@ async function confirm(operation: Operation, command: Of<'application.confirm'>)
   if (application.state !== 'accepted' || !application.person_id) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   await assertNoInterest(operation, application.person_id);
   const club = isSportsClub(context.profile);
-  // A club member also pays the annual fee: the proof is declared here, the finance lot will verify it.
-  if ((application.fee_required || application.kind === 'membership' && club) && !command.paymentReference) {
-    throw new RequestError(409, 'PAYMENT_PROOF_REQUIRED');
-  }
+  // N3-04: a paying offer, or joining a club, needs money reconciled by the finance controls.
+  if (application.fee_required || application.kind === 'membership' && club) await assertApplicationSettled(db, application.id);
   if (application.kind === 'membership') {
     await operation.demand('membership.manage');
     const [active] = await db.execute<RowDataPacket[]>(
@@ -382,8 +381,6 @@ async function confirm(operation: Operation, command: Of<'application.confirm'>)
         [randomUUID(), application.person_id, command.reference]);
     }
   }
-  await db.execute('UPDATE registration_application SET payment_reference=? WHERE id=?',
-    [command.paymentReference ?? null, application.id]);
   if (application.group_id) {
     const group = await requireGroup(operation, application.group_id);
     const [member] = await db.execute<RowDataPacket[]>(

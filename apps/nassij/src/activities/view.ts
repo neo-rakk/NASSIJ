@@ -345,8 +345,9 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
     ? heading(lang, ['Confirmer', 'تأكيد']) +
       (file.kind === 'membership' ? '<p>' + t(lang, ['La confirmation crée l’adhésion : indiquez la décision de l’organe compétent.',
         'التأكيد ينشئ الانخراط: اذكر قرار الجهاز المختص.']) + '</p>' : '') +
+      (proof ? '<p>' + t(lang, ['La confirmation exige un montant constaté et entièrement rapproché par les finances.',
+        'يشترط التأكيد إثبات المبلغ ومطابقة تسديده كاملا من طرف المالية.']) + '</p>' : '') +
       command(lang, 'application.confirm', back, hiddenId +
-        (proof ? input(lang, 'paymentReference', ['Référence du justificatif de paiement', 'مرجع وصل الدفع'], 'required maxlength="120"') : '') +
         reference(lang, 'confirm'), ['Confirmer l’inscription', 'تأكيد التسجيل'])
     : '';
   return page(lang, [esc(String(file.applicant_name)), esc(String(file.applicant_name))], notice(lang, error) +

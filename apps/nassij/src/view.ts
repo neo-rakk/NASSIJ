@@ -47,6 +47,16 @@ const errors: Record<string, Text> = {
   DUPLICATE_PAYMENT: ['Cette référence de règlement est déjà enregistrée.', 'مرجع التسديد مسجل من قبل.'],
   PAYMENTS_PENDING: ['Des règlements restent à contrôler.', 'توجد تسديدات في انتظار المراقبة.'],
   FUND_EXCEEDED: ['Le fonds affecté n’a pas reçu assez.', 'الأموال المخصصة المستلمة غير كافية.'],
+  FUND_DEFICIT: ['Ce fonds affecté est en déficit : régularisez-le avant tout nouvel engagement.',
+    'هذا الصندوق المخصص في عجز: يجب تسويته قبل أي التزام جديد.'],
+  BUDGET_EXCEEDED: ['La dépense dépasse le budget approuvé.', 'تتجاوز النفقة الميزانية المصادق عليها.'],
+  REFUND_EXCEEDED: ['Le remboursement dépasse le trop-perçu.', 'يتجاوز الاسترداد المبلغ الزائد المقبوض.'],
+  MANUAL_ENTRY_REFUSED: ['Cette écriture doit passer par sa propre fiche (créance, règlement, dépense ou fonds).',
+    'يجب أن يمر هذا القيد عبر ملفه الخاص (دين أو تسديد أو نفقة أو صندوق).'],
+  ENTRIES_PENDING: ['Des écritures manuelles attendent une validation.', 'توجد قيود يدوية في انتظار المصادقة.'],
+  OFFER_FREE: ['Cette inscription est gratuite : aucune créance à créer.', 'هذا التسجيل مجاني: لا يوجد دين يثبت.'],
+  PAYMENT_REQUIRED: ['Le montant dû doit d’abord être constaté dans les finances.', 'يجب أولا إثبات المبلغ المستحق في المالية.'],
+  PAYMENT_NOT_VERIFIED: ['Le règlement n’est pas encore rapproché en totalité.', 'لم تتم مطابقة التسديد كاملا بعد.'],
   APPLICATION_LIMIT: ['Le nombre maximal de dossiers est atteint.', 'بلغ عدد الملفات حده الأقصى.'],
   DECIDER_CONFLICT: ['Vous ne pouvez pas décider d’un dossier qui vous concerne.', 'لا يمكنك البت في ملف يعنيك.'],
   OFFER_CLOSED: ['Cette campagne n’est pas ouverte.', 'هذه الحملة غير مفتوحة.'],
@@ -71,7 +81,6 @@ const errors: Record<string, Text> = {
   NOT_IN_GROUP: ['La personne ne faisait pas partie du groupe à cette séance.', 'لم يكن الشخص ضمن الفوج في هذه الحصة.'],
   PROFILE_ACTIVITY_FORBIDDEN: ['Cette fonction est réservée aux clubs sportifs.', 'هذه الوظيفة خاصة بالنوادي الرياضية.'],
   MEMBERSHIP_REQUIRED: ['Une adhésion active est nécessaire.', 'يشترط انخراط ساري.'],
-  PAYMENT_PROOF_REQUIRED: ['Indiquez la référence du justificatif de paiement.', 'اذكر مرجع وصل الدفع.'],
   DOCUMENT_MISSING: ['Une pièce obligatoire est absente.', 'توجد وثيقة إلزامية ناقصة.'],
   DOCUMENT_TYPE_REFUSED: ['Seuls les fichiers PDF, PNG et JPEG sont acceptés.', 'تقبل ملفات PDF و PNG و JPEG فقط.'],
   DOCUMENT_TOO_LARGE: ['Le fichier dépasse 2 Mo.', 'حجم الملف يتجاوز 2 ميغابايت.'],
@@ -291,6 +300,7 @@ button{padding:.6rem 1rem;border:1px solid #124840;border-radius:.4rem;backgroun
 .wizard-nav{display:flex;gap:.75rem;margin-block:1rem}.wizard-nav button:first-child{background:#fff;color:#075950}
 .notice,.error{padding:.6rem .8rem;border-inline-start:4px solid;background:#fef3d6;color:#493706}
 .error{background:#ffebeb;color:#6b2121}code,.digest{display:block;overflow-wrap:anywhere}li{overflow-wrap:anywhere}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 `;
 
 

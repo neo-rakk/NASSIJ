@@ -68,6 +68,35 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await h.mandate(secretary.personId, 'registration.decide');
   await h.mandate(secretary.personId, 'membership.manage');
 
+  // N3-04: the fee is invoiced, declared, then reconciled by another person before the club can confirm.
+  const settleMembership = async (applicationId: string, confirmation: Body) => {
+    const treasurer = await user('tresorier-club');
+    const controller = await user('controleur-club');
+    await h.mandate(treasurer.personId, 'finance.record');
+    await h.mandate(controller.personId, 'finance.approve');
+    const money = async (who: User, command: Body) => {
+      const response = await h.call('/api/v1/finance/commands', 'POST', { reference, ...command }, who.cookie);
+      assert.equal(response.statusCode, 200, response.body);
+      return (response.json() as { id: string }).id;
+    };
+    const account = (code: string, kind: string) =>
+      money(treasurer, { action: 'account.create', code, label: 'Compte fictif ' + code, kind });
+    const bank = await account('5120', 'bank');
+    const year = civilToday().slice(0, 4);
+    await money(controller, { action: 'exercise.open', startsOn: year + '-01-01', endsOn: year + '-12-31' });
+    await refused(secretary, confirmation, 'PAYMENT_REQUIRED');
+    const receivableId = await money(treasurer, { action: 'application.invoice', applicationId, amount: '2000',
+      dueOn: year + '-12-31', receivableAccountId: await account('4110', 'receivable'),
+      revenueAccountId: await account('7000', 'revenue') });
+    await refused(secretary, confirmation, 'PAYMENT_NOT_VERIFIED');
+    const paymentId = await money(treasurer, { action: 'payment.declare', payer: 'Adhérent fictif', method: 'ccp',
+      externalReference: 'CCP-ADHESION', receivedOn: civilToday(), bankAccountId: bank,
+      allocations: [{ receivableId, amount: '2000' }] });
+    // A declared reference proves nothing until it is reconciled.
+    await refused(secretary, confirmation, 'PAYMENT_NOT_VERIFIED');
+    await money(controller, { action: 'payment.reconcile', paymentId });
+  };
+
   // Sections and groups; a command without mandate or session is refused.
   const sectionCommand = { action: 'section.create', label: sport ? 'Athlétisme' : 'Culture', reference };
   assert.equal((await send(undefined, sectionCommand)).statusCode, 401);
@@ -190,8 +219,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const memberships = () => rows('SELECT id FROM identity_membership WHERE person_id=?', adult);
   assert.equal((await memberships()).length, 0);
   const confirmation = { action: 'application.confirm', applicationId: candidate, reference: 'RECETTE-DECISION-BUREAU' };
-  if (sport) await refused(secretary, confirmation, 'PAYMENT_PROOF_REQUIRED');
-  await ok(secretary, { ...confirmation, ...(sport ? { paymentReference: 'RECETTE-RECU-FICTIF' } : {}) });
+  if (sport) await settleMembership(candidate, confirmation);
+  await ok(secretary, confirmation);
   assert.equal((await memberships()).length, 1);
 
   // Nobody decides for a represented child; an unconfirmed acceptance can be cancelled and frees the place.
