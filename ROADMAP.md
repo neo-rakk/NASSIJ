@@ -293,7 +293,7 @@ PR #5, #7, #8, #9 et #10 intégrées dans `main` par commits de fusion, CI verte
 | Identité, familles, adhérents (lots 1 et 3) | identité unique, NIN protégé, consentements, admission par un moteur unique | fusion de fiches, antivirus réel, durées de conservation |
 | Gouvernance (lot 2) et configuration | mandats, réunions, votes, propositions de règles, suspension en cas de doublon | écran de réexamen, rappels, tableau des échéances |
 | Activités et inscriptions (lot 3) | sections, groupes, offres, dossiers, affectations | site public et parcours en ligne complet |
-| Finance (lot 4) | créances, encaissements rapprochés, clôtures, règlement obligatoire | tarifs configurables, états officiels, fiscalité |
+| Finance (lot 4) | créances, encaissements rapprochés, clôtures, règlement obligatoire, tarifs ([D-079](docs/06-DECISIONS.md)) | états officiels, fiscalité |
 | Éditions et licences (lot 6) | Gratuit/Pro, activation par domaine, portail client, espace éditeur, distributions signées | clés et paiement de production, fonctions Pro |
 | Documents et communication (lot 5) | rien | tout |
 | Industrialisation (lot 7) | CI, MariaDB, navigateur, montée des migrations | installation réelle cPanel/VPS, mesures de ressources, recette multi-profils |
@@ -304,9 +304,7 @@ Aucune anomalie P0 ou P1 connue ouverte. La PR #10 a été relue par son auteur 
 
 | Priorité | Constat | Conséquence | Traitement prévu |
 | --- | --- | --- | --- |
-| P2 | Montant d'une créance saisie à la main contrôlé par aucun tarif | une personne habilitée en finance peut fixer un montant faible qui, une fois réglé, ouvre l'adhésion sans exonération approuvée | tarifs configurables, chantier B, avant toute production |
-| P2 | Hors CSA, cotisation obligatoire déduite des campagnes d'adhésion | pas de réglage explicite | chantier B |
-| P2 | Affectations antérieures non réexaminées ; contrepassation après admission seulement signalée, pour les dossiers | suivi manuel | chantier B |
+| P2 | Affectations antérieures et règlements contrepassés : listés aux finances, sans traitement guidé ; le rapprochement d’identités multiples peut y signaler à tort une affectation | suivi manuel | chantier B |
 | P2 | Réexamen `resolution.recount` sans écran ; mandat issu d'une décision suspendue non signalé sur sa fiche | intervention de l'opérateur | chantier B |
 | P2 | N3-05 : antivirus réel non essayé | pièces jointes non qualifiées | chantier C1 |
 | P2 | N4-04 : états officiels et fiscalité ; NC-01/02 : rappels et échéances | fonctions partielles | chantiers C2 et C3 |
@@ -319,4 +317,4 @@ Qualification juridique, comptable et données personnelles (E01 à E03), héber
 
 ### Migrations
 
-Instance : `001` à `019` et `021` (`020` inutilisée) ; prochaine `022`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.
+Instance : `001` à `019`, `021` et `022` (`020` inutilisée) ; prochaine `023`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.

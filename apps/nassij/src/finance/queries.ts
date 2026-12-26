@@ -6,10 +6,11 @@ import { authorisedFamilyMembers } from '../identity/representation.ts';
 import { civilToday } from '../profile.ts';
 import { isSportsClub } from '../activities/rules.ts';
 import { fundBalance, receivableColumns } from './balances.ts';
+import { membershipDue } from './fees.ts';
 
 type Row = RowDataPacket & Record<string, string | number | null>;
 const rows = async (db: PoolConnection, sql: string, values: string[] = []) => (await db.execute<Row[]>(sql, values))[0];
-const receivables = `SELECT r.id,r.person_id,r.kind,r.label,r.amount,r.credited,r.due_on,r.cancelled_at,p.name,
+const receivables = `SELECT r.id,r.person_id,r.kind,r.label,r.amount,r.credited,r.due_on,r.cancelled_at,r.amount_state,p.name,
   ${receivableColumns} FROM finance_receivable r JOIN identity_person p ON p.id=r.person_id`;
 
 // What the books no longer match: nothing is corrected automatically, a person decides.
@@ -22,15 +23,27 @@ async function alerts(db: PoolConnection, org: string[]) {
     `SELECT * FROM (SELECT a.applicant_name AS name,a.state,r.label,${receivableColumns} FROM finance_receivable r
      JOIN registration_application a ON a.id=r.application_id JOIN identity_person p ON p.id=r.person_id
      WHERE p.organisation_id=? AND r.cancelled_at IS NULL AND a.state='confirmed') confirmed WHERE paid<due`, org);
-  return [...released, ...unsettled];
+  // A settlement reversed or raised again after the decision: the membership or the place stays, a person decides.
+  const lapsed = await rows(db,
+    `SELECT * FROM (SELECT p.name,'member' AS state,r.label,r.required_now,${receivableColumns} FROM identity_membership m
+     JOIN finance_receivable r ON r.id=m.receivable_id JOIN identity_person p ON p.id=r.person_id
+     WHERE p.organisation_id=? AND m.ended_at IS NULL) held WHERE paid<LEAST(due,COALESCE(required_now,due))`, org);
+  // Places given in a charged group before the rule, or without a confirmed file for it.
+  const unpaid = await rows(db,
+    `SELECT p.name,'assigned' AS state,g.label FROM activity_assignment a JOIN activity_group g ON g.id=a.group_id
+     JOIN identity_person p ON p.id=a.person_id WHERE p.organisation_id=? AND a.ended_at IS NULL AND a.role='member'
+     AND EXISTS (SELECT 1 FROM activity_offer o WHERE o.group_id=g.id AND o.fee_required AND o.state<>'draft')
+     AND NOT EXISTS (SELECT 1 FROM registration_application f JOIN activity_offer o ON o.id=f.offer_id
+       WHERE o.group_id=g.id AND f.person_id=a.person_id AND f.state='confirmed')`, org);
+  return [...released, ...unsettled, ...lapsed, ...unpaid];
 }
 
 // Accepted files awaiting their debt: the fee becomes exigible here.
-async function toInvoice(db: PoolConnection, org: string[], club: boolean) {
+async function toInvoice(db: PoolConnection, org: string[], owed: boolean) {
   return rows(db,
     `SELECT a.id,a.applicant_name AS name,o.title_fr,o.title_ar FROM registration_application a
      JOIN activity_offer o ON o.id=a.offer_id WHERE o.organisation_id=? AND a.state='accepted'
-     AND (o.fee_required${club ? " OR o.kind='membership'" : ''})
+     AND (o.fee_required${owed ? " OR o.kind='membership'" : ''})
      AND NOT EXISTS (SELECT 1 FROM finance_receivable r WHERE r.application_id=a.id AND r.cancelled_at IS NULL)
      ORDER BY a.submitted_at LIMIT 200`, org);
 }
@@ -58,6 +71,12 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
       'SELECT id,label FROM activity_section WHERE organisation_id=? AND archived_at IS NULL ORDER BY label', org);
     const persons = rights.record
       ? await rows(db, 'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000', org) : [];
+    const tariffs = await rows(db,
+      `SELECT t.id,t.kind,t.amount,t.state,o.title_fr,o.title_ar FROM finance_tariff t
+       LEFT JOIN activity_offer o ON o.id=t.offer_id WHERE t.organisation_id=? AND t.state IN ('proposed','approved')
+       ORDER BY t.state='proposed' DESC,t.kind LIMIT 200`, org);
+    const offers = rights.record ? await rows(db,
+      "SELECT id,title_fr AS label FROM activity_offer WHERE organisation_id=? AND state<>'closed' ORDER BY title_fr LIMIT 200", org) : [];
     const debts = await rows(db, receivables + ' WHERE p.organisation_id=? ORDER BY r.cancelled_at IS NOT NULL,r.due_on LIMIT 500', org);
     const payments = await rows(db,
       `SELECT id,payer,method,external_reference,amount,received_on,state FROM finance_payment WHERE organisation_id=?
@@ -110,9 +129,10 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
        JOIN finance_receivable r ON r.id=f.receivable_id JOIN identity_person p ON p.id=r.person_id
        WHERE p.organisation_id=? ORDER BY f.recorded_at DESC LIMIT 500`, org);
     return { rights, today: civilToday(), accounts, exercises, funds: balances, sections, persons, debts, payments,
-      expenses, trial, analytic, journal, manual, covers, budgets, results, documents, followups,
+      expenses, trial, analytic, journal, manual, covers, budgets, results, documents, followups, tariffs, offers,
       alerts: await alerts(db, org),
-      invoicing: await toInvoice(db, org, isSportsClub(String(organisation!.profile_code))) };
+      invoicing: await toInvoice(db, org,
+        await membershipDue(db, { organisationId: org[0]!, profile: String(organisation!.profile_code) })) };
   });
 }
 

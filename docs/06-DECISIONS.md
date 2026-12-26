@@ -319,3 +319,11 @@ Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; h
 ## D-078 — Intégration continue et audits aux jalons
 
 26 décembre 2026, décision du porteur. Le développement peut être corrigé, commité, poussé et fusionné sans autorisation par PR. Trois niveaux distincts : intégration (code cohérent, tests et CI verts, aucune anomalie P0 ou P1 sur le périmètre, migrations maîtrisées, documentation à jour), validation de la V1, autorisation de commercialisation et de production. P0 (sécurité critique, perte ou corruption de données, fuite) et P1 (contournement d'habilitations, incohérence financière ou métier majeure, régression importante) bloquent une fusion ; P2 et P3 sont suivis au registre. Audits indépendants aux jalons majeurs. Sans décision spécifique : ni donnée réelle, ni vente, ni clé de production, ni mise en production, ni opération destructive ni engagement financier. Remplace l'audit et l'autorisation exigés avant chaque fusion.
+
+## D-079 — Tarifs et montant des créances
+
+- Un tarif est proposé par une personne et approuvé par une autre, pour une nature de créance ou pour une campagne précise, qui l’emporte sur la nature. Les tarifs remplacés restent dans l’historique ; les créances déjà constatées gardent leur montant.
+- Une créance qui conditionne une adhésion ou une inscription est soit au tarif en vigueur, soit hors tarif avec un montant approuvé par une autre personne que son auteur. Un écart à un tarif exige un motif, journalisé. Sans tarif configuré, le montant saisi attend aussi cette approbation : l’absence de règle ne vaut pas autorisation.
+- L’organisation peut déclarer la cotisation d’adhésion toujours exigée ; sinon elle l’est pour les CSA et là où une offre ou campagne payante la prévoit.
+- Un règlement qui ne tient plus après la décision est signalé aux finances ; aucun droit n’est retiré automatiquement.
+
