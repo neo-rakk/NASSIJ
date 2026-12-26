@@ -7,6 +7,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { chromium } from 'playwright-core';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
+import { authorisedFamilyMembers } from '../../apps/nassij/src/identity/representation.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { harness } from './identity-consolidation.ts';
 
@@ -151,6 +152,10 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal(answered.statusCode, 200, answered.body);
 
   // The last place cannot be given twice, even by concurrent decisions.
+  for (const applicationId of [one, two]) {
+    await ok(secretary, { action: 'application.verify-representation', applicationId, representationReference: reference,
+      authorizationReference: reference });
+  }
   const decisions = await Promise.all([send(secretary, accept(one)), send(secretary, accept(two))]);
   assert.deepEqual(decisions.map((item) => item.statusCode).sort(), [200, 409]);
   const winner = decisions[0]!.statusCode === 200 ? one : two;
@@ -196,6 +201,9 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     email: 'p@example.invalid', consent: 'yes' });
   await submit('/inscriptions/' + limited, minor('Enfant Trois'));
   const third = await applicationOf('Enfant Trois');
+  const verified = async (applicationId: string) => ok(secretary, { action: 'application.verify-representation',
+    applicationId, representationReference: reference, authorizationReference: reference });
+  await verified(third);
   const ownChild = await h.create('person.create', 'Enfant du chargé');
   const family = await h.create('family.create', 'Famille du chargé');
   // Family links normally come from an approved request; the fixture writes it directly.
@@ -211,7 +219,9 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await ok(secretary, accept(third));
   await ok(secretary, { action: 'application.reject', applicationId: third, message: 'Non confirmé', reference });
   await submit('/inscriptions/' + limited, minor('Enfant Quatre'));
-  await ok(secretary, accept(await applicationOf('Enfant Quatre')));
+  const fourth = await applicationOf('Enfant Quatre');
+  await verified(fourth);
+  await ok(secretary, accept(fourth));
 
   // Reserved to members.
   const reserved = await offer({ membersOnly: true, titleFr: 'Réservé' });
@@ -222,7 +232,12 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   // Assignments keep their history; capacity and age apply to manual ones.
   await refused(manager, { action: 'assignment.start', groupId: juniors, personId: child, role: 'member', reference },
     'ALREADY_ASSIGNED');
-  await ok(manager, { action: 'assignment.start', groupId: juniors, personId: stranger.personId, role: 'member', reference });
+  const join = { action: 'assignment.start', groupId: juniors, personId: stranger.personId, role: 'member', reference };
+  await refused(manager, join, 'BIRTH_DATE_REQUIRED');
+  await ok(manager, { action: 'person.birth-date', personId: stranger.personId, birthDate: born(30), reference });
+  await refused(manager, join, 'GROUP_AGE_MISMATCH');
+  await ok(manager, { action: 'person.birth-date', personId: stranger.personId, birthDate: born(12), reference });
+  await ok(manager, join);
   await refused(manager, { action: 'assignment.start', groupId: juniors, personId: adult, role: 'member', reference },
     'GROUP_FULL');
   const current = String((await rows('SELECT id FROM activity_assignment WHERE person_id=?', stranger.personId))[0]!.id);
@@ -257,6 +272,84 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     await refused(manager, exam, 'PROFILE_ACTIVITY_FORBIDDEN');
     await refused(manager, grade, 'PROFILE_ACTIVITY_FORBIDDEN');
   }
+
+  // N3-02: every mandatory criterion of a group is checked; a derogation exists only where the age is indicative.
+  const elite = await groupOf('Sélection', { membersRequired: true });
+  await refused(manager, { action: 'assignment.start', groupId: elite, personId: stranger.personId, role: 'member', reference },
+    'MEMBERSHIP_REQUIRED');
+  const loose = await groupOf('Loisir', { minAge: 18, ageRule: 'indicative' });
+  const derogation = { action: 'assignment.start', groupId: loose, personId: stranger.personId, role: 'member', reference };
+  await refused(manager, derogation, 'GROUP_AGE_MISMATCH');
+  await ok(manager, { ...derogation, derogationReference: 'RECETTE-DEROGATION' });
+  const graded = { action: 'group.create', sectionId: section, label: 'Gradés', season: '2026-2027', reference,
+    requiredDiscipline: 'Discipline fictive', requiredGrade: 'Deuxième degré' };
+  if (sport) {
+    const gradedGroup = (await ok(manager, graded)).id;
+    const enter = { action: 'assignment.start', groupId: gradedGroup, personId: child, role: 'member', reference };
+    await refused(manager, enter, 'GROUP_GRADE_REQUIRED');
+    await ok(manager, { ...grade, grade: 'Deuxième degré' });
+    await ok(manager, enter);
+  } else await refused(manager, graded, 'PROFILE_ACTIVITY_FORBIDDEN');
+
+  // N3-03: below civil majority (19, civil code art. 40) representation and authorisation are verified before admission.
+  const open = await offer({ titleFr: 'Mineurs' });
+  await ok(manager, { action: 'offer.publish', offerId: open, reference });
+  const apply = (fields: Record<string, string>) => submit('/inscriptions/' + open,
+    { email: 'q@example.invalid', consent: 'yes', ...fields });
+  const almost = await apply({ name: 'Dix Huit Ans', birthDate: born(18) });
+  assert.match(almost.body, /représentant légal/);
+  assert.equal((await apply({ name: 'Dix Huit Ans', birthDate: born(18), representativeName: 'Tuteur',
+    representativeRelation: 'tuteur' })).statusCode, 201);
+  const minorFile = await applicationOf('Dix Huit Ans');
+  await refused(secretary, accept(minorFile), 'REPRESENTATION_UNVERIFIED');
+  const verify = { action: 'application.verify-representation', applicationId: minorFile,
+    representationReference: 'RECETTE-PIECE-TUTEUR', authorizationReference: 'RECETTE-AUTORISATION' };
+  await refused(manager, verify, 'IDENTITY_ACCESS_DENIED');
+  await ok(secretary, verify);
+  await ok(secretary, accept(minorFile));
+
+  // N3-01: a second record of the same person cannot be used to escape the rules that bind the first.
+  await apply({ name: 'CANDIDAT  adulte', birthDate: born(30) });
+  const again = await applicationOf('CANDIDAT  adulte');
+  await refused(secretary, accept(again), 'DUPLICATE_SUSPECTED');
+  await ok(secretary, { ...accept(again), distinctReference: 'RECETTE-HOMONYME-VERIFIE' });
+  await apply({ name: 'Enfant du chargé', birthDate: born(9), representativeName: 'Parent', representativeRelation: 'parent' });
+  const hidden = await applicationOf('Enfant du chargé');
+  await refused(secretary, { ...verify, applicationId: hidden }, 'DECIDER_CONFLICT');
+  await refused(secretary, { ...accept(hidden), distinctReference: 'RECETTE-HOMONYME' }, 'DECIDER_CONFLICT');
+  await refused(secretary, { action: 'application.reject', applicationId: hidden, message: 'x', reference }, 'DECIDER_CONFLICT');
+
+  // N3-01: nor can a second record obtain a second membership outside the registration circuit.
+  const copy = await h.create('person.create', 'Adulte CANDIDAT');
+  const admit = { action: 'membership.admit', personId: copy, reference };
+  await assert.rejects(h.local(admit), /DUPLICATE_SUSPECTED/);
+  await h.local({ ...admit, distinctReference: 'RECETTE-HOMONYME-VERIFIE' });
+
+  // N3-03: representation granted to a minor lapses at majority, unless recorded again afterwards.
+  await ok(manager, { action: 'person.birth-date', personId: ownChild, birthDate: born(25), reference });
+  assert.equal((await rows('SELECT person_id FROM person_civil WHERE person_id=?', ownChild)).length, 1);
+  assert.equal((await authorisedFamilyMembers(pool, secretary.personId)).some((entry) => entry.canRepresent), true);
+  await pool.execute('UPDATE family_authority SET starts_at=? WHERE person_id=?', [born(10) + ' 00:00:00', ownChild]);
+  assert.equal((await authorisedFamilyMembers(pool, secretary.personId)).some((entry) => entry.canRepresent), false);
+
+  // N3-05: active content and quotas are refused; files of closed applications can be purged, their trace remains.
+  const scripted = await submit('/inscriptions/' + children, answer('Enfant Script'),
+    { doc_certificate: Buffer.from('%PDF-1.4\n1 0 obj << /S /JavaScript /JS (app.alert(1)) >>\n') });
+  assert.match(scripted.body, /contenu actif/);
+  const purge = { action: 'application.purge-documents', applicationId: third, reference: 'RECETTE-CONSERVATION' };
+  await refused(secretary, { ...purge, applicationId: winner }, 'REQUEST_STATE_CONFLICT');
+  await submit('/inscriptions/' + children, answer('Enfant Retiré'), piece);
+  const gone = await applicationOf('Enfant Retiré');
+  await ok(secretary, { action: 'application.reject', applicationId: gone, message: 'Incomplet', reference });
+  await ok(secretary, { ...purge, applicationId: gone });
+  const purged = (await rows('SELECT id,LENGTH(content) AS kept,size,sha256 FROM registration_document WHERE application_id=?', gone))[0]!;
+  assert.equal(Number(purged.kept), 0);
+  assert.ok(Number(purged.size) > 0 && purged.sha256);
+  assert.equal((await h.call('/activities/documents/' + String(purged.id), 'GET', undefined, secretary.cookie)).statusCode, 404);
+  const quota = config.documentQuotaBytes;
+  config.documentQuotaBytes = 1;
+  assert.match((await submit('/inscriptions/' + children, answer('Enfant Plein'), piece)).body, /espace de stockage/);
+  config.documentQuotaBytes = quota;
 
   // HTML forms: a refusal returns to the page with a bilingual message.
   const form = await h.call('/activities/command?lang=ar', 'POST',

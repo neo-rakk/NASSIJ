@@ -1,7 +1,7 @@
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 
 const numbers = ['minAge', 'maxAge', 'capacity', 'weeks'];
-const booleans = ['membersOnly', 'feeRequired'];
+const booleans = ['membersOnly', 'feeRequired', 'membersRequired'];
 
 // One definition per line; the last column marks a mandatory item.
 function definitions(value: string, typed: boolean) {
