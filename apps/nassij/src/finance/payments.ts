@@ -76,7 +76,7 @@ export async function decidePayment(
      JOIN finance_receivable r ON r.id=a.receivable_id JOIN finance_line l ON l.entry_id=r.entry_id AND l.position=0
      WHERE a.payment_id=?`, [command.paymentId]);
   await assertDisinterested(operation, [...shares.map((share) => share.person_id), payment.payer_person_id], [payment.payer]);
-  assertSecondPerson(operation, payment.declared_account);
+  await assertSecondPerson(operation, payment.declared_account);
   if (command.action === 'payment.reverse') {
     // A correction is never refused for lack of funds: the deficit it reveals is flagged and blocks new spending.
     await reverse(operation, payment.entry_id!, command.reference);

@@ -1,6 +1,7 @@
 import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import type { Suspicion } from './civil.ts';
+import type { identifierRegister, Identified, myIdentifiers, Policy } from './nin.ts';
 import type { personalView, reviewQueue } from './families.ts';
 
 const states: Record<string, Text> = {
@@ -58,6 +59,7 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
     permissions.activities ? `<a href="/activities?lang=${lang}">${t(lang, ['Activités et inscriptions', 'النشاطات والتسجيلات'])}</a>` : '',
     permissions.activities ? `<a href="/configuration?lang=${lang}">${t(lang, ['Configuration', 'الإعدادات'])}</a>` : '',
     permissions.review ? `<a href="/identity/review?lang=${lang}">${t(lang, ['Demandes à examiner', 'طلبات للمراجعة'])}</a>` : '',
+    `<a href="/identity/identifiers?lang=${lang}">${t(lang, ['Numéro d’identification national', 'رقم التعريف الوطني'])}</a>`,
     permissions.manage ? `<a href="/identity/management?lang=${lang}">${t(lang, ['Gestion des dossiers', 'إدارة الملفات'])}</a>` : '',
   ].filter(Boolean).map((link) => '<li>' + link + '</li>').join('');
   const choices = data.person ? [{ id: data.person.id, label: data.person.name }, ...represented.map((person) =>
@@ -152,4 +154,79 @@ export function managementPage(lang: Language, recette: boolean, people: { id: s
       ref(lang) + button(lang, ['Créer l’espace familial', 'إنشاء مساحة الأسرة'])) : '') +
     duplicates(lang, suspected);
   return page(lang, ['Gestion des dossiers', 'إدارة الملفات'], body, recette, '/identity/management');
+}
+
+const ninStates: Record<Identified['state'], Text> = {
+  absent: ['Identification provisoire : aucun numéro', 'تعريف مؤقت: دون رقم'], declared: ['Déclaré', 'مصرح به'],
+  checking: ['En cours de vérification', 'قيد التحقق'], verified: ['Vérifié sur pièce', 'تم التحقق من الوثيقة'],
+  contested: ['Contesté', 'محل نزاع'],
+};
+const ninRoute = '/identity/identifiers';
+const back = (lang: Language) => `<p><a href="/identity?lang=${lang}">${t(lang, ['Mon dossier', 'ملفي'])}</a></p>`;
+const anchored = (lang: Language, name: string, text: Text, anchor: string, attrs: string) =>
+  field(lang, name, text, attrs + ` id="${anchor}"`);
+const proofField = (lang: Language, anchor: string) =>
+  anchored(lang, 'reference', ['Référence de la preuve', 'مرجع الإثبات'], 'ref-' + anchor, 'required maxlength="120"');
+const numberField = (lang: Language, anchor: string) => anchored(lang, 'nin', ['18 chiffres', '18 رقما'], 'nin-' + anchor,
+  'required inputmode="numeric" maxlength="24" autocomplete="off" dir="ltr"');
+const line = (lang: Language, person: Identified) => `<h2>${esc(person.name)}</h2><p>${t(lang, ninStates[person.state])}` +
+  (person.masked ? ' · <bdi dir="ltr">' + esc(person.masked) + '</bdi>' : '') + '</p>';
+const run = (lang: Language, name: string, person: string, content: string, text: Text) =>
+  action(lang, ninRoute, hidden('action', name) + hidden('personId', person) + content + button(lang, text));
+
+// Recording is offered only under a recorded policy; consent, when it is the basis, is a separate unticked act.
+function declaration(lang: Language, policy: Policy, person: Identified) {
+  if (person.state === 'verified') return '';
+  return run(lang, 'nin.record', person.id, numberField(lang, person.id) +
+    (policy.basis === 'consent' ? `<p><label class="check"><input type="checkbox" name="consent" value="yes" required>
+      ${esc(lang === 'ar' ? policy.purpose_ar : policy.purpose_fr)} (${t(lang, ['version', 'النسخة'])} ${Number(policy.version)})</label></p>`
+      : '<p>' + esc(lang === 'ar' ? policy.purpose_ar : policy.purpose_fr) + '</p>') +
+    proofField(lang, person.id), ['Enregistrer le numéro', 'تسجيل الرقم']);
+}
+const withdrawal = (lang: Language, policy: Policy | undefined, person: Identified) =>
+  person.state === 'absent' || policy?.basis === 'legal' ? '' : `<details><summary>${t(lang, ['Retirer l’accord et supprimer le numéro',
+    'سحب الموافقة وحذف الرقم'])}</summary>` + run(lang, 'nin.withdraw', person.id, proofField(lang, 'w-' + person.id),
+    ['Confirmer le retrait', 'تأكيد السحب']) + '</details>';
+
+export function identifiersPage(lang: Language, recette: boolean, mine: Awaited<ReturnType<typeof myIdentifiers>>,
+  register: Awaited<ReturnType<typeof identifierRegister>> | undefined, error?: string) {
+  const own = mine.people.map((person) => line(lang, person) +
+    (mine.policy ? declaration(lang, mine.policy, person) : '') +
+    withdrawal(lang, mine.policy, person)).join('');
+  const notes = mine.policy ? '' : '<p>' + t(lang, ['Aucune collecte n’est autorisée sur cette installation : le dossier reste provisoire.',
+    'لا يؤذن بأي جمع في هذا التنصيب: يبقى الملف مؤقتاً.']) + '</p>';
+  return page(lang, ['Numéro d’identification national', 'رقم التعريف الوطني'], back(lang) + notice(lang, error) + notes +
+    own + (register ? registerSection(lang, register) : ''), recette, ninRoute);
+}
+
+function registerSection(lang: Language, data: Awaited<ReturnType<typeof identifierRegister>>) {
+  const policy = data.policy
+    ? '<p>' + esc(lang === 'ar' ? data.policy.purpose_ar : data.policy.purpose_fr) + ' (' + Number(data.policy.version) + ')</p>' +
+      action(lang, ninRoute, hidden('action', 'nin.policy.retire') + proofField(lang, 'retire') +
+        button(lang, ['Arrêter la collecte', 'إيقاف الجمع']))
+    : '';
+  const purposeForm = data.keys ? action(lang, ninRoute, hidden('action', 'nin.policy') +
+    select(lang, 'basis', ['Base de la collecte', 'أساس الجمع'], [
+      { id: 'consent', label: t(lang, ['Consentement', 'الموافقة']) },
+      { id: 'legal', label: t(lang, ['Obligation prévue par un texte', 'التزام ينص عليه نص']) },
+    ]) + field(lang, 'purposeFr', ['Finalité en français', 'الغاية بالفرنسية'], 'required minlength="10" maxlength="600"') +
+    field(lang, 'purposeAr', ['Finalité en arabe', 'الغاية بالعربية'], 'required minlength="10" maxlength="600" dir="rtl"') +
+    proofField(lang, 'policy') + button(lang, ['Enregistrer la finalité', 'حفظ الغاية']))
+    : '<p>' + t(lang, ['Aucune clé locale n’est configurée.', 'لا يوجد مفتاح محلي مهيأ.']) + '</p>';
+  const people = data.people.map((person) => {
+    const majority = person.adult && !person.account
+      ? '<p>' + t(lang, ['Personne majeure sans compte : réexaminer la représentation et proposer un accès individuel.',
+        'شخص راشد دون حساب: أعد فحص التمثيل واقترح ولوجاً فردياً.']) + '</p>' : '';
+    const verify = person.state === 'declared' || person.state === 'checking'
+      ? run(lang, 'nin.verify', person.id, numberField(lang, 'v-' + person.id) + proofField(lang, 'v-' + person.id),
+        ['Confirmer d’après la pièce', 'تأكيد حسب الوثيقة']) : '';
+    const check = person.state === 'declared' ? run(lang, 'nin.check', person.id, proofField(lang, 'c-' + person.id),
+      ['Mettre en vérification', 'وضع قيد التحقق']) : '';
+    const contest = person.state !== 'absent' && person.state !== 'contested'
+      ? run(lang, 'nin.contest', person.id, proofField(lang, 'x-' + person.id), ['Contester', 'الاعتراض']) : '';
+    const record = data.policy?.basis === 'legal' ? declaration(lang, data.policy, person) : '';
+    return line(lang, person) + majority + `<details><summary>${t(lang, ['Actions', 'العمليات'])} · ${esc(person.name)}</summary>` +
+      verify + check + contest + record + '</details>';
+  }).join('');
+  return '<h2>' + t(lang, ['Registre des identifications', 'سجل التعريف']) + '</h2>' + policy + purposeForm + people;
 }

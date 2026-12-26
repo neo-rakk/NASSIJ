@@ -2,6 +2,10 @@
 
 Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la réalisation, tandis que [docs/07-FEUILLE-DE-ROUTE.md](docs/07-FEUILLE-DE-ROUTE.md) conserve le cadrage et les preuves externes. Date initiale : 25 décembre 2026. **Le mandat de clôture valide le lot 0 et autorise la réalisation du lot 1.** Ne pas confondre document rédigé avec implémentation, test réussi ou mise en production.
 
+## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
+
+Identité unique, NIN et consentement validés par le porteur : [IDENTITE-001](docs/cdc/IDENTITE-001.md), [issue #11](https://github.com/neo-rakk/NASSIJ/issues/11). Intégration et recette à réaliser dans les chantiers actifs des lots identité, inscriptions et finance ; N3-01, N3-06, N4-01. Aucun statut de lot ni mandat de fusion n'est modifié par cette décision documentaire.
+
 ## 1. Tableau de pilotage
 
 | ID | Lot et objectif | Dépendances | État initial | Exigences / preuves |
@@ -10,7 +14,7 @@ Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la 
 | P1 | Préparation Codex : instructions, architecture, modèle conceptuel, tests, roadmap | P0 | Documenté | AGENTS, ARCHITECTURE, DATA-MODEL, TEST-STRATEGY, ROADMAP |
 | 0 | Socle et qualification technique | Autorisation code, P1, qualification des règles du lot | Terminé et audité (recette technique) | INSTALL-PROFIL, SOCLE, DEPLOIEMENT ; G0, T01, T21, T24 |
 | 1 | Identité, accès, adhérents/familles | 0 | Terminé, audité et intégré (PR #3) | RBAC, FAMILLE, WORKFLOW, SECURITE ; T02–T07 |
-| 2 | Gouvernance et accompagnement statutaire | 0,1 | Réalisé, en recette, audit indépendant attendu | ADMIN-GOUV, WORKFLOW, JURIDIQUE ; T03–T04,T16 |
+| 2 | Gouvernance et accompagnement statutaire | 0,1 | Intégré dans `main` après avis d’audit favorable (PR #5, `f14e057`) ; qualification juridique et production ouvertes | ADMIN-GOUV, WORKFLOW, JURIDIQUE ; T03–T04,T16 |
 | 3 | Organisation, groupes, activités et inscriptions | 0,1, socle workflow | Non lancé | GROUPES, INSCRIPTION ; T08–T10 |
 | 4 | Finance, comptabilité et recouvrement | 0,1,3, règles financières qualifiées | Non lancé | FINANCE, RBAC ; T05,T11–T14,T23 |
 | 5 | Site public, documents, communication | 0,1,3, services financiers pour inscription payante | Non lancé | WEB-PUBLIC, INSCRIPTION, SECURITE ; T09,T15,T22 |
@@ -226,10 +230,10 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 
 | Point | État |
 | --- | --- |
-| N2-15 — mandats différés commencés sans vérification | Corrigé (migration 011, examen des actes dépendants) ; preuves dans le [rapport de consolidation](docs/architecture/lot-2-consolidation.md) ; nouvel audit attendu |
-| N2-16 — périmètre et impartialité des réexamens | Corrigé et testé (D-037) ; en attente d'audit |
-| QJ-01 — citation art.4 de l’annexe du décret 15-74 | Corrigée ; qualification juridique toujours requise |
-| Fusion de la PR #5 | Non faite : audit indépendant favorable et autorisation du porteur requis |
+| N2-15 — mandats différés commencés sans vérification | Corrigé et intégré (migration 011, examen des actes dépendants) ; preuves dans le [rapport de consolidation](docs/architecture/lot-2-consolidation.md) |
+| N2-16 — périmètre et impartialité des réexamens | Corrigé, testé et intégré (D-037) ; avis d’audit favorable transmis par le porteur |
+| QJ-01 — citation art.4 de l’annexe du décret 15-74 | Corrigée et intégrée ; qualification juridique toujours requise |
+| Fusion de la PR #5 | Faite le 26 décembre 2026 sur autorisation du porteur, merge commit `f14e057c6e2ee065df400d9078ca3bb59201c612` |
 
 ## Lot 3 — Activités et inscriptions (26 décembre 2026)
 
@@ -277,3 +281,23 @@ Suivi d'ensemble après audit : [rapport consolidé](docs/architecture/rapport-f
 | Clés de production, essai sur hébergement cPanel | Non commencé |
 
 Branche `socle/editions-activation`, dépendante de `lot-4/finance`. Détail : [ADR-006](docs/architecture/ADR-006-activation-baux.md).
+
+## 13. Consolidation de `main` — 26 décembre 2026
+
+La [PR #5](https://github.com/neo-rakk/NASSIJ/pull/5) a été synchronisée avec `main` `3c74de5` (`cded6f5`). L’écart avec la tête fonctionnelle auditée `4bfe780` porte uniquement sur les documents apportés par `main`. Recette locale puis CI vertes sur la branche et sur le merge commit. La branche `lot-2/gouvernance` est conservée. L’[issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) reste à clore par le porteur.
+
+Les lots suivants sont intégrés un par un, dans l’ordre #7, #8, #9, #10, chacun après audit indépendant de sa tête exacte et autorisation du porteur.
+
+| Anomalie ou exigence | Chantier | État au 26 décembre 2026 |
+| --- | --- | --- |
+| N2-01 à N2-16, QJ-01 | Lot 2 | Corrigées et intégrées ; qualification juridique ouverte |
+| N3-01, N3-06, D-IDENTITE-001 | PR #7 | Développées et testées sur la branche (migration 019), audit attendu : [rapport](docs/architecture/lot-3-identite-nin.md) |
+| N4-01 et moteur d’identité en finance | PR #9 | Corrigée sur la branche avec l’index d’identité commun ; règle d’intéressés propre à la finance, à unifier avec `interestSet` |
+| N3-02, N3-03 | PR #7 | Corrigées sur la branche, audit attendu |
+| N3-04, N4-02, N4-03 | PR #9 | Corrigées sur la branche, audit attendu |
+| N3-05 | PR #7 | Partielle : antivirus réel non essayé, durées de conservation à qualifier |
+| N4-04 | PR #9 | Partielle : états officiels et fiscalité |
+| NC-01, NC-02 | PR #8 | Partielles : rappels et tableau des échéances |
+| NL-01 à NL-06 | PR #10 | Développées et testées sur la branche (licences 006 et 007), audit attendu |
+
+Aucune de ces corrections non fusionnées n’est présente dans `main`.

@@ -21,8 +21,8 @@ const authority: Record<Level, Text> = {
     'اقتراح مبني على لائحة مصادق عليها، ثم موافقة شخص آخر، ثم التطبيق أو التأكيد عند تاريخ السريان.'],
   assembly: ['Vote de l’assemblée générale, avec procès-verbal approuvé. Cette version ne lit aucune autre valeur votée.',
     'تصويت الجمعية العامة بمحضر معتمد. لا تقرأ هذه النسخة أي قيمة أخرى مصوت عليها.'],
-  administrative: ['Responsable habilité aux inscriptions, avec référence ; historique conservé.',
-    'المسؤول المخول بالتسجيلات، مع ذكر المرجع؛ ويحتفظ بالسجل.'],
+  administrative: ['Responsable habilité du domaine (inscriptions ou gouvernance), avec référence ; historique conservé.',
+    'المسؤول المخول بالمجال (التسجيلات أو الحوكمة)، مع ذكر المرجع؛ ويحتفظ بالسجل.'],
   technical: ['Fixé par l’application ou par l’opérateur de l’hébergement.', 'تحدده التطبيقة أو مشغل الاستضافة.'],
 };
 const names: Record<string, Text> = {
@@ -30,6 +30,8 @@ const names: Record<string, Text> = {
     'سن الرشد المدني (سنوات) · القانون المدني، المادة 40، يجب تأكيدها بمراجعة قانونية'],
   'household-document-quota': ['Pièces jointes par foyer (Mo)', 'الوثائق المرفقة لكل أسرة (ميغابايت)'],
   'installation-document-quota': ['Pièces jointes pour toute l’installation (Mo)', 'الوثائق المرفقة للتنصيب كله (ميغابايت)'],
+  'reminder-lead-days': ['Rappel avant une échéance (jours)', 'التذكير قبل الأجل (أيام)'],
+  'untreated-decision-days': ['Alerte sur dossier non traité (jours)', 'التنبيه على ملف لم يعالج (أيام)'],
   'maximum-file-size': ['Taille d’un fichier (Mo)', 'حجم الملف (ميغابايت)'],
   'maximum-files': ['Fichiers par envoi', 'عدد الملفات في الإرسال'],
   'applications-per-household': ['Dossiers par foyer', 'الملفات لكل أسرة'],
@@ -40,7 +42,7 @@ const item = (lang: Language, code: string, number: number) => `<li>${t(lang, na
 
 function editor(lang: Language, data: Data, code: SettingCode) {
   const setting = data.settings.find((entry) => entry.code === code)!;
-  const form = data.manage ? action(lang, '/configuration/command',
+  const form = data.manage.includes(code) ? action(lang, '/configuration/command',
     hidden('action', 'setting.change') + hidden('parameter', code) + hidden('expectedVersion', String(setting.version)) +
     field(lang, 'value', ['Nouvelle valeur', 'القيمة الجديدة'],
       `type="number" required min="${setting.min}" max="${setting.max}" dir="ltr" id="value-${code}"`)

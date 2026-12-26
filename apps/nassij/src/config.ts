@@ -8,6 +8,7 @@ import { readInstanceKey } from './instance.ts';
 import { licenceTrust } from './licensing.ts';
 import { regulatoryPublication } from './regulatory.ts';
 import type { GovernanceConstraint } from './regulatory.ts';
+import type { NinKeys } from './identity/nin-vault.ts';
 import { readEditorFile } from './publisher.ts';
 import { readMode, readOrigin } from '../../../packages/shared/src/runtime.ts';
 
@@ -45,8 +46,8 @@ export type AssociationConfig = {
   documentQuotaBytes?: number;
   // Antivirus command reading a file on its standard input, such as clamdscan. Without it no file is scanned.
   documentScanner?: string;
-  // Days a structure has decided to keep the pieces of refused or withdrawn files. NASSIJ assumes no duration.
-  documentRetentionDays?: number;
+  // Local keys protecting national identification numbers. Without them none is collected.
+  ninKeys?: NinKeys;
 };
 
 function parseIdentityKey(value: string | undefined) {
@@ -55,6 +56,14 @@ function parseIdentityKey(value: string | undefined) {
   const decoded = Buffer.from(valid, 'base64url');
   if (decoded.length !== 32 || decoded.toString('base64url') !== valid) throw new Error('INVALID_IDENTITY_KEY');
   return decoded;
+}
+
+// Keys are kept, with their identifiers, as long as a number sealed under them exists.
+function parseNinKeys(value: string, active: string | undefined): NinKeys {
+  const entries = Object.entries(z.record(z.string().regex(/^[a-z0-9-]{1,40}$/), z.string()).parse(JSON.parse(value)));
+  const keys = new Map(entries.map(([id, key]) => [id, parseIdentityKey(key)!] as const));
+  if (!active || !keys.has(active)) throw new Error('INVALID_NIN_KEYS');
+  return { active, keys };
 }
 
 export type SecuritySettings = Pick<AssociationConfig, 'mode' | 'installationId' | 'setupSecret' | 'identityKey'>;
@@ -90,9 +99,7 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
   if (e.NASSIJ_DOCUMENT_SCANNER !== undefined) {
     config.documentScanner = z.string().refine(isAbsolute).parse(e.NASSIJ_DOCUMENT_SCANNER);
   }
-  if (e.NASSIJ_DOCUMENT_RETENTION_DAYS !== undefined) {
-    config.documentRetentionDays = z.coerce.number().int().min(1).max(36_500).parse(e.NASSIJ_DOCUMENT_RETENTION_DAYS);
-  }
+  if (e.NASSIJ_NIN_KEYS !== undefined) config.ninKeys = parseNinKeys(e.NASSIJ_NIN_KEYS, e.NASSIJ_NIN_ACTIVE_KEY);
   if (mode === 'production') {
     if (e.NASSIJ_LICENCE_PUBLIC_KEYS !== undefined || e.NASSIJ_CONTINUITY_PUBLIC_KEYS !== undefined) {
       throw new Error('LOCAL_LICENCE_KEYS_FORBIDDEN');

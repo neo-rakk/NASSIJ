@@ -93,6 +93,9 @@ async function run(operation: Operation, command: Command): Promise<string> {
   const organisation = context.organisationId;
   switch (command.action) {
     case 'account.create': {
+      // The statements read the class from the first digit, so the kind of an account may not contradict it.
+      const classes = { bank: '5', receivable: '4', revenue: '7', expense: '6', other: '1234567' };
+      if (!classes[command.kind].includes(command.code[0]!)) throw new RequestError(422, 'ACCOUNT_KIND_MISMATCH');
       const [same] = await db.execute<RowDataPacket[]>(
         'SELECT id FROM finance_account WHERE organisation_id=? AND code=?', [organisation, command.code]);
       if (same.length) throw new RequestError(409, 'ALREADY_EXISTS');

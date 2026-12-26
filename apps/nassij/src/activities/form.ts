@@ -1,17 +1,18 @@
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 
-const numbers = ['minAge', 'maxAge', 'capacity', 'weeks'];
+const numbers = ['minAge', 'maxAge', 'capacity', 'weeks', 'days'];
 const booleans = ['membersOnly', 'feeRequired', 'membersRequired'];
 const lines = (value: string) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
-// One definition per line; the last column marks a mandatory item.
+// One definition per line. Questions: code, French, Arabic, type, mandatory. Pieces: code, French, Arabic, mandatory, category.
 function definitions(value: string, typed: boolean) {
-  return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+  return lines(value).map((line) => {
     const parts = line.split('|').map((part) => part.trim());
     const [code, fr, ar] = parts;
     const last = parts[typed ? 4 : 3];
-    if (parts.length > (typed ? 5 : 4) || last && last !== 'obligatoire') throw new RequestError(422, 'INVALID_INPUT');
-    return { code, fr, ar, ...(typed ? { type: parts[3] } : {}), required: last === 'obligatoire' };
+    if (parts.length > 5 || last && last !== 'obligatoire') throw new RequestError(422, 'INVALID_INPUT');
+    const extra = typed ? { type: parts[3] } : parts[4] ? { category: parts[4] } : {};
+    return { code, fr, ar, ...extra, required: last === 'obligatoire' };
   });
 }
 

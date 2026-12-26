@@ -194,6 +194,41 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const byName = await ok(treasurer, { ...plain, amount: '1', payee: 'PROCHE du president' });
   await refused(president, { action: 'expense.approve', expenseId: byName }, 'DECIDER_CONFLICT');
 
+  // Statements of the exercise: balance sheet, result, ledger, individual arrears, CSV export.
+  await refused(treasurer, { action: 'account.create', code: '6999', label: 'Compte fictif', kind: 'bank' }, 'ACCOUNT_KIND_MISMATCH');
+  const statementsUrl = '/finance/statements/' + current;
+  const statementsScreen = await h.call(statementsUrl, 'GET', undefined, auditor.cookie);
+  assert.equal(statementsScreen.statusCode, 200, statementsScreen.body);
+  for (const title of [/Bilan \(classes 1 à 5\)/, /Compte de résultat/, /Impayés individuels/, /Grand livre/]) {
+    assert.match(statementsScreen.body, title);
+  }
+  const club = String((await rows('SELECT profile_code FROM organisation'))[0]!.profile_code).startsWith('csa-');
+  assert.equal(/décret 15-74/.test(statementsScreen.body), club, 'signature block: clubs only');
+  const totals = await rows(`SELECT SUM(n.debit) AS debit,SUM(n.credit) AS credit FROM finance_line n
+    JOIN finance_entry e ON e.id=n.entry_id WHERE e.exercise_id=?`, current);
+  assert.equal(String(totals[0]!.debit), String(totals[0]!.credit));
+  const csv = await h.call(statementsUrl + '/ledger.csv', 'GET', undefined, auditor.cookie);
+  assert.match(String(csv.headers['content-type']), /text\/csv/);
+  assert.match(csv.body, /"compte";"intitule"/);
+  assert.equal((await h.call(statementsUrl, 'GET', undefined, payer.cookie)).statusCode, 403);
+  assert.equal((await h.call(statementsUrl + '/ledger.csv', 'GET')).statusCode, 401);
+
+  // Two records nobody has told apart are one person: their accounts cannot validate each other, and a relation
+  // carried by the duplicate of the decider still counts.
+  const twin = await user('recette-jumelle', 'finance.record');
+  const otherTwin = await user('recette-jumeau', 'finance.approve');
+  await h.local({ action: 'identity.match', personId: twin.personId, otherPersonId: otherTwin.personId, verdict: 'same',
+    reference });
+  const twinExpense = await ok(twin, { ...plain, amount: '1' });
+  await refused(otherTwin, { action: 'expense.approve', expenseId: twinExpense }, 'DECIDER_CONFLICT');
+  const duplicate = String((await h.local({ action: 'person.create', name: 'Président', reference,
+    distinctReference: reference }) as { id: string }).id);
+  const ward = await h.create('person.create', 'Pupille Du Doublon');
+  const wardHome = await h.create('family.create', 'Foyer du doublon');
+  await link(ward, wardHome);
+  await h.represent(ward, duplicate, wardHome, 'pay');
+  await refused(president, debt(ward, '10'), 'DECIDER_CONFLICT');
+
   // N4-04: credit note, refund of the excess in three steps, reminder and rescheduling without penalty.
   const stage = await ok(treasurer, { ...debt(child, '100'), kind: 'stage', label: 'Stage fictif' });
   const paidStage = await ok(treasurer, payment('VIR-STAGE', [[stage, '100']]));
@@ -277,7 +312,8 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {
     for (const lang of ['fr', 'ar']) {
-      for (const [who, route] of [[president, '/finance'], [treasurer, '/finance'], [payer, '/finance/mine'], [payer, '/finance/receipt/' + paidStage]] as const) {
+      for (const [who, route] of [[president, '/finance'], [treasurer, '/finance'], [payer, '/finance/mine'], [payer, '/finance/receipt/' + paidStage],
+        [auditor, statementsUrl]] as const) {
         const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
         const [name, value] = who.cookie.split('=');
         await context.addCookies([{ name: name!, value: value!, url: config.origin }]);

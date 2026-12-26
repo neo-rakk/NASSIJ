@@ -466,6 +466,30 @@ export async function governanceScenarios(
   approverTwo.cookie = await h.fixtureSession(approverTwo.accountId);
   await refused(approverTwo, effect(older), 'DECISION_REQUIRED');
   await inspect(approverTwo, '/governance/rules', 'rules');
+
+  // Reminders and alerts: computed for those entitled to see them; reading changes nothing.
+  const agenda = async (who: User) => (await h.call('/api/v1/governance/agenda', 'GET', undefined, who.cookie)).json() as {
+    lead: number; items: { kind: string; state: string; day: string | null }[];
+  };
+  const frozen = await versions();
+  const seen = await agenda(approverTwo);
+  assert.equal(seen.lead, 30);
+  assert.ok(seen.items.some((item) => item.kind === 'rule-due'), JSON.stringify(seen.items));
+  assert.equal(await versions(), frozen);
+  assert.equal((await agenda(outsider)).items.length, 0);
+  assert.equal((await h.call('/governance/history', 'GET', undefined, outsider.cookie)).statusCode, 403);
+  const history = await h.call('/governance/history?lang=fr', 'GET', undefined, approverTwo.cookie);
+  assert.equal(history.statusCode, 200, history.body);
+  assert.match(history.body, /Décision citée/);
+  const reminder = { action: 'setting.change', parameter: 'reminder-lead-days', value: 7, expectedVersion: 0, reference };
+  const tooMany = await h.call('/api/v1/configuration/commands', 'POST', { ...reminder, value: 365 }, approverTwo.cookie);
+  assert.equal(tooMany.json().error, 'CONFIGURATION_OUT_OF_BOUNDS');
+  assert.equal((await h.call('/api/v1/configuration/commands', 'POST', reminder, outsider.cookie)).statusCode, 403);
+  assert.equal((await h.call('/api/v1/configuration/commands', 'POST', reminder, approverTwo.cookie)).statusCode, 200);
+  assert.equal((await agenda(approverTwo)).lead, 7);
+  await inspect(approverTwo, '/governance/agenda', 'agenda');
+  await inspect(approverTwo, '/governance/history', 'history');
+  await inspect(approverTwo, '/governance', 'workspace');
   await ok(approverTwo, { action: 'rule.cancel', proposalId: older, reference });
 
   // NC-02: the configurable is changed from the administration; what is imposed above cannot be.
@@ -488,14 +512,15 @@ export async function governanceScenarios(
   const both = await Promise.all([change(registrar, setting), change(registrar, { ...setting, value: 40 })]);
   assert.deepEqual(both.map((response) => response.statusCode).sort(), [200, 409]);
   await denied(registrar, setting, 'REQUEST_STATE_CONFLICT');
-  assert.equal(await count('SELECT COUNT(*) AS total FROM configuration_value'), 1);
+  assert.equal(await count("SELECT COUNT(*) AS total FROM configuration_value WHERE parameter LIKE '%quota'"), 1);
   const byForm = await h.call('/configuration/command?lang=ar', 'POST', { action: 'setting.change',
     parameter: 'installation-document-quota', value: '500', expectedVersion: '0', reference }, registrar.cookie);
   assert.equal(byForm.headers.location, '/configuration?lang=ar');
   assert.equal((await h.call('/configuration', 'GET', undefined, outsider.cookie)).statusCode, 403);
   const reader = await h.call('/configuration', 'GET', undefined, approverTwo.cookie);
   assert.equal(reader.statusCode, 200, reader.body);
-  assert.doesNotMatch(reader.body, /setting\.change/);
+  assert.doesNotMatch(reader.body, /value="household-document-quota"/);
+  assert.match(reader.body, /value="reminder-lead-days"/);
   registrar.cookie = await h.fixtureSession(registrar.accountId);
   await inspect(registrar, '/configuration', 'config');
 

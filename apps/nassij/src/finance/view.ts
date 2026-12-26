@@ -3,7 +3,7 @@ import type { Language, Text } from '../view.ts';
 import { action, button, dateLine, hidden, ref, select } from '../identity/view.ts';
 import { manualKinds } from './entries.ts';
 import { dinars } from './money.ts';
-import type { financeWorkspace, myAccount, receipt } from './queries.ts';
+import type { financeWorkspace, myAccount, receipt, statements } from './queries.ts';
 
 type Data = Awaited<ReturnType<typeof financeWorkspace>>;
 const words: Record<string, Text> = {
@@ -267,6 +267,8 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
       data.analytic.map((item) => [esc(String(item.label)), money(item.revenue), money(item.expense)])) +
     table(lang, ['Fonds affectés', 'الأموال المخصصة'], [['Fonds', 'الصندوق'], ['Destination', 'التخصيص'], ['Disponible', 'المتاح']],
       data.funds.map((item) => [esc(String(item.label)), esc(String(item.restriction_text)), money(item.balance)]));
+  const statementLinks = list(lang, data.exercises.map((item) => `<a href="/finance/statements/${esc(String(item.id))}?lang=${lang}">` +
+    `${t(lang, ['États détaillés', 'القوائم المفصلة'])} ${dateLine(String(item.starts_on))} – ${dateLine(String(item.ends_on))}</a>`));
   return page(lang, ['Finances', 'المالية'], notice(lang, error) +
     `<p><a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a></p><p>` +
     t(lang, ['Aucun encaissement en espèces ni en ligne. Un règlement n’est acquis qu’après rapprochement par une autre personne. Le plan de comptes et la fiscalité restent à valider par un professionnel.',
@@ -278,7 +280,7 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     heading(lang, ['Budget', 'الميزانية']) + budgets + budgetForm +
     heading(lang, ['Écritures manuelles', 'القيود اليدوية']) + manual + manualForm +
     heading(lang, ['Comptes et exercices', 'الحسابات والسنوات المالية']) + exercises + setup +
-    heading(lang, ['États', 'القوائم']) + reports + journal, recette, '/finance');
+    heading(lang, ['États', 'القوائم']) + statementLinks + reports + journal, recette, '/finance');
 }
 
 export function myAccountPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof myAccount>>) {
@@ -308,4 +310,52 @@ export function receiptPage(lang: Language, recette: boolean, data: Awaited<Retu
 }
 function note(lang: Language) {
   return input(lang, 'note', ['Motif', 'السبب'], 'required maxlength="500"');
+}
+
+// Executive decree 15-74, statute article 34: the treasurer signs the accounts with the president. The page only leaves
+// room for the handwritten signatures: it does not stand for them.
+const signatures = (lang: Language) => heading(lang, ['Signatures (décret 15-74, art. 34)', 'التوقيعات (المرسوم 15-74، المادة 34)']) +
+  [['Le président du club', 'رئيس النادي'], ['Le trésorier', 'أمين المال']].map(([fr, ar]) =>
+    `<p>${t(lang, [fr!, ar!])} : ${t(lang, ['nom, date et signature manuscrite', 'الاسم والتاريخ والتوقيع بخط اليد'])} ………………………………</p>`).join('');
+
+export function statementsPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof statements>>) {
+  const net = (item: (typeof data.balance)[number]) => Number(item.debit) - Number(item.credit);
+  const inClass = (classes: string) => data.balance.filter((item) => classes.includes(String(item.code)[0]!));
+  const sum = (items: typeof data.balance) => items.reduce((total, item) => total + net(item), 0);
+  const statement = (caption: Text, items: typeof data.balance, sign: number) => table(lang, caption,
+    [['Compte', 'الحساب'], ['Montant', 'المبلغ']],
+    items.map((item) => [esc(`${item.code} · ${item.label}`), money(sign * net(item))]));
+  const position = inClass('12345');
+  const assets = position.filter((item) => net(item) >= 0);
+  const liabilities = position.filter((item) => net(item) < 0);
+  const result = -sum(inClass('67'));
+  const total = (label: Text, value: number) => `<p><strong>${t(lang, label)} : ${money(value)}</strong></p>`;
+  const late = (due: string) => Math.round((Date.parse(data.today) - Date.parse(due)) / 86_400_000);
+  const age = (days: number) => days > 90 ? t(lang, ['plus de 90 jours', 'أكثر من 90 يوماً'])
+    : days > 30 ? t(lang, ['31 à 90 jours', 'من 31 إلى 90 يوماً']) : t(lang, ['30 jours au plus', '30 يوماً على الأكثر']);
+  const general = table(lang, ['Grand livre', 'دفتر الأستاذ'],
+    [['Compte', 'الحساب'], ['Date', 'التاريخ'], ['N°', 'رقم'], ['Libellé', 'البيان'], ['Pièce', 'الوثيقة'], ['Débit', 'مدين'],
+      ['Crédit', 'دائن']],
+    data.lines.map((item) => [esc(String(item.code)), dateLine(String(item.entry_date)), String(item.number),
+      esc(String(item.title)), esc(String(item.reference)), money(item.debit), money(item.credit)]));
+  const id = esc(String(data.period.id));
+  return page(lang, ['États de l’exercice', 'قوائم السنة المالية'],
+    `<p>${dateLine(String(data.period.starts_on))} – ${dateLine(String(data.period.ends_on))} · ` +
+    (data.period.closed_at ? t(lang, ['clos', 'مغلقة']) : t(lang, ['ouvert, provisoire', 'مفتوحة، مؤقتة'])) + '</p><p>' +
+    t(lang, ['Présentation de travail tirée des écritures. Elle n’est ni certifiée ni signée, et le format légal des états reste à valider par le commissaire aux comptes.',
+      'عرض عمل مستخرج من القيود. غير مصادق عليه وغير موقع، ويبقى الشكل القانوني للقوائم للتحقق من طرف محافظ الحسابات.']) +
+    `</p><p><a href="/finance/statements/${id}/ledger.csv">${t(lang, ['Télécharger le grand livre (CSV)', 'تنزيل دفتر الأستاذ (CSV)'])}</a></p>` +
+    heading(lang, ['Bilan (classes 1 à 5)', 'الميزانية (الأصناف 1 إلى 5)']) + statement(['Soldes débiteurs', 'أرصدة مدينة'], assets, 1) +
+    total(['Total débiteur', 'المجموع المدين'], sum(assets)) + statement(['Soldes créditeurs', 'أرصدة دائنة'], liabilities, -1) +
+    total(['Résultat de l’exercice', 'نتيجة السنة المالية'], result) +
+    total(['Total créditeur avec résultat', 'المجموع الدائن مع النتيجة'], -sum(liabilities) + result) +
+    heading(lang, ['Compte de résultat (classes 6 et 7)', 'حساب النتائج (الصنفان 6 و7)']) +
+    statement(['Produits', 'الإيرادات'], inClass('7'), -1) + statement(['Charges', 'الأعباء'], inClass('6'), 1) +
+    heading(lang, ['Impayés individuels à ce jour', 'الديون غير المسددة إلى اليوم']) +
+    table(lang, ['Impayés', 'غير المسدد'], [['Personne', 'الشخص'], ['Objet', 'الموضوع'], ['Échéance', 'الأجل'], ['Ancienneté', 'المدة'],
+      ['Reste dû', 'الباقي'], ['Relances', 'التذكيرات']],
+      data.arrears.map((item) => [esc(String(item.name)), esc(String(item.label)), dateLine(String(item.due_on)),
+        age(late(String(item.due_on))), money(Number(item.due) - Number(item.paid)), String(item.reminders)])) +
+    heading(lang, ['Grand livre', 'دفتر الأستاذ']) + general + (data.club ? signatures(lang) : '') +
+    `<p><a href="/finance?lang=${lang}">${t(lang, ['Retour aux finances', 'العودة إلى المالية'])}</a></p>`, recette, '/finance');
 }

@@ -26,6 +26,12 @@ Concevoir le logiciel pour les hébergements mutualisés algériens à faibles r
 
 Aucun service externe payant obligatoire ; licence et prestations optionnelles distinctes. Ne jamais sacrifier la sécurité, la confidentialité, l'intégrité des données, la conformité ou les fonctions statutaires pour réduire les ressources. Ne pas imposer un fournisseur : les hébergeurs algériens compatibles peuvent être qualifiés par des tests réels. L'exploitation et les traitements de production restent exclusivement en Algérie, selon la décision du porteur et [DEPLOIEMENT-001](cdc/DEPLOIEMENT-001.md). Voir [les principes directeurs](03-PRINCIPES-DIRECTEURS.md) pour les exigences transversales.
 
+## Pilier fondateur — identité unique et consentement (D-IDENTITE-001, 26 décembre 2026)
+
+Une personne possède une identité technique interne permanente, distincte de ses comptes, adhésions, familles, activités, fonctions et mandats. Son NIN personnel vérifié, lorsqu'il est disponible et que son traitement est juridiquement autorisé, constitue la référence prioritaire de rapprochement et de prévention des doublons. Un changement d'activité, de famille ou le passage à la majorité n'entraîne ni recréation du dossier ni perte d'historique.
+
+Ce moteur transversal appartient au socle commun Gratuit et Pro. Le consentement approprié, la validation humaine des cas litigieux, les droits des personnes, la confidentialité et le stockage exclusivement en Algérie sont indissociables de l'identification. Aucun NIN ni empreinte de NIN ne remonte au serveur de licences. Voir [IDENTITE-001](cdc/IDENTITE-001.md) et [issue #11](https://github.com/neo-rakk/NASSIJ/issues/11).
+
 ## Limite explicite du périmètre
 
 NASSIJ gère uniquement les associations et clubs sportifs amateurs. Les ligues et fédérations, y compris celles ayant juridiquement un statut associatif, sont exclues comme structures clientes à gérer. Leur gestion relèvera d'une autre plateforme future, distincte du produit NASSIJ. Le suivi éventuel d'une affiliation d'un club ne constitue pas une gestion de ligue ou de fédération.

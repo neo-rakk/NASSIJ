@@ -41,7 +41,7 @@ const choice = (lang: Language, name: string, label: Text, keys: string[], blank
 const number = (lang: Language, name: string, label: Text, value = '0') =>
   field(lang, name, label, `type="number" min="0" value="${value}"`);
 
-export function workspacePage(lang: Language, recette: boolean, data: Workspace, error?: string) {
+export function workspacePage(lang: Language, recette: boolean, data: Workspace, alerts: number, error?: string) {
   const back = '/governance';
   const offices = data.offices.map((office) => `<strong>${local(lang, office.label, office.code)}</strong> · ${link(lang,
     '/governance/organs/' + office.organId, esc(office.organ))}<br>${local(lang, office.mission)}<br>
@@ -100,6 +100,8 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
     esc(data.framework.reference) + '</bdi> · v' + data.framework.version + '</p>'
     : '<p class="notice">' + t(lang, ['Aucun référentiel statutaire enregistré.', 'لم يسجل أي مرجع قانوني أساسي.']) + '</p>';
   return page(lang, ['Mon espace de responsable', 'فضاء المسؤول'], notice(lang, error) + framework +
+    '<p' + (alerts ? ' class="notice"' : '') + '>' + link(lang, '/governance/agenda',
+      t(lang, ['Échéances et alertes', 'الآجال والتنبيهات']) + (alerts ? ' (' + alerts + ')' : '')) + '</p>' +
     '<p>' + link(lang, '/governance/organs', t(lang, ['Organes', 'الأجهزة'])) + '</p>' +
     '<p>' + link(lang, '/governance/rules', t(lang, ['Règles et paramètres', 'القواعد والمعلمات'])) + '</p>' +
     heading(lang, ['Mes fonctions', 'وظائفي']) + list(offices, none(lang)) +

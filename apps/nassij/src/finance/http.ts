@@ -9,10 +9,21 @@ import { maxFileBytes } from '../activities/limits.ts';
 import { operateFinance } from './commands.ts';
 import { attachDocument, readDocument } from './documents.ts';
 import { financeCommand } from './form.ts';
-import { financeWorkspace, myAccount, receipt } from './queries.ts';
-import { financePage, myAccountPage, receiptPage } from './view.ts';
+import { dinars } from './money.ts';
+import { financeWorkspace, myAccount, receipt, statements } from './queries.ts';
+import { financePage, myAccountPage, receiptPage, statementsPage } from './view.ts';
 
 const record = z.record(z.string(), z.string());
+
+// A text starting like a formula would be run by a spreadsheet: it is kept as text.
+const cell = (value: unknown) => '"' + String(value).replace(/^(?=[=+\-@\t\r])/, "'").replaceAll('"', '""') + '"';
+function ledgerCsv(lines: Awaited<ReturnType<typeof statements>>['lines']) {
+  const decimal = (value: unknown) => dinars(Number(value)).replace(' DZD', '');
+  const head = ['compte', 'intitule', 'date', 'numero', 'journal', 'libelle', 'piece', 'debit', 'credit'];
+  const body = lines.map((line) => [line.code, line.label, line.entry_date, line.number, line.journal, line.title,
+    line.reference, decimal(line.debit), decimal(line.credit)]);
+  return '\uFEFF' + [head, ...body].map((row) => row.map(cell).join(';')).join('\r\n') + '\r\n';
+}
 
 export async function registerFinance(
   app: FastifyInstance, pool: Pool, config: AssociationConfig, session: (request: FastifyRequest) => string | undefined,
@@ -34,6 +45,14 @@ export async function registerFinance(
   };
   app.get('/finance/receipt/:id', async (request, reply) => reply.type(html)
     .send(receiptPage(language(request.query), recette, await receipt(pool, session(request), identifier(request)))));
+  app.get('/finance/statements/:id', async (request, reply) => reply.type(html)
+    .send(statementsPage(language(request.query), recette, await statements(pool, session(request), identifier(request)))));
+  app.get('/finance/statements/:id/ledger.csv', async (request, reply) => {
+    const id = identifier(request);
+    const { lines } = await statements(pool, session(request), id);
+    return reply.type('text/csv; charset=utf-8').header('content-disposition', `attachment; filename="grand-livre-${id}.csv"`)
+      .send(ledgerCsv(lines));
+  });
   app.get('/finance/documents/:id', async (request, reply) => {
     const id = identifier(request);
     const file = await readDocument(pool, config, id, session(request));

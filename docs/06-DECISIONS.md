@@ -6,6 +6,7 @@ Date de référence : 25 décembre 2026. Source : discussion fondatrice entre le
 
 | ID | Décision | Statut |
 | --- | --- | --- |
+| D-IDENTITE-001 | 26/12/2026 : identité technique permanente et unique par personne ; NIN personnel vérifié comme référence prioritaire lorsque disponible et traitement autorisé ; consentement explicite et historisé lorsque applicable, NIN du représentant distinct, rapprochement contrôlé, parcours provisoire et continuité des dossiers. Moteur commun Gratuit/Pro, chiffrement, stockage en Algérie, aucune remontée au serveur de licences. Voir [fondation](01-FONDATION.md), [IDENTITE-001](cdc/IDENTITE-001.md) et [issue #11](https://github.com/neo-rakk/NASSIJ/issues/11). | Validée explicitement par le porteur ; implémentation, recette et qualification juridique à réaliser |
 | D-ACCESS-001 | 26/12/2026 : accessibilité économique et sobriété technique = pilier fondateur. Cible de qualification associative 1 cœur CPU / 1 Go RAM / 10 Go stockage sur mutualisé Node.js algérien, programmes non lucratifs compatibles, sans dépendance payante obligatoire. Montée en gamme sans perte ni fork. Hébergement et traitement de production exclusivement en Algérie ; sécurité et conformité non négociables. Voir [fondation](01-FONDATION.md), [principes](03-PRINCIPES-DIRECTEURS.md), [DEPLOIEMENT-001](cdc/DEPLOIEMENT-001.md) et [COMMERCIAL-002](cdc/COMMERCIAL-002.md). | Validée par le porteur ; faisabilité et capacité à mesurer |
 | D-OFFRE-001 | 26/12/2026 : édition légère gratuite réservée aux associations de droit commun hors CSA (profils qualifiés) ; CSA unisport et omnisport exclusivement dans l'édition complète payante, ouverte aussi aux associations souhaitant évoluer. Une base de code, montée en gamme sans perte, éligibilité commerciale distincte des obligations légales et de l'hébergement. Voir [COM-LICENCE-001](cdc/COM-LICENCE-001.md) et [COMMERCIAL-002](cdc/COMMERCIAL-002.md). | Validée par le porteur ; complétée par D-OFFRE-002 à D-OFFRE-004 |
 | D-OFFRE-002 | 26/12/2026 : les droits commerciaux déterminent l'édition ; Pro exclusivement par licence éditeur signée après paiement confirmé. Le choix du profil juridique à l'installation configure le métier et n'accorde jamais de droits Pro. Essentiel exige une inscription préalable et une licence gratuite signée générée automatiquement après identification, contrôle d'éligibilité et acceptation des conditions, sans paiement. Les deux éditions exigent une licence éditeur vérifiable hors ligne. Pas de contournement par changement de profil, d'édition ou expiration. Précise D-OFFRE-001. Voir [COM-LICENCE-001](cdc/COM-LICENCE-001.md) et [LICENCE-SRV-001](cdc/LICENCE-SRV-001.md). | Validée par le porteur ; durée, renouvellement et tarifs fixés par D-OFFRE-004 ; recette à réaliser |
@@ -171,6 +172,22 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 
 26 décembre 2026 (N3-05). Aucun service payant ni durée légale supposée : antivirus local optionnel qui refuse en cas de panne, durée de conservation facultative qui signale sans purger. Détail : [consolidation du lot 3](architecture/lot-3-consolidation.md).
 
+## D-044 — Numéro d'identification national : collecte sous finalité enregistrée (D-IDENTITE-001)
+
+26 décembre 2026. Aucun numéro n'est collecté sans clé locale ni finalité enregistrée et versionnée par le responsable des fiches, avec sa base (consentement ou obligation prévue par un texte) et sa référence. NASSIJ ne présume ni l'une ni l'autre. Sans cela le dossier reste provisoire. Sous consentement, seul l'intéressé, ou son représentant tant qu'il est mineur, déclare le numéro par un acte distinct non précoché. La vérification est la ressaisie d'après la pièce par une personne étrangère au dossier.
+
+## D-045 — Un même numéro : signalé, jamais fusionné
+
+26 décembre 2026. Une seule fiche détient l'index d'un numéro. Une seconde déclaration est conservée « contestée », hors index, et les deux fiches sont soumises à un tiers ; le déclarant n'en est pas informé. Un numéro vérifié désigne sa fiche : le dossier y est rattaché. Les rapprochements confirmés se suivent de fiche en fiche (N3-06) et une conclusion qui les contredit est refusée. Activités et finance consomment le même moteur (`identity/civil.ts`).
+
+## D-046 — Clés locales des numéros
+
+26 décembre 2026. Chiffrement AES-256-GCM et index HMAC par deux sous-clés dérivées d'une clé locale (`NASSIJ_NIN_KEYS`, `NASSIJ_NIN_ACTIVE_KEY`), distincte des autres secrets. La rotation est une opération locale. Les clés se sauvegardent à part de la base : sans elles les numéros sont illisibles après restauration.
+
+## D-047 — Conservation des pièces par catégorie
+
+26 décembre 2026 (N3-05). La structure enregistre, avec sa référence, une durée par catégorie (identité, médical, autorisation, autre). Sans règle, rien n'échoit. Remplace la variable `NASSIJ_DOCUMENT_RETENTION_DAYS` de D-043. La purge reste un acte humain.
+
 ## D-050 — Aucune règle statutaire programmée ne s'applique seule
 
 26 décembre 2026, mandat NC-01. Une date future ne crée qu'une proposition programmée ; une personne habilitée la valide à échéance après réexamen. `framework.record` refuse une date future : un référentiel entier s'enregistre à sa date.
@@ -186,6 +203,14 @@ Mandat NC-02 : loi impérative, réglementation publiée, libertés statutaires,
 ## D-053 — Quotas de pièces jointes
 
 Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota d'installation que l'on peut abaisser sous le plafond fixé par l'opérateur. Détail : [administration des règles](architecture/configuration-regles.md).
+
+## D-054 — Rappels à la consultation, sans envoi
+
+26 décembre 2026. Les échéances et alertes sont calculées quand une personne habilitée les consulte : ni envoi, ni tâche de fond, ni application automatique. Aucun service payant ni messagerie supposés.
+
+## D-055 — Délais de rappel
+
+Préférence du produit, et non délai légal : rappel 30 jours avant une échéance (1 à 180) et alerte après 14 jours sans traitement (1 à 90), réglables par la gouvernance. Ils ne reportent aucune échéance.
 
 ## D-060 — Intéressés d'une décision financière
 
@@ -206,6 +231,14 @@ Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota 
 ## D-064 — Cycles de créances et budget
 
 26 décembre 2026 (N4-04). Annulation partielle ou totale par avoir ; remboursement du trop-perçu en trois étapes comme une dépense ; relance et report d'échéance sans pénalité ni suspension ; une ligne de budget approuvée plafonne les autorisations sur le même compte et la même section. Détail : [consolidation du lot 4](architecture/lot-4-consolidation.md).
+
+## D-065 — Une seconde personne, pas un second compte
+
+La séparation instruction / validation compare les personnes : les fiches rapprochées ou non départagées comptent pour une seule, y compris pour leurs liens de représentation, de paiement et de foyer.
+
+## D-066 — États de travail
+
+Les états d’un exercice sont calculés à partir des écritures ; la classe est le premier chiffre du compte, qui doit concorder avec la nature du compte. Ils ne valent ni certification ni format légal. Pour un club, les deux signatures manuscrites prévues par le décret 15-74 (art. 34) sont réservées sur la page, sans être simulées.
 
 ## D-070 — Bail d'activation, libération et continuité
 

@@ -14,9 +14,9 @@ Commit de la correction : « feat(finance): conflits d'intérêts, fonds en déf
 
 ## Ce qui reste ouvert
 
-- Bilan, compte de résultat officiel, à-nouveaux automatiques, affectation du résultat, import de relevés, export comptable : absents. Le résultat par exercice affiché est indicatif.
+- Bilan et compte de résultat au format légal, à-nouveaux automatiques, affectation du résultat, import de relevés, export comptable : absents. Les états par exercice ne sont qu’une présentation de travail ; l’export CSV du grand livre n’est pas un export comptable normalisé.
 - Plan de comptes, fiscalité, timbre, TVA et format du reçu : à qualifier par profil juridique avec un professionnel. Aucun calcul fiscal.
-- Cosignature président et trésorier des CSA (Q06-02) : non implémentée.
+- Cosignature président et trésorier des CSA (Q06-02) : les états imprimés d’un club réservent deux signatures manuscrites ; aucune cosignature n’est exigée ni enregistrée par le logiciel.
 - Compétence statutaire pour accorder un avoir, une exonération, un échéancier ou un budget : non vérifiée, seule la seconde personne habilitée est exigée.
 - Budget : charges seulement, contrôle sur le même compte et la même section ; sans ligne approuvée, rien ne plafonne.
 - Dossier refusé ou retiré avec créance, ou règlement contrepassé après confirmation : alerte seulement, une personne décide.
@@ -24,3 +24,29 @@ Commit de la correction : « feat(finance): conflits d'intérêts, fonds en déf
 - Aucune notification envoyée ; la relance est une trace. La page de suivi public n'affiche pas le montant dû.
 - Pièces jointes : mêmes quota d'installation et antivirus que les inscriptions ; ni purge ni durée de conservation.
 - Espèces et paiement en ligne absents (autorisation non qualifiée).
+
+## Second mandat (26/12/2026)
+
+| Point demandé | État vérifié |
+| --- | --- |
+| Séparation instruction / validation | Corrigée : un second compte de la même personne (fiches rapprochées ou non départagées) ne valide plus rien. |
+| Conflits d’intérêts transitifs | Corrigés : les doublons de l’acteur portent aussi ses liens. Moteur unique du fil activités (`identity/civil.ts`). |
+| Écritures manuelles, fonds et déficits, encaissements rapprochés, annulations, remboursements, budgets, justificatifs | Couverts par N4-01 à N4-04 ci-dessus. |
+| Avoirs et exonérations motivées | Avoir avec motif obligatoire. Pas de nature « exonération » distincte ni d’organe décideur vérifié. |
+| Impayés individuels et recouvrement | Liste par personne avec ancienneté et nombre de relances ; relance et report. Ni notification, ni pénalité, ni contentieux. |
+| Exercices et rapports | `/finance/statements/:id` : bilan par classes 1 à 5, résultat par classes 6 et 7, grand livre, export CSV. La classe d’un compte doit désormais concorder avec sa nature. |
+
+## Textes consultés et ce qu’ils disent
+
+- [Loi 12-06, art. 19 et 38](https://www.joradp.dz/FTP/jo-francais/2012/F2012002.pdf) : rapports moral et financier annuels transmis à l’autorité après l’assemblée ; comptabilité en partie double validée par un commissaire aux comptes ; compte unique.
+- [Décret exécutif 15-74, statut-type, art. 34 et 53 à 56](https://www.joradp.dz/FTP/jo-francais/2015/F2015011.pdf) (clubs sportifs amateurs) : cosignature des comptes et documents par le président et le trésorier ; préparation du bilan financier par le trésorier ; budget adopté par l’assemblée générale ; fonds sur un compte unique ; pièces justificatives présentées au contrôle. Version d’origine lue : les modificatifs (dont 16-241) restent à consolider.
+
+## À qualifier avec un professionnel
+
+1. Applicabilité du SCF (loi 07-11) aux associations et aux CSA, plan de comptes, format légal du bilan et des annexes.
+2. Mission, modalités et calendrier du commissaire aux comptes ; aucune validation n’est enregistrée.
+3. Fiscalité : TVA, timbre, IBS, exonérations, retenues, déclarations, mentions d’une facture ou d’un reçu. Aucun calcul n’est fait.
+4. Signature électronique : une validation dans le logiciel n’est pas une signature qualifiée ; forme exigée des documents signés.
+5. CSA : cosignature à exiger dans le logiciel ou seulement sur les documents imprimés ; budget : comment lier l’approbation à la délibération de l’assemblée.
+6. Espèces, régie des menues dépenses (art. 34) et paiement en ligne : autorisations non qualifiées, restent bloqués.
+7. Durée de conservation des pièces et des livres.
