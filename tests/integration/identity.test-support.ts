@@ -9,6 +9,7 @@ import { Secret } from 'otpauth';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { authenticator } from '../../apps/nassij/src/identity/factor.ts';
 import { operatePeople } from '../../apps/nassij/src/identity/people.ts';
+import { previousStepTimestamp } from './totp.ts';
 
 type Reply = Awaited<ReturnType<FastifyInstance['inject']>>;
 
@@ -66,7 +67,7 @@ export async function identityScenarios(app: FastifyInstance, pool: Pool, config
     assert.equal(setup.statusCode, 200, setup.body);
     const totp = authenticator(Secret.fromBase32(setup.json().setupKey), label);
     const activated = await call('/api/v1/identity/enrol/complete', 'POST', {
-      invitation, password, otp: totp.generate({ timestamp: Date.now() - 30000 }),
+      invitation, password, otp: totp.generate({ timestamp: await previousStepTimestamp() }),
     });
     assert.equal(activated.statusCode, 204, activated.body);
     assert.equal((await call('/api/v1/identity/enrol/start', 'POST', { invitation })).statusCode, 403);
