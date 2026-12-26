@@ -60,7 +60,8 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
   act('/editeur/titres/:id/revocation', true, (request, operator, fields) =>
     revokeTitle(pool, { titleId: id(request), operator, reason: checked(reason, fields.reason) }));
   act('/editeur/distributions/:id/retrait', true, (request, operator, fields) =>
-    withdrawDistribution(pool, { id: id(request), operator, reason: checked(reason, fields.reason) }));
+    withdrawDistribution(pool, { id: id(request), operator, reason: checked(reason, fields.reason),
+      security: fields.security === 'yes', replacedBy: fields.replacedBy || undefined }));
   act('/editeur/assistance/:id', false, (request, operator, fields) =>
     answerSupport(pool, { requestId: id(request), body: fields.body ?? '', operator }));
   act('/editeur/assistance/:id/cloture', false, (request) => closeSupport(pool, id(request)));

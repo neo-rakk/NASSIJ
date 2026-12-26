@@ -181,12 +181,28 @@ function titleCard(lang: Language, rows: History['titles'], sale: Sale) {
   return `<article><h3>${t(lang, name)}</h3>${lines.map((line) => '<p>' + line + '</p>').join('')}${actions}</article>`;
 }
 
+const basisText = {
+  acquired: ['Version acquise', 'الإصدار المقتنى'], offered: ['Version offerte', 'إصدار ممنوح'],
+  replacement: ['Version de remplacement', 'إصدار بديل'],
+} as const;
+
+function download(lang: Language, item: Distribution) {
+  const version = `<bdi>${esc(item.version)}</bdi>`;
+  if (item.withdrawal) {
+    return `<li>${version} : ${t(lang, item.withdrawal === 'security'
+      ? ['retirée pour raison de sécurité, ne plus l’installer', 'سُحب لأسباب أمنية، لا تثبته']
+      : ['retirée de la distribution', 'سُحب من التوزيع'])} · <bdi>${esc(item.reason)}</bdi></li>`;
+  }
+  const status = item.maintained ? '' : ` · ${t(lang, ['non maintenue', 'لم يعد مدعومًا'])}`;
+  return `<li><a href="/compte/distributions/${esc(item.id)}">${t(lang, ['Télécharger la version', 'تنزيل الإصدار'])} ${version}</a>
+ · <a href="/compte/distributions/${esc(item.id)}/manifeste">${t(lang, ['Manifeste signé', 'البيان الموقع'])} ${version}</a>
+ <p>${t(lang, basisText[item.basis])}${status} · SHA-256 : <bdi>${esc(item.sha256)}</bdi></p></li>`;
+}
+
 function downloads(lang: Language, distributions: Distribution[]) {
   if (!distributions.length) return '';
-  return `<section><h2>${t(lang, ['Téléchargements', 'التنزيلات'])}</h2><ul>` + distributions.map((item) =>
-    `<li><a href="/compte/distributions/${esc(item.id)}">${t(lang, ['Télécharger la version', 'تنزيل الإصدار'])} <bdi>${esc(item.version)}</bdi></a>
- · <a href="/compte/distributions/${esc(item.id)}/manifeste">${t(lang, ['Manifeste signé', 'البيان الموقع'])} <bdi>${esc(item.version)}</bdi></a>
- <p>SHA-256 : <bdi>${esc(item.sha256)}</bdi></p></li>`).join('') + '</ul></section>';
+  return `<section><h2>${t(lang, ['Téléchargements', 'التنزيلات'])}</h2><ul>` +
+    distributions.map((item) => download(lang, item)).join('') + '</ul></section>';
 }
 
 export const area = (lang: Language, id: string, label: Text) =>

@@ -5,7 +5,7 @@ import { openDatabase } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { continuityExport, forceRelease, releaseTitle, revokeTitle } from './activation.ts';
 import { licenceConfig, licenceDatabase } from './config.ts';
-import { publishDistribution, withdrawDistribution } from './distribution.ts';
+import { archiveDistribution, publishDistribution, withdrawDistribution } from './distribution.ts';
 import { answerSupport, closeSupport, supportThreads } from './support.ts';
 import { createOperator, disableOperator } from './operator.ts';
 import { confirmPayment } from './register.ts';
@@ -17,8 +17,11 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('title.force-release'), titleId: z.uuid(), reason: z.string().trim().min(10).max(300),
     evidence: text, operator: text }),
   z.strictObject({ action: z.literal('title.revoke'), titleId: z.uuid(), reason: text, operator: text }),
-  z.strictObject({ action: z.literal('distribution.publish'), file: z.string().min(1), version: text, operator: text }),
-  z.strictObject({ action: z.literal('distribution.withdraw'), id: z.uuid(), reason: text, operator: text }),
+  z.strictObject({ action: z.literal('distribution.publish'), file: z.string().min(1), version: text,
+    offered: z.boolean(), operator: text }),
+  z.strictObject({ action: z.literal('distribution.withdraw'), id: z.uuid(), reason: text, operator: text,
+    security: z.boolean(), replacedBy: text.optional() }),
+  z.strictObject({ action: z.literal('distribution.archive'), id: z.uuid(), operator: text }),
   z.strictObject({ action: z.literal('operator.create'), email: z.email().max(120), password: z.string().min(15).max(128) }),
   z.strictObject({ action: z.literal('operator.disable'), email: z.email().max(120) }),
   z.strictObject({ action: z.literal('support.list') }),
@@ -28,7 +31,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('support.close'), requestId: z.uuid() }),
 ]);
 
-async function publish(db: Pool, command: { file: string; version: string; operator: string }) {
+async function publish(db: Pool, command: { file: string; version: string; offered: boolean; operator: string }) {
   const config = await licenceConfig();
   if (config.mode !== 'recette' || !config.distributionDirectory) throw new RequestError(409, 'DISTRIBUTION_UNAVAILABLE');
   return publishDistribution(db, config, config.distributionDirectory, command);
@@ -48,6 +51,7 @@ async function run(db: Pool, command: z.infer<typeof commands>) {
     case 'title.revoke': return revokeTitle(db, command);
     case 'distribution.publish': return publish(db, command);
     case 'distribution.withdraw': return withdrawDistribution(db, command);
+    case 'distribution.archive': return archiveDistribution(db, command);
     case 'operator.create': return operator(db, command);
     case 'operator.disable': return disableOperator(db, command.email);
     case 'support.list': return supportThreads(db);

@@ -270,6 +270,7 @@ Suivi d'ensemble après audit : [rapport consolidé](docs/architecture/rapport-f
 | Mesures locales de ressources et correction de la file d'attente SQL | Mesuré hors cPanel ; hébergement gratuit visé non qualifié (Node.js non annoncé) |
 | Pages client du portail FR/AR (inscription, commandes, clé, renouvellement, libération) | Testé en recette (navigateur, accessibilité), en attente d'audit ; MFA et notifications non faits |
 | Bail de 7 jours, renouvellement quotidien, avis de révocation, libération vérifiée ou forcée, continuité à clé hors ligne (D-070, D-073) | Testé en recette, en attente d'audit ; détention de la clé et procédure contractuelle à arrêter |
+| Registre des versions acquises, offertes, remplacées, archivées (D-074, NL-03) | Testé en recette, en attente d'audit |
 | Comptes, commandes, rapprochement manuel (API) | Testé en recette, en attente d'audit |
 | MFA des comptes clients, notifications, paiement en ligne | Non commencé |
 | Clés de production, essai sur hébergement cPanel | Non commencé |

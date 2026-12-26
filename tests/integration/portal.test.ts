@@ -161,12 +161,12 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     const content = randomBytes(2048);
     await writeFile(source, content);
     const published = await publishDistribution(pool, { privateKey, keyId: config.keyId }, distributions,
-      { file: source, version: '0.1.0', operator: 'operateur fictif' });
+      { file: source, version: '0.1.0', offered: true, operator: 'operateur fictif' });
     assert.equal(published.sha256, createHash('sha256').update(content).digest('hex'));
     await assert.rejects(publishDistribution(pool, { privateKey, keyId: config.keyId }, distributions,
-      { file: source, version: '0.1.0', operator: 'operateur fictif' }), /ALREADY_EXISTS/);
+      { file: source, version: '0.1.0', offered: true, operator: 'operateur fictif' }), /ALREADY_EXISTS/);
     await assert.rejects(publishDistribution(pool, { privateKey, keyId: config.keyId }, distributions,
-      { file: source, version: '../0.2.0', operator: 'operateur fictif' }), /INVALID_REQUEST/);
+      { file: source, version: '../0.2.0', offered: true, operator: 'operateur fictif' }), /INVALID_REQUEST/);
 
     await login('portail@example.invalid');
     assert.match(await text(), new RegExp(published.sha256));

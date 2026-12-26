@@ -7,6 +7,7 @@ import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { checkPassword, hashPassword } from '../../../packages/shared/src/password.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
+import { acquire, grantOffered, marketedVersion } from './versions.ts';
 
 // D-OFFRE-004. The perpetual offer is not on sale until its legal duration is qualified.
 export const catalogue = {
@@ -17,7 +18,6 @@ export const catalogue = {
     'pro-perpetual': { edition: 'pro', term: 'perpetual', priceDzd: 250_000, onSale: false },
   },
 } as const;
-const softwareVersion = '0.1.0';
 const year = 365 * 86_400_000;
 const renewalWindow = 60 * 86_400_000;
 
@@ -96,10 +96,12 @@ type Order = RowDataPacket & { id: string; customer_id: string; offer: keyof typ
 async function fulfil(db: PoolConnection, order: Pick<Order, 'id' | 'customer_id' | 'offer'>, actor: string) {
   const offer = catalogue.offers[order.offer];
   const id = randomUUID();
+  const version = await marketedVersion(db);
   await db.execute(
     `INSERT INTO title (id,customer_id,order_id,edition,term,software_version,valid_until) VALUES (?,?,?,?,?,?,?)`,
-    [id, order.customer_id, order.id, offer.edition, offer.term, softwareVersion,
+    [id, order.customer_id, order.id, offer.edition, offer.term, version,
       offer.term === 'annual' ? new Date(Date.now() + year) : null]);
+  await acquire(db, { id, version, edition: offer.edition });
   await db.execute("UPDATE purchase_order SET state='fulfilled',fulfilled_at=UTC_TIMESTAMP(3) WHERE id=?", [order.id]);
   await record(db, id, 'title.issued', actor, { order: order.id, offer: order.offer });
   return id;
@@ -197,6 +199,7 @@ export async function renewFree(pool: Pool, customer: string, titleId: string, b
     if (end - Date.now() > renewalWindow) throw new RequestError(409, 'RENEWAL_TOO_EARLY');
     const next = new Date(Math.max(end, Date.now()) + year);
     await db.execute('UPDATE title SET valid_until=? WHERE id=?', [next, titleId]);
+    await grantOffered(db, titleId);
     await record(db, titleId, 'title.renewed', customer, { terms: parsed.data.acceptedTerms });
     return { validUntil: next.toISOString() };
   });

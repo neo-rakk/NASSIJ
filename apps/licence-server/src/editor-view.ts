@@ -67,6 +67,11 @@ function threadCard(lang: Language, thread: Awaited<ReturnType<typeof supportThr
     send(lang, `/editeur/assistance/${id}/cloture`, button(lang, ['Clore la demande', 'إغلاق الطلب'])) + '</article>';
 }
 
+const withdrawalFields = (lang: Language, id: string) =>
+  `<label><input type="checkbox" name="security" value="yes"> ${t(lang, ['Retrait de sécurité', 'سحب لأسباب أمنية'])}</label>` +
+  `<label for="replaced-${esc(id)}">${t(lang, ['Version de remplacement (facultatif)', 'الإصدار البديل (اختياري)'])}</label>` +
+  `<input id="replaced-${esc(id)}" name="replacedBy" maxlength="40" dir="ltr">`;
+
 export function editorHome(lang: Language, overview: Overview, threads: Awaited<ReturnType<typeof supportThreads>>,
   notice: Notice) {
   const list = (heading: Text, cards: string[]) => `<h2>${t(lang, heading)}</h2>` +
@@ -74,7 +79,7 @@ export function editorHome(lang: Language, overview: Overview, threads: Awaited<
   const distributions = overview.distributions.map((item) => `<article><h3><bdi>${esc(item.version)}</bdi></h3>` +
     `<p>SHA-256 : <bdi>${esc(item.sha256)}</bdi></p>` + fold(lang, ['Retirer', 'سحب'],
     sensitive(lang, `/editeur/distributions/${esc(item.id)}/retrait`, 'd-' + String(item.id),
-      motive(lang, 'withdraw-' + String(item.id), ['Motif du retrait', 'سبب السحب']),
+      motive(lang, 'withdraw-' + String(item.id), ['Motif du retrait', 'سبب السحب']) + withdrawalFields(lang, String(item.id)),
       ['Votre mot de passe pour retirer', 'كلمة المرور للسحب'], ['Retirer le paquet', 'سحب الحزمة'])) + '</article>');
   return page(lang, '/editeur', ['Espace éditeur', 'فضاء الناشر'],
     send(lang, '/editeur/deconnexion', button(lang, ['Se déconnecter', 'تسجيل الخروج'])) +
