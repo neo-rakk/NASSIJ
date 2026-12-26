@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import { createConnection } from 'mysql2/promise';
 import { Secret } from 'otpauth';
 import { rememberDevice } from '../../apps/licence-server/src/attempts.ts';
-import { createOperator, loginOperator } from '../../apps/licence-server/src/operator.ts';
-import { loginCustomer, registerCustomer } from '../../apps/licence-server/src/register.ts';
+import { confirmOperator, createOperator, loginOperator } from '../../apps/licence-server/src/operator.ts';
+import { confirmPassword, loginCustomer, registerCustomer, requireCustomer } from '../../apps/licence-server/src/register.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 import { authenticator } from '../../packages/shared/src/totp.ts';
 
@@ -86,6 +86,28 @@ test('essais de connexion : limites sans blocage facile par un tiers', { timeout
     // The mark of another account opens nothing.
     const other = await rememberDevice(pool, 'customer', await account('autre'));
     await assert.rejects(enter(email, '192.0.2.201', password, other), /RATE_LIMITED/);
+  });
+
+  await t.test('mot de passe redemandé en session : essais comptés, sans fermer la connexion', async () => {
+    const email = await account('confirmation');
+    const { token } = await enter(email, '192.0.2.90');
+    const customer = await requireCustomer(pool, 'Bearer ' + token);
+    const wrong = (times: number) => Promise.all(Array.from({ length: times }, () =>
+      assert.rejects(confirmPassword(pool, customer, 'faux'), /PASSWORD_DENIED|RATE_LIMITED/)));
+    await wrong(4);
+    await confirmPassword(pool, customer, password);
+    // A success forgets the mistakes; five new ones stop even the right password for a while.
+    await wrong(5);
+    await assert.rejects(confirmPassword(pool, customer, password), /RATE_LIMITED/);
+    assert.ok((await enter(email, '192.0.2.90')).token);
+
+    const key = randomBytes(32);
+    const operator = 'confirme@example.invalid';
+    const seed = (await createOperator(pool, key, { email: operator, password })).secret;
+    const code = authenticator(Secret.fromBase32(seed), operator).generate();
+    const signed = (await loginOperator(pool, key, { email: operator, password, code }, { address: '192.0.2.91' })).token;
+    for (let index = 0; index < 5; index++) await assert.rejects(confirmOperator(pool, signed, 'faux'), /PASSWORD_DENIED/);
+    await assert.rejects(confirmOperator(pool, signed, password), /RATE_LIMITED/);
   });
 
   await t.test('éditeur : seul le porteur du mot de passe peut épuiser le second facteur', async () => {
