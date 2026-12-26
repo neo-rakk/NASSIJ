@@ -13,10 +13,10 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { migrate, openDatabase, requireMigrations } from '../../packages/shared/src/database.ts';
 
 const source = new URL('../../apps/nassij/migrations/', import.meta.url);
-// main, then PR #7, #8, #9 and #10.
+// main, then PR #7, #8, #9 and #10, the finance tariffs and the public site.
 const stages = [
   ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010', '011'],
-  ['012', '015', '019'], ['013', '016'], ['014', '017', '021'], ['018'],
+  ['012', '015', '019'], ['013', '016'], ['014', '017', '021'], ['018'], ['022'], ['023'],
 ];
 
 async function schema(pool: Pool) {

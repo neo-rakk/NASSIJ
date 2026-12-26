@@ -20,6 +20,7 @@ import { registerFinance } from './finance/http.ts';
 import { registerConfiguration } from './configuration/http.ts';
 import { registerActivities } from './activities/http.ts';
 import { registerDashboard } from './dashboard/http.ts';
+import { homePage, registerSite } from './site/http.ts';
 import { auditPage, consolePage, css, language, loginPage, setupPage, wizardScript } from './view.ts';
 
 type Config = AssociationConfig;
@@ -95,10 +96,20 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   app.get('/', async (request, reply) => {
     const lang = language(request.query);
     if (await installed(pool)) {
+      const home = await homePage(pool, config, token(request), request.query);
+      if (home) return reply.header('content-security-policy', home.csp).type('text/html; charset=utf-8').send(home.html);
       if (token(request)) return reply.redirect(langPath('/private', request));
       return reply.type('text/html; charset=utf-8').send(loginPage(lang, recette, undefined, Boolean(config.identityKey)));
     }
     return reply.type('text/html; charset=utf-8').send(setupPage(lang, await profiles(), config.installationId, recette));
+  });
+
+  // Once the public site holds "/", the sign-in form stays reachable here.
+  app.get('/login', async (request, reply) => {
+    if (!await installed(pool)) return reply.redirect(langPath('/', request));
+    if (token(request)) return reply.redirect(langPath('/private', request));
+    return reply.type('text/html; charset=utf-8').send(
+      loginPage(language(request.query), recette, undefined, Boolean(config.identityKey), '/login'));
   });
 
   app.post('/api/v1/installation', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
@@ -126,7 +137,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
       return reply.header('set-cookie', sessionCookie(secure, newToken)).redirect(langPath('/private', request), 303);
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
-      return reply.code(error.status).type('text/html; charset=utf-8').send(loginPage(language(request.query), recette, error.code, Boolean(config.identityKey)));
+      return reply.code(error.status).type('text/html; charset=utf-8').send(loginPage(language(request.query), recette, error.code, Boolean(config.identityKey), '/login'));
     }
   });
 
@@ -142,7 +153,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
       await requireTechnicalAdmin(pool, token(request), Boolean(config.identityKey));
     } catch (error) {
       if (!(error instanceof RequestError) || error.status !== 401) throw error;
-      return reply.header('set-cookie', sessionCookie(secure)).redirect(langPath('/', request), 303);
+      return reply.header('set-cookie', sessionCookie(secure)).redirect(langPath('/login', request), 303);
     }
     const activation = await installed(pool);
     const licence = await assessLicence(activation?.licence_token, config);
@@ -195,5 +206,6 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   registerConfiguration(app, pool, config, token, requireOrigin);
   await registerActivities(app, pool, config, token, requireOrigin);
   registerDashboard(app, pool, config, token);
+  await registerSite(app, pool, config, token, requireOrigin);
   return app;
 }

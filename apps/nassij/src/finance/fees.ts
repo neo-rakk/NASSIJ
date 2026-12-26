@@ -7,22 +7,33 @@ import { identityIndex } from '../identity/civil.ts';
 import type { Context } from '../identity/context.ts';
 import { receivableBalance } from './balances.ts';
 
-type Debt = RowDataPacket & { id: string; required_now: number | null };
+type Debt = RowDataPacket & { id: string; required_now: number | null; amount_state: string | null };
 const marks = (values: readonly unknown[]) => values.map(() => '?').join();
 
 // What must be reconciled now: the whole debt, unless an approver authorised a smaller first part.
 async function missing(db: PoolConnection, debt: Debt) {
+  if (debt.amount_state === 'pending') return 'AMOUNT_NOT_APPROVED';
   const balance = await receivableBalance(db, debt.id);
-  return balance.paid < Math.min(balance.due, Number(debt.required_now ?? balance.due));
+  return balance.paid < Math.min(balance.due, Number(debt.required_now ?? balance.due)) ? 'PAYMENT_NOT_VERIFIED' : undefined;
 }
 
-// The fee of a file is owed for a paying offer, and for joining a sports club (annual contribution, Q04-02).
+// Joining owes the contribution in a sports club (Q04-02), and wherever the organisation configured it as required.
+export async function membershipDue(db: PoolConnection, context: Pick<Context, 'organisationId' | 'profile'>) {
+  if (isSportsClub(context.profile)) return true;
+  const [rows] = await db.execute<(RowDataPacket & { value: number })[]>(
+    `SELECT value FROM configuration_value WHERE organisation_id=? AND parameter='membership-fee-required'
+     ORDER BY version DESC LIMIT 1`, [context.organisationId]);
+  return rows[0]?.value === 1;
+}
+
+// The fee of a file is owed for a paying offer, and for joining where the contribution is due.
 export async function assertApplicationSettled(db: PoolConnection, application: string) {
   const [rows] = await db.execute<Debt[]>(
-    'SELECT id,required_now FROM finance_receivable WHERE application_id=? AND cancelled_at IS NULL FOR UPDATE',
+    'SELECT id,required_now,amount_state FROM finance_receivable WHERE application_id=? AND cancelled_at IS NULL FOR UPDATE',
     [application]);
   if (!rows[0]) throw new RequestError(409, 'PAYMENT_REQUIRED');
-  if (await missing(db, rows[0])) throw new RequestError(409, 'PAYMENT_NOT_VERIFIED');
+  const refusal = await missing(db, rows[0]);
+  if (refusal) throw new RequestError(409, refusal);
   return rows[0].id;
 }
 
@@ -40,22 +51,27 @@ async function charged(db: PoolConnection, filter: string, value: string) {
 export async function membershipFee(
   db: PoolConnection, context: Context, admission: { person: string; application?: string | undefined },
 ) {
-  const club = isSportsClub(context.profile);
+  const owed = await membershipDue(db, context);
   if (admission.application) {
     const [offers] = await db.execute<(RowDataPacket & { fee_required: number })[]>(
       `SELECT o.fee_required FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id WHERE a.id=?`,
       [admission.application]);
-    return club || offers[0]?.fee_required ? assertApplicationSettled(db, admission.application) : undefined;
+    return owed || offers[0]?.fee_required ? assertApplicationSettled(db, admission.application) : undefined;
   }
-  if (!club && !await charged(db, 'organisation_id', context.organisationId)) return undefined;
+  if (!owed && !await charged(db, 'organisation_id', context.organisationId)) return undefined;
   const records = [...(await identityIndex(db, context.organisationId)).sameAs(admission.person)];
   const [debts] = await db.execute<Debt[]>(
-    `SELECT r.id,r.required_now FROM finance_receivable r WHERE r.kind='membership' AND r.application_id IS NULL
+    `SELECT r.id,r.required_now,r.amount_state FROM finance_receivable r WHERE r.kind='membership' AND r.application_id IS NULL
      AND r.cancelled_at IS NULL AND r.person_id IN (${marks(records)})
      AND NOT EXISTS (SELECT 1 FROM identity_membership m WHERE m.receivable_id=r.id) ORDER BY r.due_on FOR UPDATE`,
     records);
-  for (const debt of debts) if (!await missing(db, debt)) return debt.id;
-  throw new RequestError(409, debts.length ? 'PAYMENT_NOT_VERIFIED' : 'PAYMENT_REQUIRED');
+  let refusal = 'PAYMENT_REQUIRED';
+  for (const debt of debts) {
+    const missed = await missing(db, debt);
+    if (!missed) return debt.id;
+    refusal = missed;
+  }
+  throw new RequestError(409, refusal);
 }
 
 // Putting someone straight into a group whose registration is charged would go round the fee: their confirmed file for

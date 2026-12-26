@@ -1,0 +1,130 @@
+// What visitors, members and editors read. A visitor only ever reaches published, dated, public content.
+import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { publicOffers } from '../activities/queries.ts';
+import { requireSession } from '../session.ts';
+import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { siteRights } from './commands.ts';
+import { siteSettings } from './content.ts';
+
+export type PostRow = RowDataPacket & {
+  id: string; title_fr: string; title_ar: string | null; summary_fr: string | null; summary_ar: string | null;
+  body_fr: string; body_ar: string | null; category: string | null; audience: 'public' | 'members';
+  media_id: string | null; pinned: number; state: string; publish_at: string | null;
+};
+export type PageRow = RowDataPacket & {
+  id: string; slug: string; title_fr: string; title_ar: string | null; body_fr: string; body_ar: string | null;
+  position: number; in_menu: number; state: string;
+};
+export type SectionRow = RowDataPacket & {
+  id: string; label: string; discipline: string | null; summary_fr: string | null; summary_ar: string | null; visible: number | null;
+};
+export type MediaRow = RowDataPacket & { id: string; alt_fr: string; alt_ar: string | null; size: number; consent_reference: string };
+
+export async function currentSettings(pool: Pool) {
+  const [rows] = await pool.query<(RowDataPacket & { settings: unknown; legal_name: string; organisation_id: string; accent: string | null })[]>(
+    `SELECT s.settings,a.legal_name,a.organisation_id,c.accent FROM administrative_identity a
+       JOIN organisation_configuration c ON c.organisation_id=a.organisation_id
+       LEFT JOIN site_setting s ON s.organisation_id=a.organisation_id AND s.version=
+         (SELECT MAX(version) FROM site_setting WHERE organisation_id=a.organisation_id)`);
+  const row = rows[0];
+  if (!row) return undefined;
+  const stored = typeof row.settings === 'string' ? JSON.parse(row.settings) as unknown : row.settings;
+  const settings = siteSettings.parse(stored ?? {});
+  return { name: row.legal_name, organisationId: row.organisation_id, settings, accent: settings.accent ?? row.accent ?? '' };
+}
+export type Site = NonNullable<Awaited<ReturnType<typeof currentSettings>>>;
+
+// The public pages exist only once someone entitled to it has switched them on.
+export async function publishedSite(pool: Pool) {
+  const site = await currentSettings(pool);
+  if (!site?.settings.enabled) throw new RequestError(404, 'NOT_FOUND');
+  return site;
+}
+
+export async function viewer(pool: Pool, token: string | undefined) {
+  const anonymous = { signedIn: false, member: false };
+  if (!token) return anonymous;
+  let account;
+  try {
+    account = await requireSession(pool, token);
+  } catch (error) {
+    if (error instanceof RequestError && error.status === 401) return anonymous;
+    throw error;
+  }
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT m.id FROM account_person p JOIN identity_membership m ON m.person_id=p.person_id
+     WHERE p.account_id=? AND m.effective_from<=UTC_TIMESTAMP(3) AND (m.ended_at IS NULL OR m.ended_at>UTC_TIMESTAMP(3))`,
+    [account.id]);
+  return { signedIn: true, member: rows.length > 0 };
+}
+export type Viewer = Awaited<ReturnType<typeof viewer>>;
+
+const visiblePost = `state='published' AND publish_at<=UTC_TIMESTAMP(3) AND (audience='public' OR ?)`;
+
+export async function visiblePosts(pool: Pool, reader: Viewer, limit: number, offset = 0) {
+  const [rows] = await pool.query<PostRow[]>(
+    `SELECT * FROM site_post WHERE ${visiblePost} ORDER BY pinned DESC,publish_at DESC,id LIMIT ? OFFSET ?`,
+    [reader.member, limit, offset]);
+  return rows;
+}
+
+export async function readPost(pool: Pool, reader: Viewer, id: string) {
+  const [rows] = await pool.query<PostRow[]>(`SELECT * FROM site_post WHERE id=? AND ${visiblePost}`, [id, reader.member]);
+  if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+  return rows[0];
+}
+
+export async function menuPages(pool: Pool) {
+  const [rows] = await pool.query<PageRow[]>(
+    "SELECT slug,title_fr,title_ar FROM site_page WHERE state='published' AND in_menu ORDER BY position,title_fr LIMIT 20");
+  return rows;
+}
+
+export async function publishedPage(pool: Pool, slug: string) {
+  const [rows] = await pool.execute<PageRow[]>("SELECT * FROM site_page WHERE slug=? AND state='published'", [slug]);
+  if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+  return rows[0];
+}
+
+export async function landing(pool: Pool, reader: Viewer) {
+  const [sections] = await pool.query<SectionRow[]>(
+    `SELECT a.id,a.label,a.discipline,s.summary_fr,s.summary_ar FROM activity_section a JOIN site_section s ON s.section_id=a.id
+     WHERE s.visible AND a.archived_at IS NULL ORDER BY a.label LIMIT 50`);
+  return { posts: await visiblePosts(pool, reader, 4), sections, offers: await publicOffers(pool) };
+}
+
+// An image is served only where the reader may see the content that shows it.
+export async function mediaFile(pool: Pool, reader: Viewer, token: string | undefined, id: string) {
+  const site = await currentSettings(pool);
+  const [rows] = await pool.execute<(RowDataPacket & { mime: string; content: Buffer })[]>(
+    'SELECT mime,content FROM site_media WHERE id=? AND removed_at IS NULL', [id]);
+  const file = rows[0];
+  if (!site || !file) throw new RequestError(404, 'NOT_FOUND');
+  if (site.settings.enabled) {
+    if (site.settings.logoId === id || site.settings.heroId === id) return file;
+    const [posts] = await pool.query<RowDataPacket[]>(
+      `SELECT id FROM site_post WHERE media_id=? AND ${visiblePost} LIMIT 1`, [id, reader.member]);
+    if (posts.length) return file;
+  }
+  try {
+    await siteRights(pool, token);
+  } catch (error) {
+    if (error instanceof RequestError) throw new RequestError(404, 'NOT_FOUND');
+    throw error;
+  }
+  return file;
+}
+
+export async function editorRegister(pool: Pool, token: string | undefined) {
+  const rights = await siteRights(pool, token);
+  const site = (await currentSettings(pool))!;
+  const [pages] = await pool.query<PageRow[]>('SELECT * FROM site_page ORDER BY position,title_fr LIMIT 100');
+  const [posts] = await pool.query<PostRow[]>('SELECT * FROM site_post ORDER BY updated_at DESC,id LIMIT 100');
+  const [sections] = await pool.query<SectionRow[]>(
+    `SELECT a.id,a.label,a.discipline,s.summary_fr,s.summary_ar,s.visible FROM activity_section a
+     LEFT JOIN site_section s ON s.section_id=a.id WHERE a.archived_at IS NULL ORDER BY a.label`);
+  const [media] = await pool.query<MediaRow[]>(
+    'SELECT id,alt_fr,alt_ar,size,consent_reference FROM site_media WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 100');
+  return { rights, site, pages, posts, sections, media };
+}
+export type Register = Awaited<ReturnType<typeof editorRegister>>;

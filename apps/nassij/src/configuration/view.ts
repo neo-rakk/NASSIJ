@@ -33,6 +33,8 @@ const names: Record<string, Text> = {
   'installation-document-quota': ['Pièces jointes pour toute l’installation (Mo)', 'الوثائق المرفقة للتنصيب كله (ميغابايت)'],
   'reminder-lead-days': ['Rappel avant une échéance (jours)', 'التذكير قبل الأجل (أيام)'],
   'untreated-decision-days': ['Alerte sur dossier non traité (jours)', 'التنبيه على ملف لم يعالج (أيام)'],
+  'membership-fee-required': ['Cotisation d’adhésion toujours exigée (1 : oui ; 0 : selon les campagnes)',
+    'اشتراك الانخراط مطلوب دائما (1: نعم؛ 0: حسب الحملات)'],
   'maximum-file-size': ['Taille d’un fichier (Mo)', 'حجم الملف (ميغابايت)'],
   'maximum-files': ['Fichiers par envoi', 'عدد الملفات في الإرسال'],
   'applications-per-household': ['Dossiers par foyer', 'الملفات لكل أسرة'],

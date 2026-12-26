@@ -1,0 +1,206 @@
+// Every change is authorised server-side and journalled. Writing a draft needs site.edit; anything the public
+// can see (publication, settings, a text already published) needs site.publish.
+import { createHash, randomUUID } from 'node:crypto';
+import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import type { z } from 'zod';
+import { transaction } from '../../../../packages/shared/src/database.ts';
+import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { scanUploads } from '../activities/public.ts';
+import type { AssociationConfig } from '../config.ts';
+import { quotaBytes } from '../configuration/settings.ts';
+import { individualActor, liveGrants, sqlTime } from '../identity/access.ts';
+import { journalIdentity, requireMutationContext } from '../identity/context.ts';
+import type { Context } from '../identity/context.ts';
+import { contrastWithWhite, mediaDetails, siteCommands } from './content.ts';
+import { cleanImage } from './image.ts';
+
+export async function siteRights(db: Pool | PoolConnection, session: string | undefined) {
+  const actor = await individualActor(db, session);
+  const grants = (await liveGrants(db, actor.personId)).filter((grant) => grant.family_id === null && grant.organ_id === null);
+  const edit = grants.some((grant) => grant.permission === 'site.edit');
+  const publish = grants.some((grant) => grant.permission === 'site.publish');
+  if (!edit && !publish) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  return { ...actor, edit, publish };
+}
+
+type Command = z.infer<typeof siteCommands>;
+type Operation = {
+  db: PoolConnection; context: Context; account: string;
+  demand: (right: 'edit' | 'publish') => void;
+};
+
+const missing = () => new RequestError(404, 'NOT_FOUND');
+
+async function currentState(operation: Operation, table: 'site_page' | 'site_post', id: string) {
+  const [rows] = await operation.db.execute<(RowDataPacket & { state: string })[]>(
+    `SELECT state FROM ${table} WHERE id=? AND organisation_id=? FOR UPDATE`, [id, operation.context.organisationId]);
+  if (!rows[0]) throw missing();
+  return rows[0].state;
+}
+
+async function assertMedia(operation: Operation, id: string | undefined) {
+  if (!id) return;
+  const [rows] = await operation.db.execute<RowDataPacket[]>(
+    'SELECT id FROM site_media WHERE id=? AND organisation_id=? AND removed_at IS NULL', [id, operation.context.organisationId]);
+  if (!rows.length) throw missing();
+}
+
+async function saveSettings(operation: Operation, command: Extract<Command, { action: 'settings.save' }>) {
+  operation.demand('publish');
+  const settings: Partial<typeof command> = { ...command };
+  delete settings.action;
+  if (settings.accent && contrastWithWhite(settings.accent) < 4.5) throw new RequestError(422, 'SITE_CONTRAST');
+  await assertMedia(operation, settings.logoId);
+  await assertMedia(operation, settings.heroId);
+  const [versions] = await operation.db.execute<(RowDataPacket & { version: number })[]>(
+    'SELECT COALESCE(MAX(version),0) AS version FROM site_setting WHERE organisation_id=?', [operation.context.organisationId]);
+  await operation.db.execute('INSERT INTO site_setting (organisation_id,version,settings,account_id) VALUES (?,?,?,?)',
+    [operation.context.organisationId, Number(versions[0]!.version) + 1, JSON.stringify(settings), operation.account]);
+  return operation.context.organisationId;
+}
+
+async function savePage(operation: Operation, command: Extract<Command, { action: 'page.save' }>) {
+  const { db, context } = operation;
+  if (command.pageId) {
+    operation.demand(await currentState(operation, 'site_page', command.pageId) === 'published' ? 'publish' : 'edit');
+  } else operation.demand('edit');
+  const [taken] = await db.execute<RowDataPacket[]>('SELECT id FROM site_page WHERE organisation_id=? AND slug=? AND id<>?',
+    [context.organisationId, command.slug, command.pageId ?? '']);
+  if (taken.length) throw new RequestError(409, 'ALREADY_EXISTS');
+  const id = command.pageId ?? randomUUID();
+  const values = [command.slug, command.titleFr, command.titleAr || null, command.bodyFr, command.bodyAr ?? null,
+    command.position, command.inMenu, operation.account];
+  if (command.pageId) {
+    await db.execute(`UPDATE site_page SET slug=?,title_fr=?,title_ar=?,body_fr=?,body_ar=?,position=?,in_menu=?,account_id=?,
+      updated_at=UTC_TIMESTAMP(3) WHERE id=?`, [...values, id]);
+  } else {
+    await db.execute(`INSERT INTO site_page (slug,title_fr,title_ar,body_fr,body_ar,position,in_menu,account_id,id,organisation_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`, [...values, id, context.organisationId]);
+  }
+  return id;
+}
+
+async function savePost(operation: Operation, command: Extract<Command, { action: 'post.save' }>) {
+  const { db, context } = operation;
+  if (command.postId) {
+    operation.demand(await currentState(operation, 'site_post', command.postId) === 'published' ? 'publish' : 'edit');
+  } else operation.demand('edit');
+  await assertMedia(operation, command.mediaId);
+  const id = command.postId ?? randomUUID();
+  const values = [command.titleFr, command.titleAr || null, command.summaryFr || null, command.summaryAr || null,
+    command.bodyFr, command.bodyAr ?? null, command.category || null, command.audience, command.mediaId ?? null,
+    command.pinned, command.publishAt ? sqlTime(command.publishAt) : null, operation.account];
+  if (command.postId) {
+    // A published post without a new date keeps the date it appeared.
+    await db.execute(`UPDATE site_post SET title_fr=?,title_ar=?,summary_fr=?,summary_ar=?,body_fr=?,body_ar=?,category=?,
+      audience=?,media_id=?,pinned=?,publish_at=COALESCE(?,publish_at),account_id=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?`,
+      [...values, id]);
+  } else {
+    await db.execute(`INSERT INTO site_post (title_fr,title_ar,summary_fr,summary_ar,body_fr,body_ar,category,audience,
+      media_id,pinned,publish_at,account_id,id,organisation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [...values, id, context.organisationId]);
+  }
+  return id;
+}
+
+async function setState(operation: Operation, table: 'site_page' | 'site_post', id: string, state: string) {
+  operation.demand('publish');
+  await currentState(operation, table, id);
+  // Publication without a chosen date is immediate; a chosen future date keeps the post hidden until then.
+  const dated = table === 'site_post' && state === 'published' ? ',publish_at=COALESCE(publish_at,UTC_TIMESTAMP(3))' : '';
+  await operation.db.execute(`UPDATE ${table} SET state=?,updated_at=UTC_TIMESTAMP(3)${dated} WHERE id=?`, [state, id]);
+  return id;
+}
+
+async function presentSection(operation: Operation, command: Extract<Command, { action: 'section.present' }>) {
+  operation.demand('publish');
+  const [sections] = await operation.db.execute<RowDataPacket[]>(
+    'SELECT id FROM activity_section WHERE id=? AND organisation_id=? AND archived_at IS NULL',
+    [command.sectionId, operation.context.organisationId]);
+  if (!sections.length) throw missing();
+  await operation.db.execute(`INSERT INTO site_section (section_id,summary_fr,summary_ar,visible) VALUES (?,?,?,?)
+    ON DUPLICATE KEY UPDATE summary_fr=VALUES(summary_fr),summary_ar=VALUES(summary_ar),visible=VALUES(visible)`,
+    [command.sectionId, command.summaryFr, command.summaryAr || null, command.visible]);
+  return command.sectionId;
+}
+
+// The bytes are erased; the record of who published what remains.
+async function removeMedia(operation: Operation, id: string) {
+  operation.demand('publish');
+  const [used] = await operation.db.execute<RowDataPacket[]>(
+    `SELECT id FROM site_post WHERE media_id=? AND state<>'archived' UNION ALL
+     SELECT organisation_id FROM site_setting s WHERE organisation_id=? AND version=
+       (SELECT MAX(version) FROM site_setting WHERE organisation_id=s.organisation_id)
+       AND (JSON_VALUE(settings,'$.logoId')=? OR JSON_VALUE(settings,'$.heroId')=?)`,
+    [id, operation.context.organisationId, id, id]);
+  if (used.length) throw new RequestError(409, 'MEDIA_IN_USE');
+  const [result] = await operation.db.execute<ResultSetHeader>(
+    'UPDATE site_media SET content=NULL,removed_at=UTC_TIMESTAMP(3) WHERE id=? AND organisation_id=? AND removed_at IS NULL',
+    [id, operation.context.organisationId]);
+  if (!result.affectedRows) throw missing();
+  return id;
+}
+
+async function apply(operation: Operation, command: Command) {
+  switch (command.action) {
+    case 'settings.save': return saveSettings(operation, command);
+    case 'page.save': return savePage(operation, command);
+    case 'page.state': return setState(operation, 'site_page', command.pageId, command.state);
+    case 'post.save': return savePost(operation, command);
+    case 'post.state': return setState(operation, 'site_post', command.postId, command.state);
+    case 'section.present': return presentSection(operation, command);
+    case 'media.remove': return removeMedia(operation, command.mediaId);
+  }
+}
+
+async function operationFor(db: PoolConnection, config: AssociationConfig, session: string | undefined) {
+  const context = await requireMutationContext(db, config);
+  const rights = await siteRights(db, session);
+  const operation: Operation = {
+    db, context, account: rights.accountId,
+    demand: (right) => { if (!rights[right]) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED'); },
+  };
+  return operation;
+}
+
+export async function operateSite(pool: Pool, config: AssociationConfig, input: unknown, session: string | undefined) {
+  const parsed = siteCommands.safeParse(input);
+  if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
+  return transaction(pool, async (db) => {
+    const operation = await operationFor(db, config, session);
+    const id = await apply(operation, parsed.data);
+    await journalIdentity(db, operation.context, { actor: operation.account, action: 'site.' + parsed.data.action, subject: id });
+    return { id };
+  });
+}
+
+export async function addMedia(
+  pool: Pool, config: AssociationConfig, fields: Record<string, string>, data: Buffer, session: string | undefined,
+) {
+  const details = mediaDetails.safeParse({ altFr: fields.altFr, altAr: fields.altAr || undefined,
+    consentReference: fields.consentReference });
+  if (!details.success) throw new RequestError(422, 'INVALID_INPUT');
+  // Rights are checked before the file is examined.
+  await siteRights(pool, session);
+  await scanUploads(config, [{ code: 'site', data }]);
+  const image = cleanImage(data);
+  return transaction(pool, async (db) => {
+    const operation = await operationFor(db, config, session);
+    operation.demand('edit');
+    const [used] = await db.query<(RowDataPacket & { total: string })[]>(
+      `SELECT (SELECT COALESCE(SUM(size),0) FROM finance_document)+
+         (SELECT COALESCE(SUM(size),0) FROM registration_document WHERE purged_at IS NULL)+
+         (SELECT COALESCE(SUM(size),0) FROM site_media WHERE removed_at IS NULL) AS total`);
+    const quota = (await quotaBytes(db, config, operation.context.organisationId)).installation;
+    if (Number(used[0]!.total) + image.content.length > quota) throw new RequestError(409, 'DOCUMENT_QUOTA');
+    const id = randomUUID();
+    await db.execute(`INSERT INTO site_media (id,organisation_id,mime,size,sha256,content,alt_fr,alt_ar,consent_reference,
+      account_id) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      [id, operation.context.organisationId, image.mime, image.content.length,
+        createHash('sha256').update(image.content).digest('hex'), image.content, details.data.altFr,
+        details.data.altAr || null, details.data.consentReference, operation.account]);
+    await journalIdentity(db, operation.context, { actor: operation.account, action: 'site.media.add', subject: id,
+      reference: details.data.consentReference });
+    return { id };
+  });
+}

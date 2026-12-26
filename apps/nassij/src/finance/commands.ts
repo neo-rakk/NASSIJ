@@ -13,19 +13,21 @@ import { decideManualEntry, manualKinds, requestManualEntry, reverseManualEntry 
 import type { Operation } from './ledger.ts';
 import { decidePayment, declarePayment } from './payments.ts';
 import {
-  cancelReceivable, createReceivable, creditReceivable, invoiceApplication, remindReceivable, rescheduleReceivable,
+  approveReceivableAmount, cancelReceivable, createReceivable, creditReceivable, invoiceApplication, remindReceivable, rescheduleReceivable,
   setReceivableTerms,
 } from './receivables.ts';
 import {
   decideBudget, decideExpense, decideFundCover, payExpense, proposeBudget, requestExpense, requestFundCover, requestRefund,
   reverseExpense,
 } from './spending.ts';
+import { decideTariff, proposeTariff } from './tariffs.ts';
 
 const id = z.uuid();
 const label = z.string().trim().min(1).max(160);
 const text = z.string().trim().min(1).max(500);
 const amount = z.string().max(14);
-const receivableFields = { amount, dueOn: z.iso.date(), receivableAccountId: id, revenueAccountId: id,
+const kinds = z.enum(['contribution', 'membership', 'activity', 'training', 'stage', 'grade-exam', 'service', 'other']);
+const receivableFields = { amount, note: text.optional(), dueOn: z.iso.date(), receivableAccountId: id, revenueAccountId: id,
   sectionId: id.optional(), reference };
 const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('account.create'), code: z.string().regex(/^\d{2,20}$/), label,
@@ -37,12 +39,16 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('fund.cover.approve'), transferId: id, reference }),
   z.strictObject({ action: z.literal('fund.cover.reject'), transferId: id, reference }),
   z.strictObject({ action: z.literal('receivable.create'), personId: id,
-    kind: z.enum(['contribution', 'membership', 'activity', 'training', 'stage', 'grade-exam', 'service', 'other']),
+    kind: kinds,
     label, ...receivableFields }),
   z.strictObject({ action: z.literal('application.invoice'), applicationId: id, ...receivableFields }),
   z.strictObject({ action: z.literal('receivable.cancel'), receivableId: id, reference }),
   z.strictObject({ action: z.literal('receivable.credit'), receivableId: id, amount, note: text, reference }),
   z.strictObject({ action: z.literal('receivable.terms'), receivableId: id, amount, note: text, reference }),
+  z.strictObject({ action: z.literal('receivable.approve-amount'), receivableId: id, note: text, reference }),
+  z.strictObject({ action: z.literal('tariff.propose'), kind: kinds, offerId: id.optional(), amount, reference }),
+  z.strictObject({ action: z.literal('tariff.approve'), tariffId: id, reference }),
+  z.strictObject({ action: z.literal('tariff.reject'), tariffId: id, reference }),
   z.strictObject({ action: z.literal('receivable.remind'), receivableId: id, note: text, reference }),
   z.strictObject({ action: z.literal('receivable.reschedule'), receivableId: id, dueOn: z.iso.date(), note: text, reference }),
   z.strictObject({ action: z.literal('payment.declare'), payer: label, payerPersonId: id.optional(),
@@ -83,7 +89,8 @@ const rights: Record<Command['action'], Permission> = {
   'account.create': record, 'exercise.open': approve, 'exercise.close': approve, 'fund.create': record,
   'fund.cover.request': record, 'fund.cover.approve': approve, 'fund.cover.reject': approve, 'receivable.create': record,
   'application.invoice': record, 'receivable.cancel': approve, 'receivable.credit': approve, 'receivable.terms': approve,
-  'receivable.remind': record,
+  'receivable.remind': record, 'receivable.approve-amount': approve, 'tariff.propose': record, 'tariff.approve': approve,
+  'tariff.reject': approve,
   'receivable.reschedule': approve, 'payment.declare': record, 'payment.reconcile': approve, 'payment.reject': approve,
   'payment.reverse': approve, 'expense.request': record, 'refund.request': record, 'expense.approve': approve,
   'expense.reject': approve, 'expense.pay': record, 'expense.reverse': approve, 'budget.propose': record,
@@ -149,6 +156,10 @@ async function run(operation: Operation, command: Command): Promise<string> {
     case 'receivable.cancel': return cancelReceivable(operation, command);
     case 'receivable.credit': return creditReceivable(operation, command);
     case 'receivable.terms': return setReceivableTerms(operation, command);
+    case 'receivable.approve-amount': return approveReceivableAmount(operation, command);
+    case 'tariff.propose': return proposeTariff(operation, command);
+    case 'tariff.approve':
+    case 'tariff.reject': return decideTariff(operation, command);
     case 'receivable.remind': return remindReceivable(operation, command);
     case 'receivable.reschedule': return rescheduleReceivable(operation, command);
     case 'payment.declare': return declarePayment(operation, command);
