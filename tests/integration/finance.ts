@@ -306,6 +306,26 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
     note: 'Plan convenu' });
   await balanced();
 
+  // A disputed identity (same number declared for two records) stops no legitimate money: collecting, correcting,
+  // reminding, refunding and reversing go on; only the deciders concerned are refused.
+  const disputed = await h.create('person.create', 'Débiteur En Litige');
+  const otherClaimant = await h.create('person.create', 'Autre Déclarant');
+  await pool.execute('INSERT INTO identity_collision (person_a,person_b) VALUES (?,?)',
+    [disputed, otherClaimant].sort());
+  const contested = await ok(treasurer, { ...debt(disputed, '100'), label: 'Dette pendant le litige' });
+  await ok(treasurer, { action: 'receivable.remind', receivableId: contested, note: 'Relance fictive' });
+  await ok(president, { action: 'receivable.reschedule', receivableId: contested,
+    dueOn: String(Number(year) + 1) + '-01-31', note: 'Plan convenu' });
+  const contestedPayment = await ok(treasurer, payment('VIR-LITIGE', [[contested, '100']]));
+  await ok(president, { action: 'payment.reconcile', paymentId: contestedPayment });
+  await ok(president, { action: 'receivable.credit', receivableId: contested, amount: '40', note: 'Correction' });
+  const contestedRefund = await ok(treasurer, { ...refund('40'), receivableId: contested });
+  await ok(president, { action: 'expense.approve', expenseId: contestedRefund });
+  await ok(treasurer, { action: 'expense.pay', expenseId: contestedRefund, bankAccountId: bank, paidOn: today });
+  await ok(president, { action: 'expense.reverse', expenseId: contestedRefund });
+  await ok(president, { action: 'payment.reverse', paymentId: contestedPayment });
+  await balanced();
+
   // Concurrent commands never pay or collect the same money twice.
   const outcomes = async (commands: [User, Body][]) =>
     (await Promise.all(commands.map(([who, command]) => send(who, command)))).map((item) => item.statusCode).sort();

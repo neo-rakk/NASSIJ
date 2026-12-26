@@ -343,8 +343,16 @@ async function auditScenarios(t: Scenario) {
   await refused(secretary, confirm(disputed.id), 'NIN_COLLISION_UNRESOLVED');
   await h.mandate(registrar.personId, 'membership.manage');
   const admit = await h.call('/api/v1/identity/administration', 'POST', { action: 'membership.admit', personId: contested,
-    distinctReference: reference, reference }, registrar.cookie);
+    paymentReference: 'RECETTE-COTISATION', reference }, registrar.cookie);
   assert.equal(admit.json().error, 'NIN_COLLISION_UNRESOLVED', admit.body);
+  // While the number is disputed, no new function; ordinary activity goes on.
+  await assert.rejects(h.mandate(contested, 'activities.manage'), /NIN_COLLISION_UNRESOLVED/);
+  const section = String((await rows('SELECT id FROM activity_section WHERE archived_at IS NULL LIMIT 1'))[0]!.id);
+  const group = (await ok(manager, { action: 'group.create', sectionId: section, label: 'Litige', season: '2026-2027',
+    reference })).id;
+  const place = { action: 'assignment.start', groupId: group, personId: contested, reference };
+  await refused(manager, { ...place, role: 'coach' }, 'NIN_COLLISION_UNRESOLVED');
+  await ok(manager, { ...place, role: 'member' });
   const settle = await h.call('/api/v1/identity/administration', 'POST', { action: 'identity.match', personId: contested,
     otherPersonId: declared.personId, verdict: 'distinct', reference }, registrar.cookie);
   assert.equal(settle.statusCode, 200, settle.body);

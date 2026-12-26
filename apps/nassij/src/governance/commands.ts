@@ -22,6 +22,7 @@ import type { FrameworkRules, FunctionRule } from './framework.ts';
 import { triggerObligations } from './obligations.ts';
 import { parameters, readParameter, withParameter } from './parameters.ts';
 import type { Parameter } from './parameters.ts';
+import { personRecords } from './persons.ts';
 import { canonical, fromSql } from './rules.ts';
 
 const id = z.uuid();
@@ -361,7 +362,9 @@ async function recordOffice(operation: Operation, command: Of<'office.record'>) 
   const { db, context, actor, today } = operation;
   const organ = await requireOrganRecord(db, context.organisationId, command.organId);
   await operation.require('governance.manage', organ.id);
-  if (actor?.personId === command.personId) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  if (actor && (await personRecords(db, context.organisationId)).concerns(command.personId, actor.personId)) {
+    throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  }
   const framework = await requireFramework(db, context.organisationId, today);
   const constraints = assertCompliant(operation, framework.rules, 'GOVERNANCE_REVIEW_REQUIRED');
   const rule = functionRule(framework.rules, organ.code, command.functionCode);
@@ -423,7 +426,9 @@ async function takeEffect(operation: Operation, command: Of<'office.take-effect'
   const { db, context, actor, today } = operation;
   const office = await requireOffice(db, context.organisationId, command.officeId);
   await operation.require('governance.manage', office.organ_id);
-  if (actor?.personId === office.person_id) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  if (actor && (await personRecords(db, context.organisationId)).concerns(office.person_id, actor.personId)) {
+    throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  }
   if (!office.effect_pending || office.access_suspended_at) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   if (office.ended_at || fromSql(office.ends_at) <= new Date()) throw new RequestError(409, 'OFFICE_ENDED');
   if (fromSql(office.starts_at) > new Date()) throw new RequestError(409, 'REQUEST_NOT_EFFECTIVE');
@@ -492,7 +497,9 @@ async function reviewOffice(operation: Operation, command: Of<'office.review'>) 
   const { db, context, actor, today } = operation;
   const office = await requireOffice(db, context.organisationId, command.officeId);
   await operation.require('governance.manage', office.organ_id);
-  if (actor?.personId === office.person_id) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  if (actor && (await personRecords(db, context.organisationId)).concerns(office.person_id, actor.personId)) {
+    throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  }
   if (office.ended_at) throw new RequestError(409, 'OFFICE_ENDED');
   let details: Record<string, unknown> | undefined;
   let refused: string[] | undefined;

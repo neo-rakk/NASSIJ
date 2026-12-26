@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { requirePerson } from '../identity/access.ts';
+import { identityIndex } from '../identity/civil.ts';
 import { isSportsClub } from '../activities/rules.ts';
 import { civilToday } from '../profile.ts';
 import { receivableBalance } from './balances.ts';
@@ -48,9 +49,9 @@ export async function createReceivable(operation: Operation, command: Debt, appl
 }
 
 type Application = RowDataPacket & {
-  person_id: string | null; state: string; kind: string; fee_required: number; title_fr: string;
+  person_id: string | null; offer_id: string; state: string; kind: string; fee_required: number; title_fr: string;
 };
-const applicationSql = `SELECT a.person_id,a.state,o.kind,o.fee_required,o.title_fr FROM registration_application a
+const applicationSql = `SELECT a.person_id,a.offer_id,a.state,o.kind,o.fee_required,o.title_fr FROM registration_application a
   JOIN activity_offer o ON o.id=a.offer_id WHERE a.id=? AND o.organisation_id=?`;
 // The fee is exigible for a paying offer, and for joining a sports club (annual contribution, JURIDIQUE-002 Q04-02).
 const payable = (application: Application, club: boolean) =>
@@ -69,11 +70,25 @@ export async function invoiceApplication(
   const [live] = await operation.db.execute<RowDataPacket[]>(
     'SELECT id FROM finance_receivable WHERE application_id=? AND cancelled_at IS NULL', [command.applicationId]);
   if (live.length) throw new RequestError(409, 'ALREADY_EXISTS');
+  await assertNotClaimedTwice(operation, application.person_id, application.offer_id);
   const kinds: Record<string, string> = {
     membership: 'membership', training: 'training', stage: 'stage', 'grade-exam': 'grade-exam',
   };
   return createReceivable(operation, { ...command, personId: application.person_id,
     kind: kinds[application.kind] ?? 'activity', label: application.title_fr }, command.applicationId);
+}
+
+// One person owes one fee for one offer. Only records confirmed to be the same person count: a resemblance or a disputed
+// number proves nothing, and restricts no legitimate claim. The other debt is cancelled or credited first.
+async function assertNotClaimedTwice(operation: Operation, person: string, offer: string) {
+  const index = await identityIndex(operation.db, operation.context.organisationId);
+  const others = [...index.sameAs(person)].filter((record) => record !== person);
+  if (!others.length) return;
+  const [claimed] = await operation.db.execute<RowDataPacket[]>(
+    `SELECT r.id FROM finance_receivable r JOIN registration_application a ON a.id=r.application_id
+     WHERE a.offer_id=? AND r.cancelled_at IS NULL AND r.amount>r.credited
+     AND r.person_id IN (${others.map(() => '?').join()})`, [offer, ...others]);
+  if (claimed.length) throw new RequestError(409, 'ALREADY_EXISTS');
 }
 
 // N3-04. Confirmation needs money actually received and checked; a typed reference proves nothing.

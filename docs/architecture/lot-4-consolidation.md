@@ -60,3 +60,9 @@ Vérifié par `tests/integration/finance.ts` sur le moteur actuel, à rejouer ap
 - à la majorité, la représentation née pendant la minorité n’ouvre plus le dossier mais continue de bloquer la décision ; le mandat de paiement reste.
 
 Non couvert : la collision de NIN non vérifiés (N3-10), qui relève du moteur ; la finance suit `expand`.
+
+## Raccordement au moteur d’admission (N3-12, N3-13)
+
+À la confirmation d’un dossier, `admitMember` reçoit le dossier et relit dans les comptes le règlement rapproché (`assertApplicationSettled`) : aucune référence saisie ne remplace l’argent reçu.
+
+**Réserve** : l’admission enregistrée hors dossier (`membership.admit`) accepte toujours, pour un club, une référence de justificatif déclarée. La rattacher à une créance reste à décider.

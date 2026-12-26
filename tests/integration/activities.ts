@@ -12,6 +12,7 @@ import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
 import { authorisedFamilyMembers } from '../../apps/nassij/src/identity/representation.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
+import { admissionScenarios } from './admission.ts';
 import { harness } from './identity-consolidation.ts';
 import { identifierScenarios } from './identity-nin.ts';
 
@@ -374,9 +375,16 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const namesakeRecord = { action: 'person.create', name: 'Adulte CANDIDAT', reference };
   await assert.rejects(h.local(namesakeRecord), /DUPLICATE_SUSPECTED/);
   const copy = (await h.local({ ...namesakeRecord, distinctReference: 'RECETTE-HOMONYME-VERIFIE' }) as { id: string }).id;
-  const admit = { action: 'membership.admit', personId: copy, reference };
+  const admit = { action: 'membership.admit', personId: copy, paymentReference: 'RECETTE-COTISATION', reference };
   await assert.rejects(h.local(admit), /DUPLICATE_SUSPECTED/);
-  await h.local({ ...admit, distinctReference: 'RECETTE-HOMONYME-VERIFIE' });
+  // A typed reference lifts nothing (N3-12): only a recorded verdict tells the two members apart.
+  await assert.rejects(h.local({ ...admit, distinctReference: 'RECETTE-HOMONYME-VERIFIE' }), /INVALID_INPUT/);
+  const alike = await rows("SELECT id FROM identity_person WHERE id<>? AND LOWER(name) LIKE '%candidat%' AND LOWER(name) LIKE '%adulte%'",
+    copy);
+  for (const other of alike) {
+    await h.local({ action: 'identity.match', personId: copy, otherPersonId: String(other.id), verdict: 'distinct', reference });
+  }
+  await h.local(admit);
 
   // N3-03: representation granted to a minor lapses at majority, unless recorded again afterwards.
   await ok(manager, { action: 'person.birth-date', personId: ownChild, birthDate: born(25), reference });
@@ -459,12 +467,12 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const original = await h.create('person.create', 'Doublon Confirmé');
   const twin = String((await h.local({ action: 'person.create', name: 'confirmé doublon', distinctReference: reference,
     reference }) as { id: string }).id);
-  await h.local({ action: 'membership.admit', personId: original, reference });
-  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, reference }), /DUPLICATE_SUSPECTED/);
+  await h.local({ action: 'membership.admit', personId: original, paymentReference: 'RECETTE-COTISATION', reference });
+  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, paymentReference: 'RECETTE-COTISATION', reference }), /DUPLICATE_SUSPECTED/);
   const management = await h.call('/identity/management?lang=ar', 'GET', undefined, registrar.cookie);
   assert.match(management.body, /بطاقات قد تكون مكررة/);
   assert.equal((await match(registrar, original, twin, 'same')).statusCode, 200);
-  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, distinctReference: reference, reference }),
+  await assert.rejects(h.local({ action: 'membership.admit', personId: twin, paymentReference: 'RECETTE-COTISATION', reference }),
     /DUPLICATE_SUSPECTED/);
   await ok(manager, { action: 'assignment.start', groupId: seniors, personId: original, role: 'member', reference });
   await refused(manager, { action: 'assignment.start', groupId: seniors, personId: twin, role: 'member', reference },
@@ -507,6 +515,20 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await settle(settled, confirm(settled));
   await refused(secretary, confirm(unpaid), 'PAYMENT_REQUIRED');
   await ok(secretary, confirm(settled));
+  // Identity: two records confirmed to be one person are not claimed twice for one offer; told apart, they are.
+  const recordOf = async (applicationId: string) => String((await pool.execute<RowDataPacket[]>(
+    'SELECT person_id FROM registration_application WHERE id=?', [applicationId]))[0][0]!.person_id);
+  const twoRecords = { personId: await recordOf(settled), otherPersonId: await recordOf(unpaid), reference };
+  const invoice = async () => {
+    const { treasurer, debtors, revenue, year } = books!;
+    return h.call('/api/v1/finance/commands', 'POST', { action: 'application.invoice', applicationId: unpaid,
+      amount: '2000', dueOn: year + '-12-31', receivableAccountId: debtors, revenueAccountId: revenue, reference },
+      treasurer.cookie);
+  };
+  await h.local({ action: 'identity.match', ...twoRecords, verdict: 'same' });
+  assert.equal((await invoice()).json().error, 'ALREADY_EXISTS');
+  await h.local({ action: 'identity.match', ...twoRecords, verdict: 'distinct' });
+  assert.equal((await invoice()).statusCode, 200);
 
   // N3-05: an active name spelled in hexadecimal is still refused; a configured antivirus decides before storage.
   const escaped = await submit('/inscriptions/' + children, answer('Enfant Masqué'),
@@ -577,6 +599,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.ok(archive.activities[name]!.length > 0, name);
   }
   assert.doesNotMatch(JSON.stringify(archive.activities), /token_digest|"content"/);
+
+  await admissionScenarios({ pool, h, sport, ok, refused, submit, codeIn, offer, groupOf, settle, manager, secretary, registrar });
 
   await identifierScenarios({ app, pool, config, h, user, ok, refused, submit, codeIn, answer, manager,
     secretary, registrar, piece });

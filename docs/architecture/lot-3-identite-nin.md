@@ -34,6 +34,16 @@ Aucun numéro ne va au serveur de licences : le moteur n'a aucune dépendance au
 
 Finalités possibles, sous réserve de qualification : identification fiable, prévention des doublons, sécurisation des inscriptions, continuité des dossiers, conflits d'intérêts. Aucune finalité commerciale, publicitaire ou centralisée n'est configurable. L'accord de la personne et l'hébergement en Algérie ne dispensent pas des formalités auprès de l'ANPDP.
 
+## N3-12, N3-13 et litiges (audit de `902fa38`)
+
+| Point | Correction | Tests (`tests/integration/admission.ts`) |
+| --- | --- | --- |
+| N3-12 moteur d'admission | `identity/admission.ts`, seul écrivain de `identity_membership`, utilisé par l'acte enregistré et la confirmation | Déjà adhérent, autre fiche, chaîne de doublons, homonymes, renouvellement, admissions concurrentes, mineur, soi-même, familles |
+| N3-13 affectations | Un seul contrôle pour affectation, transfert et confirmation ; nouveau critère « inscription confirmée obligatoire » | Externe, refus et dérogation sans effet, encadrant, parcours confirmé, transfert, activité conservée |
+| Litige d'identité | Blocage des seuls nouveaux droits ([IDENTITE-001](../cdc/IDENTITE-001.md)) | Fonction, encadrement, compte en double, voix comptée deux fois |
+
+Changements visibles : la vérification d'homonymie saisie à l'admission est supprimée (il faut un verdict « personnes distinctes ») ; l'admission enregistrée dans un club sportif demande le justificatif de cotisation ; les moteurs de gouvernance du lot 2 refusent un nouveau mandat en litige et une voix comptée deux fois (à vérifier, lot 2 non rouvert).
+
 ## Clés locales
 
 - **Génération**, sur la machine de l'installation, hors du dépôt et de la base : `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Une clé par installation, placée dans `NASSIJ_NIN_KEYS`. Le chiffrement et l'index emploient deux sous-clés distinctes dérivées (HKDF) de cette clé.

@@ -76,3 +76,5 @@ CREATE TABLE IF NOT EXISTS document_retention (
   PRIMARY KEY (organisation_id, category),
   CONSTRAINT retention_org FOREIGN KEY (organisation_id) REFERENCES organisation(id)
 ) ENGINE=InnoDB;
+-- A group may require a confirmed registration (N3-13). Existing groups keep their rules and their assignments.
+ALTER TABLE activity_group ADD COLUMN IF NOT EXISTS enrolment_required BOOLEAN NOT NULL DEFAULT FALSE;
