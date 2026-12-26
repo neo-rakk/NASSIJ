@@ -31,7 +31,7 @@ Un dépôt commun, deux applications autonomes et un contrat partagé versionné
 
 ## À décider
 
-Formules exactes, tarifs, contrats et durée longue, modes de règlement, modalités de mise en service incluse, gestion des versions et mises à jour, politiques hors ligne/expiration et export, transferts d'installation, nombre d'instances, assistance, sécurité, responsabilités, structure technique définitive et déploiement réel. Aucun engagement de domaine, achat ou hébergement exécuté.
+Contrats et qualification de durée longue, modes de règlement, gestion des versions et mises à jour, politiques hors ligne/expiration et export, transferts d'installation, nombre d'instances, assistance, sécurité, responsabilités, structure technique définitive et déploiement réel. Aucun engagement de domaine, achat ou hébergement exécuté.
 
 ## Défauts retenus D-022/D-023
 
@@ -44,3 +44,53 @@ Le contrat technique de compatibilité et les essais sont définis dans [DEPLOIE
 ## Consolidation du lot 0
 
 Le contrat v2 transporte les options commerciales. Les licences et informations locales de révocation ou transfert se vérifient hors ligne à partir d’un document signé. La lecture et l’export du socle restent accessibles aux acteurs habilités après expiration ou révocation. Voir [confiance](../architecture/ADR-003-confiance-licences.md) et [cycle de vie](../architecture/ADR-004-cycle-licences.md).
+
+
+## Autorité d'édition — D-OFFRE-002
+
+**Autorité commerciale (précision du porteur) :** l'édition est déterminée exclusivement par les droits d'usage délivrés par l'éditeur, jamais par le choix du profil juridique lors de l'installation, par l'administrateur local, ni par un paramètre métier. Pro nécessite une licence valide signée par le serveur NASSIJ, délivrée après confirmation fiable du paiement. Sans droit Pro, aucun module Pro ne peut être activé. Le profil juridique est un axe indépendant de configuration ; l'installateur applique les règles du profil et refuse les combinaisons incompatibles, sans octroyer de droits commerciaux. Une licence Pro n'autorise pas à ignorer les obligations du profil.
+
+**Modalité gratuite validée par le porteur le 26 décembre 2026 :** inscription préalable au portail, identification de l'association, contrôle d'éligibilité, acceptation versionnée des conditions d'utilisation, puis génération automatique et idempotente d'une licence Essentiel gratuite signée et accès au téléchargement. Aucun paiement ni validation commerciale manuelle systématique. Les deux éditions exigent un titre d'usage signé délivré par l'éditeur et vérifiable localement hors ligne ; une licence Essentiel n'accorde jamais les droits Pro. Pas d'exploitation normale sans licence valide ; les accès de récupération, lecture et export prévus au contrat de licence restent préservés. Aucun repli automatique vers Essentiel d'une licence Pro expirée, invalide ou révoquée. La licence gratuite est valable 12 mois et renouvelée gratuitement de manière automatisée après vérification de l'éligibilité, mise à jour des informations et acceptation des conditions applicables ; rappel d'échéance, pas de réinstallation, ni perte de données. En outre, aucune donnée métier des adhérents n'est requise par le portail.
+
+Recette minimale : tentative d'installation CSA sans droit Pro refusée ; licence Essentiel non promouvable par l'installateur ou un administrateur ; paiement non confirmé sans licence Pro ; paiement confirmé et émission signée idempotente ; mise à niveau via licence valide, conservation des données ; refus d'un profil juridiquement non qualifié même avec Pro ; expiration/invalidation avec lecture et export préservés, sans repli opérationnel de contournement. Ajouter à la recette : inscription Essentiel éligible et acceptation des conditions produisent automatiquement une licence signée sans paiement ; réessai sans double émission ; profil CSA inéligible à Essentiel ; licence falsifiée ou absente sans accès opérationnel normal ; vérification hors ligne des deux éditions ; aucun transfert des données adhérents au portail.
+
+## Catalogue des droits d'édition (D-OFFRE-003)
+
+Appliquer [EDITIONS-001](EDITIONS-001.md) : C commun, P extension Pro, S spécialité CSA Pro, H hors V1. Le contrat v2 existant limite les options à des services ; l'évolution du droit d'édition signé nécessite spécification versionnée, compatibilité et audit. Ne pas déduire Pro de l'identité juridique ou d'anciennes capabilities. La recette transverse du catalogue s'applique au portail comme aux contrôles locaux. Aucun code modifié ; prix fixés par D-OFFRE-004.
+
+
+## Offres et renouvellements — D-OFFRE-004
+
+## Catalogue commercial validé — D-OFFRE-004 (26 décembre 2026)
+
+| Offre | Prix de référence (DZD) | Durée / renouvellement |
+| --- | --- | --- |
+| NASSIJ Essentiel | 0 | 12 mois ; renouvellement gratuit automatisé après contrôle d'éligibilité, actualisation des informations et acceptation des conditions applicables. |
+| NASSIJ Pro Annuel | 35 000 | 12 mois, renouvelable après paiement confirmé. |
+| NASSIJ Pro Achat définitif | 250 000 | Paiement unique ; droit d'usage de la version acquise sans renouvellement payant, sous réserve de qualification juridique et rédaction contractuelle de la durée. Non commercialisable avant cette qualification. |
+
+Catalogue initial limité à ces trois offres ; les hypothèses 5 ans et 45 ans ne constituent plus des offres du catalogue. Prix commerciaux validés par le porteur ; traitement fiscal et affichage TTC ou régime applicable à préciser avant vente. La politique de versions D-OFFRE-005 est fixée ; les modalités de grâce, maintenance et attribution restent à contractualiser.
+
+**Objet exclusif de toute licence : le logiciel NASSIJ.** Le client reçoit les droits d'usage correspondants, le paquet et la documentation ; les mises à jour suivent D-OFFRE-005 et les obligations impératives applicables. Aucune licence, gratuite, annuelle ou à vie, n'inclut ou ne promet la fourniture, l'administration ou le financement d'un hébergement, domaine, VPS, serveur, service tiers, installation, assistance technique, formation ou maintenance administrée. Le client choisit et prend en charge son infrastructure algérienne et ses services périphériques. Les anciens bouquets regroupant licence et infrastructure ne sont pas des offres du catalogue validé. Toute éventuelle prestation distincte évoquée historiquement nécessiterait un contrat et une décision commerciale séparés ; aucun engagement à les commercialiser ni à les fournir n'est pris ici. Aucune dépendance payante supplémentaire obligatoire.
+
+Recette : émission et renouvellement gratuit idempotents sans encaissement pour Essentiel ; Pro Annuel 35 000 DZD après paiement confirmé ; Pro Achat définitif 250 000 DZD en paiement unique, offre inactive tant que durée juridique et contrat non qualifiés. Catalogue, prix et conditions versionnés côté serveur (pas de prix transmis comme autorité par navigateur) ; fiscalité à configurer après validation. Aucune extension de droit par service périphérique, aucune infrastructure ni assistance vendue automatiquement dans la commande de licence. Préserver signatures hors ligne, lecture/export, historique et renouvellement sans perte.
+
+
+## Politique de versions — D-OFFRE-005 (26 décembre 2026)
+
+Le paiement unique de 250 000 DZD pour Pro Achat définitif acquiert le droit d'usage de la **version de NASSIJ Pro commercialisée et identifiée lors de l'achat**, sans renouvellement payant, sous réserve de qualification juridique de cette durée et des conditions d'usage. Il ne constitue pas un achat anticipé de toutes les versions futures. Le contrat et la preuve d'achat identifient la version acquise ; la décision de publier une nouvelle version ne retire pas à elle seule le droit d'usage déjà acquis. Aucun droit à l'exploitation d'une version devenue illégale, non qualifiée ou dangereuse n'est créé ; préserver les contrôles, la lecture et l'export prévus.
+
+Les mises à jour et nouvelles versions que l'éditeur choisit d'offrir constituent un avantage commun, accordé sans surcoût et selon une politique de publication et d'éligibilité identique pour Essentiel et Pro (annuel et à vie), dans le périmètre de chaque édition. Pas de calendrier ni d'accès illimité garanti à toute future version majeure, ni de maintenance/support perpétuel. L'éditeur précise chaque version offerte et ses conditions de compatibilité/droits ; la licence annuelle doit rester valide pour l'exploitation normale. Les fonctions Pro restent réservées à Pro, les obligations de sécurité/réglementaires applicables et les garanties impératives restent respectées, et aucun supplément commercial ne doit conditionner la conformité du profil éligible dans une version maintenue. Les obligations légales de l'éditeur ne sont pas assimilées à des cadeaux facultatifs.
+
+La distribution doit tracer version acquise, versions offertes, droits et compatibilité, sans modifier rétroactivement le titre d'usage ni rendre un achat à vie annuel. Préserver les paquets acquis et leurs preuves selon politique de conservation et intégrité ; informer du statut maintenu ou non maintenu. Les modalités techniques et contractuelles des futures attributions, durées de maintenance, garanties et fins de support doivent être spécifiées, sans présumer une garantie perpétuelle.
+
+Recette additionnelle : achat Pro Achat définitif rattaché à la version commercialisée ; version ultérieure publiée sans suppression du droit initial ; publication d'une mise à jour offerte selon mêmes critères communs pour Essentiel, Pro Annuel et Pro Achat définitif ; aucun octroi de droits Pro à Essentiel ; téléchargement acquis et nouveaux droits vérifiés, traçabilité, compatibilité hors ligne et migrations sans perte. Pas d'abonnement imposé par la mise à jour, ni contournement d'une expiration annuelle.
+
+
+## Acquisition définitive et activation — D-OFFRE-006 / D-ACTIVATION-001
+
+La désignation commerciale « Pro à Vie » est remplacée par **NASSIJ Pro — Achat définitif** : 250 000 DZD en paiement unique pour un exemplaire de la version commercialisée à l'achat et un droit d'usage sans renouvellement commercial, selon conditions de distribution, sans cession de propriété intellectuelle ni droit de redistribution. Les articles 27, 52–53 et 64 de l'[ordonnance 03-05 (JO n°44, 2003)](https://www.joradp.dz/FTP/jo-francais/2003/F2003044.pdf) distinguent notamment exploitation de l'œuvre, usage de l'exemplaire acquis et cession des droits patrimoniaux. Cette orientation n'est pas une attestation juridique ; la qualification contractuelle, fiscale et les règles impératives restent à vérifier avant vente. La politique commune des versions offertes D-OFFRE-005 reste applicable.
+
+Toutes les offres disposent d'un titre signé, lié à une entité, à un domaine canonique et à une seule instance active de production. Le titre d'achat définitif est un certificat numérique d'acquisition sans expiration commerciale ; son bail opérationnel est borné, périodiquement renouvelé gratuitement, selon [ACTIVATION-001](ACTIVATION-001.md). La première liaison est autorisée par le serveur éditeur. Libération de domaine/instance depuis espace client ou instance locale authentifiée, procédures de récupération, nouvelle activation contrôlée sans nouvel achat, lecture/export conservés sur l'ancienne instance. Pas de nouvel engagement payant, ni de deuxième bail opérationnel chevauchant. Le contrôle hors ligne reste possible jusqu'à la borne signée, pas de révocation instantanée garantie. Aucun service périphérique inclus.
+
+L'évolution versionnée du contrat signé et les essais A01–A12 d'ACTIVATION-001 sont obligatoires avant ouverture commerciale. Ne pas faire passer les titres de test pour des certificats acquis réels.

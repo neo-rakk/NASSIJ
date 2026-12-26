@@ -18,6 +18,14 @@ NASSIJ n'est pas limité au sport. Il vise le tissu associatif dans sa diversit�
 
 Le porteur du projet, membre et bénévole dans plusieurs associations et CSA, identifie la gouvernance et l'exercice des responsabilités statutaires comme une difficulté majeure de terrain. NASSIJ doit simplifier conjointement la gestion quotidienne et le fonctionnement général de l'association. L'accompagnement des dirigeants et bénévoles dans leurs fonctions statutaires est un pilier fondateur et un avantage distinctif recherché, pas un module accessoire ou une option reportée. Il doit rendre compréhensibles les responsabilités, procédures, obligations, échéances et documents propres à la structure et à la fonction, sans se substituer aux décisions humaines ni à l'autorité compétente.
 
+## Pilier fondateur — accessibilité économique et sobriété technique (26 décembre 2026)
+
+NASSIJ doit être accessible aux associations et CSA de toutes tailles, en priorité aux petites structures et aux bénévoles disposant de budgets et de ressources modestes. L'objectif est que le coût de l'infrastructure ne devienne pas une barrière à l'adoption, à la gouvernance et au respect des obligations statutaires. La sobriété fait partie de l'identité du produit, au même titre que l'autonomie et l'accompagnement statutaire.
+
+Concevoir le logiciel pour les hébergements mutualisés algériens à faibles ressources, y compris les programmes gratuits pour organisations à but non lucratif lorsque leur compatibilité est effectivement démontrée. Cible d'optimisation initiale : 1 cœur CPU, 1 Go RAM, 10 Go de stockage, avec Node.js et une base transactionnelle compatibles. Cette cible n'est ni une garantie de capacité ni une limitation maximale : la croissance doit rester possible par simple montée en gamme, jusqu'au VPS et serveur propre en Algérie, sans changement de produit ni perte d'historique.
+
+Aucun service externe payant obligatoire ; licence et prestations optionnelles distinctes. Ne jamais sacrifier la sécurité, la confidentialité, l'intégrité des données, la conformité ou les fonctions statutaires pour réduire les ressources. Ne pas imposer un fournisseur : les hébergeurs algériens compatibles peuvent être qualifiés par des tests réels. L'exploitation et les traitements de production restent exclusivement en Algérie, selon la décision du porteur et [DEPLOIEMENT-001](cdc/DEPLOIEMENT-001.md). Voir [les principes directeurs](03-PRINCIPES-DIRECTEURS.md) pour les exigences transversales.
+
 ## Limite explicite du périmètre
 
 NASSIJ gère uniquement les associations et clubs sportifs amateurs. Les ligues et fédérations, y compris celles ayant juridiquement un statut associatif, sont exclues comme structures clientes à gérer. Leur gestion relèvera d'une autre plateforme future, distincte du produit NASSIJ. Le suivi éventuel d'une affiliation d'un club ne constitue pas une gestion de ligue ou de fédération.

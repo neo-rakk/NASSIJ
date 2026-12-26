@@ -38,6 +38,15 @@ Chaque règle réglementaire a une référence, un champ, une version/date d'eff
 - Interface simple, accessible sur mobile ; cohérence des données et historique des opérations.
 - Interopérabilité future, sans complexité prématurée et sans synchronisation d'informations sensibles par défaut.
 
+## Règle transversale de sobriété et d'accessibilité économique (D-ACCESS-001)
+
+- Cible prioritaire de qualification du logiciel associatif : hébergement mutualisé Node.js en Algérie, 1 cœur CPU, 1 Go RAM, 10 Go de stockage. Vérifier runtime, quotas et charge réelle ; ne pas promettre le fonctionnement sur tout hébergement gratuit. Le serveur de licences est indépendant.
+- Livrable précompilé et minimal, installation guidée, aucune devDependency en production ni service payant obligatoire. Éviter les processus permanents supplémentaires, compilation sur serveur client et dépendances lourdes non justifiées. Pas de dépendance obligatoire à Docker, Redis ou un SaaS tiers.
+- Favoriser le rendu léger, la pagination, des requêtes et index adaptés, traitements bornés par lots, export en flux, optimisation des médias et suivi de l'espace. Conservation des originaux probants et des justificatifs requis ; aucune compression destructrice imposée aux preuves.
+- La conception de chaque lot évalue le coût CPU, RAM, disque, concurrence et dépendances. La recette sur cPanel mesure démarrage, parcours métier, pics de charge, taille de base et pièces, export, restauration, quotas et délais ; résultats documentés par profils. Réévaluer les budgets si une fonctionnalité augmente sensiblement les coûts. Pas de métrique inventée.
+- Évolution horizontale du catalogue par migration vers une offre plus adaptée (cPanel supérieur, VPS, serveur propre), données et licences préservées selon contrat, sans fork ni réinstallation destructrice. Pas d'exclusivité hébergeur. Les règles de conformité, le socle de gouvernance et l'autonomie ne sont pas retirés pour un plan modeste.
+- Production et données de service en Algérie exclusivement conformément à [DEPLOIEMENT-001](cdc/DEPLOIEMENT-001.md) et [COMMERCIAL-002](cdc/COMMERCIAL-002.md). Les outils de développement/CI n'hébergent pas de données réelles.
+
 ## Règle de gouvernance documentaire
 
 Une décision validée est inscrite dans le registre avec date et statut. Une proposition, une hypothèse ou un exemple ne constitue pas une décision. Toute modification de la fondation est explicite et tracée. La faisabilité technique (notamment mutualisé Node.js) devra être démontrée avant engagements de réalisation.
