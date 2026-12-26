@@ -89,7 +89,8 @@ async function assertQuota(db: PoolConnection, config: AssociationConfig, applic
   const [organisations] = await db.query<(RowDataPacket & { id: string })[]>('SELECT id FROM organisation');
   const quota = await quotaBytes(db, config, organisations[0]!.id);
   const [used] = await db.execute<(RowDataPacket & { total: string; household: string })[]>(
-    `SELECT COALESCE(SUM(d.size),0)+(SELECT COALESCE(SUM(size),0) FROM finance_document) AS total,
+    `SELECT COALESCE(SUM(d.size),0)+(SELECT COALESCE(SUM(size),0) FROM finance_document)+
+       (SELECT COALESCE(SUM(size),0) FROM site_media WHERE removed_at IS NULL) AS total,
        COALESCE(SUM(IF(a.household_id=(SELECT household_id FROM registration_application WHERE id=?),d.size,0)),0) AS household
      FROM registration_document d JOIN registration_application a ON a.id=d.application_id WHERE d.purged_at IS NULL`,
     [application]);

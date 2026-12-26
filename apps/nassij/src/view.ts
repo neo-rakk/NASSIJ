@@ -202,6 +202,10 @@ const errors: Record<string, Text> = {
   DECISION_REVIEW_REQUIRED: ['La décision doit être réexaminée.', 'القرار يحتاج إلى إعادة دراسة.'],
   RECOVERY_ACCOUNT_UNAVAILABLE: ['Ce compte ne peut pas être réenrôlé par récupération.', 'لا يمكن إعادة تسجيل هذا الحساب عن طريق الاسترداد.'],
   REQUEST_STATE_CONFLICT: ['La demande a changé. Rechargez la liste.', 'تغير الطلب. أعد تحميل القائمة.'],
+  SITE_CONTRAST: ['Cette couleur est trop claire pour rester lisible : choisissez une teinte plus foncée.',
+    'هذا اللون فاتح جداً ولا يضمن القراءة: اختاروا لوناً أغمق.'],
+  MEDIA_IN_USE: ['Cette image est utilisée : retirez-la d’abord de l’article ou de la présentation.',
+    'هذه الصورة مستعملة: انزعوها أولاً من المقال أو من الواجهة.'],
   INVALID_INPUT: ['Vérifiez les champs saisis.', 'تحقق من البيانات المدخلة.'],
   SESSION_REQUIRED: ['Connectez-vous pour continuer.', 'سجل الدخول للمتابعة.'],
   ORIGIN_DENIED: ['Rechargez la page depuis l’adresse configurée.', 'أعد تحميل الصفحة من العنوان المعتمد.'],
@@ -275,7 +279,7 @@ ${p.available ? '' : ' · ' + t(lang, ['Qualification en attente', 'التأهي
   return page(lang, ['Installer NASSIJ', 'تثبيت نسيج'], body, recette);
 }
 
-export function loginPage(lang: Language, recette: boolean, code?: string, identity = false) {
+export function loginPage(lang: Language, recette: boolean, code?: string, identity = false, route = '/') {
   const body = notice(lang, code) + `<form class="panel" action="/login?lang=${lang}" method="post">
 ${field(lang, 'email', ['Adresse électronique', 'البريد الإلكتروني'], 'type="email" required autocomplete="username"')}
 ${field(lang, 'password', ['Mot de passe', 'كلمة المرور'], 'type="password" required autocomplete="current-password"')}
@@ -283,7 +287,7 @@ ${identity ? field(lang, 'otp', ['Code de l’application d’authentification',
   'inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6"') : ''}
 <button>${t(lang, ['Se connecter', 'تسجيل الدخول'])}</button></form>
 ${identity ? `<p><a href="/identity/enrol?lang=${lang}">${t(lang, ['Activer une invitation', 'تفعيل دعوة'])}</a></p><p><a href="/inscriptions?lang=${lang}">${t(lang, ['Inscriptions ouvertes au public', 'التسجيلات المفتوحة للجمهور'])}</a></p>` : ''}`;
-  return page(lang, identity ? ['Connexion', 'تسجيل الدخول'] : ['Connexion technique', 'تسجيل الدخول التقني'], body, recette);
+  return page(lang, identity ? ['Connexion', 'تسجيل الدخول'] : ['Connexion technique', 'تسجيل الدخول التقني'], body, recette, route);
 }
 
 const licenceStates: Record<string, Text> = {
