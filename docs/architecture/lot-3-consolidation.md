@@ -30,18 +30,17 @@
 
 ### N3-05 — Pièces
 
-- **Solution.** Formats reconnus au contenu, 2 Mo par fichier, 20 Mo par famille, quota global réglable, contenus PDF actifs refusés même encodés, antivirus optionnel consulté avant enregistrement (`NASSIJ_DOCUMENT_SCANNER`), stockage en base, téléchargement réservé à l'instruction, consultation des dossiers et des pièces journalisée, durée de conservation fixée par la structure (`NASSIJ_DOCUMENT_RETENTION_DAYS`) qui liste les dossiers échus, purge manuelle motivée, contrôle d'intégrité après restauration.
+- **Solution.** Formats reconnus au contenu, 2 Mo par fichier, 20 Mo par famille, quota global réglable, contenus PDF actifs refusés même encodés, antivirus optionnel consulté avant enregistrement (`NASSIJ_DOCUMENT_SCANNER`), stockage en base, téléchargement réservé à l'instruction, consultation des dossiers et des pièces journalisée, durée de conservation enregistrée par la structure pour chaque catégorie de pièce (voir [identité et conservation](lot-3-identite-nin.md)) qui liste les dossiers échus, purge manuelle motivée, contrôle d'intégrité après restauration.
 - **Tests.** `tests/integration/activities.ts`, avec un antivirus simulé.
 - **Commits.** `1702226`, `a64e6fc`.
 - **Statut.** Traité en partie.
-- **Réserves.** Aucun antivirus réel n'a été essayé, et sans antivirus configuré aucun fichier n'est analysé. Aucune durée de conservation n'est proposée tant qu'elle n'est pas qualifiée, et aucune purge n'est automatique. La sauvegarde et la restauration ont été vérifiées une fois à la main, pas en intégration continue : `mariadb-dump --single-transaction --hex-blob`, restauration dans une base vide, puis comparaison de la taille et de l'empreinte SHA-256 d'une pièce de 1,5 Mo (identiques). Le quota par famille n'est pas réglable. L'hébergement et l'espace disque réels restent à mesurer.
+- **Réserves.** Aucun antivirus réel n'a été essayé, et sans antivirus configuré aucun fichier n'est analysé. Aucune durée de conservation n'est proposée tant qu'elle n'est pas qualifiée, et aucune purge n'est automatique. La sauvegarde et la restauration sont vérifiées à chaque exécution des tests d'intégration. Le quota par famille n'est pas réglable. L'hébergement et l'espace disque réels restent à mesurer.
 
 ## Réglages ajoutés
 
 | Variable | Effet | Sans valeur |
 | --- | --- | --- |
 | `NASSIJ_DOCUMENT_SCANNER` | Chemin absolu d'une commande lisant le fichier sur l'entrée standard (`-`), par exemple `clamdscan` : 0 accepté, 1 infecté, autre refusé | Aucune analyse |
-| `NASSIJ_DOCUMENT_RETENTION_DAYS` | Jours après refus ou retrait au-delà desquels le dossier est proposé à la purge | Aucune durée supposée |
 
 ## Migration
 

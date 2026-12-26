@@ -10,6 +10,8 @@ import { openOffers } from './public.ts';
 import type { OfferRow } from './public.ts';
 import { conditionList, documentList, fieldList, isSportsClub, json, seatsTaken, unmetCriteria } from './rules.ts';
 import type { GroupCriteria } from './rules.ts';
+import { holderOf } from '../identity/nin.ts';
+import { mask, open } from '../identity/nin-vault.ts';
 
 type Named = { id: string; label: string };
 type Row = RowDataPacket & Record<string, string | number | null>;
@@ -119,8 +121,7 @@ export async function offerAdmin(pool: Pool, session: string | undefined) {
   });
 }
 
-const day = 86_400_000;
-export async function applicationQueue(pool: Pool, config: AssociationConfig, session: string | undefined) {
+export async function applicationQueue(pool: Pool, session: string | undefined) {
   return transaction(pool, async (db) => {
     const actor = await staff(db, session);
     if (!actor.decide) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
@@ -130,26 +131,49 @@ export async function applicationQueue(pool: Pool, config: AssociationConfig, se
        JOIN activity_offer o ON o.id=a.offer_id WHERE o.organisation_id=?
        ORDER BY FIELD(a.state,'submitted','accepted','needs-info','waitlisted','confirmed','rejected','withdrawn'),a.submitted_at
        LIMIT 300`, [org.id]);
-    // Closed files whose pieces have passed the duration the structure decided. Purging stays a human act.
-    const days = config.documentRetentionDays;
-    const due = days === undefined ? [] : await rows(db,
-      `SELECT a.id,a.applicant_name,a.state,MAX(e.occurred_at) AS closed_at FROM registration_application a
-       JOIN activity_offer o ON o.id=a.offer_id JOIN registration_event e ON e.application_id=a.id AND e.state=a.state
-       WHERE o.organisation_id=? AND a.state IN ('rejected','withdrawn') AND EXISTS
-         (SELECT 1 FROM registration_document d WHERE d.application_id=a.id AND d.purged_at IS NULL)
-       GROUP BY a.id,a.applicant_name,a.state HAVING closed_at<=? ORDER BY closed_at LIMIT 100`,
-      [org.id, new Date(Date.now() - days * day).toISOString().slice(0, 23).replace('T', ' ')]);
+    // Closed files holding pieces that have passed the duration decided for their category. Purging stays a human act.
+    const rules = await rows(db,
+      'SELECT category,days,reference FROM document_retention WHERE organisation_id=? ORDER BY category', [org.id]);
+    const due = !rules.length ? [] : await rows(db,
+      `SELECT a.id,a.applicant_name,a.state,c.closed_at,COUNT(*) AS pieces FROM registration_application a
+       JOIN activity_offer o ON o.id=a.offer_id
+       JOIN (SELECT application_id,state,MAX(occurred_at) AS closed_at FROM registration_event GROUP BY application_id,state) c
+         ON c.application_id=a.id AND c.state=a.state
+       JOIN registration_document d ON d.application_id=a.id AND d.purged_at IS NULL
+       JOIN document_retention r ON r.organisation_id=o.organisation_id AND r.category=d.category
+       WHERE o.organisation_id=? AND a.state IN ('rejected','withdrawn') AND c.closed_at<=UTC_TIMESTAMP(3)-INTERVAL r.days DAY
+       GROUP BY a.id,a.applicant_name,a.state,c.closed_at ORDER BY c.closed_at LIMIT 100`, [org.id]);
     // A piece whose content no longer matches its recorded fingerprint, for instance after a faulty restoration.
     const [altered] = await rows(db,
       `SELECT COUNT(*) AS total FROM registration_document WHERE purged_at IS NULL
        AND (LENGTH(content)<>size OR SHA2(content,256)<>sha256)`);
-    return { files, due, days, altered: Number(altered!.total) };
+    return { files, due, rules, manage: actor.manage, altered: Number(altered!.total) };
   });
 }
 
 // Reading a file or a piece is sensitive: who, which one and when are kept.
 async function logAccess(db: PoolConnection, config: AssociationConfig, account: string, action: string, subject: string) {
   await journalIdentity(db, await requireSecurityContext(db, config), { actor: account, action, subject });
+}
+
+// Numbers are only ever shown masked, with the record that already holds the applicant's.
+async function fileNumbers(db: PoolConnection, config: AssociationConfig, organisation: string, application: string) {
+  const sealed = await rows(db,
+    'SELECT subject,key_id,sealed FROM registration_identifier WHERE application_id=? ORDER BY subject', [application]);
+  const keys = config.ninKeys;
+  const numbers: { subject: 'applicant' | 'representative'; masked: string; holder?: string }[] = [];
+  for (const row of sealed) {
+    const subject = row.subject === 'representative' ? 'representative' : 'applicant';
+    if (!keys?.keys.has(String(row.key_id))) {
+      numbers.push({ subject, masked: '' });
+      continue;
+    }
+    const nin = open(keys, String(row.key_id), row.sealed as Buffer, application + ':' + subject);
+    const holder = subject === 'applicant' ? await holderOf(db, keys, organisation, nin) : undefined;
+    const [named] = holder ? await rows(db, 'SELECT name FROM identity_person WHERE id=?', [holder]) : [];
+    numbers.push({ subject, masked: mask(nin), ...(named ? { holder: String(named.name) } : {}) });
+  }
+  return numbers;
 }
 
 export async function applicationDetail(pool: Pool, config: AssociationConfig, session: string | undefined,
@@ -166,6 +190,7 @@ export async function applicationDetail(pool: Pool, config: AssociationConfig, s
        JOIN registration_household h ON h.id=a.household_id WHERE a.id=? AND o.organisation_id=?`, [application, org.id]);
     if (!file) throw new RequestError(404, 'NOT_FOUND');
     await logAccess(db, config, actor.accountId, 'application.file-read', application);
+    const identifiers = await fileNumbers(db, config, org.id, application);
     const documents = await rows(db,
       'SELECT id,code,mime,size,uploaded_at,purged_at FROM registration_document WHERE application_id=? ORDER BY uploaded_at',
       [application]);
@@ -173,7 +198,7 @@ export async function applicationDetail(pool: Pool, config: AssociationConfig, s
       'SELECT state,message,occurred_at FROM registration_event WHERE application_id=? ORDER BY id', [application]);
     const persons = await rows(db,
       'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000', [org.id]);
-    return { club: org.club, file, documents, events, persons: persons as unknown as Named[],
+    return { club: org.club, file, identifiers, documents, events, persons: persons as unknown as Named[],
       answers: json(file.answers) as Record<string, string>, fields: fieldList.parse(json(file.fields)),
       pieces: documentList.parse(json(file.documents)) };
   });

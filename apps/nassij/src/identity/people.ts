@@ -8,7 +8,7 @@ import { dateRange, individualActor, liveGrants, organPermissions, permission, r
   requirePerson, revokePersonSessions, sqlTime } from './access.ts';
 import { applyEligibility } from '../governance/eligibility.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from './context.ts';
-import { identityIndex } from './civil.ts';
+import { identityIndex, interestSet } from './civil.ts';
 import { issueInvitation, recoverAccount } from './enrol.ts';
 
 const personId = z.uuid();
@@ -101,12 +101,11 @@ async function matchRecords(db: PoolConnection, organisation: string, command: {
   if (first === second) throw new RequestError(422, 'INVALID_INPUT');
   await requirePerson(db, organisation, command.otherPersonId);
   if (actor) {
-    const [bound] = await db.execute<(RowDataPacket & { person_id: string })[]>(
-      `SELECT person_id FROM family_authority WHERE agent_id=? AND kind IN ('represent','pay') AND revoked_at IS NULL
-       AND starts_at<=UTC_TIMESTAMP(3) AND ends_at>UTC_TIMESTAMP(3)`, [actor.personId]);
-    const index = await identityIndex(db, organisation);
-    const own = index.expand([actor.personId, ...bound.map((row) => row.person_id)]);
+    const own = await interestSet(db, organisation, actor.personId);
     if (own.has(first!) || own.has(second!)) throw new RequestError(403, 'DECIDER_CONFLICT');
+  }
+  if ((await identityIndex(db, organisation)).contradicts(first!, second!, command.verdict)) {
+    throw new RequestError(409, 'VERDICT_CONTRADICTION');
   }
   await db.execute(
     `INSERT INTO identity_match (person_a,person_b,verdict,reference,account_id) VALUES (?,?,?,?,?)

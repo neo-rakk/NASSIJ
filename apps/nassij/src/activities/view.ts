@@ -4,6 +4,7 @@ import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { action, button, dateLine, hidden, ref, select } from '../identity/view.ts';
 import type { Followed } from './public.ts';
+import type { Policy } from '../identity/nin.ts';
 import type {
   activityHome, applicationDetail, applicationQueue, gradeAdmin, groupDetail, myActivities, offerAdmin, PublicOffer,
 } from './queries.ts';
@@ -61,7 +62,23 @@ const upload = (lang: Language, code: string, text: string, required: boolean) =
   `<label>${text} (PDF, PNG, JPEG · 2 ${t(lang, ['Mo', 'ميغابايت'])})<input type="file" name="doc_${code}"
    accept="application/pdf,image/png,image/jpeg"${required ? ' required' : ''}></label>`;
 
-export function offerPage(lang: Language, recette: boolean, offer: PublicOffer, error?: string) {
+// Asked only under a recorded policy, never required: a file without a number stays provisional.
+function identifierFields(lang: Language, policy: Policy | undefined) {
+  if (!policy) return '';
+  const field = (name: string, text: Text) =>
+    input(lang, name, text, 'inputmode="numeric" maxlength="24" autocomplete="off" dir="ltr"');
+  return `<fieldset><legend>${t(lang, ['Numéro d’identification national (facultatif)', 'رقم التعريف الوطني (اختياري)'])}</legend>
+    <p>${esc(lang === 'ar' ? policy.purpose_ar : policy.purpose_fr)}</p>
+    ${field('nin', ['18 chiffres de la personne inscrite', '18 رقما للشخص المسجل'])}
+    ${field('representativeNin', ['18 chiffres du représentant (personne mineure)', '18 رقما للممثل (للقاصر)'])}` +
+    (policy.basis === 'consent' ? `<p><label class="check"><input type="checkbox" name="ninConsent" value="yes">
+    ${t(lang, ['J’accepte l’enregistrement de ces numéros pour la finalité ci-dessus (version ',
+    'أوافق على تسجيل هذين الرقمين للغرض المذكور (النسخة ']) + Number(policy.version)}). ${t(lang,
+    ['Je peux retirer cet accord depuis le suivi du dossier.', 'يمكنني سحب هذه الموافقة من متابعة الملف.'])}</label></p>` : '') +
+    '</fieldset>';
+}
+
+export function offerPage(lang: Language, recette: boolean, offer: PublicOffer, error?: string, policy?: Policy) {
   const route = '/inscriptions/' + offer.id;
   const extra = offer.fields.map((item) => input(lang, 'field_' + item.code, [esc(item.fr), esc(item.ar)],
     `${item.type === 'text' ? 'maxlength="500"' : 'type="' + item.type + '"'}${item.required ? ' required' : ''}`)).join('');
@@ -79,6 +96,7 @@ export function offerPage(lang: Language, recette: boolean, offer: PublicOffer, 
     <fieldset><legend>${t(lang, ['Personne mineure : représentant légal', 'القاصر: الممثل الشرعي'])}</legend>
     ${input(lang, 'representativeName', ['Nom du représentant', 'اسم الممثل'], 'maxlength="120"')}
     ${input(lang, 'representativeRelation', ['Lien avec l’enfant', 'صلة القرابة'], 'maxlength="60"')}</fieldset>
+    ${identifierFields(lang, policy)}
     <fieldset><legend>${t(lang, ['Contact', 'الاتصال'])}</legend>
     ${input(lang, 'household', ['Code de suivi de la famille, si vous en avez déjà un', 'رمز متابعة العائلة إن وجد'], 'maxlength="22" autocomplete="off"')}
     <p>${t(lang, ['Sans code de suivi, une adresse électronique est obligatoire.', 'في غياب رمز المتابعة يكون البريد الإلكتروني إلزامياً.'])}</p>
@@ -117,8 +135,10 @@ export function trackingPage(lang: Language, recette: boolean, data?: { token: s
       'reply', ['Envoyer le complément', 'إرسال الاستكمال']) : '';
     const withdraw = ['submitted', 'needs-info', 'waitlisted', 'accepted'].includes(file.state)
       ? reply('', 'withdraw', ['Retirer ce dossier', 'سحب هذا الملف']) : '';
+    const revoke = file.consented
+      ? reply('', 'withdraw-consent', ['Retirer l’accord sur le numéro national', 'سحب الموافقة على الرقم الوطني']) : '';
     return `<section class="panel"><h2>${esc(file.name)} · ${esc(t(lang, [file.offer.fr, file.offer.ar]))}</h2>
-      <p><strong>${label(lang, states, file.state)}</strong></p>${history}${complement}${withdraw}</section>`;
+      <p><strong>${label(lang, states, file.state)}</strong></p>${history}${complement}${withdraw}${revoke}</section>`;
   }).join('') ?? '';
   return page(lang, ['Suivi des dossiers', 'متابعة الملفات'], notice(lang, error) + files + enter +
     '<p>' + link(lang, '/inscriptions', t(lang, ['Voir les inscriptions ouvertes', 'التسجيلات المفتوحة'])) + '</p>',
@@ -286,6 +306,10 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
     heading(lang, ['Planning et présences', 'البرنامج والحضور']) + sessions + plan + archive, recette, back);
 }
 
+const pieceCategories: Record<string, [string, string]> = {
+  identity: ['Identité', 'الهوية'], medical: ['Médical', 'طبي'], authorization: ['Autorisation', 'ترخيص'], other: ['Autre', 'أخرى'],
+};
+
 export function offersAdminPage(lang: Language, recette: boolean, data: Data<typeof offerAdmin>, error?: string) {
   const back = '/activities/offers';
   const offers = list(data.offers.map((offer) => {
@@ -313,19 +337,27 @@ export function offersAdminPage(lang: Language, recette: boolean, data: Data<typ
     check(lang, 'feeRequired', ['Frais à justifier avant confirmation', 'إثبات دفع الرسوم قبل التأكيد']) +
     area(lang, 'fields', ['Questions, une par ligne : code | français | arabe | text, date ou number | obligatoire',
       'الأسئلة، سؤال في كل سطر: code | بالفرنسية | بالعربية | text أو date أو number | obligatoire'], 'dir="ltr"') +
-    area(lang, 'documents', ['Pièces, une par ligne : code | français | arabe | obligatoire',
-      'الوثائق، وثيقة في كل سطر: code | بالفرنسية | بالعربية | obligatoire'], 'dir="ltr"') +
+    area(lang, 'documents', ['Pièces, une par ligne : code | français | arabe | obligatoire | identity, medical, authorization ou other',
+      'الوثائق، وثيقة في كل سطر: code | بالفرنسية | بالعربية | obligatoire | identity أو medical أو authorization أو other'],
+    'dir="ltr"') +
     reference(lang, 'create'), ['Enregistrer le brouillon', 'حفظ المسودة']);
   return page(lang, ['Campagnes d’inscription', 'حملات التسجيل'], notice(lang, error) +
     menu(lang, true, false, data.club) + offers + heading(lang, ['Nouvelle campagne', 'حملة جديدة']) + create, recette, back);
 }
 
 export function queuePage(lang: Language, recette: boolean, data: Data<typeof applicationQueue>, error?: string) {
-  const retention = heading(lang, ['Conservation des pièces', 'حفظ الوثائق']) + (data.days === undefined
-    ? '<p>' + t(lang, ['Aucune durée de conservation n’est définie pour cette installation.',
-      'لم تحدد مدة حفظ لهذا التنصيب.']) + '</p>'
-    : list(data.due.map((file) => link(lang, '/activities/applications/' + file.id, esc(String(file.applicant_name))) + ' · ' +
-      label(lang, states, file.state) + ' · ' + local(file.closed_at)), empty(lang)));
+  const rules = list(data.rules.map((rule) => label(lang, pieceCategories, rule.category) + ' · ' + Number(rule.days) + ' ' +
+    t(lang, ['jours', 'يوما']) + ' · ' + esc(String(rule.reference))),
+  t(lang, ['Aucune durée de conservation n’est définie pour cette installation.', 'لم تحدد مدة حفظ لهذا التنصيب.']));
+  const setRule = data.manage ? command(lang, 'retention.set', '/activities/applications',
+    select(lang, 'category', ['Catégorie de pièce', 'صنف الوثيقة'],
+      Object.entries(pieceCategories).map(([id, text]) => ({ id, label: t(lang, text) }))) +
+    number(lang, 'days', ['Durée en jours après refus ou retrait (vide : aucune)',
+      'المدة بالأيام بعد الرفض أو السحب (فارغ: بدون)']) +
+    reference(lang, 'retention'), ['Enregistrer la règle', 'حفظ القاعدة']) : '';
+  const retention = heading(lang, ['Conservation des pièces', 'حفظ الوثائق']) + rules + setRule +
+    (data.rules.length ? list(data.due.map((file) => link(lang, '/activities/applications/' + file.id,
+      esc(String(file.applicant_name))) + ' · ' + label(lang, states, file.state) + ' · ' + local(file.closed_at)), empty(lang)) : '');
   const altered = data.altered ? '<p role="alert">' + t(lang, ['Pièces dont le contenu ne correspond plus à l’empreinte : ',
     'وثائق لم يعد محتواها يطابق البصمة: ']) + data.altered + '</p>' : '';
   const items = list(data.files.map((file) => link(lang, '/activities/applications/' + file.id,
@@ -390,8 +422,14 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
           'required maxlength="120"'), ['Enregistrer la vérification', 'حفظ التحقق']));
   const purge = ['rejected', 'withdrawn'].includes(String(file.state)) && data.documents.some((item) => !item.purged_at)
     ? `<details><summary>${t(lang, ['Purger les pièces', 'حذف محتوى الوثائق'])}</summary>` +
-      command(lang, 'application.purge-documents', back, hiddenId + reference(lang, 'purge'),
-        ['Confirmer la purge définitive', 'تأكيد الحذف النهائي']) + '</details>' : '';
+      command(lang, 'application.purge-documents', back, hiddenId + select(lang, 'scope', ['Pièces visées', 'الوثائق المعنية'],
+        [{ id: 'due', label: t(lang, ['Pièces échues seulement', 'المنتهية مدتها فقط']) },
+          { id: 'all', label: t(lang, ['Toutes les pièces et les numéros du dossier', 'كل الوثائق وأرقام الملف']) }]) +
+        reference(lang, 'purge'), ['Confirmer la purge définitive', 'تأكيد الحذف النهائي']) + '</details>' : '';
+  const numbers = !data.identifiers.length ? '' : heading(lang, ['Numéros d’identification nationaux', 'أرقام التعريف الوطني']) +
+    list(data.identifiers.map((item) => t(lang, item.subject === 'applicant' ? ['Demandeur', 'صاحب الطلب']
+      : ['Représentant', 'الممثل']) + ' · <bdi>' + (item.masked || '•') + '</bdi>' + (item.holder ? ' · ' +
+      t(lang, ['Déjà porté par la fiche : ', 'مسجل في بطاقة: ']) + esc(item.holder) : '')), empty(lang));
   const proof = Boolean(file.fee_required) || file.kind === 'membership' && data.club;
   const confirm = file.state === 'accepted'
     ? heading(lang, ['Confirmer', 'تأكيد']) +
@@ -405,7 +443,7 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
   return page(lang, [esc(String(file.applicant_name)), esc(String(file.applicant_name))], notice(lang, error) +
     '<p>' + link(lang, '/activities/applications', t(lang, ['Retour aux dossiers', 'العودة إلى الملفات'])) + '</p>' +
     `<p>${title(lang, file)} · <strong>${label(lang, states, file.state)}</strong></p>` + facts +
-    heading(lang, ['Pièces', 'الوثائق']) + documents + purge + heading(lang, ['Historique', 'السجل']) + history + verification +
+    numbers + heading(lang, ['Pièces', 'الوثائق']) + documents + purge + heading(lang, ['Historique', 'السجل']) + history + verification +
     decisions + confirm + release,
   recette, back);
 }

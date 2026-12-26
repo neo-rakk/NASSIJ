@@ -13,6 +13,7 @@ import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
 import { authorisedFamilyMembers } from '../../apps/nassij/src/identity/representation.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { harness } from './identity-consolidation.ts';
+import { identifierScenarios } from './identity-nin.ts';
 
 type Body = Record<string, unknown>;
 const reference = 'RECETTE-ACTIVITES';
@@ -537,16 +538,19 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await submit('/inscriptions/' + children, answer('Enfant Ancien'), piece);
   const old = await applicationOf('Enfant Ancien');
   await ok(secretary, { action: 'application.reject', applicationId: old, message: 'Incomplet', reference });
-  config.documentRetentionDays = 30;
+  const rule = { action: 'retention.set', category: 'other', days: 30, reference: 'RECETTE-CONSERVATION' };
+  await refused(secretary, rule, 'IDENTITY_ACCESS_DENIED');
+  await ok(manager, rule);
+  await refused(secretary, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference },
+    'RETENTION_NOT_DUE');
   assert.doesNotMatch(await queue(), new RegExp('applications/' + old + '"[^<]*</a> · Refusé · <bdi'));
   await pool.execute('UPDATE registration_event SET occurred_at=UTC_TIMESTAMP(3)-INTERVAL 40 DAY WHERE application_id=?', [old]);
   const retention = (await queue()).split('Conservation des pièces')[1]!;
   assert.match(retention, new RegExp(old));
-  delete config.documentRetentionDays;
   assert.doesNotMatch(await queue(), /ne correspond plus/);
   await pool.execute("UPDATE registration_document SET content='%PDF-altere' WHERE application_id=?", [old]);
   assert.match(await queue(), /ne correspond plus à l’empreinte : 1/);
-  await ok(secretary, { action: 'application.purge-documents', applicationId: old, reference });
+  await ok(secretary, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference });
   assert.doesNotMatch(await queue(), /ne correspond plus/);
 
   // HTML forms: a refusal returns to the page with a bilingual message.
@@ -563,6 +567,9 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.ok(archive.activities[name]!.length > 0, name);
   }
   assert.doesNotMatch(JSON.stringify(archive.activities), /token_digest|"content"/);
+
+  await identifierScenarios({ app, pool, config, h, user, ok, refused, submit, codeIn, answer, manager,
+    secretary, registrar, piece });
 
   await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
@@ -589,6 +596,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
       await inspect(undefined, ['/inscriptions', '/inscriptions/' + children, '/inscriptions/suivi']);
       await inspect(manager.cookie, ['/activities', '/activities/groups/' + juniors, '/activities/offers',
         '/activities/mine', ...(sport ? ['/activities/grades'] : [])]);
+      await inspect(registrar.cookie, ['/identity/identifiers', '/identity/management']);
       await inspect(secretary.cookie, ['/activities/applications', '/activities/applications/' + one,
         '/activities/applications/' + candidate]);
     }
