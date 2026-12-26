@@ -24,4 +24,7 @@ for (const name of ['nassij', 'licence-server']) {
   await cp(new URL('packages/', output), new URL('packages/', release), { recursive: true });
   await cp(new URL('package-lock.json', project), new URL('package-lock.json', release));
   await writeFile(new URL('package.json', release), JSON.stringify(manifest, null, 2) + '\n');
+  // Entry file of Passenger hosts (cPanel), and the service templates of this application.
+  await cp(new URL('app.cjs', source), new URL('app.cjs', release));
+  await cp(new URL('deploy/' + name + '/', project), new URL('deploy/', release), { recursive: true });
 }

@@ -12,8 +12,7 @@ import type { NinKeys } from './identity/nin-vault.ts';
 import { readEditorFile } from './publisher.ts';
 import { readMode, readOrigin } from '../../../packages/shared/src/runtime.ts';
 
-export function associationDatabase() {
-  const e = process.env;
+export function associationDatabase(e = process.env) {
   return databaseConfig.parse({
     host: e.NASSIJ_DB_HOST ?? '127.0.0.1',
     port: e.NASSIJ_DB_PORT ?? 3306,

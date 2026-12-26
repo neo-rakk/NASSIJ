@@ -1,0 +1,2 @@
+# Hébergement qui arrête les applications inactives (Passenger) : renouveler le bail une fois par jour.
+17 3 * * * cd $HOME/nassij/app && node --env-file=$HOME/nassij/nassij.env apps/nassij/src/licence.js renew
