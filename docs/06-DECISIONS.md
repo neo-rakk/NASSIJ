@@ -342,3 +342,7 @@ Le texte d'un message reste sur l'instance ; le courriel, facultatif et sans ser
 - Une créance qui conditionne une adhésion ou une inscription est soit au tarif en vigueur, soit hors tarif avec un montant approuvé par une autre personne que son auteur. Un écart à un tarif exige un motif, journalisé. Sans tarif configuré, le montant saisi attend aussi cette approbation : l’absence de règle ne vaut pas autorisation.
 - L’organisation peut déclarer la cotisation d’adhésion toujours exigée ; sinon elle l’est pour les CSA et là où une offre ou campagne payante la prévoit.
 - Un règlement qui ne tient plus après la décision est signalé aux finances ; aucun droit n’est retiré automatiquement.
+
+## D-095 — Espace famille : droits par personne et dossier désigné
+
+26 décembre 2026, chantier C, modalités proposées par le développement, à auditer au jalon. L'espace famille n'affiche et ne permet que ce que le droit détenu à l'instant sur chaque personne autorise : représentation, consultation ou paiement, sans que l'un entraîne les autres. Un dossier déposé depuis un compte désigne la personne concernée ; il ne peut être accepté ni sur une autre fiche ni en créant une nouvelle. La limite de dossiers d'un compte court sur un an. Aucune règle juridique nouvelle n'en découle. Détail : [FAMILLE-001](cdc/FAMILLE-001.md).

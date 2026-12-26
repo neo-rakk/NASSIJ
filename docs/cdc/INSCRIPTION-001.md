@@ -69,3 +69,7 @@ Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fic
 Toute création d'adhésion, par un acte enregistré ou par la confirmation d'un dossier, passe par `identity/admission.ts` : identité interne, habilitation et absence d'intérêt du décideur, litige ou contradiction, adhésion en cours, historique, doublons directs et transitifs, représentation du mineur, justificatif de cotisation d'un club sportif. Un membre connu sous une autre fiche, aujourd'hui ou autrefois, bloque l'admission jusqu'à un verdict enregistré ; rien n'est fusionné. Un renouvellement réutilise la fiche et ajoute une période à l'historique.
 
 Les conditions propres aux statuts (parrainage, avis d'un organe, âge statutaire) ne sont pas encore enregistrées dans le produit : aucune n'est inventée, elles restent à la charge de la structure. Le contrôle financier actuel est un justificatif déclaré ; le lot finance le remplace à cet endroit.
+
+## Inscription depuis le compte (chantier C)
+
+Le compte inscrit sa propre fiche ou un membre qu'il représente, avec l'offre et les contrôles du formulaire public. Le nom et la date de naissance viennent de la fiche ; la date saisie ne sert que si la fiche n'en porte pas. Le dossier désigne la personne : l'acceptation ne peut ni créer une seconde fiche ni en choisir une autre. Une personne n'a qu'un dossier actif par offre. Les numéros d'identification s'enregistrent depuis l'espace prévu, avec son consentement propre.

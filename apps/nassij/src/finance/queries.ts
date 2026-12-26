@@ -152,7 +152,7 @@ export async function myAccount(pool: Pool, session: string | undefined) {
     const people = [];
     for (const person of await visiblePersons(db, actor.personId)) {
       const [found] = await rows(db, 'SELECT id,name FROM identity_person WHERE id=?', [person]);
-      people.push({ name: String(found!.name),
+      people.push({ id: person, name: String(found!.name),
         debts: await rows(db, receivables + ' WHERE r.person_id=? AND r.cancelled_at IS NULL ORDER BY r.due_on', [person]),
         receipts: await rows(db,
           `SELECT DISTINCT p.id,p.received_on,p.state FROM finance_payment p JOIN finance_allocation a ON a.payment_id=p.id
