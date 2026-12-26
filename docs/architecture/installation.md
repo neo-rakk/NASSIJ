@@ -75,6 +75,8 @@ Planification : ajouter la commande à cron avec un nom de fichier daté, et cop
 
 Retour en arrière : les migrations ne se défont pas. Créer une base vide, y restaurer la sauvegarde de l'étape 2 avec **l'ancienne** version, pointer la configuration sur cette base, puis redémarrer l'ancien dossier. Les saisies faites depuis la mise à jour sont perdues : décider du retour avant de rouvrir aux utilisateurs.
 
+Mémoire et ressources à prévoir : [mesures](rapport-ressources.md).
+
 ## Non couvert par cette procédure
 
 Mise à jour automatique : aucune, la procédure ci-dessus est manuelle. Mise à jour et restauration sur un hébergement réel : non essayées.
