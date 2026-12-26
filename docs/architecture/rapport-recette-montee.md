@@ -1,5 +1,7 @@
 # Rapport après l'audit de la PR #7
 
+État antérieur à la fusion ; la [ROADMAP](../../ROADMAP.md), section 13, fait foi.
+
 26 décembre 2026. Complète le [rapport d'intégration](rapport-consolidation-integration.md). Données fictives. Rien n'est fusionné ni déployé.
 
 ## Têtes exactes

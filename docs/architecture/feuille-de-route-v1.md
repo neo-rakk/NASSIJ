@@ -1,21 +1,21 @@
 # Feuille de route jusqu'à la V1 opérationnelle
 
-26 décembre 2026. Ce document prépare les chantiers futurs et n'autorise aucun développement. Aucun nouveau lot fonctionnel ne commence avant le jalon `nassij-foundations-consolidated`. Références : [CDC directeur](../cdc/CDC-DIRECTEUR.md), [stratégie de tests](../../TEST-STRATEGY.md), [ROADMAP](../../ROADMAP.md).
+26 décembre 2026. Les fondations (PR #5 à #10) sont intégrées ; le porteur autorise le développement en autonomie jusqu'à la V1 ([D-078](../06-DECISIONS.md)). L'état de `main` et le registre des anomalies sont dans la [ROADMAP](../../ROADMAP.md), section 13. Références : [CDC directeur](../cdc/CDC-DIRECTEUR.md), [stratégie de tests](../../TEST-STRATEGY.md), [ROADMAP](../../ROADMAP.md).
 
 ## 1. Règles communes à tous les chantiers
 
 - Partir d'un commit identifié de `main`, sur une branche dédiée, avec une PR de taille raisonnable.
 - Réutiliser les moteurs existants (identité, permissions, gouvernance, workflow, configuration, activités, finance, éditions). Aucun doublon local.
-- Réserver chaque migration auprès du coordinateur avant de la créer. Prochains numéros libres : instance `020` (`019` réservée à l'identité), serveur de licences `008` (`006` et `007` réservées).
+- Réserver chaque migration auprès du coordinateur avant de la créer. Prochains numéros libres : instance `022`, serveur de licences `008`.
 - Chaque migration a un propriétaire, une dépendance, un test d'installation vierge, un test de mise à niveau, une reprise après interruption et une note d'exploitation.
-- Une PR ne fusionne qu'après audit indépendant de sa tête exacte et autorisation du porteur.
+- Une PR fusionne par commit de fusion quand la CI est verte, les tests pertinents passent et aucune anomalie P0 ou P1 n'est ouverte sur son périmètre. Les P2 et P3 vont au registre.
 - Données fictives uniquement. Aucun service externe payant obligatoire.
 
 ## 2. Contrats transversaux à versionner
 
 | Contrat | Propriétaire actuel | Consommateurs |
 | --- | --- | --- |
-| Identité et personnes | identité (PR #7) | familles, activités, finance, documents |
+| Identité et personnes | identité (intégré) | familles, activités, finance, documents |
 | Permissions et périmètres | lot 1 | tous |
 | Gouvernance et mandats | lot 2 | configuration, finance, documents |
 | Workflow de décision | lots 1 et 2 | inscriptions, dépenses, documents |
@@ -98,17 +98,18 @@ Un changement de contrat est annoncé au coordinateur, versionné et livré avan
 
 ## 4. Ordre et parallélisme
 
-1. Jalon de consolidation : PR #7, #8, #9, #10 auditées et fusionnées.
-2. Vague 1, en parallèle : C1, C3, C4.
-3. Vague 2 : C2 dès que le contrat documents est fusionné.
-4. Vague 3 : C5.
-5. Vague finale : C6.
+Les chantiers du mandat regroupent les précédents :
 
-```text
-jalon ─┬─ C1 ── C2 ── C5 ─┐
-       ├─ C3 ─────────────┼─ C6 ── V1
-       └─ C4 ─────────────┘
-```
+| Chantier du mandat | Contenu ci-dessus | Ordre |
+| --- | --- | --- |
+| A. Site public et communication | C2, C5 | après le contrat documents |
+| B. Administration et exploitation | tableau de bord, espaces des responsables, tarifs, présences, calendriers, C1, C3 | immédiat |
+| C. Espaces adhérents et familles | comptes, dossiers, paiements, parcours, majorité ; part « famille » de C5 | immédiat |
+| D. Éditions, licences et distribution | C4, installateur, mise à jour, sauvegarde ; C6 | immédiat, recette finale en dernier |
+
+Cible de qualification à mesurer pour l'édition gratuite : mutualisé de 1 cœur, 1 Go de mémoire, 10 Go de disque.
+
+Audits indépendants aux jalons : `main` consolidé, fonctions essentielles opérationnelles, première V1 installable, avant commercialisation.
 
 ## 5. Décisions attendues du porteur
 
