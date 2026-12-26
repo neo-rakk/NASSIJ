@@ -1,14 +1,46 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { z } from 'zod';
+import { canonicalDomain } from '../../../packages/contracts/src/domain.ts';
+import { editionSchema, signLease, thumbprint } from '../../../packages/contracts/src/licence-v3.ts';
 import { activationRequestV2, signLicenceV2 } from '../../../packages/contracts/src/licence-v2.ts';
 import { activationRequest, signLicence } from '../../../packages/contracts/src/licence-v1.ts';
 import { requireMigrations } from '../../../packages/shared/src/database.ts';
 import { createHttpApp, RequestError, secretMatches } from '../../../packages/shared/src/runtime.ts';
+import { registerCommerce } from './commerce.ts';
+import { registerEditor } from './editor.ts';
+import { registerPortal } from './portal.ts';
+import { fetchDomainProof } from './domain-proof.ts';
+import { dispatchMail, queueReminders } from './mail.ts';
+import type { Mail } from './mail.ts';
+import type { ProofFetcher } from './domain-proof.ts';
 import type { licenceConfig } from './config.ts';
 
-type Config = Awaited<ReturnType<typeof licenceConfig>>;
+type Recette = Extract<Awaited<ReturnType<typeof licenceConfig>>, { mode: 'recette' }>;
+type Config = { mode: 'production' }
+  | Omit<Recette, 'leaseSeconds' | 'origin' | 'distributionDirectory' | 'operatorKey' | 'mail'> &
+    { leaseSeconds?: number; origin?: string; distributionDirectory?: string; operatorKey?: Buffer; mail?: Mail };
 
-export async function createLicenceApp(pool: Pool, config: Config, migrations: URL) {
+// Sent shortly after the act that queued them, then retried every minute; no separate worker.
+function deliverNotices(app: Awaited<ReturnType<typeof createHttpApp>>, pool: Pool, mail: Mail) {
+  let running = Promise.resolve();
+  const run = () => {
+    running = running.then(() => queueReminders(pool)).then(() => dispatchMail(pool, mail))
+      .catch(() => console.error('Serveur de licences : MAIL_DISPATCH_FAILED'));
+  };
+  const timer = setInterval(run, 60_000);
+  timer.unref();
+  app.addHook('onResponse', async (request) => {
+    if (request.method === 'POST') run();
+  });
+  app.addHook('onClose', async () => {
+    clearInterval(timer);
+    await running;
+  });
+}
+
+export async function createLicenceApp(pool: Pool, config: Config, migrations: URL,
+  options: { verifyDomain?: ProofFetcher } = {}) {
   await requireMigrations(pool, 'licence', migrations);
   await pool.execute('INSERT IGNORE INTO licence_environment VALUES (1,?)', [config.mode]);
   const [store] = await pool.query<(RowDataPacket & { environment: string })[]>(
@@ -20,7 +52,38 @@ export async function createLicenceApp(pool: Pool, config: Config, migrations: U
     await pool.query('SELECT 1');
     return { status: 'ready', application: 'licence-server' };
   });
+  // Production stays closed: no publisher key ceremony, terms or payment provider has been qualified.
   if (config.mode === 'recette') {
+    const sale = { termsVersion: 'recette-1', offerUnqualified: false };
+    const accounts = { factorKey: config.operatorKey, mail: config.mail, origin: () => config.origin };
+    registerCommerce(app, pool, { privateKey: config.privateKey, keyId: config.keyId,
+      leaseSeconds: config.leaseSeconds ?? 7 * 86400, verifyDomain: options.verifyDomain ?? fetchDomainProof }, sale,
+    accounts);
+    if (config.mail) deliverNotices(app, pool, config.mail);
+    // The pages need the public address of the site, to refuse forms sent from elsewhere.
+    if (config.origin !== undefined) {
+      registerPortal(app, pool, config, sale, accounts);
+      // The publisher area exists only with the key that protects its second factors.
+      if (config.operatorKey) registerEditor(app, pool, { get origin() { return config.origin; }, operatorKey: config.operatorKey });
+    }
+    // Recette only: a lease without customer, order or domain proof, for tests of the instance alone.
+    app.post('/api/v3/recette/leases', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
+      if (!secretMatches(request.headers.authorization, 'Bearer ' + config.issueSecret)) {
+        throw new RequestError(403, 'ISSUANCE_DENIED');
+      }
+      const parsed = z.strictObject({ installationId: z.uuid(), edition: editionSchema, domain: z.string().max(253),
+        instanceKey: thumbprint }).safeParse(request.body);
+      const domain = parsed.success ? canonicalDomain(parsed.data.domain, true) : undefined;
+      if (!parsed.success || !domain) throw new RequestError(422, 'INVALID_ACTIVATION_REQUEST');
+      const now = Math.floor(Date.now() / 1000);
+      const token = await signLease({
+        ...parsed.data, domain, version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette',
+        aud: 'nassij-installation', sub: parsed.data.installationId, jti: randomUUID(), iat: now, nbf: now, exp: now + 86400,
+        titleId: randomUUID(), holderId: randomUUID(), term: 'annual', titleUntil: now + 86400, softwareVersion: '0.1.0',
+        generation: 1,
+      }, config.privateKey, config.keyId);
+      return reply.code(201).send({ version: 3, environment: 'recette', token });
+    });
     for (const version of [1, 2] as const) {
       app.post('/api/v' + version + '/recette/licences', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
         async (request, reply) => {

@@ -19,7 +19,8 @@ export function openDatabase(config: z.infer<typeof databaseConfig>) {
     timezone: 'Z',
     dateStrings: true,
     connectionLimit: 8,
-    queueLimit: 24,
+    // About one hundred simultaneous users of one association wait their turn instead of being refused.
+    queueLimit: 200,
     connectTimeout: 5000,
   });
   pool.on('connection', (connection) => {
