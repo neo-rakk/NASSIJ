@@ -8,7 +8,7 @@ import { transaction } from '../../../packages/shared/src/database.ts';
 import { checkPassword, hashPassword } from '../../../packages/shared/src/password.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { checkSecondFactor } from './account.ts';
-import { attempting } from './attempts.ts';
+import { attempting, confirming } from './attempts.ts';
 import { notify } from './mail.ts';
 import type { Source } from './attempts.ts';
 import { acquire, grantOffered, marketedVersion } from './versions.ts';
@@ -91,7 +91,7 @@ export async function requireCustomer(pool: Pool, authorization: string | undefi
 export async function confirmPassword(pool: Pool, customer: string, password: string) {
   const [rows] = await pool.execute<(RowDataPacket & { password_hash: string })[]>(
     'SELECT password_hash FROM customer WHERE id=?', [customer]);
-  if (!await checkPassword(password, rows[0]?.password_hash)) throw new RequestError(401, 'PASSWORD_DENIED');
+  await confirming(pool, 'customer', customer, () => checkPassword(password, rows[0]?.password_hash));
 }
 
 export async function endSession(pool: Pool, token: string | undefined) {

@@ -7,7 +7,7 @@ import { transaction } from '../../../packages/shared/src/database.ts';
 import { checkPassword, hashPassword } from '../../../packages/shared/src/password.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { authenticator, encryptFactor, readFactor, totpStep } from '../../../packages/shared/src/totp.ts';
-import { attempting, secondFactor } from './attempts.ts';
+import { attempting, confirming, secondFactor } from './attempts.ts';
 import type { Source } from './attempts.ts';
 import { digest, record } from './register.ts';
 
@@ -81,7 +81,7 @@ export async function endOperatorSession(pool: Pool, token: string | undefined) 
 // Acts that commit the publisher ask for the password again.
 export async function confirmOperator(pool: Pool, token: string | undefined, password: string | undefined) {
   const operator = await requireOperator(pool, token);
-  if (!await checkPassword(password ?? '', operator.password_hash)) throw new RequestError(401, 'PASSWORD_DENIED');
+  await confirming(pool, 'operator', operator.id, () => checkPassword(password ?? '', operator.password_hash));
   return operator.email;
 }
 

@@ -80,6 +80,20 @@ export async function secondFactor<T>(pool: Pool, kind: Kind, email: string, che
   return passed;
 }
 
+// The password asked again inside a session. Counted apart from sign-in, so it never closes the way in.
+export async function confirming(pool: Pool, kind: Kind, subject: string, check: () => Promise<boolean>) {
+  const account = accountKey(kind, 'confirm:' + subject);
+  const source = digest('confirm');
+  await pool.query(`DELETE FROM sign_in_failure WHERE failed_at<=${window} LIMIT 1000`);
+  const own = await reserve(pool, account, source, false);
+  if (await count(pool, 'account=? AND factor=0', [account]) > perPair) {
+    await forget(pool, own);
+    throw new RequestError(429, 'RATE_LIMITED');
+  }
+  if (!await check()) throw new RequestError(401, 'PASSWORD_DENIED');
+  await pool.execute('DELETE FROM sign_in_failure WHERE account=?', [account]);
+}
+
 // Marks a browser that has just signed in. Only the digest is kept.
 export async function rememberDevice(pool: Pool, kind: Kind, email: string) {
   const token = randomBytes(32).toString('base64url');

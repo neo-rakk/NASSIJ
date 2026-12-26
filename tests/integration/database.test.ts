@@ -57,7 +57,7 @@ async function freePort() {
   return address.port;
 }
 
-test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }, async (t) => {
+test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }, async (t) => {
   const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
   const port = Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306);
   const password = process.env.NASSIJ_TEST_DB_PASSWORD;

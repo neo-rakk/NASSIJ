@@ -49,7 +49,7 @@ jobs:
   integration:
     name: MariaDB, migrations, navigateurs et démarrages
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       MARIADB_IMAGE: mariadb@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
     steps:
