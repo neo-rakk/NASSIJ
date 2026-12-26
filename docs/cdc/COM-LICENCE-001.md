@@ -4,7 +4,7 @@ Statut : orientation validée (D-012), catalogue ci-dessous retenu comme base de
 
 ## Besoin
 
-Le client achète un droit d'utilisation de NASSIJ, reçoit un lien de téléchargement et sa licence. Durées souhaitées : 1 an renouvelable, 5 ans renouvelable, 45 ans ou durée longue juridiquement autorisée. Formules avec ou sans hébergement, mise en service et assistance. Préserver l'autonomie par installation.
+Le client obtient un droit d'utilisation gratuit ou payant selon l'édition et le profil éligible, reçoit un lien de téléchargement et sa licence. Durées souhaitées : 1 an renouvelable, 5 ans renouvelable, 45 ans ou durée longue juridiquement autorisée. Formules avec ou sans hébergement, mise en service et assistance. Préserver l'autonomie par installation.
 
 ## Recommandation de structure commerciale
 
@@ -21,6 +21,19 @@ Dissocier six composantes : droit d'usage, mise en service, infrastructure, mise
 | Services ponctuels | Migration, formation, installation, restauration, audit, personnalisation autorisée, sur devis. |
 
 Trois niveaux proposés : documentation et traitement des anomalies (essentiel), assistance à distance et aide fonctionnelle (standard), priorité contractuelle et maintenance/supervision convenues (premium). Définir canaux, horaires, quota, délai de prise en charge et exclusions. Pas de promesse 24/7 par défaut.
+
+## Éditions et éligibilité — D-OFFRE-001 (26 décembre 2026)
+
+Deux éditions d'un même produit, sans fork ni migration destructive :
+
+| Édition (nom de travail) | Éligibilité | Droit d'usage |
+| --- | --- | --- |
+| NASSIJ Essentiel | Associations de droit commun, hors CSA, dont le profil est pris en charge et qualifié | Gratuit ; fonctionnalités essentielles, exploitation sobre sur hébergement compatible. |
+| NASSIJ Pro | CSA unisport et omnisport exclusivement dans cette édition ; également associations éligibles souhaitant une offre complète | Payant ; fonctionnalités avancées et spécialisées selon profil. |
+
+Le caractère non lucratif d'un CSA ou son éventuelle éligibilité à un hébergement gratuit ne lui ouvre pas l'édition gratuite du logiciel. La gratuité d'Essentiel ne présume pas d'une assistance ou d'un hébergement gratuits. Les formules de services ci-dessus sont distinctes des éditions ; les durées payantes envisagées s'appliquent à Pro. Le périmètre détaillé des fonctions, les droits d'usage gratuits, les tarifs et conditions restent à spécifier.
+
+Le choix du profil juridique reste fidèle à la situation réelle de l'entité ; aucune reclassification de convenance pour obtenir la gratuité. L'installateur, le portail, le contrat de licence signé et le contrôle local doivent vérifier la compatibilité édition/profil. Essentiel conserve le socle de sécurité, les données, exports et toutes les fonctions impératives du profil pris en charge ; Pro apporte les modules spécialisés CSA et des fonctions supplémentaires, sans autoriser de dérogation réglementaire. Un profil non qualifié reste interdit en production, quelle que soit l'édition. Passage Essentiel vers Pro sur la même instance et avec conservation des dossiers et historiques ; pas de perte d'accès aux données en cas d'expiration. Pas de retour à Essentiel pour un CSA. La territorialité algérienne s'applique aux deux éditions.
 
 ## Licence et cycle de vie
 
