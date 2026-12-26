@@ -142,3 +142,15 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 ## D-040 — Contrôles d'admission : doublons, critères, mineurs et pièces
 
 26 décembre 2026, après audit (N3-01 à N3-05). Majorité civile retenue à 19 ans (code civil, article 40), à confirmer par la relecture juridique. Critères de groupe obligatoires par défaut ; l'âge seul peut être déclaré indicatif. Doublons : détection et décision humaine motivée, jamais de fusion automatique. Quotas de stockage par défaut modifiables. Détail : [lot 3](architecture/lot-3-activites.md).
+
+## D-041 — Une fiche semblable lie les règles tant qu'un tiers n'a pas conclu
+
+26 décembre 2026 (N3-01). Une ressemblance de nom et de date de naissance suffit à appliquer les règles d'intérêt, d'unicité de siège et de place, jamais à fusionner. Seule une personne habilitée sur les fiches et étrangère aux deux conclut. Une vérification écrite au moment d'une création ou d'une admission autorise l'opération sans lever le rapprochement. Règle de prudence de NASSIJ, non une obligation légale qualifiée.
+
+## D-042 — Critères de groupe prouvés, représentation et consultation bornées par la majorité
+
+26 décembre 2026 (N3-02, N3-03). Catégorie, niveau et conditions sont des intitulés choisis par la structure, satisfaits par une vérification humaine datée. La consultation accordée pendant la minorité cesse à la majorité comme la représentation ; la responsabilité de paiement demeure.
+
+## D-043 — Pièces : antivirus et conservation laissés à la structure
+
+26 décembre 2026 (N3-05). Aucun service payant ni durée légale supposée : antivirus local optionnel qui refuse en cas de panne, durée de conservation facultative qui signale sans purger. Détail : [consolidation du lot 3](architecture/lot-3-consolidation.md).
