@@ -42,3 +42,12 @@ Matrice fiscale à appliquer, pas de régime « association = exonérée » : [D
 | Achat/licence NASSIJ | Facture, régime fiscal vendeur et de l'association distincts, déduction éventuelle selon droit |
 
 Le moteur de taxe comporte nature, statut (hors champ/exonéré/imposable/non qualifié), référence texte/article, période de validité, assiette, taux/barème si applicable, condition, preuve et fait générateur. Aucun calcul en production pour une opération fiscalement non qualifiée ; soumettre au responsable compétent. La DGI publie les codes et précise les catégories de TVA ; le taux normal 19 % et réduit 9 % ne s'appliquent qu'aux opérations légalement qualifiées, ne sont pas des taux par défaut des associations. Pas d'anticipation d'une loi de finances non publiée. À la livraison : revue du plan détaillé, tables et déclarations effectives par comptable/CAC compétent et textes alors en vigueur. Cette vérification est une condition de livraison, pas une décision produit à demander au porteur.
+
+## Litige d'identité et encaissement
+
+Un litige d'identité n'empêche ni le paiement d'une cotisation existante ni une correction comptable légitime. La condition financière d'une admission se raccorde au moteur unique d'admission ([INSCRIPTION-001](INSCRIPTION-001.md)).
+
+## Règlement obligatoire (D-068)
+
+Voir [D-068](../06-DECISIONS.md) : aucune admission ni inscription définitive soumise à un règlement sans rapprochement ou exonération motivée, quelle que soit la voie (dossier public, admission directe, affectation ou transfert dans un groupe).
+

@@ -37,3 +37,24 @@ Date : 26 décembre 2026. Décision D-IDENTITE-001 validée par le porteur. [Iss
 - [Code civil consolidé, art. 40](https://premier-ministre.gov.dz/fr/document/ordonnance-n0-75-58-portant-code-civil-modifiee-et-completee).
 
 Références internes : [Fondation](../01-FONDATION.md), [SOCLE-001](SOCLE-001.md), [INSCRIPTION-001](INSCRIPTION-001.md), [FAMILLE-001](FAMILLE-001.md), [FINANCE-001](FINANCE-001.md), [SECURITE-001](SECURITE-001.md).
+
+## Litige d'identité (D-LITIGE-IDENTITE-001)
+
+Situations à distinguer : numéro **absent** (parcours provisoire, rien n'est bloqué pour ce motif), **déclaré** (sans effet bloquant tant qu'il n'est ni en collision ni contredit), **contesté** ou en collision (effets ci-dessous). La **fraude établie** et l'**incapacité** relèvent d'une décision de l'autorité compétente ; le logiciel ne les déduit pas d'un numéro et ne les enregistre pas encore.
+
+| Acte | Collision ou contradiction non résolue |
+| --- | --- |
+| Nouvelle adhésion, confirmation d'inscription | Refusées |
+| Compte supplémentaire pour un doublon possible | Refusé |
+| Affectation dans un groupe à inscription obligatoire | Refusée sans inscription déjà confirmée |
+| Nouveau mandat, délégation, attribution de fonction, encadrement | Refusés jusqu'à résolution (réexamen) ; l'existant est conservé |
+| Convocation d'un organe | Refusée si deux votants peuvent être la même personne (doublon confirmé ou numéro partagé non tranché) |
+| Vote en réunion | Refusé si deux présents ou représentés peuvent être la même personne ; décisions antérieures suspendues (D-056) |
+| Consultation, régularisation, demande provisoire, activité en cours, affectation à un groupe ouvert | Autorisées selon les habilitations |
+| Paiement d'une cotisation existante, correction comptable | Autorisés (lot finance : ne jamais appliquer le blocage d'admission à un encaissement) |
+
+Aucun blocage ne s'étend aux autres membres du foyer. La résolution passe par une vérification, une contestation ou un verdict enregistré ; une référence saisie ne lève rien.
+
+## Consentement de la personne
+
+L'accord porte sur le numéro d'une personne et émane d'elle, ou de son représentant autorisé tant qu'elle est mineure. L'accord d'un adulte ne vaut pas pour un tiers. Une case cochée ne prouve pas la représentation : celle d'un mineur est vérifiée avant acceptation. Sur le formulaire public, rien ne prouve que l'adulte nommé a lui-même coché la case : le motif reste déclaratif (réserve).

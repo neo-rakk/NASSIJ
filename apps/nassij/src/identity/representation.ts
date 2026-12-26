@@ -1,10 +1,15 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { Database } from './access.ts';
+import { civilMajority } from './civil.ts';
 
 type FamilyScope = { from_family_id: string | null; to_family_id: string | null };
 type Representation = { id: string; family_id: string; kind: 'represent' | 'pay' | 'consult' };
-const active = 'a.starts_at<=UTC_TIMESTAMP(3) AND a.ends_at>UTC_TIMESTAMP(3) AND a.revoked_at IS NULL';
+// Representation and consultation recorded during minority lapse at majority; those recorded afterwards stand on their
+// own proof. Payment responsibility is a separate matter and is not ended by age.
+const lapsed = `EXISTS (SELECT 1 FROM person_civil c WHERE c.person_id=a.person_id AND a.kind IN ('represent','consult')
+  AND c.birth_date<=UTC_DATE()-INTERVAL ${civilMajority} YEAR AND a.starts_at<c.birth_date+INTERVAL ${civilMajority} YEAR)`;
+const active = 'a.starts_at<=UTC_TIMESTAMP(3) AND a.ends_at>UTC_TIMESTAMP(3) AND a.revoked_at IS NULL AND NOT ' + lapsed;
 
 export function familyScopes(row: FamilyScope) {
   return [...new Set([row.from_family_id, row.to_family_id].filter((value): value is string => value !== null))].sort();
@@ -66,4 +71,13 @@ export async function authorisedFamilyMembers(db: Database, agent: string) {
   );
   return rows.map(({ id, name, family, canRepresent, canConsult }) =>
     ({ id, name, family, canRepresent: Boolean(canRepresent), canConsult: Boolean(canConsult) }));
+}
+
+// A representation recorded for this person ended or was withdrawn after that instant: a change of family, a
+// separation, a replacement or a withdrawal. Whatever rested on it has to be checked again.
+export async function representationChangedSince(db: Database, person: string, since: string) {
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT id FROM family_authority WHERE person_id=? AND kind='represent'
+     AND (revoked_at>? OR revoked_at IS NULL AND ends_at>? AND ends_at<=UTC_TIMESTAMP(3)) LIMIT 1`, [person, since, since]);
+  return rows.length > 0;
 }

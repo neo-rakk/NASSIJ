@@ -15,6 +15,7 @@ import type { GovernanceConstraint } from '../../apps/nassij/src/regulatory.ts';
 import { recetteFramework } from '../../scripts/recette-governance.ts';
 import { elapse } from './governance-consolidation.ts';
 import { harness } from './identity-consolidation.ts';
+import { membershipFees } from './membership-fee.ts';
 
 type Body = Record<string, unknown>;
 const reference = 'RECETTE-AUDIT';
@@ -122,12 +123,18 @@ export async function governanceAudit(
   const members = [president, challenger, secretary, treasurer, chiefA, chiefB];
   await join(ag, 'adherent', ...members);
   await join(ag, 'consultatif', stranger);
+  // N3-01: a second record of a member cannot obtain a second seat, hence a second vote, until someone tells them apart.
+  const shadow = await h.local({ action: 'person.create', name: 'president', distinctReference: reference, reference });
+  const shadowSeat = { action: 'member.add', organId: ag, personId: (shadow as { id: string }).id, category: 'adherent', reference };
+  await refused(manager, shadowSeat, 'DUPLICATE_SUSPECTED');
   await join(bureau, 'elu', president, challenger, secretary, treasurer, stranger);
   await join(commissionA, 'membre', chiefA, secretary);
   await join(commissionB, 'membre', chiefB, secretary);
   await join(sectionA, 'membre', chiefA, secretary);
   await join(sectionB, 'membre', chiefB, secretary);
+  const fees = membershipFees(app, pool, config);
   for (const who of [chiefA, chiefB]) {
+    if (nature !== 'association') await fees.pay(who.personId);
     await operatePeople(pool, config, { action: 'membership.admit', personId: who.personId, reference }, operator);
   }
 
@@ -342,6 +349,7 @@ export async function governanceAudit(
   const restore = { action: 'office.review', officeId: officeA, outcome: 'access-restored', reference };
   await refused(manager, restore, 'IDENTITY_ACCESS_DENIED');
   await assert.rejects(local(restore), /NOT_ELIGIBLE/);
+  if (nature !== 'association') await fees.pay(chiefA.personId);
   await operatePeople(pool, config, { action: 'membership.admit', personId: chiefA.personId, reference }, operator);
   await local(restore);
   await refresh(chiefA);
@@ -358,6 +366,15 @@ export async function governanceAudit(
   const tooSoon = await create(ag, ['decision'], 10);
   await refused(manager, { action: 'meeting.convene', meetingId: tooSoon }, 'NOTICE_PERIOD');
   const extraordinary = await create(ag, ['decision'], 10, { kind: 'extraordinary' });
+  // One person counted twice among the voters stops the convocation until someone tells the records apart.
+  const [two] = await pool.execute<RowDataPacket[]>(
+    `SELECT e.person_id FROM governance_member e JOIN governance_meeting g ON g.organ_id=e.organ_id
+     WHERE g.id=? AND e.voting=1 AND e.ended_at IS NULL LIMIT 2`, [extraordinary]);
+  const twice = { action: 'identity.match', personId: String(two[0]!.person_id), otherPersonId: String(two[1]!.person_id),
+    reference };
+  await operatePeople(pool, config, { ...twice, verdict: 'same' }, operator);
+  await refused(manager, { action: 'meeting.convene', meetingId: extraordinary }, 'DUPLICATE_SUSPECTED');
+  await operatePeople(pool, config, { ...twice, verdict: 'distinct' }, operator);
   await ok(manager, { action: 'meeting.convene', meetingId: extraordinary });
   await ok(manager, { action: 'meeting.cancel', meetingId: extraordinary, reference });
   await refused(manager, { action: 'meeting.convene', meetingId: extraordinary }, 'REQUEST_STATE_CONFLICT');
@@ -617,6 +634,99 @@ export async function governanceAudit(
   assert.match(JSON.stringify(trail.find((row) => row.action === 'governance.meeting-notice-rectify')!.basis), /former/);
   await ok(manager, { action: 'meeting.close', meetingId: posted });
   await record();
+
+  // One person is never counted twice, even when two records are linked after they took their seats.
+  const newRecord = async (name: string) =>
+    (await h.local({ action: 'person.create', name, distinctReference: reference, reference }) as { id: string }).id;
+  const verdict = (personId: string, otherPersonId: string, value: 'same' | 'distinct') => operatePeople(pool, config,
+    { action: 'identity.match', personId, otherPersonId, verdict: value, reference }, operator);
+  const sectionD = await organ('section', 'Section D');
+  const alpha = await newRecord('Recette Alpha');
+  const beta = await newRecord('Recette Beta');
+  const gamma = await newRecord('Recette Gamma');
+  const delta = await newRecord('Recette Delta');
+  const records = [alpha, beta, gamma, delta];
+  for (const personId of records) {
+    await ok(manager, { action: 'member.add', organId: sectionD, personId, category: 'membre', reference });
+  }
+  const opened = async (organId: string, people: string[], agenda: string[]) => {
+    const meetingId = await create(organId, agenda);
+    await ok(manager, { action: 'meeting.convene', meetingId });
+    await ok(manager, { action: 'meeting.notice', meetingId, channel: 'hand', reference, personIds: people });
+    await elapse(pool, meetingId);
+    await ok(manager, { action: 'meeting.open', meetingId });
+    return meetingId;
+  };
+  type Presence = [string, 'present' | 'absent' | 'proxy', string?];
+  const presence = (meetingId: string, ...entries: Presence[]) => ({ action: 'meeting.attendance', meetingId, reference,
+    entries: entries.map(([personId, status, proxyHolderId]) =>
+      ({ personId, status, ...(proxyHolderId ? { proxyHolderId } : {}) })) });
+  const closing = await opened(sectionD, records, ['decision']);
+  const correcting = await opened(sectionD, records, ['decision']);
+  await verdict(alpha, beta, 'same');
+  // The close never counts a duplicate: two records of one person are one presence among three people.
+  await ok(manager, presence(closing, [alpha, 'present'], [beta, 'present'], [gamma, 'absent'], [delta, 'absent']));
+  await refused(manager, vote(closing, { method: 'open', votesFor: 1 }), 'QUORUM_NOT_MET');
+  assert.equal((await ok(manager, { action: 'meeting.close', meetingId: closing })).quorumMet, false);
+  // Proxies held under two records of one person do not add up.
+  await refused(manager, presence(correcting, [alpha, 'present'], [beta, 'present'], [gamma, 'proxy', alpha],
+    [delta, 'proxy', beta]), 'PROXY_INVALID');
+  const everyone4 = (meetingId: string, absent?: string) => presence(meetingId,
+    ...records.map((personId): Presence => [personId, personId === absent ? 'absent' : 'present']));
+  await ok(manager, everyone4(correcting));
+  await refused(manager, vote(correcting, { method: 'open', votesFor: 3 }), 'DUPLICATE_SUSPECTED');
+  // Before any vote the sheet is corrected: the other record stays listed, and the session goes on.
+  await ok(manager, everyone4(correcting, beta));
+  await ok(manager, vote(correcting, { method: 'open', votesFor: 3 }));
+  assert.equal((await ok(manager, { action: 'meeting.close', meetingId: correcting })).quorumMet, true);
+  assert.equal((await rows('SELECT person_id FROM governance_elector WHERE meeting_id=?', correcting)).length, 4);
+
+  // A duplicate confirmed after votes were recorded suspends the decisions until they are counted again.
+  const sectionE = await organ('section', 'Section E');
+  const epsilon = [await newRecord('Recette Zeta'), await newRecord('Recette Eta'),
+    await newRecord('Recette Theta'), await newRecord('Recette Iota')];
+  for (const personId of epsilon) {
+    await ok(manager, { action: 'member.add', organId: sectionE, personId, category: 'membre', reference });
+  }
+  const sat = await opened(sectionE, epsilon, ['decision', 'decision', 'decision']);
+  await ok(manager, presence(sat, ...epsilon.map((personId): Presence => [personId, 'present'])));
+  const carriedBy = { organ: 'bureau', function: 'secretaire', dueAt: after(10), evidence: 'Accusé fictif' };
+  const adopt = async (position: number, votes: Body) => (await ok(manager,
+    { ...vote(sat, { method: 'open', execution: carriedBy, ...votes }), position })).id;
+  const wideVote = await adopt(1, { votesFor: 4 });
+  const narrowVote = await adopt(2, { votesFor: 2, votesAgainst: 1, abstentions: 1 });
+  await verdict(epsilon[0]!, epsilon[1]!, 'same');
+  await refused(manager, { ...vote(sat, { method: 'open', votesFor: 3 }), position: 3 }, 'DUPLICATE_SUSPECTED');
+  assert.equal((await ok(manager, { action: 'meeting.close', meetingId: sat })).quorumMet, true);
+  await ok(manager, { action: 'minutes.save', meetingId: sat, body: 'Procès-verbal fictif' });
+  await ok(approver, { action: 'minutes.approve', meetingId: sat, version: 1 });
+  const dutyOf = async (resolutionId: string) =>
+    String((await rows('SELECT id FROM governance_obligation WHERE trigger_id=?', resolutionId))[0]!.id);
+  const carryOut = async (resolutionId: string) =>
+    ({ action: 'obligation.complete', obligationId: await dutyOf(resolutionId), evidence: reference });
+  const pageOf = async (url: string) => (await h.call(url, 'GET', undefined, manager.cookie)).body;
+  await refused(manager, await carryOut(wideVote), 'DECISION_SUSPENDED');
+  assert.match(await pageOf('/governance/meetings/' + sat + '?lang=fr'), /Suspendue : une personne/);
+  assert.match(await pageOf('/governance/meetings/' + sat + '?lang=ar'), /معلق: ربما احتُسب/);
+  assert.match(await pageOf('/governance/agenda?lang=fr'), /Décision suspendue/);
+  const recountOf = (resolutionId: string) =>
+    ({ action: 'resolution.recount', resolutionId, reference, findings: 'Recompte fictif' });
+  await refused(manager, recountOf(wideVote), 'IDENTITY_ACCESS_DENIED');
+  await assert.rejects(local(recountOf(narrowVote)), /DECISION_SUSPENDED/);
+  await local(recountOf(wideVote));
+  await ok(manager, await carryOut(wideVote));
+  await refused(manager, await carryOut(narrowVote), 'DECISION_SUSPENDED');
+  // Telling the records apart lifts the suspension.
+  await verdict(epsilon[0]!, epsilon[1]!, 'distinct');
+  await ok(manager, await carryOut(narrowVote));
+  const both = await hold(ag, ['election']);
+  await refused(manager, vote(both, { election: { organ: 'section', function: 'chef', organId: sectionD, seats: 1,
+    tallies: [{ personId: alpha, votes: 2 }, { personId: beta, votes: 1 }] } }), 'DUPLICATE_SUSPECTED');
+  await ok(manager, { action: 'meeting.close', meetingId: both });
+  // Nobody records a function for themselves through a second record.
+  const myself = await newRecord('Recette Epsilon');
+  await verdict(manager.personId, myself, 'same');
+  await refused(manager, { ...office(sectionD, manager, 'chef', 'election'), personId: myself }, 'IDENTITY_ACCESS_DENIED');
 
   // N2-12 — a decision produces an act only while its approved evidence is complete and unchanged.
   const sectionC = await organ('section', 'Section C');

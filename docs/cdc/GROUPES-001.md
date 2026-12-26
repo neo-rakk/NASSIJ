@@ -48,3 +48,15 @@ Règles de catégories d'âge et de saisons selon disciplines et sources, grades
 ## Application de D-022
 
 Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.
+
+## Contrôles d'affectation (N3-13)
+
+Affectation directe, transfert et confirmation d'un dossier appliquent les mêmes contrôles.
+
+| Groupe ou rôle | Condition |
+| --- | --- |
+| Ouvert aux externes (défaut) | Critères du groupe seulement ; aucune inscription publique imposée |
+| Réservé aux adhérents | Adhésion en cours de la fiche affectée |
+| Inscription confirmée obligatoire | Dossier confirmé de cette personne pour une campagne du groupe ; aucune dérogation |
+| Encadrant | Pas les conditions d'entrée du groupe ; identification sans litige ouvert |
+| Activité déjà autorisée | Conservée quand une règle est ajoutée ; un transfert est un nouvel acte contrôlé |

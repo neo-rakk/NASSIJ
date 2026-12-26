@@ -3,6 +3,7 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { familyScopes, hasFamilyConflict } from '../identity/representation.ts';
+import { identityIndex } from '../identity/civil.ts';
 
 export type DependencyType = 'office' | 'resolution' | 'act' | 'family-transition';
 
@@ -113,6 +114,14 @@ export async function dependencyPerimeter(
 }
 
 export async function interested(db: PoolConnection, perimeter: Perimeter, actor: { personId: string; accountId: string }) {
-  return perimeter.persons.includes(actor.personId) || perimeter.accounts.includes(actor.accountId) ||
-    Boolean(perimeter.family && await hasFamilyConflict(db, perimeter.family.person, actor.personId, perimeter.family));
+  const [organisations] = await db.execute<(RowDataPacket & { organisation_id: string })[]>(
+    'SELECT organisation_id FROM identity_person WHERE id=?', [actor.personId]);
+  const own = (await identityIndex(db, organisations[0]!.organisation_id)).expand([actor.personId]);
+  if (perimeter.persons.some((person) => own.has(person)) || perimeter.accounts.includes(actor.accountId)) return true;
+  if (perimeter.family) {
+    for (const record of own) {
+      if (await hasFamilyConflict(db, perimeter.family.person, record, perimeter.family)) return true;
+    }
+  }
+  return false;
 }

@@ -1,30 +1,16 @@
-import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { consumeSecondFactor } from './identity/factor.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
+import { checkPassword, hashPassword } from '../../../packages/shared/src/password.ts';
+
+export { checkPassword, hashPassword };
 
 const sessionLifetime = 8 * 60 * 60;
 const credentials = z.strictObject({ email: z.email().max(254), password: z.string().min(1).max(128), otp: z.preprocess((value) => value === '' ? undefined : value, z.string().regex(/^\d{6}$/).optional()) });
 export const tokenDigest = (token: string) => createHash('sha256').update(token).digest();
-const passwordKey = (password: string, salt: Buffer) => new Promise<Buffer>((resolve, reject) => {
-  scrypt(password, salt, 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 },
-    (error, key) => error ? reject(error) : resolve(key));
-});
-
-export async function hashPassword(password: string) {
-  const salt = randomBytes(16);
-  return 'scrypt-v1:' + salt.toString('hex') + ':' + (await passwordKey(password, salt)).toString('hex');
-}
-
-export async function checkPassword(password: string, saved: string | undefined) {
-  const match = /^scrypt-v1:([a-f0-9]{32}):([a-f0-9]{64})$/.exec(saved ?? '');
-  const salt = Buffer.from(match?.[1] ?? '0'.repeat(32), 'hex');
-  const expected = Buffer.from(match?.[2] ?? '0'.repeat(64), 'hex');
-  return timingSafeEqual(await passwordKey(password, salt), expected) && match !== null;
-}
-
 const cookieName = (secure: boolean) => secure ? '__Host-nassij' : 'nassij-recette-loopback';
 
 export function readSession(header: string | undefined, secure: boolean) {

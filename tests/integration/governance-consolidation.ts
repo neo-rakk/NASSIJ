@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { civilToday } from '../../apps/nassij/src/profile.ts';
 import AxeBuilder from '@axe-core/playwright';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
@@ -309,6 +310,29 @@ export async function governanceScenarios(
   const rejected = await submit({ action: 'organ.create', returnTo: 'https://example.invalid', code: 'ag', label: 'X', reference });
   assert.equal(rejected.headers.location, '/governance?lang=fr&error=ORGAN_EXISTS');
 
+  // Statutory parameters: proposed on an assembly decision, approved by someone else, applied by the operator.
+  const controller = await user('controle-regles');
+  await h.mandate(controller.personId, 'governance.manage');
+  controller.cookie = await h.fixtureSession(controller.accountId);
+  const propose = { action: 'rule.propose', organCode: 'ag', parameter: 'notice-ordinary-days', value: '21',
+    resolutionId: decided.id, effectiveFrom: civilToday(), justification: 'Modification statutaire fictive', reference };
+  president.cookie = await h.fixtureSession(president.accountId);
+  await refused(president, propose, 'IDENTITY_ACCESS_DENIED');
+  await refused(controller, { ...propose, effectiveFrom: '2020-01-01' }, 'INVALID_DATE_RANGE');
+  await refused(controller, { ...propose, parameter: 'term-months' }, 'GOVERNANCE_RULE_UNKNOWN');
+  const proposal = (await ok(controller, propose)).id;
+  const approve = { action: 'rule.decide', proposalId: proposal, outcome: 'approved', reference };
+  await refused(controller, approve, 'DECIDER_CONFLICT');
+  const approverTwo = await user('controle-second');
+  await h.mandate(approverTwo.personId, 'governance.manage');
+  approverTwo.cookie = await h.fixtureSession(approverTwo.accountId);
+  await assert.rejects(local({ action: 'rule.apply', proposalId: proposal, reference }), /REQUEST_STATE_CONFLICT/);
+  await ok(approverTwo, approve);
+  await refused(approverTwo, { action: 'rule.apply', proposalId: proposal, reference }, 'IDENTITY_ACCESS_DENIED');
+  const rulesPage = await h.call('/governance/rules?lang=ar', 'GET', undefined, controller.cookie);
+  assert.equal(rulesPage.statusCode, 200, rulesPage.body);
+  assert.equal((await h.call('/governance/rules', 'GET', undefined, outsider.cookie)).statusCode, 403);
+
   await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {
@@ -325,12 +349,188 @@ export async function governanceScenarios(
         assert.ok(await tab.evaluate('document.documentElement.scrollWidth<=window.innerWidth'), 'overflow ' + route);
       }
       await context.close();
+      const administration = await browser.newContext({ viewport: { width: 360, height: 800 } });
+      const [cookieName, cookieValue] = controller.cookie.split('=');
+      await administration.addCookies([{ name: cookieName!, value: cookieValue!, url: config.origin }]);
+      const rules = await administration.newPage();
+      assert.equal((await rules.goto(config.origin + '/governance/rules?lang=' + lang))?.status(), 200);
+      const found = await new AxeBuilder({ page: rules }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+      assert.deepEqual(found.violations.map((item) => item.id + ' ' + item.nodes[0]?.html), []);
+      assert.ok(await rules.evaluate('document.documentElement.scrollWidth<=window.innerWidth'), 'overflow rules');
+      await administration.close();
     }
   } finally {
     await browser.close();
   }
 
+  await local({ action: 'rule.apply', proposalId: proposal, reference });
+  assert.equal(await count("SELECT COUNT(*) AS total FROM governance_proposal WHERE id=? AND state='applied'", proposal), 1);
+  await assert.rejects(local({ action: 'rule.apply', proposalId: proposal, reference }), /REQUEST_STATE_CONFLICT/);
+  // FR and AR at phone width: accessibility rules, no sideways scrolling, right-to-left for Arabic.
+  const inspect = async (who: User, route: string, shot: string) => {
+    const visual = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
+    try {
+      for (const lang of ['fr', 'ar']) {
+        const context = await visual.newContext({ viewport: { width: 360, height: 800 } });
+        const [cookieName, cookieValue] = who.cookie.split('=');
+        await context.addCookies([{ name: cookieName!, value: cookieValue!, url: config.origin }]);
+        const tab = await context.newPage();
+        assert.equal((await tab.goto(config.origin + route + '?lang=' + lang))?.status(), 200);
+        const found = await new AxeBuilder({ page: tab }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+        assert.deepEqual(found.violations.map((item) => item.id + ' ' + item.nodes[0]?.html), []);
+        assert.ok(await tab.evaluate('document.documentElement.scrollWidth<=window.innerWidth'), 'overflow ' + route);
+        assert.equal(await tab.evaluate('document.documentElement.dir'), lang === 'ar' ? 'rtl' : 'ltr');
+        if (process.env.NASSIJ_SHOTS) {
+          await tab.screenshot({ path: `${process.env.NASSIJ_SHOTS}/${shot}-${lang}.png`, fullPage: true });
+        }
+        await context.close();
+      }
+    } finally {
+      await visual.close();
+    }
+  };
+  // NC-01: a scheduled change waits for its date and then for a person who re-examines it.
+  const currentValue = async () => {
+    const [rows] = await pool.query<(RowDataPacket & { rules: string | object })[]>(
+      "SELECT rules FROM governance_framework WHERE effect_state='effective' ORDER BY version DESC LIMIT 1");
+    const raw = rows[0]!.rules;
+    return typeof raw === 'string' ? JSON.parse(raw) as FrameworkRules : raw as FrameworkRules;
+  };
+  const versions = () => count('SELECT COUNT(*) AS total FROM governance_framework');
+  const newManager = async (name: string) => {
+    const who = await user(name);
+    await h.mandate(who.personId, 'governance.manage');
+    who.cookie = await h.fixtureSession(who.accountId);
+    return who;
+  };
+  controller.cookie = await h.fixtureSession(controller.accountId);
+  approverTwo.cookie = await h.fixtureSession(approverTwo.accountId);
+  const later = civilToday(new Date(Date.now() + 5 * day));
+  const scheduled = async (value: string, approver = approverTwo) => {
+    const item = (await ok(controller, { ...propose, value, effectiveFrom: later })).id;
+    await ok(approver, { ...approve, proposalId: item });
+    await local({ action: 'rule.apply', proposalId: item, reference });
+    return item;
+  };
+  const due = (proposalId: string) =>
+    pool.execute('UPDATE governance_proposal SET effective_from=? WHERE id=?', [civilToday(), proposalId]);
+  const effect = (proposalId: string) => ({ action: 'rule.take-effect', proposalId, reference });
+  await assert.rejects(local({ ...framework, rules: await currentValue(), effectiveFrom: later }),
+    /GOVERNANCE_SCHEDULE_FORBIDDEN/);
+
+  const held = await versions();
+  const first22 = await scheduled('22');
+  assert.equal(await count("SELECT COUNT(*) AS total FROM governance_proposal WHERE id=? AND state='scheduled'", first22), 1);
+  assert.equal(await versions(), held);
+  await refused(approverTwo, effect(first22), 'RULE_NOT_DUE');
+  await refused(controller, effect(first22), 'DECIDER_CONFLICT');
+  await refused(outsider, effect(first22), 'IDENTITY_ACCESS_DENIED');
+  await due(first22);
+  // Reaching the date changes nothing by itself.
+  assert.equal(await versions(), held);
+  assert.equal((await currentValue()).organs.find((item) => item.code === 'ag')!.meetings.ordinaryNoticeDays, 21);
+  config.recetteConstraints = [{ code: 'preavis-fictif', organ: 'assembly', parameter: 'notice-ordinary-days', min: 30,
+    source: 'source-fictive', article: 'art. fictif', proof: 'https://example.invalid/texte' }];
+  await refused(approverTwo, effect(first22), 'GOVERNANCE_CONSTRAINT_VIOLATION');
+  config.recetteConstraints = undefined;
+  const rulesDue = await h.call('/governance/rules?lang=fr', 'GET', undefined, approverTwo.cookie);
+  assert.match(rulesDue.body, /rule\.take-effect/);
+
+  const other = await newManager('controle-troisieme');
+  const race2 = await Promise.all([approverTwo, other].map((who) => send(who, effect(first22))));
+  assert.deepEqual(race2.map((response) => response.statusCode).sort(), [200, 409]);
+  assert.equal(await versions(), held + 1);
+
+  const lapsing = await newManager('controle-revoque');
+  const orphan = await scheduled('23', lapsing);
+  await pool.execute('UPDATE identity_grant SET revoked_at=UTC_TIMESTAMP(3) WHERE person_id=?', [lapsing.personId]);
+  await due(orphan);
+  await refused(approverTwo, effect(orphan), 'APPROVAL_LAPSED');
+  await ok(controller, { action: 'rule.cancel', proposalId: orphan, reference });
+  await refused(approverTwo, effect(orphan), 'REQUEST_STATE_CONFLICT');
+
+  const stale = await scheduled('24');
+  await local({ ...framework, rules: await currentValue(), effectiveFrom: civilToday() });
+  await due(stale);
+  await refused(approverTwo, effect(stale), 'GOVERNANCE_REVIEW_REQUIRED');
+  await ok(approverTwo, { action: 'rule.cancel', proposalId: stale, reference });
+
+  const older = await scheduled('25');
+  const newer = (await ok(controller, { ...propose, value: '26', effectiveFrom: later })).id;
+  await ok(other, { ...approve, proposalId: newer });
+  await due(older);
+  await refused(approverTwo, effect(older), 'DECISION_SUPERSEDED');
+  await ok(approverTwo, { action: 'rule.cancel', proposalId: newer, reference });
+
   await local({ action: 'resolution.invalidate', resolutionId: decided.id, reference });
+  approverTwo.cookie = await h.fixtureSession(approverTwo.accountId);
+  await refused(approverTwo, effect(older), 'DECISION_REQUIRED');
+  await inspect(approverTwo, '/governance/rules', 'rules');
+
+  // Reminders and alerts: computed for those entitled to see them; reading changes nothing.
+  const agenda = async (who: User) => (await h.call('/api/v1/governance/agenda', 'GET', undefined, who.cookie)).json() as {
+    lead: number; items: { kind: string; state: string; day: string | null }[];
+  };
+  const frozen = await versions();
+  const seen = await agenda(approverTwo);
+  assert.equal(seen.lead, 30);
+  assert.ok(seen.items.some((item) => item.kind === 'rule-due'), JSON.stringify(seen.items));
+  assert.equal(await versions(), frozen);
+  assert.equal((await agenda(outsider)).items.length, 0);
+  assert.equal((await h.call('/governance/history', 'GET', undefined, outsider.cookie)).statusCode, 403);
+  const history = await h.call('/governance/history?lang=fr', 'GET', undefined, approverTwo.cookie);
+  assert.equal(history.statusCode, 200, history.body);
+  assert.match(history.body, /Décision citée/);
+  const reminder = { action: 'setting.change', parameter: 'reminder-lead-days', value: 7, expectedVersion: 0, reference };
+  const tooMany = await h.call('/api/v1/configuration/commands', 'POST', { ...reminder, value: 365 }, approverTwo.cookie);
+  assert.equal(tooMany.json().error, 'CONFIGURATION_OUT_OF_BOUNDS');
+  assert.equal((await h.call('/api/v1/configuration/commands', 'POST', reminder, outsider.cookie)).statusCode, 403);
+  assert.equal((await h.call('/api/v1/configuration/commands', 'POST', reminder, approverTwo.cookie)).statusCode, 200);
+  assert.equal((await agenda(approverTwo)).lead, 7);
+  // The NIN purposes are shown in the hierarchy and are not changed from here.
+  const shown = await h.call('/configuration?lang=fr', 'GET', undefined, approverTwo.cookie);
+  assert.match(shown.body, /aucun numéro national n’est collecté/);
+  assert.doesNotMatch(shown.body, /identity\/identifiers/);
+  const locked = await h.call('/api/v1/configuration/commands', 'POST',
+    { ...reminder, parameter: 'nin-purposes' }, approverTwo.cookie);
+  assert.equal(locked.json().error, 'CONFIGURATION_LOCKED');
+  await inspect(approverTwo, '/governance/agenda', 'agenda');
+  await inspect(approverTwo, '/governance/history', 'history');
+  await inspect(approverTwo, '/governance', 'workspace');
+  await ok(approverTwo, { action: 'rule.cancel', proposalId: older, reference });
+
+  // NC-02: the configurable is changed from the administration; what is imposed above cannot be.
+  const registrar = await user('responsable-inscriptions');
+  await h.mandate(registrar.personId, 'activities.manage');
+  registrar.cookie = await h.fixtureSession(registrar.accountId);
+  const change = (who: User, body: Body) => h.call('/api/v1/configuration/commands', 'POST', body, who.cookie);
+  const setting = { action: 'setting.change', parameter: 'household-document-quota', value: 30, expectedVersion: 0, reference };
+  const denied = async (who: User, body: Body, error: string) => {
+    const response = await change(who, body);
+    assert.equal(response.json().error, error, response.body);
+  };
+  approverTwo.cookie = await h.fixtureSession(approverTwo.accountId);
+  await denied(approverTwo, setting, 'IDENTITY_ACCESS_DENIED');
+  await denied(registrar, { ...setting, parameter: 'civil-majority', value: 16 }, 'CONFIGURATION_LOCKED');
+  await denied(registrar, { ...setting, parameter: 'maximum-file-size' }, 'CONFIGURATION_LOCKED');
+  await denied(registrar, { ...setting, parameter: 'quorum' }, 'DECISION_REQUIRED');
+  await denied(registrar, { ...setting, value: 9 }, 'CONFIGURATION_OUT_OF_BOUNDS');
+  await denied(registrar, { ...setting, parameter: 'installation-document-quota', value: 5000 }, 'CONFIGURATION_OUT_OF_BOUNDS');
+  const both = await Promise.all([change(registrar, setting), change(registrar, { ...setting, value: 40 })]);
+  assert.deepEqual(both.map((response) => response.statusCode).sort(), [200, 409]);
+  await denied(registrar, setting, 'REQUEST_STATE_CONFLICT');
+  assert.equal(await count("SELECT COUNT(*) AS total FROM configuration_value WHERE parameter LIKE '%quota'"), 1);
+  const byForm = await h.call('/configuration/command?lang=ar', 'POST', { action: 'setting.change',
+    parameter: 'installation-document-quota', value: '500', expectedVersion: '0', reference }, registrar.cookie);
+  assert.equal(byForm.headers.location, '/configuration?lang=ar');
+  assert.equal((await h.call('/configuration', 'GET', undefined, outsider.cookie)).statusCode, 403);
+  const reader = await h.call('/configuration', 'GET', undefined, approverTwo.cookie);
+  assert.equal(reader.statusCode, 200, reader.body);
+  assert.doesNotMatch(reader.body, /value="household-document-quota"/);
+  assert.match(reader.body, /value="reminder-lead-days"/);
+  registrar.cookie = await h.fixtureSession(registrar.accountId);
+  await inspect(registrar, '/configuration', 'config');
+
   await h.mandate(viewer.personId, 'archives.read');
   const archive = await identityArchive(pool, viewer.cookie.split('=')[1]);
   // Only a mandate that was never verified leaves something to review; the N2-15 scenario covers it.

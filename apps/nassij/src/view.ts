@@ -39,6 +39,86 @@ function displayLabel(lang: Language, value: string) {
 }
 
 const errors: Record<string, Text> = {
+  INVALID_AMOUNT: ['Montant invalide.', 'مبلغ غير صالح.'],
+  ENTRY_UNBALANCED: ['L’écriture n’est pas équilibrée.', 'القيد غير متوازن.'],
+  PERIOD_CLOSED: ['Aucun exercice ouvert ne couvre cette date.', 'لا توجد سنة مالية مفتوحة لهذا التاريخ.'],
+  ACCOUNT_KIND_MISMATCH: ['Ce compte ne convient pas à cet usage.', 'هذا الحساب لا يلائم هذا الاستعمال.'],
+  OVERPAYMENT: ['Le montant dépasse le solde dû.', 'المبلغ يتجاوز الرصيد المستحق.'],
+  DUPLICATE_PAYMENT: ['Cette référence de règlement est déjà enregistrée.', 'مرجع التسديد مسجل من قبل.'],
+  PAYMENTS_PENDING: ['Des règlements restent à contrôler.', 'توجد تسديدات في انتظار المراقبة.'],
+  FUND_EXCEEDED: ['Le fonds affecté n’a pas reçu assez.', 'الأموال المخصصة المستلمة غير كافية.'],
+  FUND_DEFICIT: ['Ce fonds affecté est en déficit : régularisez-le avant tout nouvel engagement.',
+    'هذا الصندوق المخصص في عجز: يجب تسويته قبل أي التزام جديد.'],
+  BUDGET_EXCEEDED: ['La dépense dépasse le budget approuvé.', 'تتجاوز النفقة الميزانية المصادق عليها.'],
+  REFUND_EXCEEDED: ['Le remboursement dépasse le trop-perçu.', 'يتجاوز الاسترداد المبلغ الزائد المقبوض.'],
+  MANUAL_ENTRY_REFUSED: ['Cette écriture doit passer par sa propre fiche (créance, règlement, dépense ou fonds).',
+    'يجب أن يمر هذا القيد عبر ملفه الخاص (دين أو تسديد أو نفقة أو صندوق).'],
+  ENTRIES_PENDING: ['Des écritures manuelles attendent une validation.', 'توجد قيود يدوية في انتظار المصادقة.'],
+  OFFER_FREE: ['Cette inscription est gratuite : aucune créance à créer.', 'هذا التسجيل مجاني: لا يوجد دين يثبت.'],
+  PAYMENT_REQUIRED: ['Le montant dû doit d’abord être constaté dans les finances.', 'يجب أولا إثبات المبلغ المستحق في المالية.'],
+  PAYMENT_NOT_VERIFIED: ['Le règlement n’est pas encore rapproché en totalité.', 'لم تتم مطابقة التسديد كاملا بعد.'],
+  NIN_FORMAT: ['Le numéro national comporte exactement 18 chiffres.', 'يتكون رقم التعريف الوطني من 18 رقماً بالضبط.'],
+  NIN_KEY_REQUIRED: ['La protection des numéros nationaux n’est pas configurée : aucun numéro n’est accepté.',
+    'حماية الأرقام الوطنية غير مهيأة: لا يقبل أي رقم.'],
+  NIN_COLLECTION_NOT_AUTHORIZED: ['Aucune finalité n’autorise la collecte du numéro national : laissez le champ vide.',
+    'لا توجد غاية تأذن بجمع الرقم الوطني: اترك الخانة فارغة.'],
+  NIN_CONSENT_REQUIRED: ['Cochez l’accord, ou laissez le numéro vide.', 'ضع علامة الموافقة أو اترك الرقم فارغاً.'],
+  NIN_CONSENT_REPRESENTATIVE: ['Pour une personne mineure, l’accord est donné par son représentant.',
+    'بالنسبة للقاصر، يعطي ممثله الموافقة.'],
+  NIN_POLICY_CHANGED: ['Le texte sur le numéro national a changé : relisez-le avant de donner votre accord.',
+    'تغير النص المتعلق بالرقم الوطني: أعد قراءته قبل الموافقة.'],
+  NIN_COLLISION_UNRESOLVED: ['Un numéro est en litige pour cette personne : la confirmation attend sa résolution.',
+    'يوجد نزاع على رقم هذا الشخص: ينتظر التأكيد تسويته.'],
+  REPRESENTATION_LAPSED: ['Ce code ne prouve plus la représentation de cette personne.',
+    'هذا الرمز لم يعد يثبت تمثيل هذا الشخص.'],
+  NIN_STATE_CONFLICT: ['L’état actuel du numéro ne permet pas cette opération.', 'الحالة الحالية للرقم لا تسمح بهذه العملية.'],
+  NIN_MISMATCH: ['Le numéro ne correspond pas à celui de la fiche.', 'الرقم لا يطابق المسجل في البطاقة.'],
+  NIN_LEGAL_BASIS: ['La collecte repose sur une obligation : le retrait passe par une demande auprès du responsable.',
+    'الجمع مبني على التزام: يتم السحب بطلب لدى المسؤول.'],
+  NIN_MATCH: ['Une fiche porte déjà ce numéro : rattachez le dossier à cette fiche.',
+    'توجد بطاقة بهذا الرقم: اربط الملف بها.'],
+  NIN_REPRESENTATIVE_SAME: ['Le représentant et la personne inscrite ne peuvent pas avoir le même numéro.',
+    'لا يمكن أن يكون للممثل والشخص المسجل الرقم نفسه.'],
+  VERDICT_CONTRADICTION: ['Cette conclusion contredit des conclusions ou des numéros déjà vérifiés.',
+    'هذه الخلاصة تتعارض مع خلاصات أو أرقام سبق التحقق منها.'],
+  RETENTION_NOT_DUE: ['Aucune pièce de ce dossier n’a dépassé sa durée de conservation.', 'لم تتجاوز أي وثيقة مدة حفظها.'],
+  APPLICATION_LIMIT: ['Le nombre maximal de dossiers est atteint.', 'بلغ عدد الملفات حده الأقصى.'],
+  DECIDER_CONFLICT: ['Vous ne pouvez pas décider d’un dossier qui vous concerne.', 'لا يمكنك البت في ملف يعنيك.'],
+  OFFER_CLOSED: ['Cette campagne n’est pas ouverte.', 'هذه الحملة غير مفتوحة.'],
+  OFFER_FULL: ['Toutes les places sont attribuées.', 'كل الأماكن مشغولة.'],
+  OFFER_AGE_MISMATCH: ['L’âge ne correspond pas à cette campagne.', 'السن لا يوافق هذه الحملة.'],
+  GROUP_FULL: ['Le groupe est complet.', 'الفوج مكتمل.'],
+  GROUP_AGE_MISMATCH: ['L’âge ne correspond pas à ce groupe.', 'السن لا يوافق هذا الفوج.'],
+  BIRTH_DATE_REQUIRED: ['La date de naissance doit d’abord être enregistrée.', 'يجب أولا تسجيل تاريخ الميلاد.'],
+  BIRTH_DATE_MISMATCH: ['La date de naissance diffère de celle de la fiche.', 'تاريخ الميلاد يختلف عن المسجل في البطاقة.'],
+  GROUP_CATEGORY_REQUIRED: ['La catégorie exigée par ce groupe n’est pas vérifiée pour cette personne.', 'الصنف المشترط في هذا الفوج غير مثبت لهذا الشخص.'],
+  GROUP_LEVEL_REQUIRED: ['Le niveau exigé par ce groupe n’est pas vérifié pour cette personne.', 'المستوى المشترط في هذا الفوج غير مثبت لهذا الشخص.'],
+  GROUP_CONDITION_REQUIRED: ['Une condition exigée par ce groupe n’est pas vérifiée pour cette personne.', 'أحد شروط هذا الفوج غير مثبت لهذا الشخص.'],
+  DOCUMENT_INFECTED: ['L’analyse antivirale a refusé ce fichier.', 'رفض فحص الفيروسات هذا الملف.'],
+  DOCUMENT_SCAN_UNAVAILABLE: ['L’analyse antivirale est indisponible : aucun fichier n’est accepté pour le moment.', 'فحص الفيروسات غير متاح: لا يقبل أي ملف حالياً.'],
+  GROUP_GRADE_REQUIRED: ['Le grade exigé par ce groupe n’est pas enregistré.', 'الدرجة المشترطة في هذا الفوج غير مسجلة.'],
+  ENROLMENT_REQUIRED: ['Ce groupe exige une inscription confirmée.', 'يشترط هذا الفوج تسجيلاً مؤكداً.'],
+  REPRESENTATION_UNVERIFIED: ['La représentation et l’autorisation du mineur ne sont pas vérifiées.',
+    'لم يتم التحقق من تمثيل القاصر والترخيص الأبوي.'],
+  DECISION_SUSPENDED: ['Décision suspendue : une même personne a pu compter deux fois. Réexaminez-la ou prenez-la de nouveau.',
+    'القرار معلق: ربما احتُسب الشخص نفسه مرتين. أعيدوا فحصه أو اتخذوه من جديد.'],
+  DUPLICATE_SUSPECTED: ['Une fiche semblable existe : rattachez le dossier ou indiquez la vérification faite.',
+    'توجد بطاقة مشابهة: اربط الملف بها أو اذكر التحقق المنجز.'],
+  DOCUMENT_ACTIVE_CONTENT: ['Ce PDF contient un contenu actif et ne peut pas être accepté.',
+    'يحتوي ملف PDF على محتوى نشط ولا يمكن قبوله.'],
+  DOCUMENT_QUOTA: ['L’espace de stockage des pièces est plein.', 'امتلأت مساحة تخزين الوثائق.'],
+  GROUPS_ACTIVE: ['Archivez d’abord les groupes de la section.', 'يجب أولاً أرشفة أفواج الفرع.'],
+  ALREADY_ASSIGNED: ['La personne est déjà dans ce groupe.', 'الشخص منتمٍ إلى هذا الفوج.'],
+  ALREADY_REGISTERED: ['Un dossier existe déjà pour cette personne.', 'يوجد ملف لهذا الشخص.'],
+  ALREADY_EXISTS: ['Cet élément existe déjà.', 'هذا العنصر موجود.'],
+  NOT_IN_GROUP: ['La personne ne faisait pas partie du groupe à cette séance.', 'لم يكن الشخص ضمن الفوج في هذه الحصة.'],
+  PROFILE_ACTIVITY_FORBIDDEN: ['Cette fonction est réservée aux clubs sportifs.', 'هذه الوظيفة خاصة بالنوادي الرياضية.'],
+  MEMBERSHIP_REQUIRED: ['Une adhésion active est nécessaire.', 'يشترط انخراط ساري.'],
+  DOCUMENT_MISSING: ['Une pièce obligatoire est absente.', 'توجد وثيقة إلزامية ناقصة.'],
+  DOCUMENT_TYPE_REFUSED: ['Seuls les fichiers PDF, PNG et JPEG sont acceptés.', 'تقبل ملفات PDF و PNG و JPEG فقط.'],
+  DOCUMENT_TOO_LARGE: ['Le fichier dépasse 2 Mo.', 'حجم الملف يتجاوز 2 ميغابايت.'],
+  DOCUMENT_LIMIT: ['Le nombre maximal de pièces est atteint.', 'بلغ عدد الوثائق حده الأقصى.'],
+  REPRESENTATIVE_REQUIRED: ['Pour une personne mineure, indiquez le représentant légal.', 'بالنسبة للقاصر، يجب ذكر الممثل الشرعي.'],
   GOVERNANCE_FRAMEWORK_REQUIRED: ['Le référentiel statutaire doit d’abord être enregistré.', 'يجب تسجيل المرجع القانوني الأساسي أولاً.'],
   GOVERNANCE_FRAMEWORK_INVALID: ['Le référentiel statutaire est incomplet ou incohérent.', 'المرجع القانوني الأساسي ناقص أو غير متناسق.'],
   GOVERNANCE_PROFILE_MISMATCH: ['Ce référentiel ne correspond pas au profil de l’organisation.', 'هذا المرجع لا يطابق ملف التنظيم.'],
@@ -46,6 +126,13 @@ const errors: Record<string, Text> = {
   DOSSIER_UNAVAILABLE: ['Aucun dossier de preuve n’existe pour cette version.', 'لا يوجد ملف إثبات لهذه النسخة.'],
   GOVERNANCE_QUALIFICATION_REQUIRED: ['La publication réglementaire ne qualifie pas encore la gouvernance de ce profil.', 'النشر التنظيمي لا يؤهل بعد حوكمة هذا الملف.'],
   GOVERNANCE_CONSTRAINT_VIOLATION: ['Le référentiel contredit une contrainte réglementaire qualifiée.', 'المرجع يخالف قيداً تنظيمياً مؤهلاً.'],
+  APPROVAL_LAPSED: ['La personne qui a approuvé n’est plus habilitée : une nouvelle proposition est nécessaire.',
+    'لم يعد من صادق مخولا: يلزم تقديم اقتراح جديد.'],
+  RULE_NOT_DUE: ['La date d’effet n’est pas encore arrivée.', 'لم يحن تاريخ السريان بعد.'],
+  GOVERNANCE_SCHEDULE_FORBIDDEN: ['Une règle ne s’enregistre pas à l’avance : passez par une proposition datée.',
+    'لا تسجل قاعدة مسبقا: استعمل اقتراحا بتاريخ سريان.'],
+  CONFIGURATION_OUT_OF_BOUNDS: ['La valeur sort des bornes autorisées.', 'القيمة خارج الحدود المسموح بها.'],
+  CONFIGURATION_LOCKED: ['Ce paramètre n’est pas modifiable ici.', 'هذه المعلمة غير قابلة للتعديل هنا.'],
   GOVERNANCE_REVIEW_REQUIRED: ['Les règles ont changé : un réexamen est requis avant de continuer.', 'تغيرت القواعد: يلزم إعادة الفحص قبل المتابعة.'],
   ATTRIBUTION_MODE_FORBIDDEN: ['Les règles n’autorisent pas ce mode d’attribution pour cette fonction.', 'القواعد لا تسمح بطريقة الإسناد هذه لهذه الوظيفة.'],
   DECISION_REQUIRED: ['Une décision de l’autorité compétente est obligatoire.', 'يلزم قرار من الجهة المختصة.'],
@@ -97,6 +184,8 @@ const errors: Record<string, Text> = {
   PROFILE_INCONSISTENT: ['Vérifiez la portée, l’objet, les références et les disciplines.', 'تحقق من النطاق والغرض والمراجع والتخصصات.'],
   PROFILE_FEATURE_FORBIDDEN: ['Le profil interdit une fonction demandée.', 'الملف يمنع إحدى الوظائف المطلوبة.'],
   PROFILE_FEATURE_REQUIRED: ['Une fonction obligatoire du profil doit être renseignée.', 'يجب استكمال وظيفة إلزامية للملف.'],
+  LICENCE_EDITION_INCOMPATIBLE: ['Ce profil exige une licence NASSIJ Pro.', 'هذا الملف يتطلب رخصة NASSIJ Pro.'],
+  LICENCE_CLOCK_ROLLBACK: ['L’horloge du serveur est en retard. Corrigez-la.', 'ساعة الخادم متأخرة. يجب تصحيحها.'],
   LICENCE_RENEWAL_CONFLICT: ['Ce renouvellement ne correspond pas à la licence enregistrée.', 'هذا التجديد لا يطابق الرخصة المسجلة.'],
   RATE_LIMITED: ['Réessayez dans une minute.', 'أعد المحاولة بعد دقيقة.'],
   CAPABILITY_UNAVAILABLE: ['Une fonction demandée est indisponible pour ce profil ou cette licence.', 'إحدى الوظائف المطلوبة غير متاحة لهذا الملف أو لهذه الرخصة.'],
@@ -191,7 +280,7 @@ ${field(lang, 'password', ['Mot de passe', 'كلمة المرور'], 'type="pass
 ${identity ? field(lang, 'otp', ['Code de l’application d’authentification', 'رمز تطبيق المصادقة'],
   'inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6"') : ''}
 <button>${t(lang, ['Se connecter', 'تسجيل الدخول'])}</button></form>
-${identity ? `<p><a href="/identity/enrol?lang=${lang}">${t(lang, ['Activer une invitation', 'تفعيل دعوة'])}</a></p>` : ''}`;
+${identity ? `<p><a href="/identity/enrol?lang=${lang}">${t(lang, ['Activer une invitation', 'تفعيل دعوة'])}</a></p><p><a href="/inscriptions?lang=${lang}">${t(lang, ['Inscriptions ouvertes au public', 'التسجيلات المفتوحة للجمهور'])}</a></p>` : ''}`;
   return page(lang, identity ? ['Connexion', 'تسجيل الدخول'] : ['Connexion technique', 'تسجيل الدخول التقني'], body, recette);
 }
 
@@ -232,6 +321,8 @@ export function auditPage(lang: Language, recette: boolean, events: { action: st
 }
 
 export const css = `
+.scroll{overflow-x:auto;margin-block-end:1.25rem}table{border-collapse:collapse;width:100%;background:#fff}caption{font-weight:750;text-align:start;padding-block:.4rem}th,td{border:1px solid #a8b7b2;padding:.35rem .6rem;text-align:start;vertical-align:top}
+.trap{position:absolute;inset-inline-start:-200vw}details>summary{cursor:pointer;font-weight:600;padding-block:.25rem}
 :root{font:100%/1.55 system-ui,sans-serif;color:#192b29;background:#f5f7f6;--accent:#14645c}
 *{box-sizing:border-box}body{margin:0}a{color:#075950;text-underline-offset:.23em}
 .bar{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;
@@ -251,6 +342,7 @@ button{padding:.6rem 1rem;border:1px solid #124840;border-radius:.4rem;backgroun
 .wizard-nav{display:flex;gap:.75rem;margin-block:1rem}.wizard-nav button:first-child{background:#fff;color:#075950}
 .notice,.error{padding:.6rem .8rem;border-inline-start:4px solid;background:#fef3d6;color:#493706}
 .error{background:#ffebeb;color:#6b2121}code,.digest{display:block;overflow-wrap:anywhere}li{overflow-wrap:anywhere}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 `;
 
 

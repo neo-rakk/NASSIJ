@@ -1,7 +1,9 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig, SecuritySettings } from '../config.ts';
-import { assessLicence } from '../licensing.ts';
+import { assessLicence, editionOf } from '../licensing.ts';
+import { editionServes, featureAvailable } from '../../../../packages/contracts/src/editions.ts';
+import type { Edition, FeatureId, Nature } from '../../../../packages/contracts/src/editions.ts';
 import { civilToday, listProfiles } from '../profile.ts';
 import { publisherCheckpoint } from '../publisher.ts';
 
@@ -16,9 +18,9 @@ async function lockedInstallation(db: PoolConnection, config: SecuritySettings) 
   await db.query('SELECT singleton FROM installation_guard WHERE singleton=1 FOR UPDATE');
   const [rows] = await db.query<(RowDataPacket & {
     organisation_id: string; profile_code: string; profile_version: number;
-    installation_id: string; mode: string; licence_token: string;
+    installation_id: string; mode: string; licence_token: string; released_at: string | null; seen_at: string | null;
   })[]>(`SELECT o.id AS organisation_id,o.profile_code,o.profile_version,
-      i.id AS installation_id,i.mode,i.licence_token
+      i.id AS installation_id,i.mode,i.licence_token,i.released_at,i.seen_at
      FROM organisation o JOIN installation i ON i.id=o.installation_id FOR UPDATE`);
   const organisation = rows[0];
   if (!organisation || organisation.installation_id !== config.installationId || organisation.mode !== config.mode) {
@@ -36,7 +38,14 @@ export async function requireSecurityContext(db: PoolConnection, config: Securit
     version: organisation.profile_version, sequence: registry[0]?.sequence };
 }
 
-export async function requireMutationContext(db: PoolConnection, config: AssociationConfig): Promise<Context> {
+// The single server-side gate of EDITIONS-001: an operation of class P or S names its function here.
+export type Rights = { edition: Edition; nature: Nature };
+// Fail closed: a context obtained without the licence carries no right to any optional function.
+export function requireFeature({ edition, nature }: Partial<Rights>, feature: FeatureId) {
+  if (!edition || !nature || !featureAvailable(feature, edition, nature)) throw new RequestError(409, 'PROFILE_ACTIVITY_FORBIDDEN');
+}
+
+export async function requireMutationContext(db: PoolConnection, config: AssociationConfig): Promise<Context & Rights> {
   const organisation = await lockedInstallation(db, config);
   if (config.mode === 'production') {
     try {
@@ -54,12 +63,24 @@ export async function requireMutationContext(db: PoolConnection, config: Associa
   if (!profile?.available || profile.version !== organisation.profile_version) {
     throw new RequestError(409, 'REGULATORY_CONTEXT_STALE');
   }
-  const { state } = await assessLicence(organisation.licence_token, config);
-  if (state !== 'valid' && state !== 'expiring') throw new RequestError(409, 'LICENCE_MUTATIONS_UNAVAILABLE');
+  const licence = await assessLicence(organisation.licence_token, config);
+  if (organisation.released_at || licence.state !== 'valid' && licence.state !== 'expiring') {
+    throw new RequestError(409, 'LICENCE_MUTATIONS_UNAVAILABLE');
+  }
+  const edition = editionOf(licence.claims);
+  if (!editionServes(edition, profile.nature)) throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');
+  await assertClock(db, organisation.seen_at);
   return {
     organisationId: organisation.organisation_id, profile: profile.code, version: profile.version,
-    sequence: config.publication?.sequence,
+    sequence: config.publication?.sequence, edition, nature: profile.nature,
   };
+}
+
+// A clock set back would stretch a lease: an instance that already saw a later day refuses to change anything.
+async function assertClock(db: PoolConnection, seen: string | null) {
+  const last = seen ? new Date(seen.replace(' ', 'T') + 'Z').getTime() : 0;
+  if (Date.now() < last - 86_400_000) throw new RequestError(409, 'LICENCE_CLOCK_ROLLBACK');
+  if (Date.now() > last + 3_600_000) await db.query('UPDATE installation SET seen_at=UTC_TIMESTAMP(3) WHERE singleton=1');
 }
 
 export async function journalIdentity(db: PoolConnection, context: Context, event: {

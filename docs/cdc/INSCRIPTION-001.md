@@ -63,3 +63,9 @@ Le socle de demandes, instruction et validations [WORKFLOW-001](WORKFLOW-001.md)
 ## Application de D-022
 
 Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.
+
+## Moteur unique d'admission (N3-12)
+
+Toute création d'adhésion, par un acte enregistré ou par la confirmation d'un dossier, passe par `identity/admission.ts` : identité interne, habilitation et absence d'intérêt du décideur, litige ou contradiction, adhésion en cours, historique, doublons directs et transitifs, représentation du mineur, justificatif de cotisation d'un club sportif. Un membre connu sous une autre fiche, aujourd'hui ou autrefois, bloque l'admission jusqu'à un verdict enregistré ; rien n'est fusionné. Un renouvellement réutilise la fiche et ajoute une période à l'historique.
+
+Les conditions propres aux statuts (parrainage, avis d'un organe, âge statutaire) ne sont pas encore enregistrées dans le produit : aucune n'est inventée, elles restent à la charge de la structure. Le contrôle financier actuel est un justificatif déclaré ; le lot finance le remplace à cet endroit.

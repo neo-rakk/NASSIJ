@@ -132,6 +132,187 @@ La décision D-032 conserve l'historique de l'approche de la migration 010, mais
 
 La migration 011 ferme les droits de tout mandat différé commencé sans vérification à sa date d’effet, sans terminer ni modifier le mandat. Un mandat sans trace d’enregistrement est traité de même. Les désignations qu’il a prises sont neutralisées en chaîne et, comme les voix prépondérantes qu’il a données, ne produisent plus d’acte avant un examen explicite. Aucune preuve n’est reconstituée. Cette décision remplace le maintien des droits prévu par D-032. La citation de la déclaration à quinze jours est rétablie en art. 4 de l’annexe du décret 15-74 (QJ-01).
 
+## D-034 — Lot 3 : dépôt public sans compte et confirmation sans paiement simulé
+
+Le dépôt public ne crée ni compte, ni personne, ni adhésion ; un code de suivi aléatoire sert au dossier familial. L’acceptation, la confirmation, l’adhésion, l’affectation, le paiement et le grade restent distincts. Une cotisation est un justificatif déclaré, jamais un encaissement simulé. Le lot est développé avant l’audit final du lot 2, sur une branche dépendante, à la demande du porteur. Voir [lot 3](architecture/lot-3-activites.md) et ses points à qualifier.
+
+## D-035 — Modification des paramètres statutaires
+
+Une modification se propose sur une résolution adoptée par l’assemblée, s’approuve par une seconde personne et s’applique par l’opérateur, qui crée une nouvelle version du référentiel existant. Les limites publiées restent verrouillées. Voir [administration des règles](architecture/configuration-regles.md).
+
+## D-036 — Finance : première tranche
+
+Partie double en centimes, aucun plan de comptes inventé, règlements acquis seulement après rapprochement par une autre personne, espèces et paiement en ligne absents, créances individuelles. La cosignature CSA et les états officiels restent à faire et à qualifier. Voir [lot 4](architecture/lot-4-finance.md).
+
 ## D-037 — Périmètre et impartialité des réexamens
 
 Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur chaque organe concerné, et sur les familles pour une décision familiale. Une personne intéressée (titulaire, participant au vote, candidat, auteur de l'acte, membre ou représentant concerné) ne peut pas l'examiner. Un acte non confirmé posé sur une décision ou sa réunion suspend son exécution. Il s'agit d'une règle de prudence de NASSIJ, et non d'une obligation légale qualifiée.
+
+## D-038 — Contrat de licence v3 et activation par domaine
+
+26 décembre 2026, fil de développement, en application de D-OFFRE-004 à 006 et D-ACTIVATION-001. Baux de 30 jours par défaut (1 à 90), un titre actif par instance et domaine, preuve HTTPS, transfert après la fin des baux sauf reprise par la même instance. Les licences v1 et v2 valent édition commune. Détail et limites : [ADR-006](architecture/ADR-006-activation-baux.md). La durée des baux et la règle de libération sont remplacées par D-070.
+
+## D-039 — Paiement : rapprochement manuel seulement
+
+26 décembre 2026. Tant qu'aucun prestataire n'est retenu, une commande Pro n'est honorée qu'après confirmation par l'éditeur avec une référence de paiement unique. Aucun paiement en ligne n'est simulé. L'offre définitive reste fermée à la vente.
+
+## D-040 — Contrôles d'admission : doublons, critères, mineurs et pièces
+
+26 décembre 2026, après audit (N3-01 à N3-05). Majorité civile retenue à 19 ans (code civil, article 40), à confirmer par la relecture juridique. Critères de groupe obligatoires par défaut ; l'âge seul peut être déclaré indicatif. Doublons : détection et décision humaine motivée, jamais de fusion automatique. Quotas de stockage par défaut modifiables. Détail : [lot 3](architecture/lot-3-activites.md).
+
+## D-041 — Une fiche semblable lie les règles tant qu'un tiers n'a pas conclu
+
+26 décembre 2026 (N3-01). Une ressemblance de nom et de date de naissance suffit à appliquer les règles d'intérêt, d'unicité de siège et de place, jamais à fusionner. Seule une personne habilitée sur les fiches et étrangère aux deux conclut. Une vérification écrite au moment d'une création ou d'une admission autorise l'opération sans lever le rapprochement. Règle de prudence de NASSIJ, non une obligation légale qualifiée.
+
+## D-042 — Critères de groupe prouvés, représentation et consultation bornées par la majorité
+
+26 décembre 2026 (N3-02, N3-03). Catégorie, niveau et conditions sont des intitulés choisis par la structure, satisfaits par une vérification humaine datée. La consultation accordée pendant la minorité cesse à la majorité comme la représentation ; la responsabilité de paiement demeure.
+
+## D-043 — Pièces : antivirus et conservation laissés à la structure
+
+26 décembre 2026 (N3-05). Aucun service payant ni durée légale supposée : antivirus local optionnel qui refuse en cas de panne, durée de conservation facultative qui signale sans purger. Détail : [consolidation du lot 3](architecture/lot-3-consolidation.md).
+
+## D-044 — Numéro d'identification national : collecte sous finalité enregistrée (D-IDENTITE-001)
+
+26 décembre 2026. Aucun numéro n'est collecté sans clé locale ni finalité enregistrée et versionnée par le responsable des fiches, avec sa base (consentement ou obligation prévue par un texte) et sa référence. NASSIJ ne présume ni l'une ni l'autre. Sans cela le dossier reste provisoire. Sous consentement, seul l'intéressé, ou son représentant tant qu'il est mineur, déclare le numéro par un acte distinct non précoché. La vérification est la ressaisie d'après la pièce par une personne étrangère au dossier.
+
+## D-045 — Un même numéro : signalé, jamais fusionné
+
+26 décembre 2026. Une seule fiche détient l'index d'un numéro. Une seconde déclaration est conservée « contestée », hors index, et les deux fiches sont soumises à un tiers ; le déclarant n'en est pas informé. Un numéro vérifié désigne sa fiche : le dossier y est rattaché. Les rapprochements confirmés se suivent de fiche en fiche (N3-06) et une conclusion qui les contredit est refusée. Activités et finance consomment le même moteur (`identity/civil.ts`).
+
+## D-046 — Clés locales des numéros
+
+26 décembre 2026. Chiffrement AES-256-GCM et index HMAC par deux sous-clés dérivées d'une clé locale (`NASSIJ_NIN_KEYS`, `NASSIJ_NIN_ACTIVE_KEY`), distincte des autres secrets. La rotation est une opération locale. Les clés se sauvegardent à part de la base : sans elles les numéros sont illisibles après restauration.
+
+## D-047 — Conservation des pièces par catégorie
+
+26 décembre 2026 (N3-05). La structure enregistre, avec sa référence, une durée par catégorie (identité, médical, autorisation, autre). Sans règle, rien n'échoit. Remplace la variable `NASSIJ_DOCUMENT_RETENTION_DAYS` de D-043. La purge reste un acte humain.
+
+## D-048 — Accord lié au texte affiché, motifs distincts, retrait séparé (N3-07, N3-08)
+
+26 décembre 2026. Chaque finalité versionnée porte une base juridique, des finalités prises dans une liste fermée et un texte français et arabe. La saisie renvoie la version affichée ; toute autre version en vigueur est refusée. Un changement substantiel redemande l'accord, un changement rédactionnel ne le peut pas si la base ou les finalités changent. Chaque motif (accord ou obligation) est une ligne distincte par personne concernée. Le retrait vise un accord, quelle que soit la finalité en vigueur et même sous licence expirée ; le numéro n'est supprimé que si aucun autre motif ne le justifie.
+
+## D-049 — Représentation revérifiée, litiges bloquants, cohérence du groupe (N3-09 à N3-11)
+
+26 décembre 2026. Le code de suivi prouve un dépôt, pas la représentation actuelle : il n'agit plus sur le dossier d'une personne devenue majeure ou après la fin d'une représentation enregistrée. Une représentation vérifiée puis modifiée doit être revérifiée avant confirmation. Aucune confirmation d'inscription ni d'adhésion tant qu'un numéro est en litige ; une référence écrite ne lève pas ce blocage. Les rapprochements sont contrôlés sur tout le groupe : au plus un numéro vérifié, aucune paire déclarée distincte.
+
+## D-LITIGE-IDENTITE-001 — Droits existants préservés, acquisition incohérente bloquée
+
+26 décembre 2026, décision du porteur (audit de la PR #7). Tant qu'une collision pertinente n'est pas résolue : pas de nouvelle adhésion, de confirmation d'inscription, de second compte en cas de doublon, ni d'affectation contournant une inscription obligatoire. Restent possibles : consultation selon les habilitations, régularisation du numéro, paiement d'une cotisation existante, correction comptable légitime, demande provisoire, poursuite d'une activité autorisée. Jamais de suspension automatique sur un seul numéro contesté, ni des autres membres du foyer. Application et lectures retenues : [IDENTITE-001](cdc/IDENTITE-001.md).
+
+## D-050 — Aucune règle statutaire programmée ne s'applique seule
+
+26 décembre 2026, mandat NC-01. Une date future ne crée qu'une proposition programmée ; une personne habilitée la valide à échéance après réexamen. `framework.record` refuse une date future : un référentiel entier s'enregistre à sa date.
+
+## D-051 — Approbation caduque
+
+Une approbation dont l'auteur n'est plus habilité ne porte pas une règle non encore entrée en vigueur. C'est une règle de prudence de NASSIJ, et non une obligation légale qualifiée.
+
+## D-052 — Hiérarchie des règles
+
+Mandat NC-02 : loi impérative, réglementation publiée, libertés statutaires, décisions d'assemblée, administration ordinaire, technique. Seuls les paramètres réellement lus par l'application sont présentés ; l'absence de limite publiée ne vaut pas autorisation.
+
+## D-053 — Quotas de pièces jointes
+
+Administration ordinaire : 20 Mo par foyer par défaut (10 à 200), et un quota d'installation que l'on peut abaisser sous le plafond fixé par l'opérateur. Détail : [administration des règles](architecture/configuration-regles.md).
+
+## D-054 — Rappels à la consultation, sans envoi
+
+26 décembre 2026. Les échéances et alertes sont calculées quand une personne habilitée les consulte : ni envoi, ni tâche de fond, ni application automatique. Aucun service payant ni messagerie supposés.
+
+## D-055 — Délais de rappel
+
+Préférence du produit, et non délai légal : rappel 30 jours avant une échéance (1 à 180) et alerte après 14 jours sans traitement (1 à 90), réglables par la gouvernance. Ils ne reportent aucune échéance.
+
+## D-060 — Intéressés d'une décision financière
+
+26 décembre 2026 (N4-01). Sont concernés : la personne, son foyer, les personnes qu'elle représente ou pour qui elle paie, celles qui la représentent ou paient pour elle, et les fiches non distinguées des précédentes. Un payeur ou bénéficiaire saisi en texte est aussi rapproché par le nom. Qui a déclaré ne valide pas, qui a demandé n'autorise pas, qui a autorisé ne paie pas. Règle de prudence de NASSIJ, non une obligation légale qualifiée.
+
+## D-061 — Fonds affecté en déficit
+
+26 décembre 2026 (N4-02). Une correction est toujours enregistrée, même si elle met un fonds en déficit. Le déficit est signalé et bloque les nouvelles demandes et autorisations sur ce fonds jusqu'à une nouvelle recette affectée ou une couverture par des ressources non affectées, approuvée par une seconde personne.
+
+## D-062 — Écritures manuelles
+
+26 décembre 2026 (N4-03). Quatre natures (reprise d'ouverture, frais ou intérêts bancaires, reclassement, régularisation), pièce obligatoire et validation par une autre personne. Elles ne touchent ni les comptes de créances ni les fonds affectés.
+
+## D-063 — Encaissement avant confirmation d'inscription
+
+26 décembre 2026 (N3-04). Pour une offre payante ou une adhésion à un CSA, la confirmation exige une créance liée au dossier et entièrement couverte par des règlements rapprochés ; une référence déclarée ne suffit pas. Une exonération passe par un avoir motivé d'une seconde personne. Chaque dossier est indépendant.
+
+## D-064 — Cycles de créances et budget
+
+26 décembre 2026 (N4-04). Annulation partielle ou totale par avoir ; remboursement du trop-perçu en trois étapes comme une dépense ; relance et report d'échéance sans pénalité ni suspension ; une ligne de budget approuvée plafonne les autorisations sur le même compte et la même section. Détail : [consolidation du lot 4](architecture/lot-4-consolidation.md).
+
+## D-065 — Une seconde personne, pas un second compte
+
+La séparation instruction / validation compare les personnes : les fiches rapprochées ou non départagées comptent pour une seule, y compris pour leurs liens de représentation, de paiement et de foyer.
+
+## D-066 — États de travail
+
+Les états d’un exercice sont calculés à partir des écritures ; la classe est le premier chiffre du compte, qui doit concorder avec la nature du compte. Ils ne valent ni certification ni format légal. Pour un club, les deux signatures manuscrites prévues par le décret 15-74 (art. 34) sont réservées sur la page, sans être simulées.
+
+## D-067 — Argent et litige d’identité
+
+Un litige d’identité (numéro contesté, fiches non départagées) n’arrête ni encaissement, ni remboursement, ni correction, ni recouvrement : il n’écarte que les décideurs concernés. L’admission reste le seul verrou. À la facturation d’un dossier, une personne n’est pas facturée deux fois pour la même offre sur deux fiches **confirmées** identiques ; une ressemblance ne suffit pas.
+
+## D-056 — Doublon confirmé pendant une réunion
+
+26 décembre 2026, mandat du porteur (§4.2). Une personne compte une fois dans le quorum, à la clôture aussi, et dans la limite de procurations. La liste des convoqués, les présences et les votes enregistrés ne sont jamais réécrits.
+
+- Vote : refusé tant que deux dossiers d'une même personne sont présents ou représentés. Avant le premier vote, la feuille de présence se corrige ; après, la séance est close et une nouvelle réunion est convoquée, une fois le siège en double terminé.
+- Décisions déjà prises avec la double présence : suspendues. Aucun mandat, changement de règle ou exécution ne s'appuie sur elles. Elles sont signalées sur la réunion et dans le tableau des alertes.
+- Levée : les deux dossiers sont déclarés distincts ; ou un réexamen documenté par l'opérateur (`resolution.recount`), permis seulement si le résultat et le quorum restent acquis en retirant toutes les voix en trop de ce qui a été adopté. Sinon la décision est invalidée et reprise.
+- Les mandats déjà enregistrés restent inchangés.
+
+Lecture à confirmer par les statuts de chaque organisation : le logiciel ne décide pas seul qu'une décision est nulle.
+
+## D-068 — Règlement obligatoire : aucune voie de contournement
+
+Décision du porteur (26/12/2026), pour les associations comme pour les CSA, les inscriptions publiques comme les admissions administratives directes. Lorsqu’un règlement conditionne une admission ou une inscription définitive :
+
+- une référence de paiement seulement déclarée ne suffit pas : le règlement est enregistré et rapproché ;
+- une exonération est un avoir motivé, accordé par une personne habilitée autre que celle qui a créé la créance, et journalisé ;
+- un paiement partiel ne suffit que si une personne habilitée a autorisé, avec motif, le montant exigé d’abord (`receivable.terms`) ;
+- une activité gratuite n’exige rien ; l’instruction et l’acceptation du dossier précèdent le paiement.
+
+Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; hors CSA, l’admission directe tant qu’une campagne d’adhésion en vigueur est payante. Un règlement n’ouvre qu’une adhésion.
+
+## D-070 — Bail d'activation, libération et continuité
+
+26 décembre 2026, décision du porteur. Bail de 7 jours par défaut, renouvelé automatiquement toutes les 24 heures, réglable de 1 à 30 jours par le seul serveur éditeur ; aucune prolongation locale ; indisponibilités temporaires tolérées ; révocation appliquée dès réception. Après libération d'un domaine, pas de nouvelle activation avant désactivation vérifiée ou expiration du bail ; exception éditeur contrôlée et journalisée. Durée commerciale et durée du bail sont distinctes. Continuité à prévoir pour l'usage permanent si le service cesse. Domaine envisagé : nassij.org, jamais codé en dur ; les mentions antérieures de nassij.com comme vitrine (D-021, D-023) sont à lire ainsi. Réalisation et points ouverts : [ADR-006](architecture/ADR-006-activation-baux.md).
+
+## D-071 — Distribution des paquets et assistance
+
+26 décembre 2026, choix du développement, à auditer. Un même paquet pour toutes les éditions (la licence fait l'édition). Publication par l'éditeur en ligne de commande, empreinte et manifeste signé ; téléchargement réservé aux comptes ayant un titre ni révoqué ni échu. Vérification avant mise à jour par `licence.js verify-package`. Assistance en texte seul, sans pièce jointe ni donnée d'adhérent, cinq demandes ouvertes au plus. À décider par le porteur : versions auxquelles un achat définitif donne droit (aujourd'hui toute version publiée), délais et niveaux de service.
+
+## D-072 — Espace web éditeur
+
+26 décembre 2026, choix du développement, à auditer. Comptes créés et désactivés seulement en ligne de commande sur le serveur ; mot de passe et code à usage unique obligatoires, secret chiffré par `LICENCE_OPERATOR_KEY` ; cinq essais par quart d'heure et par compte ; session de 30 minutes ; mot de passe redemandé pour paiement, libération, libération exceptionnelle, révocation et retrait d'un paquet ; chaque acte journalisé à l'adresse de l'opérateur. Publication d'un paquet : ligne de commande seulement. Non traités : rôles distincts entre opérateurs, double validation, restriction par adresse, et le risque qu'un tiers bloque un compte en multipliant les essais.
+
+## D-073 — Continuité : clé séparée et autorisation limitée
+
+26 décembre 2026, mandat du porteur (NL-01/02), modalités proposées par le développement, à auditer. La déclaration de continuité est signée par une clé propre, conservée hors ligne, distincte des clés d'exploitation, avec succession ou tiers possibles par plusieurs clés dans la liste de confiance. Elle ne concerne que les titres à usage permanent, ne neutralise ni révocation, ni transfert, ni liste de confiance, et ne lève la liaison au domaine que si elle le dit. À décider par le porteur : détenteur et séquestre de la clé, condition juridique de publication, diffusion, choix de la levée du domaine. Détail : [ADR-006](architecture/ADR-006-activation-baux.md).
+
+## D-074 — Registre des versions acquises et distributions dues
+
+26 décembre 2026, mandat du porteur (NL-03), application de D-OFFRE-005, modalités à auditer. Chaque titre conserve la version acquise (la dernière publiée et maintenue à sa délivrance), les versions offertes publiées ensuite pendant qu'il est utilisable, et les remplacements d'une version retirée ; le registre ne perd aucune ligne. L'éditeur dit à chaque publication si la version est offerte, selon la même règle pour toutes les éditions. Tout ce qui est dû reste listé, sans limite aux dernières versions. Une version retirée n'est plus servie et reste signalée (motif, sécurité ou non) ; une version archivée reste servie et dite non maintenue ; aucun fichier n'est supprimé. Choix à confirmer par le porteur : un titre échu ou révoqué ne télécharge plus rien ; le renouvellement rend les versions offertes publiées entre-temps. Remplace le point ouvert de D-071 sur les versions d'un achat définitif.
+
+## D-075 — Limitation des essais de connexion
+
+26 décembre 2026, mandat du porteur (NL-05), seuils proposés par le développement, à auditer. Sur un quart d'heure, pour les comptes clients et éditeur : cinq échecs par compte et par adresse (un préfixe IPv6 /64 compte pour une adresse) ; trente échecs par adresse tous comptes confondus ; cinquante échecs par compte, qui ne ferment que les appareils inconnus. Un navigateur déjà connecté porte pendant 90 jours une marque qui le dispense des deux dernières limites. Le second facteur n'est compté qu'après le bon mot de passe, cinq échecs par compte : un tiers sans mot de passe ne peut donc pas l'épuiser. Seules des empreintes sont conservées. Limite connue : pendant une attaque répartie, un titulaire sur un appareil jamais connecté attend. Remplace les « cinq essais par compte » de D-072.
+
+## D-076 — Comptes clients : vérification, double authentification, récupération, avis
+
+26 décembre 2026, mandat du porteur (NL-06), modalités proposées par le développement, à auditer. Les messages passent par la commande de courrier du serveur (compatible `sendmail`), sans service payant ; sans elle, ni vérification ni récupération par courriel, et les pages le disent. Quand elle est configurée, une adresse vérifiée est exigée avant une commande ou une clé. Liens à usage unique (24 h pour la vérification, 30 min pour le mot de passe), trois par heure et par compte au plus, réponse identique pour une adresse inconnue. La double authentification du client est facultative, par code à usage unique avec huit codes de secours ; la récupération du mot de passe ne la retire pas ; son retrait sur perte est un acte d'opérateur motivé et journalisé. Changer le mot de passe, activer le second facteur ou le demander ferme les autres sessions. Avis envoyés : sécurité du compte, licence délivrée, libérée, révoquée, rappel 60 jours avant l'échéance. À décider par le porteur : double authentification obligatoire ou non avant vente, adresse d'expédition, procédure de vérification d'identité pour un retrait du second facteur.
+
+## D-077 — Double authentification obligatoire, téléchargements après échéance, garde de la clé de continuité
+
+26 décembre 2026, décisions du porteur, modalités proposées par le développement, à auditer.
+
+**Double authentification.** Obligatoire pour tout compte client du serveur central, gratuit ou payant. Sans elle, le compte n'atteint que sa propre sécurité (activation, mot de passe, adresse, déconnexion) : ni commande, ni clé, ni renouvellement, ni libération, ni téléchargement, ni assistance, ni historique. La génération d'une clé, la libération d'un domaine, le changement de mot de passe et le retrait du facteur redemandent le mot de passe et un code neuf. Le code qui active le facteur ne peut pas être rejoué. Retirer le facteur ferme les autres sessions ; l'usage d'un code de secours est signalé. La récupération reste celle de D-076 ; l'authentification des adhérents sur les installations locales ne change pas. Sans la clé qui chiffre les facteurs, le serveur ferme ces fonctions. Remplace le caractère facultatif de D-076.
+
+**Téléchargements.** Titre utilisable : les versions du registre. Gratuit échu : rien avant renouvellement. Pro annuel échu : aucune nouvelle distribution ; les versions déjà téléchargées pendant la période restent disponibles. Ce dernier point est la lecture retenue de « aucune nouvelle distribution » et reste à confirmer par le porteur. Achat définitif : retéléchargement permanent. Titre révoqué : rien. Une version retirée n'est jamais servie. La consultation et l'export des données sur l'installation n'exigent aucune réactivation. Précise D-074.
+
+**Continuité.** Clé distincte des clés d'exploitation, hors ligne chez l'éditeur, sauvegardée chiffrée ; l'outil de signature refuse en production une clé privée en clair. La déclaration n'est publiée qu'en cas de cessation définitive ; elle ne convertit aucun titre gratuit ou annuel en permanent, ne réactive aucun titre révoqué et préserve les droits acquis. À formaliser avant commercialisation : succession, conditions de déclenchement, migration des installations en mode continuité et choix de la levée du domaine. Précise D-073.
+
