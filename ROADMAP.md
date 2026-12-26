@@ -248,7 +248,7 @@ Détail : [lot 3](docs/architecture/lot-3-activites.md).
 
 ## Administration des règles — première tranche (26 décembre 2026)
 
-Consultation sourcée, proposition, approbation et application tracée des paramètres statutaires de gouvernance ; branche `config/administration-regles`, audit attendu. Le reste de CONFIG-REGLES-001 reste à faire. Détail : [administration des règles](docs/architecture/configuration-regles.md).
+Consultation sourcée, proposition, approbation et application tracée des paramètres statutaires de gouvernance ; branche `config/administration-regles`, audit attendu. NC-01 (entrée en vigueur différée validée par une personne) et NC-02 (hiérarchie et `/configuration`) sont réalisés en recette ; versions des statuts, préférences et rappels restent à faire. Détail : [administration des règles](docs/architecture/configuration-regles.md).
 
 ## Lot 4 — Finance, première tranche (26 décembre 2026)
 

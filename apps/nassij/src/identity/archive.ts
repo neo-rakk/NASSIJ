@@ -79,6 +79,8 @@ export async function identityArchive(pool: Pool, session: string | undefined, i
       const [rows] = await db.query<RowDataPacket[]>(query);
       activities[name] = rows;
     }
-    return { version: 1, activities, governance, base, persons, accounts, memberships, families, links, authorities, grants, requests, transitions, requestRepresentation, decisionEvidence, events };
+    const [configuration] = await db.query<RowDataPacket[]>(
+      'SELECT * FROM configuration_value ORDER BY organisation_id,parameter,version');
+    return { version: 1, activities, configuration, governance, base, persons, accounts, memberships, families, links, authorities, grants, requests, transitions, requestRepresentation, decisionEvidence, events };
   });
 }

@@ -5,20 +5,15 @@ import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
+import { quotaBytes } from '../configuration/settings.ts';
+import { maxFileBytes, maxFiles, maxPerHousehold, maxPerOffer } from './limits.ts';
 import { journalIdentity, requireMutationContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
 import { ageOn, civilMajority } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
 import { assertAge, documentList, fieldList, json, seatsTaken } from './rules.ts';
 
-export const maxFileBytes = 2 * 1024 * 1024;
-export const maxFiles = 5;
 export type Upload = { code: string; data: Buffer };
-// Bounds on what unauthenticated requests can store.
-const maxPerHousehold = 30;
-const maxPerOffer = 2000;
-const householdQuota = 20 * 1024 * 1024;
-const defaultDocumentQuota = 1024 * 1024 * 1024;
 
 const signatures: [string, number[]][] = [
   ['application/pdf', [0x25, 0x50, 0x44, 0x46, 0x2d]], ['image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
@@ -66,13 +61,14 @@ async function requireOpenOffer(db: PoolConnection, context: Context, offer: str
 async function assertQuota(db: PoolConnection, config: AssociationConfig, application: string, uploads: readonly Upload[]) {
   if (!uploads.length) return;
   const added = uploads.reduce((sum, upload) => sum + upload.data.length, 0);
+  const [organisations] = await db.query<(RowDataPacket & { id: string })[]>('SELECT id FROM organisation');
+  const quota = await quotaBytes(db, config, organisations[0]!.id);
   const [used] = await db.execute<(RowDataPacket & { total: string; household: string })[]>(
     `SELECT COALESCE(SUM(d.size),0) AS total,
        COALESCE(SUM(IF(a.household_id=(SELECT household_id FROM registration_application WHERE id=?),d.size,0)),0) AS household
      FROM registration_document d JOIN registration_application a ON a.id=d.application_id WHERE d.purged_at IS NULL`,
     [application]);
-  if (Number(used[0]!.household) + added > householdQuota ||
-    Number(used[0]!.total) + added > (config.documentQuotaBytes ?? defaultDocumentQuota)) {
+  if (Number(used[0]!.household) + added > quota.household || Number(used[0]!.total) + added > quota.installation) {
     throw new RequestError(409, 'DOCUMENT_QUOTA');
   }
 }

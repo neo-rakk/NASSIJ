@@ -146,3 +146,5 @@ La [migration 013](apps/nassij/migrations/013-rule-proposals.sql) ajoute les pro
 ## Modèle physique du lot 4
 
 La [migration 014](apps/nassij/migrations/014-finance.sql) ajoute comptes, exercices, fonds affectés, écritures et lignes, créances individuelles, règlements et leur répartition, dépenses. Montants entiers en centimes. L’export d’identité comprend ces tables.
+
+La [migration 016](apps/nassij/migrations/016-configuration.sql) ajoute l'attente d'entrée en vigueur (programmée, remplacée, annulée), suspend les versions enregistrées en avance et crée l'historique des paramètres d'administration ordinaire.

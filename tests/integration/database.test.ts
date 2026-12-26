@@ -26,6 +26,7 @@ import { regulatoryPublication } from '../../apps/nassij/src/regulatory.ts';
 import { recetteFramework } from '../../scripts/recette-governance.ts';
 import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
 import { deferredOfficeUpgrade } from './governance-migration.ts';
+import { scheduledRuleUpgrade } from './configuration-migration.ts';
 import { familyAndDecisionConsolidation, recoveryConsolidation } from './identity-consolidation.ts';
 import { activityScenarios } from './activities.ts';
 import { financeScenarios } from './finance.ts';
@@ -248,7 +249,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
     for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql', '004-identity.sql', '005-identity-consolidation.sql',
       '006-governance.sql', '007-governance-consolidation.sql', '008-notice-receipt.sql', '009-office-effect.sql', '010-deferred-office-requeue.sql',
       '011-started-office-neutralisation.sql',
-      '012-activities.sql', '013-rule-proposals.sql', '014-finance.sql', '015-activities-controls.sql', '017-finance-controls.sql']) {
+      '012-activities.sql', '013-rule-proposals.sql', '014-finance.sql', '015-activities-controls.sql', '016-configuration.sql', '017-finance-controls.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -590,6 +591,10 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
       await deferredOfficeUpgrade(await provision(sub, 'deferred' + baselineVersion), storage, baselineVersion);
     });
   }
+
+  await t.test('NC-01 — règles enregistrées en avance sur une base 015', async (sub) => {
+    await scheduledRuleUpgrade(await provision(sub, 'scheduled'), storage);
+  });
 
   await t.test('processus compilés autonomes, arrêt du serveur de licences', async (sub) => {
     const appDb = await provision(sub, 'smoke');
