@@ -26,6 +26,10 @@ Dépendances : lots 0 et 1 avant moteurs spécialisés, moteur workflow avant ac
 - Données privées protégées, autorisations vérifiables et journalisation, sauvegarde/restauration, export et accès archives.
 - Interface FR/AR RTL et mobile, cible WCAG 2.2 AA, OWASP ASVS niveau 2 ; tests CI unitaires, intégration, end-to-end, contrats, permissions et sécurité. Ni certification automatique ni fausse garantie.
 
+## Exigence transverse — accessibilité économique et sobriété (D-ACCESS-001)
+
+Concevoir et recetter les lots avec la cible mutualisée algérienne (objectif 1 cœur CPU, 1 Go RAM, 10 Go disque pour l'instance associative, sans promesse de capacité avant mesures). Distribution précompilée, pas de service tiers payant obligatoire, traitement par lots et export borné, gestion des médias et quotas. Les offres associatives gratuites compatibles sont une cible de qualification, non un prérequis ni une exclusivité de fournisseur. Les configurations supérieures utilisent le même logiciel et une migration sans perte. Qualifier H01–H13, dont localisation Algérie et charge/stockage/continuité, avant promesse commerciale. La sécurité, le droit et le socle statutaire priment sur le budget de ressources. Voir [DEPLOIEMENT-001](DEPLOIEMENT-001.md) et [principes directeurs](../03-PRINCIPES-DIRECTEURS.md).
+
 ## Hors V1
 Connexion globale facultative NASSIJ Connect, annuaire central et synchronisation inter-instances, application mobile native non obligatoire, gestion ligues/fédérations produit futur séparé. Prestataires externes facultatifs et interchangeables, signature qualifiée intégrée si requise et service habilité.
 
