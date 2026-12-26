@@ -23,7 +23,6 @@ const commands = z.discriminatedUnion('action', [
     purposeAr: purpose, reference: proof }),
   z.strictObject({ action: z.literal('nin.policy.retire'), reference: proof }),
   z.strictObject({ action: z.literal('nin.record'), personId: id, nin: z.string().max(40), consent: z.literal('yes').optional(),
-    givenBy: z.enum(['self', 'representative']).default('self'), giverName: z.string().trim().max(120).optional(),
     reference: proof }),
   z.strictObject({ action: z.literal('nin.check'), personId: id, reference: proof }),
   z.strictObject({ action: z.literal('nin.verify'), personId: id, nin: z.string().max(40), reference: proof }),
@@ -83,6 +82,12 @@ export async function declare(db: PoolConnection, keys: NinKeys, organisation: s
     await db.execute('INSERT IGNORE INTO identity_collision (person_a,person_b) VALUES (?,?)', [first!, second!]);
   }
   return collision;
+}
+
+async function isMinor(db: Database, person: string) {
+  const [rows] = await db.execute<(RowDataPacket & { birth_date: string })[]>(
+    'SELECT birth_date FROM person_civil WHERE person_id=?', [person]);
+  return Boolean(rows[0]) && ageOn(rows[0]!.birth_date, civilToday()) < civilMajority;
 }
 
 type Actor = { personId: string; accountId: string };
@@ -165,17 +170,24 @@ export async function operateIdentifiers(pool: Pool, config: AssociationConfig, 
       const keys = requireKeys(config.ninKeys);
       const policy = await activePolicy(db, context.organisationId);
       if (!policy) throw new RequestError(409, 'NIN_COLLECTION_NOT_AUTHORIZED');
-      if (policy.basis === 'consent' && command.consent !== 'yes') throw new RequestError(409, 'NIN_CONSENT_REQUIRED');
+      // Consent is the act of the person, or of their representative while they are a minor: nobody gives it for them.
+      if (policy.basis === 'consent') {
+        if (!actor || !own) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+        if (command.consent !== 'yes') throw new RequestError(409, 'NIN_CONSENT_REQUIRED');
+        if (actor.personId === command.personId && await isMinor(db, command.personId)) {
+          throw new RequestError(409, 'NIN_CONSENT_REPRESENTATIVE');
+        }
+      }
       // A verified number is corrected only after being contested.
       if (held?.state === 'verified') throw new RequestError(409, 'NIN_STATE_CONFLICT');
       const collision = await declare(db, keys, context.organisationId, command.personId, normaliseNin(command.nin),
         policy.version);
       if (policy.basis === 'consent') {
         await db.execute(
-          `INSERT INTO identity_consent (id,organisation_id,person_id,policy_version,given_by,giver_name,account_id)
-           VALUES (?,?,?,?,?,?,?)`,
-          [randomUUID(), context.organisationId, command.personId, policy.version, command.givenBy,
-            command.giverName ?? null, actor?.accountId ?? null]);
+          `INSERT INTO identity_consent (id,organisation_id,person_id,policy_version,given_by,account_id)
+           VALUES (?,?,?,?,?,?)`,
+          [randomUUID(), context.organisationId, command.personId, policy.version,
+            actor!.personId === command.personId ? 'self' : 'representative', actor!.accountId]);
       }
       await log(command.personId);
       // Only whoever keeps the records learns that another record holds the number.

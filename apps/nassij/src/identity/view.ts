@@ -172,13 +172,13 @@ const run = (lang: Language, name: string, person: string, content: string, text
   action(lang, ninRoute, hidden('action', name) + hidden('personId', person) + content + button(lang, text));
 
 // Recording is offered only under a recorded policy; consent, when it is the basis, is a separate unticked act.
-function declaration(lang: Language, policy: Policy, person: Identified, givenBy: 'self' | 'representative') {
+function declaration(lang: Language, policy: Policy, person: Identified) {
   if (person.state === 'verified') return '';
-  return run(lang, 'nin.record', person.id, hidden('givenBy', givenBy) + numberField(lang, person.id) +
+  return run(lang, 'nin.record', person.id, numberField(lang, person.id) +
     (policy.basis === 'consent' ? `<p><label class="check"><input type="checkbox" name="consent" value="yes" required>
       ${esc(lang === 'ar' ? policy.purpose_ar : policy.purpose_fr)} (${t(lang, ['version', 'النسخة'])} ${Number(policy.version)})</label></p>`
       : '<p>' + esc(lang === 'ar' ? policy.purpose_ar : policy.purpose_fr) + '</p>') +
-    proofField(lang, person.id), ['Enregistrer mon numéro', 'تسجيل الرقم']);
+    proofField(lang, person.id), ['Enregistrer le numéro', 'تسجيل الرقم']);
 }
 const withdrawal = (lang: Language, policy: Policy | undefined, person: Identified) =>
   person.state === 'absent' || policy?.basis === 'legal' ? '' : `<details><summary>${t(lang, ['Retirer l’accord et supprimer le numéro',
@@ -187,8 +187,8 @@ const withdrawal = (lang: Language, policy: Policy | undefined, person: Identifi
 
 export function identifiersPage(lang: Language, recette: boolean, mine: Awaited<ReturnType<typeof myIdentifiers>>,
   register: Awaited<ReturnType<typeof identifierRegister>> | undefined, error?: string) {
-  const own = mine.people.map((person, index) => line(lang, person) +
-    (mine.policy ? declaration(lang, mine.policy, person, index ? 'representative' : 'self') : '') +
+  const own = mine.people.map((person) => line(lang, person) +
+    (mine.policy ? declaration(lang, mine.policy, person) : '') +
     withdrawal(lang, mine.policy, person)).join('');
   const notes = mine.policy ? '' : '<p>' + t(lang, ['Aucune collecte n’est autorisée sur cette installation : le dossier reste provisoire.',
     'لا يؤذن بأي جمع في هذا التنصيب: يبقى الملف مؤقتاً.']) + '</p>';
@@ -202,7 +202,7 @@ function registerSection(lang: Language, data: Awaited<ReturnType<typeof identif
       action(lang, ninRoute, hidden('action', 'nin.policy.retire') + proofField(lang, 'retire') +
         button(lang, ['Arrêter la collecte', 'إيقاف الجمع']))
     : '';
-  const record = data.keys ? action(lang, ninRoute, hidden('action', 'nin.policy') +
+  const purposeForm = data.keys ? action(lang, ninRoute, hidden('action', 'nin.policy') +
     select(lang, 'basis', ['Base de la collecte', 'أساس الجمع'], [
       { id: 'consent', label: t(lang, ['Consentement', 'الموافقة']) },
       { id: 'legal', label: t(lang, ['Obligation prévue par un texte', 'التزام ينص عليه نص']) },
@@ -221,10 +221,9 @@ function registerSection(lang: Language, data: Awaited<ReturnType<typeof identif
       ['Mettre en vérification', 'وضع قيد التحقق']) : '';
     const contest = person.state !== 'absent' && person.state !== 'contested'
       ? run(lang, 'nin.contest', person.id, proofField(lang, 'x-' + person.id), ['Contester', 'الاعتراض']) : '';
-    const record = data.policy && person.state !== 'verified'
-      ? declaration(lang, data.policy, { ...person, id: person.id }, 'self') : '';
+    const record = data.policy?.basis === 'legal' ? declaration(lang, data.policy, person) : '';
     return line(lang, person) + majority + `<details><summary>${t(lang, ['Actions', 'العمليات'])} · ${esc(person.name)}</summary>` +
-      verify + check + contest + (data.policy?.basis === 'legal' ? record : '') + '</details>';
+      verify + check + contest + record + '</details>';
   }).join('');
-  return '<h2>' + t(lang, ['Registre des identifications', 'سجل التعريف']) + '</h2>' + policy + record + people;
+  return '<h2>' + t(lang, ['Registre des identifications', 'سجل التعريف']) + '</h2>' + policy + purposeForm + people;
 }

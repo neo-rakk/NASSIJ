@@ -45,6 +45,8 @@ const errors: Record<string, Text> = {
   NIN_COLLECTION_NOT_AUTHORIZED: ['Aucune finalité n’autorise la collecte du numéro national : laissez le champ vide.',
     'لا توجد غاية تأذن بجمع الرقم الوطني: اترك الخانة فارغة.'],
   NIN_CONSENT_REQUIRED: ['Cochez l’accord, ou laissez le numéro vide.', 'ضع علامة الموافقة أو اترك الرقم فارغاً.'],
+  NIN_CONSENT_REPRESENTATIVE: ['Pour une personne mineure, l’accord est donné par son représentant.',
+    'بالنسبة للقاصر، يعطي ممثله الموافقة.'],
   NIN_STATE_CONFLICT: ['L’état actuel du numéro ne permet pas cette opération.', 'الحالة الحالية للرقم لا تسمح بهذه العملية.'],
   NIN_MISMATCH: ['Le numéro ne correspond pas à celui de la fiche.', 'الرقم لا يطابق المسجل في البطاقة.'],
   NIN_LEGAL_BASIS: ['La collecte repose sur une obligation : le retrait passe par une demande auprès du responsable.',

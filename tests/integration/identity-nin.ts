@@ -75,6 +75,12 @@ export async function identifierScenarios(tools: Tools) {
   await denied(first, declare(first, '12345'), 'NIN_FORMAT');
   await denied(first, declare(first, numbers.parent, { consent: undefined }), 'NIN_CONSENT_REQUIRED');
   await denied(first, declare(second, numbers.other), 'IDENTITY_ACCESS_DENIED');
+  // Nobody consents in place of the person, and a minor does not consent alone.
+  await denied(registrar, declare(second, numbers.other), 'IDENTITY_ACCESS_DENIED');
+  const minor = await user('titulaire-mineur');
+  await pool.execute('INSERT INTO person_civil (person_id,birth_date,reference) VALUES (?,?,?)',
+    [minor.personId, day(-12 * 365), reference]);
+  await denied(minor, declare(minor, numbers.other), 'NIN_CONSENT_REPRESENTATIVE');
   await denied(first, declare(first, numbers.parent, { reference: numbers.parent }), 'INVALID_INPUT');
   assert.equal((await done(first, declare(first, numbers.parent))).state, 'recorded');
 

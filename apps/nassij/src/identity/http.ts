@@ -150,7 +150,6 @@ export function registerIdentity(
   app.post('/identity/identifiers', submit, async (request, reply) => {
     try {
       const data = formBody(request.body);
-      if (!data.giverName) delete data.giverName;
       await operateIdentifiers(pool, config, data, { channel: 'http', session: session(request) });
       return reply.redirect(redirectPath('/identity/identifiers', request), 303);
     } catch (error) {

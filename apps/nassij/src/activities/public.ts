@@ -239,10 +239,15 @@ export async function withdrawConsent(pool: Pool, config: AssociationConfig, tok
       'SELECT id FROM identity_consent WHERE application_id=? AND withdrawn_at IS NULL', [file.id]);
     if (!given.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
     await db.execute('DELETE FROM registration_identifier WHERE application_id=?', [file.id]);
-    // The number copied to the record from this file goes with it.
-    if (file.person_id) await db.execute('DELETE FROM identity_nin WHERE person_id=?', [file.person_id]);
     await db.execute('UPDATE identity_consent SET withdrawn_at=UTC_TIMESTAMP(3) WHERE application_id=? AND withdrawn_at IS NULL',
       [file.id]);
+    // The number copied to the record goes with it, unless another consent still covers it.
+    if (file.person_id) {
+      await db.execute(
+        `DELETE FROM identity_nin WHERE person_id=? AND NOT EXISTS
+           (SELECT 1 FROM identity_consent c WHERE c.person_id=? AND c.withdrawn_at IS NULL)`,
+        [file.person_id, file.person_id]);
+    }
     await journalIdentity(db, context, { action: 'consent.withdraw', subject: file.id });
     return { done: true };
   });
