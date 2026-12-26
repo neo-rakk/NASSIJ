@@ -1,6 +1,6 @@
 # EDITIONS-001 — Matrice fonctionnelle NASSIJ Essentiel / Pro
 
-26 décembre 2026 — spécification produit par application de D-022, D-ACCESS-001, D-OFFRE-001 et D-OFFRE-002. Base de réalisation documentaire ; aucune modification de code ni autorisation de commercialisation ou de mise en production. Les exigences réglementaires restent soumises à qualification et recette. Noms d'édition de travail.
+26 décembre 2026 — spécification produit par application de D-022, D-ACCESS-001, D-OFFRE-001 et D-OFFRE-002. **Matrice fonctionnelle validée explicitement par le porteur le 26 décembre 2026.** Référence de réalisation des deux éditions ; aucune modification de code ni autorisation de commercialisation ou de mise en production. Les exigences réglementaires restent soumises à qualification et recette. Noms d'édition de travail.
 
 ## 1. Politique et lecture
 
