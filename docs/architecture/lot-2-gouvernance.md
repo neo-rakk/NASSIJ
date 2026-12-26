@@ -42,6 +42,8 @@ Un mandat enregistré avant sa date reste sans droits jusqu’à `office.take-ef
 {"mode":"governance","operatorEvidence":"…","command":{"action":"office.take-effect","officeId":"…","reference":"…"}}
 ```
 
+La prise d’effet rejoue tous les contrôles de l’enregistrement sur les données et le référentiel du jour, dont le remplacement de la décision par une décision ultérieure. La compétence d’une désignation individuelle s’apprécie à sa date. Les mandats différés antérieurs à la migration 009 rejoignent ce circuit par la migration 010.
+
 ## Limites
 
 Les textes publiés au Journal officiel ont été lus par transcription automatisée ; leur qualification juridique reste à faire. NASSIJ ne tient pas de vote électronique opposable, ne signe pas au sens légal et ne remplace aucun organe ni aucune autorité.

@@ -1,5 +1,6 @@
 // Acceptance of the independent audit anomalies N2-04 to N2-09, on several instances of the same organ type.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
@@ -739,6 +740,158 @@ export async function governanceAudit(
   assert.deepEqual(await activeGrants(narrowed), []);
   await record();
   await end(narrowed, 'error');
+  // N2-13 — the day of effect applies the same controls as the recording, on the records and rules of that day.
+  const effective = (officeId: string, extra: Body = {}) => local({ ...takeEffect, officeId, ...extra });
+  const stillClosed = async (officeId: string, error: RegExp) => {
+    await assert.rejects(effective(officeId), error);
+    assert.deepEqual(await activeGrants(officeId), []);
+  };
+  const deferred = async (command: Body) => (await local({ ...command, startsAt: after(1) })).id;
+  const chefRule = (change: (role: FrameworkRules['organs'][number]['functions'][number]) => void) =>
+    record((next) => { change(fn(next, 'section', 'chef')); });
+
+  // A decision replaced by a later one, even though nothing was wrong on the day of the recording.
+  const overtaken = await decide();
+  const replacedAhead = await deferred({ ...appoint(overtaken.id), permissions: ['governance.manage'] });
+  const newer = await elect('section', 'chef', treasurer, { organId: sectionC });
+  await arrive(replacedAhead);
+  await stillClosed(replacedAhead, /DECISION_SUPERSEDED/);
+  // Once the later decision is itself invalidated, the first one stands again.
+  await local({ action: 'resolution.invalidate', resolutionId: newer.id, reference });
+  await effective(replacedAhead);
+  assert.deepEqual(await activeGrants(replacedAhead), ['governance.manage']);
+  await assert.rejects(effective(replacedAhead), /REQUEST_STATE_CONFLICT/);
+  assert.equal((await activeGrants(replacedAhead)).length, 1);
+  await end(replacedAhead, 'error');
+
+  // The referential changes between the recording and the effect.
+  const changing = await decide();
+  const reshaped = await deferred({ ...appoint(changing.id), permissions: ['governance.manage'] });
+  await arrive(reshaped);
+  await chefRule((role) => { role.termMonths = 6; });
+  await stillClosed(reshaped, /TERM_EXCEEDED/);
+  await chefRule((role) => { role.attributions = [{ mode: 'designation', organ: 'bureau' }]; });
+  await stillClosed(reshaped, /GOVERNANCE_REVIEW_REQUIRED/);
+  await assert.rejects(effective(reshaped, { reviewReference: 'RECETTE-REEXAMEN' }), /ATTRIBUTION_MODE_FORBIDDEN/);
+  await chefRule((role) => { role.attributions = [...role.attributions!, { mode: 'designation', organ: 'bureau' }]; });
+  await stillClosed(reshaped, /GOVERNANCE_REVIEW_REQUIRED/);
+  await chefRule((role) => { role.eligibility = { membership: true, attestation: false, onLoss: 'review' }; });
+  await stillClosed(reshaped, /NOT_ELIGIBLE/);
+  await chefRule((role) => { role.eligibility = { membership: false, attestation: true, onLoss: 'review' }; });
+  await stillClosed(reshaped, /NOT_ELIGIBLE/);
+  await record();
+  await effective(reshaped);
+  assert.deepEqual(await activeGrants(reshaped), ['governance.manage']);
+  await end(reshaped, 'error');
+
+  // Seats reduced after two mandates were recorded ahead: neither takes effect until the excess is resolved.
+  await chefRule((role) => { role.seats = 2; });
+  const pair = await decide();
+  const firstSeat = await deferred(appoint(pair.id));
+  const pairOther = await elect('section', 'chef', treasurer, { organId: sectionC });
+  const secondSeat = await deferred(office(sectionC, treasurer, 'chef', 'election', { resolutionId: pairOther.id }));
+  await record();
+  await arrive(firstSeat);
+  await arrive(secondSeat);
+  await stillClosed(firstSeat, /DECISION_SUPERSEDED/);
+  await stillClosed(secondSeat, /SEATS_FILLED/);
+  await end(firstSeat, 'error');
+  await effective(secondSeat);
+
+  // A deferred replacement does not count itself as the holder already filling the vacancy.
+  const [seatEnd] = await rows('SELECT ends_at FROM governance_office WHERE id=?', secondSeat);
+  await end(secondSeat);
+  const filling = await decide();
+  const successorAhead = await deferred(office(sectionC, secretary, 'chef', 'replacement', { resolutionId: filling.id,
+    replacesId: secondSeat, endsAt: new Date(String(seatEnd!.ends_at).replace(' ', 'T') + 'Z').toISOString() }));
+  await arrive(successorAhead);
+  await effective(successorAhead);
+
+  // Individual designation: competence is that of the day it was taken, conditions are those of the day of effect.
+  const designate = () => deferred({ ...office(sectionC, treasurer, 'adjoint', 'designation',
+    { decidedByOfficeId: successorAhead }), permissions: ['governance.read'] });
+  const wrongDecider = await designate();
+  await arrive(wrongDecider);
+  await end(successorAhead, 'error');
+  await stillClosed(wrongDecider, /ORGAN_NOT_COMPETENT/);
+  await end(wrongDecider, 'error');
+  await pool.execute('UPDATE governance_office SET ended_at=NULL,end_reason=NULL,end_reference=NULL WHERE id=?',
+    [successorAhead]);
+  const designated = await designate();
+  await arrive(designated);
+  // The decider leaves office in the normal course afterwards: the designation remains validly taken.
+  await end(successorAhead);
+  await pool.execute(seat, [new Date(), sectionC, treasurer.personId]);
+  await stillClosed(designated, /MEMBER_REQUIRED/);
+  await pool.execute(seat, [null, sectionC, treasurer.personId]);
+  await record((next) => { fn(next, 'section', 'adjoint').attributions = [{ mode: 'designation', organ: 'section' }]; });
+  await assert.rejects(effective(designated, { reviewReference: 'RECETTE-REEXAMEN' }), /ORGAN_NOT_COMPETENT/);
+  await record();
+  await effective(designated);
+  assert.deepEqual(await activeGrants(designated), ['governance.read']);
+  const [trace] = await rows(
+    "SELECT basis FROM governance_evidence WHERE subject_id=? AND action='governance.office-effective'", designated);
+  assert.match(JSON.stringify(trace!.basis), new RegExp(successorAhead));
+  await end(designated, 'error');
+  // N2-14 — a mandate recorded ahead under an earlier schema: grants scheduled, nothing left to verify on the day.
+  const requeue = async () => {
+    const source = await readFile(
+      new URL('../../apps/nassij/migrations/010-deferred-office-requeue.sql', import.meta.url), 'utf8');
+    for (const statement of source.split(/;\s*(?:\n|$)/).map((item) => item.trim()).filter(Boolean)) {
+      await pool.query(statement);
+    }
+  };
+  const scheduled = async (command: Body) => {
+    const officeId = (await local(command)).id;
+    await pool.execute('UPDATE governance_office SET starts_at=UTC_TIMESTAMP(3)+INTERVAL 1 DAY WHERE id=?', [officeId]);
+    await pool.execute(`UPDATE identity_grant g JOIN governance_office_grant l ON l.grant_id=g.id
+      SET g.starts_at=UTC_TIMESTAMP(3)+INTERVAL 1 DAY WHERE l.office_id=?`, [officeId]);
+    return officeId;
+  };
+  const grantRows = async (officeId: string) => (await rows(
+    `SELECT g.id,g.permission,g.revoked_at FROM identity_grant g JOIN governance_office_grant l ON l.grant_id=g.id
+     WHERE l.office_id=? ORDER BY g.permission,g.id`, officeId)).map((row) => ({ ...row }));
+  const planned = await decide();
+  const legacyAhead = await scheduled({ ...appoint(planned.id),
+    permissions: ['governance.manage', 'meeting.manage', 'meeting.record'] });
+  // One of the three was withdrawn before the upgrade: it stays withdrawn and is not asked for again.
+  await pool.execute(`UPDATE identity_grant g JOIN governance_office_grant l ON l.grant_id=g.id
+    SET g.revoked_at=UTC_TIMESTAMP(3) WHERE l.office_id=? AND g.permission='meeting.record'`, [legacyAhead]);
+  const withdrawn = (await grantRows(legacyAhead)).find((row) => row['permission'] === 'meeting.record');
+  await requeue();
+  await requeue();
+  assert.deepEqual(await activeGrants(legacyAhead), []);
+  assert.deepEqual((await grantRows(legacyAhead)).find((row) => row['permission'] === 'meeting.record'), withdrawn);
+  assert.equal((await rows("SELECT id FROM governance_evidence WHERE subject_id=? AND action='governance.office-effect-requeued'",
+    legacyAhead)).length, 1);
+  // Restoring access on a mandate still to be verified brings nothing back on its own.
+  await ok(manager, suspendReview(legacyAhead, 'access-suspended'));
+  await local(suspendReview(legacyAhead, 'access-restored'));
+  assert.deepEqual(await activeGrants(legacyAhead), []);
+  await arrive(legacyAhead);
+  await effective(legacyAhead);
+  assert.deepEqual(await activeGrants(legacyAhead), ['governance.manage', 'meeting.manage']);
+  assert.equal((await grantRows(legacyAhead)).length, 5);
+  await end(legacyAhead, 'error');
+  // Suspended before the upgrade: what the suspension withdrew is what will be asked at the date of effect.
+  const paused = await decide();
+  const legacySuspended = await scheduled({ ...appoint(paused.id), permissions: ['governance.manage'] });
+  await ok(manager, suspendReview(legacySuspended, 'access-suspended'));
+  await requeue();
+  await local(suspendReview(legacySuspended, 'access-restored'));
+  assert.deepEqual(await activeGrants(legacySuspended), []);
+  await arrive(legacySuspended);
+  await effective(legacySuspended);
+  assert.deepEqual(await activeGrants(legacySuspended), ['governance.manage']);
+  await end(legacySuspended, 'error');
+  // A later decision is applied to a migrated mandate like to any other.
+  const old = await decide();
+  const legacyReplaced = await scheduled({ ...appoint(old.id), permissions: ['governance.manage'] });
+  await requeue();
+  await elect('section', 'chef', treasurer, { organId: sectionC });
+  await arrive(legacyReplaced);
+  await stillClosed(legacyReplaced, /DECISION_SUPERSEDED/);
+  await end(legacyReplaced, 'error');
   // Left waiting for the screens below; a manager without rights to issue may verify it on screen.
   const awaited = await decide();
   const waiting = (await ok(manager, { ...appoint(awaited.id), startsAt: after(1) })).id;

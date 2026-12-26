@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AssociationConfig } from '../apps/nassij/src/config.ts';
 import { cappedDelay, knownConstraints, qualifiedConstraints, violations } from '../apps/nassij/src/governance/constraints.ts';
+import { exercisable, running } from '../apps/nassij/src/governance/eligibility.ts';
 import { frameworkRules } from '../apps/nassij/src/governance/framework.ts';
 import { formCommand } from '../apps/nassij/src/governance/form.ts';
 import { addMonths, canonical, electedCandidates, quorumMet, voteOutcome } from '../apps/nassij/src/governance/rules.ts';
@@ -111,4 +112,13 @@ test('N2-06 — minima, maxima et interdictions sont transversaux', () => {
 test('N2-09 — la représentation canonique ne dépend pas de l’ordre des propriétés', () => {
   assert.equal(canonical({ b: [{ d: 1, c: 2 }], a: null }), canonical({ a: null, b: [{ c: 2, d: 1 }] }));
   assert.notEqual(canonical({ a: [1, 2] }), canonical({ a: [2, 1] }));
+});
+
+test('N2-13 — un mandat dont la prise d’effet n’est pas vérifiée ne compte nulle part comme exercé', () => {
+  const office = { starts_at: '2000-01-01 00:00:00.000', ends_at: '2999-01-01 00:00:00.000', ended_at: null,
+    access_suspended_at: null, effect_pending: 0 };
+  assert.ok(running(office) && exercisable(office));
+  assert.ok(running({ ...office }));
+  assert.ok(!exercisable({ ...office, access_suspended_at: office.starts_at as never }));
+  assert.ok(!running({ ...office, effect_pending: 1 }) && !exercisable({ ...office, effect_pending: 1 }));
 });

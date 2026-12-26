@@ -201,8 +201,12 @@ Suivi dans [l’issue #4](https://github.com/neo-rakk/NASSIJ/issues/4) et le [co
 | N2-10 — Suspension incomplète | Certaines opérations ignoraient la suspension | Un seul contrôle pour tous les droits tirés d’une fonction ; restauration réévaluée |
 | N2-11 — Réception non complétable | Aucune écriture possible après l’envoi | Réception ajoutée ensuite, envoi conservé, rectification motivée et tracée |
 | N2-12 — Décision exécutée sans preuve vérifiée | PV approuvé suffisant | Dossier présent et concordant exigé ; réexamen documenté ; aucun droit avant vérification à la date d’effet |
+| N2-13 — Prise d’effet sur une décision remplacée | La prise d’effet ne rejouait qu’une partie des contrôles de l’enregistrement | Un seul jeu de contrôles pour les deux moments ; décision remplacée, invalidée ou devenue inapplicable refusée, sans aucun droit |
+| N2-14 — Mandats différés antérieurs à la migration 009 | `effect_pending` initialisé à `FALSE` : leurs habilitations programmées s’ouvraient seules | Migration 010 : habilitations neutralisées sans suppression, mandat soumis à la vérification à sa date d’effet |
 
 Causes, risques, choix, tests et limites détaillés : [rapport de consolidation](docs/architecture/lot-2-consolidation.md).
+
+Au 26 décembre 2026, le tag `lot-1` est toujours absent du dépôt distant (seul `lot-0` y figure). Son envoi sur `9c9d573` revient au porteur.
 
 Différés, avec leur motif :
 

@@ -395,7 +395,7 @@ async function chairPresent(db: PoolConnection, meeting: Meeting, chair: { organ
     `SELECT f.id FROM governance_office f JOIN governance_organ o ON o.id=f.organ_id
      JOIN governance_elector e ON e.person_id=f.person_id AND e.meeting_id=?
      WHERE o.code=? AND f.function_code=? AND (o.code<>? OR o.id=?) AND f.ended_at IS NULL
-     AND e.attendance='present' AND e.voting=1
+     AND e.attendance='present' AND e.voting=1 AND f.effect_pending=FALSE
      AND f.starts_at<=UTC_TIMESTAMP(3) AND f.ends_at>UTC_TIMESTAMP(3)`,
     [meeting.id, chair.organ, chair.function, meeting.organ_code, meeting.organ_id],
   );

@@ -110,3 +110,7 @@ Le porteur a mandaté la reprise du projet et la réalisation du lot 2 après la
 ## D-031 — Consolidation finale du lot 2
 
 L’audit de `ffcd691` a confirmé N2-04 à N2-09 et demandé trois corrections ciblées. Une suspension d’accès neutralise tous les droits opérationnels tirés d’une fonction sans mettre fin au mandat. La réception d’une convocation se prouve après l’envoi sans le réécrire. Une décision collective ne produit un acte que si ses preuves sont présentes et concordantes ; une preuve manquante n’est jamais fabriquée. Un mandat enregistré avant sa date n’ouvre aucun droit avant une vérification explicite à la prise d’effet. La fusion reste soumise à un nouvel audit et à l’autorisation du porteur.
+
+## D-032 — Prise d’effet et mandats différés antérieurs
+
+L’audit de `c3186c1` a validé N2-01 à N2-12 et demandé deux corrections. L’enregistrement et la prise d’effet appliquent le même jeu de contrôles, sur les données et les règles du jour. La compétence d’une désignation individuelle s’apprécie à la date de la désignation, les conditions à la date d’effet. Un mandat non vérifié ne compte pas comme exercé, y compris pour les conditions statutaires (présidence de séance, intérim). La migration 010 neutralise les habilitations programmées sans les supprimer et ne reconstitue aucune preuve. Un mandat différé déjà commencé avant la migration conserve ses droits et est signalé pour réexamen, sans retrait automatique. La fusion reste soumise à un dernier audit et à l’autorisation du porteur ; le lot 3 n’est pas ouvert.

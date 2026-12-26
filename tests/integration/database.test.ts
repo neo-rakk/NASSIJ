@@ -25,6 +25,7 @@ import { operateGovernance } from '../../apps/nassij/src/governance/commands.ts'
 import { regulatoryPublication } from '../../apps/nassij/src/regulatory.ts';
 import { recetteFramework } from '../../scripts/recette-governance.ts';
 import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
+import { deferredOfficeUpgrade } from './governance-migration.ts';
 import { familyAndDecisionConsolidation, recoveryConsolidation } from './identity-consolidation.ts';
 import { governanceAudit } from './governance-audit.ts';
 import { governanceScenarios } from './governance-consolidation.ts';
@@ -243,7 +244,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
     const [record] = await appDb.pool.query<RowDataPacket[]>("SELECT code FROM regulatory_profile WHERE code='prior-record'");
     assert.equal(record.length, 1);
     for (const filename of ['002-profile-catalogue.sql', '003-consolidation.sql', '004-identity.sql', '005-identity-consolidation.sql',
-      '006-governance.sql', '007-governance-consolidation.sql', '008-notice-receipt.sql', '009-office-effect.sql']) {
+      '006-governance.sql', '007-governance-consolidation.sql', '008-notice-receipt.sql', '009-office-effect.sql', '010-deferred-office-requeue.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -575,6 +576,12 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
       const nature = sport ? 'csa-unisport' : 'association';
       if (audit) await governanceAudit(app, appDb.pool, config, nature);
       else await governanceScenarios(app, appDb.pool, config, nature, await sign(now - 1));
+    });
+  }
+
+  for (const baselineVersion of [6, 7, 8]) {
+    await t.test('N2-14 — mandats différés d’une base 00' + baselineVersion, async (sub) => {
+      await deferredOfficeUpgrade(await provision(sub, 'deferred' + baselineVersion), storage, baselineVersion);
     });
   }
 
