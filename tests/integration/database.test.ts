@@ -251,7 +251,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
       '006-governance.sql', '007-governance-consolidation.sql', '008-notice-receipt.sql', '009-office-effect.sql', '010-deferred-office-requeue.sql',
       '011-started-office-neutralisation.sql',
       '012-activities.sql', '013-rule-proposals.sql', '014-finance.sql', '015-activities-controls.sql', '016-configuration.sql',
-      '017-finance-controls.sql', '019-identity-nin.sql']) {
+      '017-finance-controls.sql', '019-identity-nin.sql', '021-mandatory-fees.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -448,10 +448,13 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 240_000 }
         { action: 'person.create', name: 'Dossier fictif de contrôle', reference: 'RECETTE' },
         { channel: 'local', evidence: 'RECETTE' });
       assert.ok('id' in isolatedPerson && typeof isolatedPerson.id === 'string');
-      const isolatedMembership = await operatePeople(appDb.pool, config,
-        { action: 'membership.admit', personId: isolatedPerson.id, paymentReference: 'RECETTE-COTISATION', reference: 'RECETTE' },
+      const [[kind]] = await appDb.pool.query<RowDataPacket[]>('SELECT profile_code FROM organisation');
+      const admission = () => operatePeople(appDb.pool, config,
+        { action: 'membership.admit', personId: isolatedPerson.id, reference: 'RECETTE' },
         { channel: 'local', evidence: 'RECETTE' });
-      assert.ok('id' in isolatedMembership);
+      // A club contribution is owed: not even the local operator admits without a settlement in the books.
+      if (String(kind!.profile_code).startsWith('csa-')) await assert.rejects(admission(), /PAYMENT_REQUIRED/);
+      else assert.ok('id' in await admission());
       assert.equal((await app.inject('/private/audit')).statusCode, 401);
       assert.equal((await app.inject('/private/theme.css')).statusCode, 401);
       assert.equal((await app.inject('/private/statutes')).statusCode, 404);

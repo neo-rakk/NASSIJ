@@ -18,7 +18,7 @@ const words: Record<string, Text> = {
   posted: ['Comptabilisée', 'مقيدة'], proposed: ['Proposé', 'مقترحة'], opening: ['Reprise d’ouverture', 'أرصدة الافتتاح'],
   'bank-adjustment': ['Frais ou intérêts bancaires', 'مصاريف أو فوائد بنكية'], reclassification: ['Reclassement', 'إعادة تصنيف'],
   accrual: ['Régularisation', 'تسوية'], reminder: ['Relance', 'تذكير'], reschedule: ['Échéance reportée', 'تأجيل الأجل'],
-  credit: ['Avoir', 'إشعار دائن'], accepted: ['Accepté', 'مقبول'], confirmed: ['Confirmé', 'مؤكد'],
+  credit: ['Avoir ou exonération', 'إشعار دائن أو إعفاء'], terms: ['Paiement partiel autorisé', 'دفع جزئي مرخص'], accepted: ['Accepté', 'مقبول'], confirmed: ['Confirmé', 'مؤكد'],
   withdrawn: ['Retiré', 'مسحوب'],
   sales: ['Produits', 'الإيرادات'], purchases: ['Achats', 'المشتريات'], operations: ['Opérations diverses', 'عمليات متنوعة'],
 };
@@ -88,8 +88,11 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     const actions =
       (approve && !paid && !Number(item.pending) && !Number(item.credited) ? details(t(lang, ['Annuler la créance', 'إلغاء الدين']) + who,
         command(lang, 'receivable.cancel', '', ['Confirmer l’annulation', 'تأكيد الإلغاء'], hiddenId)) : '') +
-      (approve && due > 0 ? details(t(lang, ['Accorder un avoir', 'منح إشعار دائن']) + who, command(lang, 'receivable.credit',
+      (approve && due > 0 ? details(t(lang, ['Accorder un avoir ou une exonération', 'منح إشعار دائن أو إعفاء']) + who, command(lang, 'receivable.credit',
         amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']) + note(lang), ['Enregistrer l’avoir', 'تسجيل الإشعار'], hiddenId)) : '') +
+      (approve && paid < due ? details(t(lang, ['Autoriser un paiement partiel avant confirmation', 'الترخيص بدفع جزئي قبل التأكيد']) + who,
+        command(lang, 'receivable.terms', amount(lang, 'amount', ['Montant exigé d’abord (DZD)', 'المبلغ المطلوب أولا (دج)']) + note(lang),
+          ['Autoriser', 'ترخيص'], hiddenId)) : '') +
       (record && overdue ? details(t(lang, ['Noter une relance', 'تسجيل تذكير']) + who,
         command(lang, 'receivable.remind', note(lang), ['Enregistrer', 'حفظ'], hiddenId)) : '') +
       (approve && paid < due ? details(t(lang, ['Reporter l’échéance', 'تأجيل الأجل']) + who, command(lang, 'receivable.reschedule',

@@ -14,6 +14,7 @@ import type { Operation } from './ledger.ts';
 import { decidePayment, declarePayment } from './payments.ts';
 import {
   cancelReceivable, createReceivable, creditReceivable, invoiceApplication, remindReceivable, rescheduleReceivable,
+  setReceivableTerms,
 } from './receivables.ts';
 import {
   decideBudget, decideExpense, decideFundCover, payExpense, proposeBudget, requestExpense, requestFundCover, requestRefund,
@@ -41,6 +42,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('application.invoice'), applicationId: id, ...receivableFields }),
   z.strictObject({ action: z.literal('receivable.cancel'), receivableId: id, reference }),
   z.strictObject({ action: z.literal('receivable.credit'), receivableId: id, amount, note: text, reference }),
+  z.strictObject({ action: z.literal('receivable.terms'), receivableId: id, amount, note: text, reference }),
   z.strictObject({ action: z.literal('receivable.remind'), receivableId: id, note: text, reference }),
   z.strictObject({ action: z.literal('receivable.reschedule'), receivableId: id, dueOn: z.iso.date(), note: text, reference }),
   z.strictObject({ action: z.literal('payment.declare'), payer: label, payerPersonId: id.optional(),
@@ -80,7 +82,8 @@ const approve = 'finance.approve';
 const rights: Record<Command['action'], Permission> = {
   'account.create': record, 'exercise.open': approve, 'exercise.close': approve, 'fund.create': record,
   'fund.cover.request': record, 'fund.cover.approve': approve, 'fund.cover.reject': approve, 'receivable.create': record,
-  'application.invoice': record, 'receivable.cancel': approve, 'receivable.credit': approve, 'receivable.remind': record,
+  'application.invoice': record, 'receivable.cancel': approve, 'receivable.credit': approve, 'receivable.terms': approve,
+  'receivable.remind': record,
   'receivable.reschedule': approve, 'payment.declare': record, 'payment.reconcile': approve, 'payment.reject': approve,
   'payment.reverse': approve, 'expense.request': record, 'refund.request': record, 'expense.approve': approve,
   'expense.reject': approve, 'expense.pay': record, 'expense.reverse': approve, 'budget.propose': record,
@@ -145,6 +148,7 @@ async function run(operation: Operation, command: Command): Promise<string> {
     case 'application.invoice': return invoiceApplication(operation, command);
     case 'receivable.cancel': return cancelReceivable(operation, command);
     case 'receivable.credit': return creditReceivable(operation, command);
+    case 'receivable.terms': return setReceivableTerms(operation, command);
     case 'receivable.remind': return remindReceivable(operation, command);
     case 'receivable.reschedule': return rescheduleReceivable(operation, command);
     case 'payment.declare': return declarePayment(operation, command);

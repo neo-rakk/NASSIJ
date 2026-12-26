@@ -28,7 +28,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('account.recover'), accountId: z.uuid(), reference }),
   z.strictObject({ action: z.literal('technical.enrol'), email, reference }),
   z.strictObject({ action: z.literal('account.disable'), accountId: z.uuid(), reference }),
-  z.strictObject({ action: z.literal('membership.admit'), personId, paymentReference: reference.optional(), reference }),
+  z.strictObject({ action: z.literal('membership.admit'), personId, reference }),
   z.strictObject({ action: z.literal('membership.end'), personId, reference }),
   z.strictObject({ action: z.literal('family.create'), name, reference }),
   z.strictObject({ action: z.literal('authority.record'), personId, agentId: personId, familyId,
@@ -200,7 +200,7 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
       }
       case 'membership.admit': {
         const id = await admitMember(db, context, {
-          person: command.personId, reference: command.reference, paymentReference: command.paymentReference,
+          person: command.personId, reference: command.reference,
           decider: actor && { person: actor.personId, account: actor.accountId },
         });
         if (!id) throw new RequestError(409, 'MEMBERSHIP_EXISTS');

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import type { harness } from './identity-consolidation.ts';
+import type { membershipFees } from './membership-fee.ts';
 
 type Body = Record<string, unknown>;
 type User = { personId: string; accountId: string; cookie: string };
@@ -16,13 +17,16 @@ type Tools = {
   groupOf(label: string, extra?: Body): Promise<string>;
   // A club's membership fee is invoiced, paid and reconciled before a file is confirmed.
   settle(applicationId: string, confirmation: Body): Promise<void>;
+  fees: ReturnType<typeof membershipFees>;
   manager: User; secretary: User; registrar: User;
 };
 const reference = 'RECETTE-ADMISSION';
-const paymentReference = 'RECETTE-COTISATION';
 
 export async function admissionScenarios(tools: Tools) {
-  const { pool, h, sport, ok, refused, submit, codeIn, offer, groupOf, settle, manager, secretary, registrar } = tools;
+  const { pool, h, sport, ok, refused, submit, codeIn, offer, groupOf, settle, fees, manager, secretary, registrar } = tools;
+  const due = async (personId: string) => {
+    if (sport) await fees.pay(personId);
+  };
   const rows = async (sql: string, ...values: string[]) => (await pool.execute<RowDataPacket[]>(sql, values))[0];
   const memberships = async (person: string) =>
     (await rows('SELECT ended_at FROM identity_membership WHERE person_id=?', person)).length;
@@ -30,8 +34,14 @@ export async function admissionScenarios(tools: Tools) {
   const call = (who: User, command: Body) =>
     h.call('/api/v1/identity/administration', 'POST', { reference, ...command }, who.cookie);
   const admit = (personId: string, extra: Body = {}) =>
-    call(secretary, { action: 'membership.admit', personId, paymentReference, ...extra });
+    call(secretary, { action: 'membership.admit', personId, ...extra });
   const admitted = async (personId: string) => {
+    await due(personId);
+    const response = await admit(personId);
+    assert.equal(response.statusCode, 200, response.body);
+  };
+  // Admission with whatever settlement is already in the books.
+  const admitted200 = async (personId: string) => {
     const response = await admit(personId);
     assert.equal(response.statusCode, 200, response.body);
   };
@@ -47,15 +57,36 @@ export async function admissionScenarios(tools: Tools) {
   // A recorded admission: once, never for oneself, with the fee proof a club requires, and a renewal keeps history.
   const adherent = await record('Admise Directement');
   if (sport) {
-    const unpaid = await admit(adherent, { paymentReference: undefined });
-    assert.equal(unpaid.json().error, 'PAYMENT_PROOF_REQUIRED', unpaid.body);
+    const unpaid = await admit(adherent);
+    assert.equal(unpaid.json().error, 'PAYMENT_REQUIRED', unpaid.body);
+    // A typed reference is not money, whatever the path.
+    assert.equal((await admit(adherent, { paymentReference: 'RECETTE-COTISATION' })).json().error, 'INVALID_INPUT');
   }
   await admitted(adherent);
   await stopped(adherent, 'MEMBERSHIP_EXISTS');
   await stopped(secretary.personId, 'DECIDER_CONFLICT');
   await h.local({ action: 'membership.end', personId: adherent, reference });
+  // One settled contribution opens one membership: it does not serve again.
+  if (sport) await stopped(adherent, 'PAYMENT_REQUIRED');
   await admitted(adherent);
   assert.equal(await memberships(adherent), 2);
+
+  if (sport) {
+    // Declared but not reconciled, partly paid, partly paid with authorised terms, and exempted.
+    const partial = await record('Versement Partiel');
+    const debt = await fees.raise(partial);
+    await stopped(partial, 'PAYMENT_NOT_VERIFIED');
+    await fees.collect(debt, '500');
+    await stopped(partial, 'PAYMENT_NOT_VERIFIED');
+    await fees.command('approve', { action: 'receivable.terms', receivableId: debt, amount: '500', note: 'Modalité fictive' });
+    await admitted200(partial);
+    const exempt = await record('Personne Exonérée');
+    const waived = await fees.raise(exempt);
+    await fees.command('approve', { action: 'receivable.credit', receivableId: waived, amount: '1500',
+      note: 'Exonération fictive motivée' });
+    await admitted200(exempt);
+    assert.equal((await rows("SELECT id FROM finance_followup WHERE receivable_id=? AND kind='credit'", waived)).length, 1);
+  }
 
   // Namesakes are two people only once someone says so; a former member keeps one history.
   const namesake = await record('Homonyme Fictif');
@@ -80,6 +111,7 @@ export async function admissionScenarios(tools: Tools) {
   const solo = await record('Simultanée Seule');
   const pair = [await record('Simultanée Double'), await record('Double Simultanée')];
   for (const [ids, error] of [[[solo, solo], 'MEMBERSHIP_EXISTS'], [pair, 'DUPLICATE_SUSPECTED']] as const) {
+    for (const id of new Set(ids)) await due(id);
     const results = await Promise.all(ids.map((id) => admit(id)));
     assert.deepEqual(results.map((item) => item.statusCode).sort(), [200, 409]);
     assert.equal(results.find((item) => item.statusCode === 409)!.json().error, error);
@@ -104,7 +136,7 @@ export async function admissionScenarios(tools: Tools) {
     distinctReference: reference, reference })).personId;
   const confirm = { action: 'application.confirm', applicationId: application, reference };
   // No typed reference stands for the money at the confirmation of a file.
-  await refused(secretary, { ...confirm, paymentReference }, 'INVALID_INPUT');
+  await refused(secretary, { ...confirm, paymentReference: 'RECETTE-COTISATION' }, 'INVALID_INPUT');
   if (sport) await settle(application, confirm);
   await refused(secretary, confirm, 'DUPLICATE_SUSPECTED');
   await decide(known, other, 'distinct');
@@ -167,6 +199,40 @@ export async function admissionScenarios(tools: Tools) {
   // A rule added later does not remove an activity already authorised.
   await ok(manager, { action: 'group.update', groupId: free, label: 'Ouvert à tous', enrolmentRequired: true, reference });
   assert.equal(await current(free, external), 1);
+
+  // A charged registration cannot be walked around: neither by assigning nor by transferring into its group.
+  const charged = await groupOf('Groupe payant');
+  const paying = await offer({ groupId: charged, kind: sport ? 'grade-exam' : 'training', titleFr: 'Passage payant', feeRequired: true });
+  await ok(manager, { action: 'offer.publish', offerId: paying, reference });
+  const bystander = await record('Passant Sans Dossier');
+  await refused(manager, start(charged, bystander), 'PAYMENT_REQUIRED');
+  const unpriced = await groupOf('Libre sans frais');
+  const parked = (await ok(manager, start(unpriced, bystander))).id;
+  await refused(manager, { action: 'assignment.transfer', assignmentId: parked, groupId: charged, reference },
+    'PAYMENT_REQUIRED');
+  await submit('/inscriptions/' + paying,
+    { name: 'Candidate Au Grade', birthDate: born(25), email: 'g@example.invalid', consent: 'yes' });
+  const candidature = await file('Candidate Au Grade');
+  const candidate = (await ok(secretary, { action: 'application.accept', applicationId: candidature, personId: 'new',
+    reference })).personId;
+  await refused(manager, start(charged, candidate), 'PAYMENT_REQUIRED');
+  // The file is examined and accepted before any money; only its confirmation needs it.
+  await settle(candidature, { action: 'application.confirm', applicationId: candidature, reference });
+  await ok(secretary, { action: 'application.confirm', applicationId: candidature, reference });
+  assert.equal(await current(charged, candidate), 1);
+
+  // An association that charges membership applies the same rule to an admission recorded without a file.
+  if (!sport) {
+    const dues = await offer({ kind: 'membership', titleFr: 'Adhésion payante', feeRequired: true });
+    await ok(manager, { action: 'offer.publish', offerId: dues, reference });
+    const applicant = await record('Adhésion Payante');
+    await stopped(applicant, 'PAYMENT_REQUIRED');
+    await fees.pay(applicant);
+    await admitted200(applicant);
+    // Once that campaign is closed, the free one still in force says nothing is owed.
+    await ok(manager, { action: 'offer.close', offerId: dues, reference });
+    await admitted200(await record('Campagne Close'));
+  }
 
   // A second record of someone who has an account gets no second access.
   const twin = await record('responsable fiches');

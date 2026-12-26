@@ -134,7 +134,6 @@ export function registerIdentity(
       const { 'invite-personId': invited, 'membership-personId': member, ...fields } = formBody(request.body);
       // Optional proofs are sent empty when unused.
       if (!fields.distinctReference) delete fields.distinctReference;
-      if (!fields.paymentReference) delete fields.paymentReference;
       const result = await operatePeople(pool, config, invited || member ? { ...fields, personId: invited ?? member } : fields,
         { channel: 'http', session: session(request) });
       if ('invitation' in result) return reply.type('text/html; charset=utf-8').send(await management(request, result.invitation));

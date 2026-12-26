@@ -15,6 +15,7 @@ import type { GovernanceConstraint } from '../../apps/nassij/src/regulatory.ts';
 import { recetteFramework } from '../../scripts/recette-governance.ts';
 import { elapse } from './governance-consolidation.ts';
 import { harness } from './identity-consolidation.ts';
+import { membershipFees } from './membership-fee.ts';
 
 type Body = Record<string, unknown>;
 const reference = 'RECETTE-AUDIT';
@@ -131,8 +132,10 @@ export async function governanceAudit(
   await join(commissionB, 'membre', chiefB, secretary);
   await join(sectionA, 'membre', chiefA, secretary);
   await join(sectionB, 'membre', chiefB, secretary);
+  const fees = membershipFees(app, pool, config);
   for (const who of [chiefA, chiefB]) {
-    await operatePeople(pool, config, { action: 'membership.admit', personId: who.personId, paymentReference: 'RECETTE-COTISATION', reference }, operator);
+    if (nature !== 'association') await fees.pay(who.personId);
+    await operatePeople(pool, config, { action: 'membership.admit', personId: who.personId, reference }, operator);
   }
 
   const create = async (organId: string, agenda: string[], days = 20, extra: Body = {}) => (await ok(manager, {
@@ -346,7 +349,8 @@ export async function governanceAudit(
   const restore = { action: 'office.review', officeId: officeA, outcome: 'access-restored', reference };
   await refused(manager, restore, 'IDENTITY_ACCESS_DENIED');
   await assert.rejects(local(restore), /NOT_ELIGIBLE/);
-  await operatePeople(pool, config, { action: 'membership.admit', personId: chiefA.personId, paymentReference: 'RECETTE-COTISATION', reference }, operator);
+  if (nature !== 'association') await fees.pay(chiefA.personId);
+  await operatePeople(pool, config, { action: 'membership.admit', personId: chiefA.personId, reference }, operator);
   await local(restore);
   await refresh(chiefA);
   await ok(chiefA, { action: 'meeting.cancel', meetingId: (await ok(chiefA, meetingCommand(commissionA))).id, reference });

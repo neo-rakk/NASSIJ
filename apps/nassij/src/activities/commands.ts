@@ -11,7 +11,7 @@ import { admitMember } from '../identity/admission.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
-import { assertApplicationSettled } from '../finance/receivables.ts';
+import { assertApplicationSettled, assertGroupFee } from '../finance/fees.ts';
 import { civilToday } from '../profile.ts';
 import { ageRefusals, documentCategory, documentList, fieldList, isSportsClub, offerKind, seatsTaken, unmetCriteria } from './rules.ts';
 import type { ApplicationState, GroupCriteria } from './rules.ts';
@@ -146,6 +146,8 @@ async function assertAssignable(
   const unmet = (await unmetCriteria(db, group, person, enrolled))
     .filter((code) => !(group.age_rule === 'indicative' && derogation && ageRefusals.includes(code)));
   if (unmet[0]) throw new RequestError(409, unmet[0]);
+  // A confirmed file is checked with its own debt; any other way into a charged group is checked here.
+  if (!enrolled) await assertGroupFee(db, context.organisationId, group.id, person);
 }
 
 async function requireMember(operation: Operation, person: string) {

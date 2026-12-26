@@ -1,6 +1,6 @@
-// Individual debts, their follow-up, and the settlement a registration needs before it is confirmed.
+// Individual debts and their follow-up.
 import { randomUUID } from 'node:crypto';
-import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import type { RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { requirePerson } from '../identity/access.ts';
 import { identityIndex } from '../identity/civil.ts';
@@ -91,16 +91,6 @@ async function assertNotClaimedTwice(operation: Operation, person: string, offer
   if (claimed.length) throw new RequestError(409, 'ALREADY_EXISTS');
 }
 
-// N3-04. Confirmation needs money actually received and checked; a typed reference proves nothing.
-// Each file is settled on its own: a relative's arrears never block it.
-export async function assertApplicationSettled(db: PoolConnection, application: string) {
-  const [rows] = await db.execute<(RowDataPacket & { id: string })[]>(
-    'SELECT id FROM finance_receivable WHERE application_id=? AND cancelled_at IS NULL FOR UPDATE', [application]);
-  if (!rows[0]) throw new RequestError(409, 'PAYMENT_REQUIRED');
-  const balance = await receivableBalance(db, rows[0].id);
-  if (balance.paid < balance.due) throw new RequestError(409, 'PAYMENT_NOT_VERIFIED');
-}
-
 export async function cancelReceivable(operation: Operation, command: { receivableId: string; reference: string }) {
   const receivable = await requireReceivable(operation, command.receivableId);
   const balance = await receivableBalance(operation.db, receivable.id);
@@ -169,5 +159,20 @@ export async function rescheduleReceivable(
   await operation.db.execute('UPDATE finance_receivable SET due_on=? WHERE id=?', [command.dueOn, receivable.id]);
   await followUp(operation, receivable.id, 'reschedule', command.note, command.reference,
     { previousDueOn: receivable.due_on, dueOn: command.dueOn });
+  return receivable.id;
+}
+
+// Partial payment before confirmation: an approver, never the one who raised the debt, sets what must be in first.
+export async function setReceivableTerms(
+  operation: Operation, command: { receivableId: string; amount: string; note: string; reference: string },
+) {
+  const receivable = await requireReceivable(operation, command.receivableId);
+  if (receivable.cancelled_at) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  await assertDisinterested(operation, [receivable.person_id]);
+  await assertSecondPerson(operation, receivable.account_id);
+  const amount = centimes(command.amount);
+  if (amount > Number(receivable.amount) - Number(receivable.credited)) throw new RequestError(409, 'OVERPAYMENT');
+  await operation.db.execute('UPDATE finance_receivable SET required_now=? WHERE id=?', [amount, receivable.id]);
+  await followUp(operation, receivable.id, 'terms', command.note, command.reference, { amount });
   return receivable.id;
 }

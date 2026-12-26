@@ -343,7 +343,7 @@ async function auditScenarios(t: Scenario) {
   await refused(secretary, confirm(disputed.id), 'NIN_COLLISION_UNRESOLVED');
   await h.mandate(registrar.personId, 'membership.manage');
   const admit = await h.call('/api/v1/identity/administration', 'POST', { action: 'membership.admit', personId: contested,
-    paymentReference: 'RECETTE-COTISATION', reference }, registrar.cookie);
+    reference }, registrar.cookie);
   assert.equal(admit.json().error, 'NIN_COLLISION_UNRESOLVED', admit.body);
   // While the number is disputed, no new function; ordinary activity goes on.
   await assert.rejects(h.mandate(contested, 'activities.manage'), /NIN_COLLISION_UNRESOLVED/);
