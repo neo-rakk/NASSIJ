@@ -15,7 +15,7 @@
 | ID | Lot | Fonctionnalité | Classe | Contenu et limite |
 | --- | --- | --- | --- | --- |
 | ED-001 | 0,6 | Installation autonome et diagnostic | C | Assistant, prérequis, migration, configuration, cPanel Node.js/VPS/serveur qualifiés ; localisation Algérie. |
-| ED-002 | 0,6 | Licence et éligibilité | C | Inscription portail, licence signée Essentiel ou Pro selon offre, validation locale hors ligne, aucun droit attribué par le profil ; paiement confirmé Pro. |
+| ED-002 | 0,6 | Licence et éligibilité | C | Inscription portail, titres signés Essentiel/Pro Annuel/Pro Achat définitif, domaine et instance uniques, baux signés, contrôle local hors ligne borné, libération et transfert selon ACTIVATION-001, aucun droit attribué par le profil ; paiement confirmé Pro. |
 | ED-003 | 0 | Profils et statuts | C | Profil réel, objet, portée, identité juridique, règles versionnées, statuts licites et paramétrage des choix non imposés ; CSA seulement avec Pro. |
 | ED-004 | 0,7 | Sécurité et confidentialité | C | Authentification, MFA selon risque/rôle, sessions, permissions, audit, protections, droits des personnes. |
 | ED-005 | 0,7 | Données et continuité | C | Sauvegardes/restauration base et pièces privées, mises à jour, archives, export autorisé et réversibilité ; accès de secours et lecture/export en fin de licence. |
@@ -89,3 +89,6 @@ Une base de code, migrations communes, pas de fork ; modules non utilisés non e
 ## 5. Suivi
 
 La durée Essentiel et les prix Pro sont fixés par D-OFFRE-004 dans [COM-LICENCE-001](COM-LICENCE-001.md) ; niveaux de service et limites techniques réelles ne sont pas définis ici. Ne pas confondre le cadrage fonctionnel et la conformité juridique/technique avant production. L'évolution des formats de licence et des contrôles doit faire l'objet d'un lot/PR audité et d'un plan de reprise des lots déjà intégrés ; aucune réécriture silencieuse. La matrice doit être référencée dans la feuille de route au moment de sa fusion et chaque ligne reliée à une preuve de recette.
+
+
+**Complément validé D-OFFRE-006 / D-ACTIVATION-001 :** [ACTIVATION-001](ACTIVATION-001.md) s'applique aux trois offres ; aucun second domaine/instance actif avec un même titre. Le droit d'achat définitif n'expire pas commercialement, contrairement au bail d'exploitation renouvelable gratuitement. La politique d'accès aux données et la recette transverse demeurent inchangées.
