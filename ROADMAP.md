@@ -261,6 +261,7 @@ Créances, règlements non monétaires, dépenses, fonds affectés, journal et b
 | Matrice consolidée Gratuit / Pro (EDITIONS-001 §6) | Développé, en attente d'audit |
 | Moteur central d'éditions et contrôle serveur CSA = Pro | Testé, en attente d'audit |
 | Contrat v3, activation par domaine, baux, libération, révocation | Testé en recette, en attente d'audit |
+| Distributions signées et assistance (D-071) | Testé en recette ; aucun paquet réel publié |
 | Mesures locales de ressources et correction de la file d'attente SQL | Mesuré hors cPanel ; hébergement gratuit visé non qualifié (Node.js non annoncé) |
 | Pages client du portail FR/AR (inscription, commandes, clé, renouvellement, libération) | Testé en recette (navigateur, accessibilité), en attente d'audit ; MFA et notifications non faits |
 | Bail de 7 jours, renouvellement quotidien, avis de révocation, libération vérifiée ou forcée, continuité (D-070) | Testé en recette, en attente d'audit ; séquestre et commande de continuité à définir |

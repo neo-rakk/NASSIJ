@@ -1,13 +1,15 @@
 import { editionServes } from '../../../packages/contracts/src/editions.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { catalogue } from './register.ts';
+import type { Distribution } from './distribution.ts';
+import type { supportThreads } from './support.ts';
 import type { customerAccount, customerHistory, Sale } from './register.ts';
 
 type Language = 'fr' | 'ar';
 type Text = readonly [string, string];
 type Offer = keyof typeof catalogue.offers;
 type History = Awaited<ReturnType<typeof customerHistory>>;
-type Notice = { erreur?: string; info?: 'compte' | 'liberation' | 'renouvellement' | 'commande' };
+type Notice = { erreur?: string; info?: 'compte' | 'liberation' | 'renouvellement' | 'commande' | 'assistance' };
 
 const offers: Record<Offer, Text> = {
   essentiel: ['Gratuit', 'مجاني'],
@@ -32,12 +34,14 @@ const errors: Record<string, Text> = {
   TITLE_REVOKED: ['Cette licence est révoquée.', 'هذه الرخصة ملغاة.'],
   ACTIVATION_RELEASED: ['Aucune installation active à libérer.', 'لا يوجد تثبيت نشط لتحريره.'],
   NOT_FOUND: ['Élément introuvable.', 'العنصر غير موجود.'],
+  SUPPORT_LIMIT: ['Trop de demandes ouvertes : complétez l’une d’elles.', 'طلبات مفتوحة كثيرة: أكملوا إحداها.'],
 };
 const informations: Record<NonNullable<Notice['info']>, Text> = {
   compte: ['Compte créé. Connectez-vous.', 'تم إنشاء الحساب. سجل الدخول.'],
   commande: ['Commande enregistrée.', 'تم تسجيل الطلب.'],
   renouvellement: ['Licence renouvelée.', 'تم تجديد الرخصة.'],
   liberation: ['Libération enregistrée.', 'تم تسجيل التحرير.'],
+  assistance: ['Message envoyé.', 'تم إرسال الرسالة.'],
 };
 
 export const stylesheet = `body{font-family:system-ui,sans-serif;margin:0;color:#14201a;background:#fff;line-height:1.5}
@@ -46,7 +50,7 @@ header{display:flex;flex-wrap:wrap;gap:1rem;justify-content:space-between}
 a{color:#0b5d3b}
 article,section{border:1px solid #c9d3cd;border-radius:.5rem;padding:0 1rem 1rem;margin:1rem 0;overflow-wrap:anywhere}
 label{display:block;margin:.75rem 0 .25rem}
-input:not([type=radio],[type=checkbox]),select{box-sizing:border-box;width:100%;padding:.6rem;font:inherit}
+input:not([type=radio],[type=checkbox]),select,textarea{box-sizing:border-box;width:100%;padding:.6rem;font:inherit}
 button{font:inherit;padding:.6rem 1rem;margin-top:.75rem;background:#0b5d3b;color:#fff;border:0;border-radius:.3rem;cursor:pointer}
 summary{cursor:pointer;padding:.5rem 0}
 output{display:block;font-family:monospace;font-size:1.1rem;padding:.75rem;background:#eef4f0;direction:ltr}
@@ -173,8 +177,33 @@ function titleCard(lang: Language, rows: History['titles'], sale: Sale) {
   return `<article><h3>${t(lang, name)}</h3>${lines.map((line) => '<p>' + line + '</p>').join('')}${actions}</article>`;
 }
 
+function downloads(lang: Language, distributions: Distribution[]) {
+  if (!distributions.length) return '';
+  return `<section><h2>${t(lang, ['Téléchargements', 'التنزيلات'])}</h2><ul>` + distributions.map((item) =>
+    `<li><a href="/compte/distributions/${esc(item.id)}">${t(lang, ['Télécharger la version', 'تنزيل الإصدار'])} <bdi>${esc(item.version)}</bdi></a>
+ · <a href="/compte/distributions/${esc(item.id)}/manifeste">${t(lang, ['Manifeste signé', 'البيان الموقع'])} <bdi>${esc(item.version)}</bdi></a>
+ <p>SHA-256 : <bdi>${esc(item.sha256)}</bdi></p></li>`).join('') + '</ul></section>';
+}
+
+const area = (lang: Language, id: string, label: Text) =>
+  `<label for="${id}">${t(lang, label)}</label><textarea id="${id}" name="body" rows="4" minlength="3" maxlength="4000" required></textarea>`;
+
+function support(lang: Language, threads: Awaited<ReturnType<typeof supportThreads>>) {
+  const existing = threads.map((thread) => `<article><h3><bdi>${esc(thread.subject)}</bdi></h3>` + thread.messages.map((line) =>
+    `<p>${day(line.created_at)} · ${t(lang, line.author === 'customer' ? ['Vous', 'أنتم'] : ['Éditeur', 'الناشر'])} : ` +
+    `<bdi>${esc(line.body)}</bdi></p>`).join('') +
+    (thread.state === 'open' ? send(lang, '/compte/assistance/' + esc(thread.id),
+      area(lang, 'reply-' + thread.id, ['Compléter', 'إضافة']) + button(lang, ['Ajouter', 'أضف']))
+      : `<p>${t(lang, ['Demande close', 'طلب مغلق'])}</p>`) + '</article>').join('');
+  return `<section><h2>${t(lang, ['Assistance', 'المساعدة'])}</h2>
+<p>${t(lang, ['N’écrivez aucune donnée sur vos adhérents ni aucun mot de passe.',
+    'لا تكتبوا أي معطيات عن المنخرطين ولا أي كلمة مرور.'])}</p>` + send(lang, '/compte/assistance',
+    field(lang, 'subject', ['Objet', 'الموضوع'], 'name="subject" minlength="3" maxlength="150"') +
+    area(lang, 'body', ['Message', 'الرسالة']) + button(lang, ['Envoyer la demande', 'إرسال الطلب'])) + existing + '</section>';
+}
+
 export function account(lang: Language, owner: Awaited<ReturnType<typeof customerAccount>>, history: History, sale: Sale,
-  notice: Notice) {
+  notice: Notice, distributions: Distribution[], threads: Awaited<ReturnType<typeof supportThreads>>) {
   const titles = [...new Set(history.titles.map((row) => String(row.id)))]
     .map((id) => titleCard(lang, history.titles.filter((row) => row.id === id), sale)).join('');
   const orders = history.orders.map((order) => `<li>${day(order.created_at)} : ${t(lang, offers[order.offer as Offer])}, ` +
@@ -185,7 +214,7 @@ export function account(lang: Language, owner: Awaited<ReturnType<typeof custome
     `<p><bdi>${esc(owner.organisationName)}</bdi> · ${t(lang, natures[owner.nature])}</p>` +
     send(lang, '/deconnexion', button(lang, ['Se déconnecter', 'تسجيل الخروج'])) +
     `<h2>${t(lang, ['Mes licences', 'رخصي'])}</h2>${titles || '<p>' + t(lang, none) + '</p>'}` +
-    orderForm(lang, owner.nature, sale) +
-    `<section><h2>${t(lang, ['Mes commandes', 'طلباتي'])}</h2>${orders ? '<ul>' + orders + '</ul>' : '<p>' + t(lang, none) + '</p>'}</section>`,
+    downloads(lang, distributions) + orderForm(lang, owner.nature, sale) +
+    `<section><h2>${t(lang, ['Mes commandes', 'طلباتي'])}</h2>${orders ? '<ul>' + orders + '</ul>' : '<p>' + t(lang, none) + '</p>'}</section>` + support(lang, threads),
     notice);
 }

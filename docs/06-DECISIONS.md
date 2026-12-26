@@ -162,3 +162,8 @@ Le réexamen d'un acte issu d'un mandat non vérifié exige l'habilitation sur c
 ## D-070 — Bail d'activation, libération et continuité
 
 26 décembre 2026, décision du porteur. Bail de 7 jours par défaut, renouvelé automatiquement toutes les 24 heures, réglable de 1 à 30 jours par le seul serveur éditeur ; aucune prolongation locale ; indisponibilités temporaires tolérées ; révocation appliquée dès réception. Après libération d'un domaine, pas de nouvelle activation avant désactivation vérifiée ou expiration du bail ; exception éditeur contrôlée et journalisée. Durée commerciale et durée du bail sont distinctes. Continuité à prévoir pour l'usage permanent si le service cesse. Domaine envisagé : nassij.org, jamais codé en dur ; les mentions antérieures de nassij.com comme vitrine (D-021, D-023) sont à lire ainsi. Réalisation et points ouverts : [ADR-006](architecture/ADR-006-activation-baux.md).
+
+## D-071 — Distribution des paquets et assistance
+
+26 décembre 2026, choix du développement, à auditer. Un même paquet pour toutes les éditions (la licence fait l'édition). Publication par l'éditeur en ligne de commande, empreinte et manifeste signé ; téléchargement réservé aux comptes ayant un titre ni révoqué ni échu. Vérification avant mise à jour par `licence.js verify-package`. Assistance en texte seul, sans pièce jointe ni donnée d'adhérent, cinq demandes ouvertes au plus. À décider par le porteur : versions auxquelles un achat définitif donne droit (aujourd'hui toute version publiée), délais et niveaux de service.
+

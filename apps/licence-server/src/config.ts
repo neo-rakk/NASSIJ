@@ -24,5 +24,7 @@ export async function licenceConfig(e: NodeJS.ProcessEnv = process.env) {
   const leaseSeconds = z.coerce.number().int().min(1).max(30).parse(e.LICENCE_LEASE_DAYS ?? 7) * 86400;
   // Public address of the portal pages (no domain is written in the code). Without it only the API is served.
   const origin = e.LICENCE_ORIGIN ? readOrigin(e.LICENCE_ORIGIN, mode) : undefined;
-  return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin } as const;
+  // Private folder of the published packages, outside the application.
+  const distributionDirectory = e.LICENCE_DISTRIBUTION_DIR || undefined;
+  return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin, distributionDirectory } as const;
 }

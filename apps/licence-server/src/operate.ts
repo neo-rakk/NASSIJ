@@ -1,9 +1,12 @@
-// Publisher operations, run on the server itself: payment reconciliation, release and revocation, all journalled.
+// Publisher operations, run on the server itself: payments, releases, revocation, packages and support.
+import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
 import { openDatabase } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { forceRelease, releaseTitle, revokeTitle } from './activation.ts';
-import { licenceDatabase } from './config.ts';
+import { licenceConfig, licenceDatabase } from './config.ts';
+import { publishDistribution, withdrawDistribution } from './distribution.ts';
+import { answerSupport, closeSupport, supportThreads } from './support.ts';
 import { confirmPayment } from './register.ts';
 
 const text = z.string().trim().min(3).max(120);
@@ -13,7 +16,33 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('title.force-release'), titleId: z.uuid(), reason: z.string().trim().min(10).max(300),
     evidence: text, operator: text }),
   z.strictObject({ action: z.literal('title.revoke'), titleId: z.uuid(), reason: text, operator: text }),
+  z.strictObject({ action: z.literal('distribution.publish'), file: z.string().min(1), version: text, operator: text }),
+  z.strictObject({ action: z.literal('distribution.withdraw'), id: z.uuid(), reason: text, operator: text }),
+  z.strictObject({ action: z.literal('support.list') }),
+  z.strictObject({ action: z.literal('support.answer'), requestId: z.uuid(), body: z.string().trim().min(3).max(4000),
+    operator: text }),
+  z.strictObject({ action: z.literal('support.close'), requestId: z.uuid() }),
 ]);
+
+async function publish(db: Pool, command: { file: string; version: string; operator: string }) {
+  const config = await licenceConfig();
+  if (config.mode !== 'recette' || !config.distributionDirectory) throw new RequestError(409, 'DISTRIBUTION_UNAVAILABLE');
+  return publishDistribution(db, config, config.distributionDirectory, command);
+}
+
+async function run(db: Pool, command: z.infer<typeof commands>) {
+  switch (command.action) {
+    case 'payment.confirm': return confirmPayment(db, command);
+    case 'title.release': return releaseTitle(db, command.titleId, { operator: command.operator }, command.reason);
+    case 'title.force-release': return forceRelease(db, command);
+    case 'title.revoke': return revokeTitle(db, command);
+    case 'distribution.publish': return publish(db, command);
+    case 'distribution.withdraw': return withdrawDistribution(db, command);
+    case 'support.list': return supportThreads(db);
+    case 'support.answer': return answerSupport(db, command);
+    case 'support.close': return closeSupport(db, command.requestId);
+  }
+}
 
 let pool: ReturnType<typeof openDatabase> | undefined;
 try {
@@ -21,11 +50,7 @@ try {
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
   const command = commands.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
   pool = openDatabase(licenceDatabase());
-  const result = command.action === 'payment.confirm' ? await confirmPayment(pool, command)
-    : command.action === 'title.release' ? await releaseTitle(pool, command.titleId, { operator: command.operator }, command.reason)
-      : command.action === 'title.force-release' ? await forceRelease(pool, command)
-        : await revokeTitle(pool, command);
-  console.info(JSON.stringify(result));
+  console.info(JSON.stringify(await run(pool, command)));
 } catch (error) {
   console.error(error instanceof RequestError ? error.code : 'OPERATION_REFUSED');
   process.exitCode = 1;

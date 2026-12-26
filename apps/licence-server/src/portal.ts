@@ -1,10 +1,14 @@
 // Customer pages of the portal, French and Arabic, without client script. Same rules as the API: this file only
 // presents them. The publisher has no web area yet.
+import { createReadStream } from 'node:fs';
+import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { releaseTitle } from './activation.ts';
+import { availableDistributions, customerDistribution } from './distribution.ts';
+import { openSupport, replySupport, supportThreads } from './support.ts';
 import {
   confirmPassword, customerAccount, customerHistory, endSession, issueKey, loginCustomer, orderOffer,
   registerCustomer, renewFree, requireCustomer,
@@ -16,7 +20,7 @@ const cookieName = 'nassij_portal';
 const language = (query: unknown) =>
   z.object({ lang: z.literal('ar') }).safeParse(query).success ? 'ar' as const : 'fr' as const;
 const code = (value: unknown) => z.object({ erreur: z.string().regex(/^[A-Z_]{1,40}$/).optional(),
-  info: z.enum(['compte', 'liberation', 'renouvellement', 'commande']).optional() }).catch({}).parse(value);
+  info: z.enum(['compte', 'liberation', 'renouvellement', 'commande', 'assistance']).optional() }).catch({}).parse(value);
 
 function session(request: FastifyRequest) {
   const found = (request.headers.cookie ?? '').split(';').map((part) => part.trim())
@@ -24,7 +28,8 @@ function session(request: FastifyRequest) {
   return found?.slice(cookieName.length + 1);
 }
 
-export function registerPortal(app: FastifyInstance, pool: Pool, site: { origin?: string }, sale: Sale) {
+export function registerPortal(app: FastifyInstance, pool: Pool,
+  site: { origin?: string; distributionDirectory?: string }, sale: Sale) {
   const cookie = (value: string, age: number) => cookieName + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' +
     age + (site.origin!.startsWith('https:') ? '; Secure' : '');
   const to = (reply: FastifyReply, request: FastifyRequest, path: string, query: Record<string, string> = {}) => {
@@ -84,7 +89,9 @@ export function registerPortal(app: FastifyInstance, pool: Pool, site: { origin?
   app.get('/compte', async (request, reply) => attempt(request, reply, '/compte', async () => {
     const customer = await signedIn(request);
     return html(reply, account(language(request.query), await customerAccount(pool, customer),
-      await customerHistory(pool, customer), sale, code(request.query)));
+      await customerHistory(pool, customer), sale, code(request.query),
+      site.distributionDirectory ? await availableDistributions(pool, customer) : [],
+      await supportThreads(pool, customer)));
   }));
   app.post('/compte/commandes', submit, async (request, reply) => attempt(request, reply, '/compte', async () => {
     const customer = await signedIn(request);
@@ -111,4 +118,32 @@ export function registerPortal(app: FastifyInstance, pool: Pool, site: { origin?
       await releaseTitle(pool, titleId(request), { customer }, parsed.data);
       return to(reply, request, '/compte', { info: 'liberation' });
     }));
+  const itemId = (request: FastifyRequest) => {
+    const parsed = z.object({ id: z.uuid() }).safeParse(request.params);
+    if (!parsed.success) throw new RequestError(404, 'NOT_FOUND');
+    return parsed.data.id;
+  };
+  if (site.distributionDirectory) {
+    const directory = site.distributionDirectory;
+    const limited = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+    app.get('/compte/distributions/:id', limited, async (request, reply) => {
+      const found = await customerDistribution(pool, await signedIn(request), itemId(request));
+      return reply.type('application/gzip').header('content-length', found.bytes)
+        .header('content-disposition', `attachment; filename="nassij-${found.version}.tar.gz"`)
+        .send(createReadStream(join(directory, found.id)));
+    });
+    app.get('/compte/distributions/:id/manifeste', limited, async (request, reply) => {
+      const found = await customerDistribution(pool, await signedIn(request), itemId(request));
+      return reply.type('text/plain; charset=utf-8')
+        .header('content-disposition', `attachment; filename="nassij-${found.version}.manifeste"`).send(found.manifest);
+    });
+  }
+  app.post('/compte/assistance', submit, async (request, reply) => attempt(request, reply, '/compte', async () => {
+    await openSupport(pool, await signedIn(request), form(request));
+    return to(reply, request, '/compte', { info: 'assistance' });
+  }));
+  app.post('/compte/assistance/:id', submit, async (request, reply) => attempt(request, reply, '/compte', async () => {
+    await replySupport(pool, await signedIn(request), itemId(request), form(request).body);
+    return to(reply, request, '/compte', { info: 'assistance' });
+  }));
 }

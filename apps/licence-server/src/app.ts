@@ -14,7 +14,9 @@ import type { ProofFetcher } from './domain-proof.ts';
 import type { licenceConfig } from './config.ts';
 
 type Recette = Extract<Awaited<ReturnType<typeof licenceConfig>>, { mode: 'recette' }>;
-type Config = { mode: 'production' } | Omit<Recette, 'leaseSeconds' | 'origin'> & { leaseSeconds?: number; origin?: string };
+type Config = { mode: 'production' }
+  | Omit<Recette, 'leaseSeconds' | 'origin' | 'distributionDirectory'> &
+    { leaseSeconds?: number; origin?: string; distributionDirectory?: string };
 
 export async function createLicenceApp(pool: Pool, config: Config, migrations: URL,
   options: { verifyDomain?: ProofFetcher } = {}) {

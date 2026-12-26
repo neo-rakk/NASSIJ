@@ -78,4 +78,4 @@ L'administrateur d'un serveur peut modifier le code, l'horloge ou recopier la cl
 
 ## Non réalisé
 
-Espace web éditeur, MFA et notifications du titulaire, journal des tentatives refusées, catalogue et téléchargement des distributions, support, adaptateur de paiement (seul le rapprochement manuel existe), cérémonie de clés de production (le serveur reste fermé en production), preuve DNS, vérification sur hébergement cPanel réel (notamment le passage de `/.well-known/` jusqu'à Node).
+Espace web éditeur, MFA et notifications du titulaire, journal des tentatives refusées, adaptateur de paiement (seul le rapprochement manuel existe), cérémonie de clés de production (le serveur reste fermé en production), preuve DNS, vérification sur hébergement cPanel réel (notamment le passage de `/.well-known/` jusqu'à Node).

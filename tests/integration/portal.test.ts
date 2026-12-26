@@ -1,6 +1,9 @@
 // Customer pages of the licence portal, in a real browser on real MariaDB. Every account and domain is fictive.
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import AxeBuilder from '@axe-core/playwright';
 import { generateKeyPair } from 'jose';
@@ -8,6 +11,9 @@ import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
 import { chromium } from 'playwright-core';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
+import { publishDistribution, withdrawDistribution } from '../../apps/licence-server/src/distribution.ts';
+import { answerSupport } from '../../apps/licence-server/src/support.ts';
+import { verifyPackage } from '../../apps/nassij/src/distribution.ts';
 import { confirmPayment } from '../../apps/licence-server/src/register.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 
@@ -38,9 +44,13 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
   });
   await migrate(pool, 'licence', licenceMigrations);
 
-  const { privateKey } = await generateKeyPair('EdDSA', { extractable: true });
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA', { extractable: true });
+  const files = await mkdtemp(join(tmpdir(), 'nassij-portal-test-'));
+  cleanup.push(() => rm(files, { recursive: true, force: true }));
+  const distributions = join(files, 'distributions');
+  await mkdir(distributions, { mode: 0o700 });
   const config = { mode: 'recette' as const, keyId: 'recette-portail', privateKey, issueSecret: randomBytes(24).toString('hex'),
-    origin: '' };
+    origin: '', distributionDirectory: distributions };
   // The origin is known only once the port is: it is read at each request.
   const app = await createLicenceApp(pool, config, licenceMigrations);
   cleanup.push(() => app.close());
@@ -142,6 +152,64 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.goto(origin + '/compte?lang=ar');
     assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
     await accessible();
+  });
+
+  await t.test('distribution : publication signée, téléchargement avec titre, intégrité vérifiable', async () => {
+    const source = join(files, 'nassij-0.1.0.tar.gz');
+    const content = randomBytes(2048);
+    await writeFile(source, content);
+    const published = await publishDistribution(pool, { privateKey, keyId: config.keyId }, distributions,
+      { file: source, version: '0.1.0', operator: 'operateur fictif' });
+    assert.equal(published.sha256, createHash('sha256').update(content).digest('hex'));
+    await assert.rejects(publishDistribution(pool, { privateKey, keyId: config.keyId }, distributions,
+      { file: source, version: '0.1.0', operator: 'operateur fictif' }), /ALREADY_EXISTS/);
+    await assert.rejects(publishDistribution(pool, { privateKey, keyId: config.keyId }, distributions,
+      { file: source, version: '../0.2.0', operator: 'operateur fictif' }), /INVALID_REQUEST/);
+
+    await login('portail@example.invalid');
+    assert.match(await text(), new RegExp(published.sha256));
+    const download = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Télécharger la version 0.1.0' }).click();
+    const file = await (await download).path();
+    assert.deepEqual(await readFile(file), content);
+    const manifest = await (await page.request.get(origin + '/compte/distributions/' + published.id + '/manifeste')).text();
+    const keys = new Map([[config.keyId, publicKey]]);
+    assert.equal((await verifyPackage(file, manifest, 'recette', keys)).version, '0.1.0');
+    await writeFile(file, Buffer.concat([content, Buffer.from('x')]));
+    await assert.rejects(verifyPackage(file, manifest, 'recette', keys), /PACKAGE_ALTERED/);
+    await accessible();
+
+    await register('Organisation sans titre', 'association', 'sanstitre@example.invalid');
+    await login('sanstitre@example.invalid');
+    assert.equal(await page.getByRole('link', { name: /Télécharger/ }).count(), 0);
+    assert.equal((await page.request.get(origin + '/compte/distributions/' + published.id)).status(), 403);
+
+    await withdrawDistribution(pool, { id: published.id, reason: 'défaut fictif', operator: 'operateur fictif' });
+    await login('portail@example.invalid');
+    assert.equal(await page.getByRole('link', { name: /Télécharger/ }).count(), 0);
+  });
+
+  await t.test('support : demande, réponse de l’éditeur, isolement entre comptes', async () => {
+    const support = card('Assistance');
+    await support.getByLabel('Objet').fill('Installation <b>fictive</b>');
+    await support.getByLabel('Message').fill('Question fictive sur l’installation.');
+    await support.getByRole('button', { name: 'Envoyer la demande' }).click();
+    assert.match(await text(), /Installation <b>fictive<\/b>/);
+    const [requests] = await pool.query<(RowDataPacket & { id: string })[]>('SELECT id FROM support_request');
+    await answerSupport(pool, { requestId: requests[0]!.id, body: 'Réponse fictive de l’éditeur.', operator: 'operateur fictif' });
+    await page.reload();
+    assert.match(await text(), /Réponse fictive de l’éditeur/);
+    await accessible();
+    await page.goto(origin + '/compte?lang=ar');
+    await accessible();
+
+    await login('sanstitre@example.invalid');
+    assert.doesNotMatch(await text(), /Réponse fictive/);
+    const intruder = (await context.cookies()).map((value) => value.name + '=' + value.value).join('; ');
+    const refused = await app.inject({ method: 'POST', url: '/compte/assistance/' + requests[0]!.id,
+      payload: 'body=intrusion+fictive', headers: { origin, cookie: intruder, 'content-type': 'application/x-www-form-urlencoded' } });
+    assert.match(String(refused.headers.location), /erreur=NOT_FOUND/);
+    await login('portail@example.invalid');
   });
 
   await t.test('refus : autre origine, titre d’autrui, offre inéligible, session fermée', async () => {

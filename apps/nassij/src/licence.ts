@@ -1,8 +1,12 @@
-// node apps/nassij/src/licence.js activate [server, or NASSIJ_LICENCE_SERVER] (key on standard input) | renew | release
+// node apps/nassij/src/licence.js activate [server, or NASSIJ_LICENCE_SERVER] (key on standard input) | renew | release |
+// verify-package <package> <signed manifest> (before an update)
+import { readFile } from 'node:fs/promises';
 import { openDatabase } from '../../../packages/shared/src/database.ts';
 import { verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
 import { activate, activationStore, release, renew } from './activate.ts';
 import { associationConfig, associationDatabase } from './config.ts';
+import { verifyPackage } from './distribution.ts';
+import { editorKeys } from './licensing.ts';
 import { fileURLToPath } from 'node:url';
 
 let pool: ReturnType<typeof openDatabase> | undefined;
@@ -11,6 +15,12 @@ try {
   const config = await associationConfig();
   await verifyPrivateStorage(config.privateStorage, fileURLToPath(new URL('../../../', import.meta.url)));
   const store = activationStore(config.privateStorage);
+  if (command === 'verify-package') {
+    const [, file, manifest] = process.argv.slice(2);
+    if (!file || !manifest) throw new Error('USAGE');
+    console.info(JSON.stringify(await verifyPackage(file, await readFile(manifest, 'utf8'), config.mode, editorKeys(config))));
+    process.exit(0);
+  }
   pool = openDatabase(associationDatabase());
   if (command === 'activate' && server) {
     const chunks: Buffer[] = [];
