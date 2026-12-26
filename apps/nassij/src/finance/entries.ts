@@ -79,7 +79,7 @@ export async function decideManualEntry(
   const manual = rows[0];
   if (!manual) throw new RequestError(404, 'NOT_FOUND');
   if (manual.state !== 'requested') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  assertSecondPerson(operation, manual.requested_account);
+  await assertSecondPerson(operation, manual.requested_account);
   let entry = null;
   if (command.action === 'entry.approve') {
     const [lines] = await operation.db.execute<(RowDataPacket & {
@@ -102,6 +102,6 @@ export async function reverseManualEntry(operation: Operation, command: { entryI
        WHERE t.entry_id=? AND f.organisation_id=?`,
     [command.entryId, operation.context.organisationId, command.entryId, operation.context.organisationId]);
   if (!manual[0]) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  assertSecondPerson(operation, manual[0].requested_account);
+  await assertSecondPerson(operation, manual[0].requested_account);
   return reverse(operation, command.entryId, command.reference);
 }

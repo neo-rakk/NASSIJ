@@ -116,7 +116,7 @@ export async function creditReceivable(
   const receivable = await requireReceivable(operation, command.receivableId);
   if (receivable.cancelled_at) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   await assertDisinterested(operation, [receivable.person_id]);
-  assertSecondPerson(operation, receivable.account_id);
+  await assertSecondPerson(operation, receivable.account_id);
   const amount = centimes(command.amount);
   if (Number(receivable.credited) + amount > Number(receivable.amount)) throw new RequestError(409, 'OVERPAYMENT');
   if ((await receivableBalance(operation.db, receivable.id)).pending) throw new RequestError(409, 'PAYMENTS_PENDING');

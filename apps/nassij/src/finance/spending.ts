@@ -97,7 +97,7 @@ export async function decideExpense(
 ) {
   const expense = await requireExpense(operation, command.expenseId);
   if (expense.state !== 'requested') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  assertSecondPerson(operation, expense.requested_account);
+  await assertSecondPerson(operation, expense.requested_account);
   await assertDisinterested(operation, beneficiaries(expense), [expense.payee]);
   if (command.action === 'expense.approve') {
     if (expense.fund_id && await fundInDeficit(operation.db, expense.fund_id)) throw new RequestError(409, 'FUND_DEFICIT');
@@ -112,7 +112,7 @@ export async function payExpense(
 ) {
   const expense = await requireExpense(operation, command.expenseId);
   if (expense.state !== 'approved') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  assertSecondPerson(operation, expense.approved_account);
+  await assertSecondPerson(operation, expense.approved_account);
   await assertDisinterested(operation, beneficiaries(expense), [expense.payee]);
   const due = Number(expense.amount);
   if (expense.fund_id && due > await fundBalance(operation.db, expense.fund_id)) {
@@ -130,7 +130,7 @@ export async function payExpense(
 export async function reverseExpense(operation: Operation, command: { expenseId: string; reference: string }) {
   const expense = await requireExpense(operation, command.expenseId);
   if (expense.state !== 'paid') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  assertSecondPerson(operation, expense.paid_account);
+  await assertSecondPerson(operation, expense.paid_account);
   await assertDisinterested(operation, beneficiaries(expense), [expense.payee]);
   await reverse(operation, expense.entry_id!, command.reference);
   await operation.db.execute("UPDATE finance_expense SET state='reversed' WHERE id=?", [command.expenseId]);
@@ -166,7 +166,7 @@ export async function decideBudget(
   const budget = rows[0];
   if (!budget) throw new RequestError(404, 'NOT_FOUND');
   if (budget.state !== 'proposed') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  assertSecondPerson(operation, budget.proposed_account);
+  await assertSecondPerson(operation, budget.proposed_account);
   if (command.action === 'budget.approve') {
     await operation.db.execute(
       "UPDATE finance_budget SET state='replaced' WHERE exercise_id=? AND ledger_id=? AND section_id<=>? AND state='approved'",
@@ -206,7 +206,7 @@ export async function decideFundCover(
   const transfer = rows[0];
   if (!transfer) throw new RequestError(404, 'NOT_FOUND');
   if (transfer.state !== 'requested') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-  assertSecondPerson(operation, transfer.requested_account);
+  await assertSecondPerson(operation, transfer.requested_account);
   let entry = null;
   if (command.action === 'fund.cover.approve') {
     const amount = Number(transfer.amount);

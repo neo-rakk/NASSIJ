@@ -194,6 +194,22 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const byName = await ok(treasurer, { ...plain, amount: '1', payee: 'PROCHE du president' });
   await refused(president, { action: 'expense.approve', expenseId: byName }, 'DECIDER_CONFLICT');
 
+  // Two records nobody has told apart are one person: their accounts cannot validate each other, and a relation
+  // carried by the duplicate of the decider still counts.
+  const twin = await user('recette-jumelle', 'finance.record');
+  const otherTwin = await user('recette-jumeau', 'finance.approve');
+  await h.local({ action: 'identity.match', personId: twin.personId, otherPersonId: otherTwin.personId, verdict: 'same',
+    reference });
+  const twinExpense = await ok(twin, { ...plain, amount: '1' });
+  await refused(otherTwin, { action: 'expense.approve', expenseId: twinExpense }, 'DECIDER_CONFLICT');
+  const duplicate = String((await h.local({ action: 'person.create', name: 'Président', reference,
+    distinctReference: reference }) as { id: string }).id);
+  const ward = await h.create('person.create', 'Pupille Du Doublon');
+  const wardHome = await h.create('family.create', 'Foyer du doublon');
+  await link(ward, wardHome);
+  await h.represent(ward, duplicate, wardHome, 'pay');
+  await refused(president, debt(ward, '10'), 'DECIDER_CONFLICT');
+
   // N4-04: credit note, refund of the excess in three steps, reminder and rescheduling without penalty.
   const stage = await ok(treasurer, { ...debt(child, '100'), kind: 'stage', label: 'Stage fictif' });
   const paidStage = await ok(treasurer, payment('VIR-STAGE', [[stage, '100']]));
