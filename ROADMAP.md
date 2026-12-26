@@ -286,22 +286,22 @@ Branche `socle/editions-activation`, dépendante de `lot-4/finance`. Détail : [
 
 Depuis le mandat du porteur du 26 décembre ([D-078](docs/06-DECISIONS.md)), les sections précédentes restent l'historique des lots ; cette section fait foi sur l'état.
 
-PR #5, #7, #8, #9 et #10 intégrées dans `main` par commits de fusion, CI verte après chacune. `main` : `53a24ec` à l'issue de la PR #10. « Intégré et testé » désigne le niveau 1 : ni validation de la V1, ni autorisation de production.
+PR #5, #7 à #10 puis #14 à #22 des chantiers intégrées dans `main` par commits de fusion, CI verte sur `main` à `801a3d9` (PR #22 ; après #15, la CI de `main` avait été arrêtée par sa limite de temps, relevée par la PR #20). « Intégré et testé » désigne le niveau 1 : ni validation de la V1, ni autorisation de production.
 
 | Chantier | Intégré et testé | Reste à faire |
 | --- | --- | --- |
 | Identité, familles, adhérents (lots 1 et 3) | identité unique, NIN protégé, consentements, admission par un moteur unique, espace famille et inscription depuis le compte | fusion de fiches, antivirus réel, durées de conservation |
 | Gouvernance (lot 2) et configuration | mandats, réunions, votes, propositions de règles, suspension en cas de doublon | écran de réexamen, rappels, tableau des échéances |
-| Activités et inscriptions (lot 3) | sections, groupes, offres, dossiers, affectations | site public et parcours en ligne complet |
+| Activités et inscriptions (lot 3) | sections, groupes, offres, dossiers, affectations ; inscription depuis le compte | parcours en ligne complet, envoi des rappels |
 | Finance (lot 4) | créances, encaissements rapprochés, clôtures, règlement obligatoire, tarifs ([D-090](docs/06-DECISIONS.md)) | états officiels, fiscalité |
 | Éditions et licences (lot 6) | Gratuit/Pro, activation par domaine, portail client, espace éditeur, distributions signées | clés et paiement de production, fonctions Pro |
 | Administration et exploitation (B1) | tableau de bord des responsables `/dashboard` : échéances de gouvernance, dossiers, présences à saisir, séances, qualifications à renouveler, campagnes qui ferment | échéance et renouvellement des adhésions, espace par section, documents de l’association |
 | Documents et communication (lot 5) | site public, actualités, pages, charte, sections présentées ([détail](docs/architecture/lot-5-site-public.md)), messages, notifications, avis par courriel et contact ([détail](docs/architecture/lot-5-communication.md)) | documents, envoi réel chez un hébergeur, audience par famille |
-| Industrialisation (lot 7) | CI, MariaDB, navigateur, montée des migrations | installation réelle cPanel/VPS, mesures de ressources, recette multi-profils |
+| Industrialisation (lot 7) | CI, MariaDB, navigateur, montée des migrations ; paquets cPanel/VPS et contrôles d’installation ([détail](docs/architecture/installation.md)), sauvegarde chiffrée et restauration, [mesures de ressources](docs/architecture/rapport-ressources.md) à vide | installation, mise à jour et restauration sur cPanel/VPS réels, mesures sur base remplie, recette multi-profils |
 
 ### Registre des anomalies
 
-Aucune anomalie P0 ou P1 connue ouverte. La PR #10 a été relue par son auteur seulement depuis le dernier audit ; les correctifs de doublon et de règlement obligatoire n'ont pas été audités.
+Aucune anomalie P0 ou P1 connue ouverte. Depuis le dernier audit, la PR #10, les correctifs de doublon et de règlement obligatoire et les PR des chantiers n'ont pas eu d'audit indépendant.
 
 | Priorité | Constat | Conséquence | Traitement prévu |
 | --- | --- | --- | --- |
@@ -310,9 +310,11 @@ Aucune anomalie P0 ou P1 connue ouverte. La PR #10 a été relue par son auteur 
 | P3 | Espace famille : cinquante dossiers au plus par personne ; pas de pagination | confort | à la demande |
 | P2 | Affectations antérieures et règlements contrepassés : listés aux finances, sans traitement guidé ; le rapprochement d’identités multiples peut y signaler à tort une affectation | suivi manuel | chantier B |
 | P2 | Réexamen `resolution.recount` sans écran ; mandat issu d'une décision suspendue non signalé sur sa fiche | intervention de l'opérateur | chantier B |
+| P2 | Communication et avis : aucun envoi réel de courriel essayé chez un hébergeur | délivrance non démontrée | chantier A, sur hébergement réel |
 | P2 | N3-05 : antivirus réel non essayé | pièces jointes non qualifiées | chantier C1 |
 | P2 | N4-04 : états officiels et fiscalité ; NC-01/02 : rappels et échéances | fonctions partielles | chantiers C2 et C3 |
 | P2 | Licences : double titre gratuit, adresse non vérifiée | voir [rapport-licences](docs/architecture/rapport-licences.md) | avant ouverture de la production |
+| P3 | Recette « T01/T02 lot 0 » : 164 à 235 s en CI (limite portée à 420 s, travail à 20 min) | CI lente, échecs possibles par dépassement | découper la recette |
 | P3 | Paiement partiel non configurable ; alerte des doublons recalculée à la lecture ; points P3 des licences | confort et performance | à la demande |
 
 ### Réserves avant production
