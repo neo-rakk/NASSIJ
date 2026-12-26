@@ -22,16 +22,19 @@ export type Level = (typeof levels)[number];
 const megabyte = 1024 * 1024;
 const defaultInstallationMegabytes = 1024;
 const settingCodes = ['household-document-quota', 'installation-document-quota', 'reminder-lead-days',
-  'untreated-decision-days'] as const;
+  'untreated-decision-days', 'membership-fee-required'] as const;
 export type SettingCode = (typeof settingCodes)[number];
 export type Setting = { code: SettingCode; value: number; min: number; max: number; version: number };
 // Reminder delays are a product preference: they move warnings, never a deadline or a legal delay.
 const governanceSettings: readonly SettingCode[] = ['reminder-lead-days', 'untreated-decision-days'];
-const rightOver = (code: SettingCode) => governanceSettings.includes(code) ? 'governance.manage' : 'activities.manage';
+const rightOver = (code: SettingCode) => governanceSettings.includes(code) ? 'governance.manage'
+  : code === 'membership-fee-required' ? 'finance.approve' : 'activities.manage';
 
 // The installation quota may only be lowered below the ceiling the operator set for the host.
 function definition(config: AssociationConfig, code: SettingCode) {
   if (code === 'reminder-lead-days') return { fallback: 30, min: 1, max: 180 };
+  // 0 : owed where the offer or campaign charges it; 1 : owed for every membership. A sports club always owes it.
+  if (code === 'membership-fee-required') return { fallback: 0, min: 0, max: 1 };
   if (code === 'untreated-decision-days') return { fallback: 14, min: 1, max: 90 };
   const ceiling = config.documentQuotaBytes ? Math.floor(config.documentQuotaBytes / megabyte) : defaultInstallationMegabytes;
   return code === 'household-document-quota' ? { fallback: 20, min: 10, max: 200 }

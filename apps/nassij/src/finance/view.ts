@@ -19,7 +19,9 @@ const words: Record<string, Text> = {
   'bank-adjustment': ['Frais ou intérêts bancaires', 'مصاريف أو فوائد بنكية'], reclassification: ['Reclassement', 'إعادة تصنيف'],
   accrual: ['Régularisation', 'تسوية'], reminder: ['Relance', 'تذكير'], reschedule: ['Échéance reportée', 'تأجيل الأجل'],
   credit: ['Avoir ou exonération', 'إشعار دائن أو إعفاء'], terms: ['Paiement partiel autorisé', 'دفع جزئي مرخص'], accepted: ['Accepté', 'مقبول'], confirmed: ['Confirmé', 'مؤكد'],
-  withdrawn: ['Retiré', 'مسحوب'],
+  withdrawn: ['Retiré', 'مسحوب'], member: ['Adhésion à vérifier', 'انخراط يجب التحقق منه'],
+  assigned: ['Affectation sans règlement', 'تعيين بدون تسديد'], deviation: ['Montant hors tarif', 'مبلغ خارج التعريفة'],
+  'amount-approved': ['Montant approuvé', 'مبلغ مصادق عليه'], replaced: ['Remplacé', 'معوضة'],
   sales: ['Produits', 'الإيرادات'], purchases: ['Achats', 'المشتريات'], operations: ['Opérations diverses', 'عمليات متنوعة'],
 };
 const word = (lang: Language, key: unknown) => words[String(key)] ? t(lang, words[String(key)]!) : esc(String(key));
@@ -83,9 +85,13 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
       `${t(lang, ['réglé', 'مسدد'])} ${money(paid)} · ${t(lang, ['échéance', 'الأجل'])} ${dateLine(String(item.due_on))}` +
       (item.cancelled_at ? ' · ' + t(lang, ['Annulée', 'ملغاة'])
         : overdue ? ' · <strong>' + t(lang, ['En retard', 'متأخرة']) + '</strong>'
+        : item.amount_state === 'pending' ? ' · <strong>' +
+          t(lang, ['Montant à approuver avant d’ouvrir un droit', 'مبلغ يجب المصادقة عليه قبل فتح أي حق']) + '</strong>'
         : paid > due ? ' · <strong>' + t(lang, ['Trop-perçu à rembourser', 'مبلغ زائد يجب رده']) + '</strong>' : '') + history;
     if (item.cancelled_at) return line;
     const actions =
+      (approve && item.amount_state === 'pending' ? details(t(lang, ['Approuver le montant', 'المصادقة على المبلغ']) + who,
+        command(lang, 'receivable.approve-amount', note(lang), ['Approuver', 'مصادقة'], hiddenId)) : '') +
       (approve && !paid && !Number(item.pending) && !Number(item.credited) ? details(t(lang, ['Annuler la créance', 'إلغاء الدين']) + who,
         command(lang, 'receivable.cancel', '', ['Confirmer l’annulation', 'تأكيد الإلغاء'], hiddenId)) : '') +
       (approve && due > 0 ? details(t(lang, ['Accorder un avoir ou une exonération', 'منح إشعار دائن أو إعفاء']) + who, command(lang, 'receivable.credit',
@@ -108,6 +114,7 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
   }));
   const receivableFields = () => amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']) +
     input(lang, 'dueOn', ['Échéance', 'الأجل'], 'type="date" required') +
+    input(lang, 'note', ['Motif si le montant s’écarte du tarif', 'السبب إذا اختلف المبلغ عن التعريفة'], 'maxlength="500"') +
     choices(lang, data, 'receivableAccountId', ['Compte de créance', 'حساب الدين'], 'receivable') +
     choices(lang, data, 'revenueAccountId', ['Compte de produit', 'حساب الإيراد'], 'revenue') +
     optional(lang, 'sectionId', ['Section', 'الفرع'], data.sections);
@@ -120,7 +127,7 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
   const warnings = [
     ...data.funds.filter((item) => Number(item.balance) < 0).map((item) =>
       t(lang, ['Fonds en déficit', 'صندوق في عجز']) + ' : ' + esc(String(item.label)) + ' · ' + money(item.balance)),
-    ...data.alerts.map((item) => t(lang, ['Inscription à régulariser', 'تسجيل يحتاج تسوية']) + ' : ' +
+    ...data.alerts.map((item) => t(lang, ['Situation à régulariser', 'وضعية تحتاج تسوية']) + ' : ' +
       esc(`${item.name} · ${item.label}`) + ' · ' + word(lang, item.state)),
   ];
   const alertList = warnings.length
@@ -272,11 +279,24 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
       data.funds.map((item) => [esc(String(item.label)), esc(String(item.restriction_text)), money(item.balance)]));
   const statementLinks = list(lang, data.exercises.map((item) => `<a href="/finance/statements/${esc(String(item.id))}?lang=${lang}">` +
     `${t(lang, ['États détaillés', 'القوائم المفصلة'])} ${dateLine(String(item.starts_on))} – ${dateLine(String(item.ends_on))}</a>`));
+  const about = (item: Data['tariffs'][number]) => item.title_fr
+    ? '<bdi>' + esc(String(lang === 'ar' ? item.title_ar : item.title_fr)) + '</bdi>' : word(lang, item.kind);
+  const tariffs = table(lang, ['Tarifs', 'التعريفات'], [['Objet', 'الموضوع'], ['Montant', 'المبلغ'], ['État', 'الحالة']],
+    data.tariffs.map((item) => [about(item), money(item.amount), word(lang, item.state) +
+      (approve && item.state === 'proposed' ? details(t(lang, ['Décider', 'البت']) + ' · ' + about(item),
+        command(lang, 'tariff.approve', '', ['Approuver', 'مصادقة'], hidden('tariffId', String(item.id))) +
+        command(lang, 'tariff.reject', '', ['Refuser', 'رفض'], hidden('tariffId', String(item.id)))) : '')]));
+  const tariffForm = record ? details(t(lang, ['Proposer un tarif', 'اقتراح تعريفة']), command(lang, 'tariff.propose',
+    select(lang, 'kind', ['Nature', 'الطبيعة'], ['membership', 'activity', 'training', 'stage', 'grade-exam', 'contribution',
+      'service', 'other'].map((id) => ({ id, label: word(lang, id) }))) +
+    optional(lang, 'offerId', ['Campagne précise (remplace la nature)', 'حملة محددة (تعوض الطبيعة)'], data.offers) +
+    amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']), ['Proposer', 'اقتراح'])) : '';
   return page(lang, ['Finances', 'المالية'], notice(lang, error) +
     `<p><a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a></p><p>` +
     t(lang, ['Aucun encaissement en espèces ni en ligne. Un règlement n’est acquis qu’après rapprochement par une autre personne. Le plan de comptes et la fiscalité restent à valider par un professionnel.',
       'لا قبض نقدي ولا دفع إلكتروني. لا يعتبر التسديد نهائياً إلا بعد مطابقته من شخص آخر. يبقى المخطط المحاسبي والجباية للتحقق من طرف مختص.']) + '</p>' +
     alertList + invoicing + heading(lang, ['Créances', 'الديون']) + debts + receivableForm +
+    heading(lang, ['Tarifs', 'التعريفات']) + tariffs + tariffForm +
     heading(lang, ['Règlements et produits', 'التسديدات والإيرادات']) + payments + paymentForms +
     heading(lang, ['Dépenses', 'النفقات']) + expenses + expenseForm +
     heading(lang, ['Fonds affectés', 'الأموال المخصصة']) + covers + coverForms +

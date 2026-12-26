@@ -38,10 +38,14 @@ export function membershipFees(app: FastifyInstance, pool: Pool, config: Associa
     return { record, approve, send, bank, debtors, revenue };
   };
   let books: ReturnType<typeof open> | undefined;
+  // With no tariff configured, the amount counts only once a second person has approved it.
   const raise = async (personId: string) => {
-    const { record, send, debtors, revenue } = await (books ??= open());
-    return send(record, { action: 'receivable.create', personId, kind: 'membership', label: 'Cotisation fictive',
-      amount: '1500', dueOn: year + '-12-31', receivableAccountId: debtors, revenueAccountId: revenue });
+    const { record, approve, send, debtors, revenue } = await (books ??= open());
+    const receivableId = await send(record, { action: 'receivable.create', personId, kind: 'membership',
+      label: 'Cotisation fictive', amount: '1500', dueOn: year + '-12-31', receivableAccountId: debtors,
+      revenueAccountId: revenue });
+    await send(approve, { action: 'receivable.approve-amount', receivableId, note: 'Montant décidé par le bureau' });
+    return receivableId;
   };
   const collect = async (receivableId: string, amount = '1500') => {
     const { record, approve, send, bank } = await (books ??= open());
@@ -49,11 +53,28 @@ export function membershipFees(app: FastifyInstance, pool: Pool, config: Associa
       externalReference: 'COT-' + randomUUID().slice(0, 12), receivedOn: civilToday(), bankAccountId: bank,
       allocations: [{ receivableId, amount }] });
     await send(approve, { action: 'payment.reconcile', paymentId });
+    return paymentId;
   };
   const command = async (who: 'record' | 'approve', body: Record<string, unknown>) => {
     const opened = await (books ??= open());
     return opened.send(opened[who], body);
   };
-  const pay = async (personId: string) => collect(await raise(personId));
-  return { pay, raise, collect, command };
+  const pay = async (personId: string) => { await collect(await raise(personId)); };
+  // A membership debt exactly as typed, with no approval; returns the refusal code when there is one.
+  const claim = async (personId: string, amount: string, note?: string) => {
+    const { record, debtors, revenue } = await (books ??= open());
+    const response = await h.call('/api/v1/finance/commands', 'POST', { action: 'receivable.create', personId,
+      kind: 'membership', label: 'Cotisation fictive', amount, note, dueOn: year + '-12-31',
+      receivableAccountId: debtors, revenueAccountId: revenue, reference }, record);
+    return response.json() as { id?: string; error?: string };
+  };
+  const workspace = async () => (await h.call('/finance', 'GET', undefined, (await (books ??= open())).approve)).body;
+  // The organisation decides that every membership owes a contribution, or goes back to what its campaigns charge.
+  const require = async (value: 0 | 1, expectedVersion: number) => {
+    const { approve } = await (books ??= open());
+    const response = await h.call('/api/v1/configuration/commands', 'POST', { action: 'setting.change',
+      parameter: 'membership-fee-required', value, expectedVersion, reference }, approve);
+    assert.equal(response.statusCode, 200, response.body);
+  };
+  return { pay, raise, collect, command, claim, workspace, require };
 }

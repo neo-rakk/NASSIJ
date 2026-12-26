@@ -234,6 +234,37 @@ export async function admissionScenarios(tools: Tools) {
     await admitted200(await record('Campagne Close'));
   }
 
+  // Without the organisation's decision nothing more is owed; with it, every membership owes a contribution.
+  if (!sport) {
+    await fees.require(1, 0);
+    const owing = await record('Cotisation Décidée');
+    await stopped(owing, 'PAYMENT_REQUIRED');
+    await fees.require(0, 1);
+    await admitted200(owing);
+    await fees.require(1, 2);
+  }
+
+  // A configured tariff: the debt at that amount counts at once, any other needs a motive and a second person.
+  const tariffId = await fees.command('record', { action: 'tariff.propose', kind: 'membership', amount: '1500' });
+  await fees.command('approve', { action: 'tariff.approve', tariffId });
+  const discounted = await record('Montant Réduit');
+  assert.equal((await fees.claim(discounted, '10')).error, 'DEVIATION_REASON_REQUIRED');
+  const low = (await fees.claim(discounted, '10', 'Demande de réduction')).id!;
+  await fees.collect(low, '10');
+  await stopped(discounted, 'AMOUNT_NOT_APPROVED');
+  await fees.command('approve', { action: 'receivable.approve-amount', receivableId: low, note: 'Décision du bureau' });
+  await admitted200(discounted);
+  const regular = await record('Plein Tarif');
+  const paid = await fees.collect((await fees.claim(regular, '1500')).id!);
+  await admitted200(regular);
+  const flagged = /Plein Tarif · Cotisation fictive · Adhésion à vérifier/;
+  assert.doesNotMatch(await fees.workspace(), flagged);
+  // Money taken back afterwards removes no right by itself: it is listed for a person to decide.
+  await fees.command('approve', { action: 'payment.reverse', paymentId: paid });
+  assert.match(await fees.workspace(), flagged);
+  assert.equal(await memberships(regular), 1);
+  if (!sport) await fees.require(0, 3);
+
   // A second record of someone who has an account gets no second access.
   const twin = await record('responsable fiches');
   const invitation = await call(registrar, { action: 'account.invite', personId: twin, email: 'double@example.invalid' });
