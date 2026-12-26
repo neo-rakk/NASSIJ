@@ -1,6 +1,6 @@
 # Rapport du chantier configuration (NC-01, NC-02)
 
-26 décembre 2026. Branche `config/administration-regles` (PR #8, empilée sur le lot 3). Point de départ `4069539`. Commit de réalisation `01ee589`. Aucune fusion, aucun déploiement, données fictives.
+26 décembre 2026. Branche `config/administration-regles` (PR #8, empilée sur le lot 3). Point de départ `4069539`. Commit de réalisation `01ee589` ; lot 3 synchronisé jusqu’à `4d95116`. Aucune fusion, aucun déploiement, données fictives.
 
 | Identifiant | Solution | Tests | Commit | Statut |
 | --- | --- | --- | --- | --- |
