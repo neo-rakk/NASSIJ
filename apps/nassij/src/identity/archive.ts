@@ -19,6 +19,9 @@ const activityRecords = [
   table('registration_application'), table('registration_event'),
   ['registration_document',
     'SELECT id,application_id,code,mime,size,sha256,uploaded_at FROM registration_document ORDER BY id'],
+  table('finance_account'), table('finance_exercise'), table('finance_fund'), table('finance_entry'),
+  table('finance_line', 'entry_id,position'), table('finance_receivable'), table('finance_payment'),
+  table('finance_allocation', 'payment_id,receivable_id'), table('finance_expense'),
 ] as const;
 
 export async function identityArchive(pool: Pool, session: string | undefined, incident?: string) {

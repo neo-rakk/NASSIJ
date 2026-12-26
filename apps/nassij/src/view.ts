@@ -39,6 +39,14 @@ function displayLabel(lang: Language, value: string) {
 }
 
 const errors: Record<string, Text> = {
+  INVALID_AMOUNT: ['Montant invalide.', 'مبلغ غير صالح.'],
+  ENTRY_UNBALANCED: ['L’écriture n’est pas équilibrée.', 'القيد غير متوازن.'],
+  PERIOD_CLOSED: ['Aucun exercice ouvert ne couvre cette date.', 'لا توجد سنة مالية مفتوحة لهذا التاريخ.'],
+  ACCOUNT_KIND_MISMATCH: ['Ce compte ne convient pas à cet usage.', 'هذا الحساب لا يلائم هذا الاستعمال.'],
+  OVERPAYMENT: ['Le montant dépasse le solde dû.', 'المبلغ يتجاوز الرصيد المستحق.'],
+  DUPLICATE_PAYMENT: ['Cette référence de règlement est déjà enregistrée.', 'مرجع التسديد مسجل من قبل.'],
+  PAYMENTS_PENDING: ['Des règlements restent à contrôler.', 'توجد تسديدات في انتظار المراقبة.'],
+  FUND_EXCEEDED: ['Le fonds affecté n’a pas reçu assez.', 'الأموال المخصصة المستلمة غير كافية.'],
   APPLICATION_LIMIT: ['Le nombre maximal de dossiers est atteint.', 'بلغ عدد الملفات حده الأقصى.'],
   DECIDER_CONFLICT: ['Vous ne pouvez pas décider d’un dossier qui vous concerne.', 'لا يمكنك البت في ملف يعنيك.'],
   OFFER_CLOSED: ['Cette campagne n’est pas ouverte.', 'هذه الحملة غير مفتوحة.'],
@@ -252,6 +260,7 @@ export function auditPage(lang: Language, recette: boolean, events: { action: st
 }
 
 export const css = `
+.scroll{overflow-x:auto;margin-block-end:1.25rem}table{border-collapse:collapse;width:100%;background:#fff}caption{font-weight:750;text-align:start;padding-block:.4rem}th,td{border:1px solid #a8b7b2;padding:.35rem .6rem;text-align:start;vertical-align:top}
 .trap{position:absolute;inset-inline-start:-200vw}details>summary{cursor:pointer;font-weight:600;padding-block:.25rem}
 :root{font:100%/1.55 system-ui,sans-serif;color:#192b29;background:#f5f7f6;--accent:#14645c}
 *{box-sizing:border-box}body{margin:0}a{color:#075950;text-underline-offset:.23em}

@@ -246,3 +246,7 @@ Détail : [lot 3](docs/architecture/lot-3-activites.md).
 ## Administration des règles — première tranche (26 décembre 2026)
 
 Consultation sourcée, proposition, approbation et application tracée des paramètres statutaires de gouvernance ; branche `config/administration-regles`, audit attendu. Le reste de CONFIG-REGLES-001 reste à faire. Détail : [administration des règles](docs/architecture/configuration-regles.md).
+
+## Lot 4 — Finance, première tranche (26 décembre 2026)
+
+Créances, règlements non monétaires, dépenses, fonds affectés, journal et balance sur `lot-4/finance` ; audit attendu. Plan comptable, fiscalité, cosignature, budget et états officiels **ouverts**. Détail : [lot 4](docs/architecture/lot-4-finance.md).

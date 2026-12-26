@@ -138,3 +138,7 @@ Le dépôt public ne crée ni compte, ni personne, ni adhésion ; un code de sui
 ## D-035 — Modification des paramètres statutaires
 
 Une modification se propose sur une résolution adoptée par l’assemblée, s’approuve par une seconde personne et s’applique par l’opérateur, qui crée une nouvelle version du référentiel existant. Les limites publiées restent verrouillées. Voir [administration des règles](architecture/configuration-regles.md).
+
+## D-036 — Finance : première tranche
+
+Partie double en centimes, aucun plan de comptes inventé, règlements acquis seulement après rapprochement par une autre personne, espèces et paiement en ligne absents, créances individuelles. La cosignature CSA et les états officiels restent à faire et à qualifier. Voir [lot 4](architecture/lot-4-finance.md).
