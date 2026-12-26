@@ -130,3 +130,7 @@ La décision D-032 conserve l'historique de l'approche de la migration 010, mais
 ## D-033 — Neutralisation des mandats différés commencés sans vérification
 
 La migration 011 ferme les droits de tout mandat différé commencé sans vérification à sa date d’effet, sans terminer ni modifier le mandat. Un mandat sans trace d’enregistrement est traité de même. Les désignations qu’il a prises sont neutralisées en chaîne et, comme les voix prépondérantes qu’il a données, ne produisent plus d’acte avant un examen explicite. Aucune preuve n’est reconstituée. Cette décision remplace le maintien des droits prévu par D-032. La citation de la déclaration à quinze jours est rétablie en art. 4 de l’annexe du décret 15-74 (QJ-01).
+
+## D-034 — Lot 3 : dépôt public sans compte et confirmation sans paiement simulé
+
+Le dépôt public ne crée ni compte, ni personne, ni adhésion ; un code de suivi aléatoire sert au dossier familial. L’acceptation, la confirmation, l’adhésion, l’affectation, le paiement et le grade restent distincts. Une cotisation est un justificatif déclaré, jamais un encaissement simulé. Le lot est développé avant l’audit final du lot 2, sur une branche dépendante, à la demande du porteur. Voir [lot 3](architecture/lot-3-activites.md) et ses points à qualifier.

@@ -37,7 +37,7 @@ export function enrolPage(lang: Language, recette: boolean, code?: string, start
 }
 
 export function memberPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof personalView>>,
-  permissions: { review: boolean; manage: boolean; archive: boolean }, error?: string) {
+  permissions: { review: boolean; manage: boolean; archive: boolean; activities: boolean }, error?: string) {
   const enrolments = data.memberships.map((item) =>
     `<li>${dateLine(item.effective_from)}${item.ended_at ? ' – ' + dateLine(item.ended_at) : ''}</li>`).join('');
   const represented = data.members.filter((person) => person.canRepresent);
@@ -51,6 +51,8 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
   }).join('');
   const links = [
     `<a href="/governance?lang=${lang}">${t(lang, ['Gouvernance : mon espace', 'الحوكمة: فضائي'])}</a>`,
+    `<a href="/activities/mine?lang=${lang}">${t(lang, ['Mes activités', 'نشاطاتي'])}</a>`,
+    permissions.activities ? `<a href="/activities?lang=${lang}">${t(lang, ['Activités et inscriptions', 'النشاطات والتسجيلات'])}</a>` : '',
     permissions.review ? `<a href="/identity/review?lang=${lang}">${t(lang, ['Demandes à examiner', 'طلبات للمراجعة'])}</a>` : '',
     permissions.manage ? `<a href="/identity/management?lang=${lang}">${t(lang, ['Gestion des dossiers', 'إدارة الملفات'])}</a>` : '',
   ].filter(Boolean).map((link) => '<li>' + link + '</li>').join('');

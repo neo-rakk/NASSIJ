@@ -39,6 +39,26 @@ function displayLabel(lang: Language, value: string) {
 }
 
 const errors: Record<string, Text> = {
+  APPLICATION_LIMIT: ['Le nombre maximal de dossiers est atteint.', 'بلغ عدد الملفات حده الأقصى.'],
+  DECIDER_CONFLICT: ['Vous ne pouvez pas décider d’un dossier qui vous concerne.', 'لا يمكنك البت في ملف يعنيك.'],
+  OFFER_CLOSED: ['Cette campagne n’est pas ouverte.', 'هذه الحملة غير مفتوحة.'],
+  OFFER_FULL: ['Toutes les places sont attribuées.', 'كل الأماكن مشغولة.'],
+  OFFER_AGE_MISMATCH: ['L’âge ne correspond pas à cette campagne.', 'السن لا يوافق هذه الحملة.'],
+  GROUP_FULL: ['Le groupe est complet.', 'الفوج مكتمل.'],
+  GROUP_AGE_MISMATCH: ['L’âge ne correspond pas à ce groupe.', 'السن لا يوافق هذا الفوج.'],
+  GROUPS_ACTIVE: ['Archivez d’abord les groupes de la section.', 'يجب أولاً أرشفة أفواج الفرع.'],
+  ALREADY_ASSIGNED: ['La personne est déjà dans ce groupe.', 'الشخص منتمٍ إلى هذا الفوج.'],
+  ALREADY_REGISTERED: ['Un dossier existe déjà pour cette personne.', 'يوجد ملف لهذا الشخص.'],
+  ALREADY_EXISTS: ['Cet élément existe déjà.', 'هذا العنصر موجود.'],
+  NOT_IN_GROUP: ['La personne ne faisait pas partie du groupe à cette séance.', 'لم يكن الشخص ضمن الفوج في هذه الحصة.'],
+  PROFILE_ACTIVITY_FORBIDDEN: ['Cette fonction est réservée aux clubs sportifs.', 'هذه الوظيفة خاصة بالنوادي الرياضية.'],
+  MEMBERSHIP_REQUIRED: ['Une adhésion active est nécessaire.', 'يشترط انخراط ساري.'],
+  PAYMENT_PROOF_REQUIRED: ['Indiquez la référence du justificatif de paiement.', 'اذكر مرجع وصل الدفع.'],
+  DOCUMENT_MISSING: ['Une pièce obligatoire est absente.', 'توجد وثيقة إلزامية ناقصة.'],
+  DOCUMENT_TYPE_REFUSED: ['Seuls les fichiers PDF, PNG et JPEG sont acceptés.', 'تقبل ملفات PDF و PNG و JPEG فقط.'],
+  DOCUMENT_TOO_LARGE: ['Le fichier dépasse 2 Mo.', 'حجم الملف يتجاوز 2 ميغابايت.'],
+  DOCUMENT_LIMIT: ['Le nombre maximal de pièces est atteint.', 'بلغ عدد الوثائق حده الأقصى.'],
+  REPRESENTATIVE_REQUIRED: ['Pour une personne mineure, indiquez le représentant légal.', 'بالنسبة للقاصر، يجب ذكر الممثل الشرعي.'],
   GOVERNANCE_FRAMEWORK_REQUIRED: ['Le référentiel statutaire doit d’abord être enregistré.', 'يجب تسجيل المرجع القانوني الأساسي أولاً.'],
   GOVERNANCE_FRAMEWORK_INVALID: ['Le référentiel statutaire est incomplet ou incohérent.', 'المرجع القانوني الأساسي ناقص أو غير متناسق.'],
   GOVERNANCE_PROFILE_MISMATCH: ['Ce référentiel ne correspond pas au profil de l’organisation.', 'هذا المرجع لا يطابق ملف التنظيم.'],
@@ -191,7 +211,7 @@ ${field(lang, 'password', ['Mot de passe', 'كلمة المرور'], 'type="pass
 ${identity ? field(lang, 'otp', ['Code de l’application d’authentification', 'رمز تطبيق المصادقة'],
   'inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6"') : ''}
 <button>${t(lang, ['Se connecter', 'تسجيل الدخول'])}</button></form>
-${identity ? `<p><a href="/identity/enrol?lang=${lang}">${t(lang, ['Activer une invitation', 'تفعيل دعوة'])}</a></p>` : ''}`;
+${identity ? `<p><a href="/identity/enrol?lang=${lang}">${t(lang, ['Activer une invitation', 'تفعيل دعوة'])}</a></p><p><a href="/inscriptions?lang=${lang}">${t(lang, ['Inscriptions ouvertes au public', 'التسجيلات المفتوحة للجمهور'])}</a></p>` : ''}`;
   return page(lang, identity ? ['Connexion', 'تسجيل الدخول'] : ['Connexion technique', 'تسجيل الدخول التقني'], body, recette);
 }
 
@@ -232,6 +252,7 @@ export function auditPage(lang: Language, recette: boolean, events: { action: st
 }
 
 export const css = `
+.trap{position:absolute;inset-inline-start:-200vw}details>summary{cursor:pointer;font-weight:600;padding-block:.25rem}
 :root{font:100%/1.55 system-ui,sans-serif;color:#192b29;background:#f5f7f6;--accent:#14645c}
 *{box-sizing:border-box}body{margin:0}a{color:#075950;text-underline-offset:.23em}
 .bar{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;

@@ -229,3 +229,16 @@ Restent ouverts avant tout usage réel : les réserves N1-05, la qualification j
 | N2-15 — mandats différés commencés sans vérification | Corrigé (migration 011, examen des actes dépendants) ; preuves dans le [rapport de consolidation](docs/architecture/lot-2-consolidation.md) ; nouvel audit attendu |
 | QJ-01 — citation art.4 de l’annexe du décret 15-74 | Corrigée ; qualification juridique toujours requise |
 | Fusion de la PR #5 | Non faite : audit indépendant favorable et autorisation du porteur requis |
+
+## Lot 3 — Activités et inscriptions (26 décembre 2026)
+
+| Point | État |
+| --- | --- |
+| Sections, groupes, affectations, séances, présences | Développé et testé sur données fictives |
+| Campagnes, dépôt public avec pièces, suivi, instruction | Développé et testé sur données fictives |
+| Grades et examens (CSA) | Enregistrement et campagne ; règles fédérales à qualifier |
+| Qualification données personnelles (conservation, santé, information) | **À faire avant toute ouverture publique réelle** |
+| Paiements | Justificatif déclaré seulement ; encaissement au lot 4 |
+| Intégration | Branche `lot-3/activites`, dépendante de la PR #5 ; audit attendu |
+
+Détail : [lot 3](docs/architecture/lot-3-activites.md).

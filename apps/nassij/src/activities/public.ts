@@ -1,0 +1,200 @@
+// Unauthenticated registration: a household receives a code; only its holder reads or completes its files.
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { z } from 'zod';
+import { transaction } from '../../../../packages/shared/src/database.ts';
+import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import type { AssociationConfig } from '../config.ts';
+import { journalIdentity, requireMutationContext } from '../identity/context.ts';
+import type { Context } from '../identity/context.ts';
+import { civilToday } from '../profile.ts';
+import { ageOn, assertAge, documentList, fieldList, json, seatsTaken } from './rules.ts';
+
+export const maxFileBytes = 2 * 1024 * 1024;
+export const maxFiles = 5;
+export type Upload = { code: string; data: Buffer };
+// Bounds on what unauthenticated requests can store.
+const maxPerHousehold = 30;
+const maxPerOffer = 2000;
+
+const signatures: [string, number[]][] = [
+  ['application/pdf', [0x25, 0x50, 0x44, 0x46, 0x2d]], ['image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
+  ['image/jpeg', [0xff, 0xd8, 0xff]],
+];
+// The type is read from the content; the name and declared type of the browser are not kept.
+function sniff(data: Buffer) {
+  const found = signatures.find(([, bytes]) => bytes.every((byte, index) => data[index] === byte));
+  if (!found) throw new RequestError(422, 'DOCUMENT_TYPE_REFUSED');
+  if (data.length > maxFileBytes) throw new RequestError(413, 'DOCUMENT_TOO_LARGE');
+  return found[0];
+}
+
+const applicant = z.object({
+  name: z.string().trim().min(2).max(120),
+  birthDate: z.iso.date(),
+  representativeName: z.string().trim().max(120).optional(),
+  representativeRelation: z.string().trim().max(60).optional(),
+});
+const contact = z.object({ email: z.email().max(254), phone: z.string().trim().max(30).optional() });
+const digest = (token: string) => createHash('sha256').update(token).digest();
+const tokenFormat = /^[A-Za-z0-9_-]{22}$/;
+
+export type OfferRow = RowDataPacket & {
+  id: string; kind: string; title_fr: string; title_ar: string; opens_on: string; closes_on: string;
+  capacity: number | null; min_age: number | null; max_age: number | null; members_only: number; fee_required: number;
+  fields: unknown; documents: unknown; state: string;
+};
+export const openOffers = `SELECT id,kind,title_fr,title_ar,opens_on,closes_on,capacity,min_age,max_age,members_only,
+  fee_required,fields,documents,state FROM activity_offer WHERE state='published' AND opens_on<=? AND closes_on>=?`;
+
+async function requireOpenOffer(db: PoolConnection, context: Context, offer: string) {
+  const today = civilToday();
+  const [rows] = await db.execute<OfferRow[]>(openOffers + ' AND id=? AND organisation_id=? FOR UPDATE',
+    [today, today, offer, context.organisationId]);
+  if (!rows[0]) throw new RequestError(404, 'OFFER_CLOSED');
+  return rows[0];
+}
+
+async function addDocuments(db: PoolConnection, application: string, allowed: string[], uploads: readonly Upload[]) {
+  const [existing] = await db.execute<(RowDataPacket & { total: number })[]>(
+    'SELECT COUNT(*) AS total FROM registration_document WHERE application_id=?', [application]);
+  // Replaced pieces are kept as history, within a bound.
+  if (Number(existing[0]!.total) + uploads.length > maxFiles * 3) throw new RequestError(409, 'DOCUMENT_LIMIT');
+  for (const upload of uploads) {
+    if (!allowed.includes(upload.code)) throw new RequestError(422, 'INVALID_INPUT');
+    await db.execute(
+      'INSERT INTO registration_document (id,application_id,code,mime,size,sha256,content) VALUES (?,?,?,?,?,?,?)',
+      [randomUUID(), application, upload.code, sniff(upload.data), upload.data.length,
+        createHash('sha256').update(upload.data).digest('hex'), upload.data]);
+  }
+}
+
+export async function submitApplication(
+  pool: Pool, config: AssociationConfig, offerId: string, form: Record<string, string>, uploads: readonly Upload[],
+) {
+  const person = applicant.safeParse({ name: form.name, birthDate: form.birthDate,
+    representativeName: form.representativeName || undefined, representativeRelation: form.representativeRelation || undefined });
+  const household = form.household ? undefined : contact.safeParse({ email: form.email, phone: form.phone || undefined });
+  if (!person.success || household && !household.success || form.consent !== 'yes' || !z.uuid().safeParse(offerId).success) {
+    throw new RequestError(422, 'INVALID_INPUT');
+  }
+  const today = civilToday();
+  const { birthDate, name } = person.data;
+  if (birthDate > today || ageOn(birthDate, today) > 120) throw new RequestError(422, 'INVALID_INPUT');
+  if (ageOn(birthDate, today) < 18 && !(person.data.representativeName && person.data.representativeRelation)) {
+    throw new RequestError(422, 'REPRESENTATIVE_REQUIRED');
+  }
+  return transaction(pool, async (db) => {
+    const context = await requireMutationContext(db, config);
+    const offer = await requireOpenOffer(db, context, offerId);
+    assertAge(birthDate, today, offer.min_age, offer.max_age, 'OFFER_AGE_MISMATCH');
+    const answers: Record<string, string> = {};
+    for (const item of fieldList.parse(json(offer.fields))) {
+      const value = (form['field_' + item.code] ?? '').trim();
+      if (!value) {
+        if (item.required) throw new RequestError(422, 'INVALID_INPUT');
+        continue;
+      }
+      const valid = item.type === 'date' ? z.iso.date().safeParse(value).success
+        : item.type === 'number' ? /^-?\d{1,12}$/.test(value) : value.length <= 500;
+      if (!valid) throw new RequestError(422, 'INVALID_INPUT');
+      answers[item.code] = value;
+    }
+    const pieces = documentList.parse(json(offer.documents));
+    if (pieces.some((piece) => piece.required && !uploads.some((upload) => upload.code === piece.code))) {
+      throw new RequestError(422, 'DOCUMENT_MISSING');
+    }
+    let code = form.household;
+    let householdId: string;
+    if (code) householdId = (await requireHousehold(db, code)).id;
+    else {
+      householdId = randomUUID();
+      code = randomBytes(16).toString('base64url');
+      await db.execute('INSERT INTO registration_household (id,token_digest,email,phone) VALUES (?,?,?,?)',
+        [householdId, digest(code), household!.data!.email, household!.data!.phone ?? null]);
+    }
+    const [volume] = await db.execute<(RowDataPacket & { household: number; offer: number })[]>(
+      `SELECT (SELECT COUNT(*) FROM registration_application WHERE household_id=?) AS household,
+         (SELECT COUNT(*) FROM registration_application WHERE offer_id=?) AS offer`, [householdId, offer.id]);
+    if (Number(volume[0]!.household) >= maxPerHousehold || Number(volume[0]!.offer) >= maxPerOffer) {
+      throw new RequestError(409, 'APPLICATION_LIMIT');
+    }
+    const [twin] = await db.execute<RowDataPacket[]>(
+      `SELECT id FROM registration_application WHERE offer_id=? AND household_id=? AND applicant_name=? AND birth_date=?
+       AND state NOT IN ('rejected','withdrawn')`, [offer.id, householdId, name, birthDate]);
+    if (twin.length) throw new RequestError(409, 'ALREADY_REGISTERED');
+    const state = offer.capacity !== null && await seatsTaken(db, offer.id) >= offer.capacity ? 'waitlisted' : 'submitted';
+    const application = randomUUID();
+    await db.execute(
+      `INSERT INTO registration_application (id,offer_id,household_id,state,applicant_name,birth_date,representative_name,
+         representative_relation,answers) VALUES (?,?,?,?,?,?,?,?,?)`,
+      [application, offer.id, householdId, state, name, birthDate, person.data.representativeName ?? null,
+        person.data.representativeRelation ?? null, JSON.stringify(answers)]);
+    await addDocuments(db, application, pieces.map((piece) => piece.code), uploads);
+    await db.execute('INSERT INTO registration_event (application_id,state) VALUES (?,?)', [application, state]);
+    await journalIdentity(db, context, { action: 'application.submit', subject: application });
+    return { token: code, state };
+  });
+}
+
+async function requireHousehold(db: PoolConnection, token: string) {
+  if (!tokenFormat.test(token)) throw new RequestError(404, 'NOT_FOUND');
+  const [rows] = await db.execute<(RowDataPacket & { id: string })[]>(
+    'SELECT id FROM registration_household WHERE token_digest=?', [digest(token)]);
+  if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+  return rows[0];
+}
+
+export type Followed = {
+  id: string; name: string; offer: { fr: string; ar: string }; state: string; documents: { code: string; fr: string; ar: string }[];
+  events: { state: string; message: string | null; at: string }[];
+};
+
+export async function followHousehold(pool: Pool, token: string): Promise<Followed[]> {
+  return transaction(pool, async (db) => {
+    const household = await requireHousehold(db, token);
+    const [files] = await db.execute<(RowDataPacket & {
+      id: string; applicant_name: string; state: string; title_fr: string; title_ar: string; documents: unknown;
+    })[]>(
+      `SELECT a.id,a.applicant_name,a.state,o.title_fr,o.title_ar,o.documents FROM registration_application a
+       JOIN activity_offer o ON o.id=a.offer_id WHERE a.household_id=? ORDER BY a.submitted_at`, [household.id]);
+    const followed: Followed[] = [];
+    for (const file of files) {
+      const [events] = await db.execute<(RowDataPacket & { state: string; message: string | null; occurred_at: string })[]>(
+        'SELECT state,message,occurred_at FROM registration_event WHERE application_id=? ORDER BY id', [file.id]);
+      followed.push({ id: file.id, name: file.applicant_name, offer: { fr: file.title_fr, ar: file.title_ar },
+        state: file.state, documents: documentList.parse(json(file.documents)),
+        events: events.map((event) => ({ state: event.state, message: event.message, at: event.occurred_at })) });
+    }
+    return followed;
+  });
+}
+
+// The applicant answers a request for complements, or withdraws a file that is not yet decided.
+export async function completeApplication(
+  pool: Pool, config: AssociationConfig, token: string, applicationId: string,
+  input: { action: 'reply' | 'withdraw'; message?: string }, uploads: readonly Upload[],
+) {
+  const message = z.string().trim().max(1000).parse(input.message ?? '');
+  return transaction(pool, async (db) => {
+    const context = await requireMutationContext(db, config);
+    const household = await requireHousehold(db, token);
+    const [rows] = await db.execute<(RowDataPacket & { id: string; state: string; documents: unknown })[]>(
+      `SELECT a.id,a.state,o.documents FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
+       WHERE a.id=? AND a.household_id=? FOR UPDATE`, [applicationId, household.id]);
+    const file = rows[0];
+    if (!file) throw new RequestError(404, 'NOT_FOUND');
+    const allowed = input.action === 'reply' ? ['needs-info'] : ['submitted', 'needs-info', 'waitlisted', 'accepted'];
+    if (!allowed.includes(file.state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    if (input.action === 'reply') {
+      if (!message && !uploads.length) throw new RequestError(422, 'INVALID_INPUT');
+      await addDocuments(db, file.id, documentList.parse(json(file.documents)).map((piece) => piece.code), uploads);
+    }
+    const state = input.action === 'reply' ? 'submitted' : 'withdrawn';
+    await db.execute('UPDATE registration_application SET state=? WHERE id=?', [state, file.id]);
+    await db.execute('INSERT INTO registration_event (application_id,state,message) VALUES (?,?,?)',
+      [file.id, state, message || null]);
+    await journalIdentity(db, context, { action: 'application.' + input.action, subject: file.id });
+    return { state };
+  });
+}
