@@ -414,3 +414,11 @@ codée : la référence de la décision est exigée. Détail : [reprise-imports]
 l'organisation conserve et où, avec leur date si elle est établie et l'historique de leurs déplacements. Il est tenu par le
 droit de gestion de la gouvernance, ces intitulés pouvant nommer des personnes. Il ne stocke aucun fichier et ne fixe
 aucune durée de conservation, aucune n'étant établie au référentiel. Détail : [reprise-imports](architecture/reprise-imports.md).
+
+## D-115 — Dettes envers des tiers : une liste, pas une écriture
+
+27 décembre 2026, modalités proposées par le développement, à auditer au jalon. Le registre liste ce que l'organisation
+doit, avec l'échéance d'origine même dépassée. Il ne passe aucune écriture et ne paie rien : le solde comptable vient de
+l'ouverture des comptes et le règlement suit le circuit des dépenses. Il relève du domaine « créances et dettes » de la
+reprise ; une dette reprise n'est pas marquée soldée avant sa vérification, et ce marquage relève du droit d'approbation.
+Détail : [reprise-imports](architecture/reprise-imports.md).

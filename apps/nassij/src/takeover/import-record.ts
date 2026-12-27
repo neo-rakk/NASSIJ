@@ -6,6 +6,7 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { insertDebt } from '../debts/commands.ts';
 import { insertDocument } from '../archives/commands.ts';
 import { insertAsset } from '../assets/commands.ts';
 import { insertGrade, insertGroup, insertQualification, insertSection } from '../activities/commands.ts';
@@ -133,6 +134,16 @@ const writers: Record<DomainCode, Writer> = {
         originDate: acquiredOn || undefined, evidence: reference! });
     }
   },
+  async debts(recording, rows) {
+    for (const row of rows) {
+      const { creditor, label, amount, dueOn, reference } = row.values as Record<string, string>;
+      const created = await insertDebt(recording.db, recording.context.organisationId,
+        { creditor: creditor!, label: label!, amount: amount!, dueOn: dueOn || undefined, reference: reference! },
+        recording.accountId);
+      await recording.trace({ domain: 'receivables', subjectType: 'third-party-debt', subjectId: created,
+        label: creditor + ' · ' + label, evidence: reference! });
+    }
+  },
   async documents(recording, rows) {
     requireFeature(recording.context, 'ED-005');
     for (const row of rows) {
@@ -196,7 +207,7 @@ const writers: Record<DomainCode, Writer> = {
 // Whoever records holds the right the takeover register demands for each part the file feeds.
 async function assertRecorder(db: PoolConnection, person: string, code: DomainCode, rows: Row[]) {
   // Qualifications are declared and verified with the grades.
-  const parts: TakeoverDomain[] = code !== 'memberships' ? [code === 'qualifications' ? 'grades' : code]
+  const parts: TakeoverDomain[] = code !== 'memberships' ? [code === 'qualifications' ? 'grades' : code === 'debts' ? 'receivables' : code]
     : ['members', ...rows.some((row) => row.values.memberSince) ? ['memberships' as const] : []];
   const held = new Set((await liveGrants(db, person))
     .filter((grant) => grant.family_id === null && grant.organ_id === null).map((grant) => grant.permission));

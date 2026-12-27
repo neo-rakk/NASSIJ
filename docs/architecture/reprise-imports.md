@@ -38,6 +38,7 @@ la transaction qui écrit : **tout le fichier est enregistré, ou rien**. Il fau
 | Budgets | lignes **proposées** sur l'exercice en cours | approbation par une seconde personne |
 | Patrimoine | bien inventorié, date et valeur si elles sont établies | aucune écriture, aucun amortissement |
 | Documents | pièce inscrite au registre avec son lieu de conservation | aucun fichier stocké, aucune durée de conservation |
+| Dettes envers des tiers | créancier, objet, reste dû et échéance d'origine | aucune écriture, aucun paiement |
 
 Une adhésion reprise n'est admise que pour une organisation existante et à une date antérieure ou égale à la mise en
 exploitation : elle ne contourne pas la cotisation obligatoire des nouvelles admissions. Une fois le domaine
@@ -62,7 +63,7 @@ domaines « sans objet ».
 | Activités et séances | non | commandes d'activités | saisie manuelle seulement |
 | Grades et qualifications | oui | enregistrement avec autorité, date réelle et échéance | |
 | Créances non réglées | oui | créances et écritures | — (vérification au registre de reprise) |
-| Dettes envers des tiers | par solde de compte | écriture d'ouverture validée à deux | registre détaillé des dettes (absent) |
+| Dettes envers des tiers | oui | registre des dettes, sans écriture | le solde vient de l'ouverture des comptes, le règlement des dépenses |
 | Soldes comptables d'ouverture | oui | écriture manuelle `opening`, validée à deux | — |
 | Budgets | oui | proposition puis approbation | — |
 | Patrimoine et inventaire | oui | registre d'inventaire (ED-040), sans écriture comptable | prêts, entretien (ED-041) |
