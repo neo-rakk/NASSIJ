@@ -29,6 +29,17 @@ Chaque palier dure 10 secondes. Une connexion prend environ 0,22 s (hachage volo
 
 Remesuré le même jour après les fusions des lots (83 tables) : 97 Mo au repos, 211 Mo au maximum, aucun échec ; les autres ordres de grandeur sont inchangés.
 
+## Après la refonte des interfaces
+
+27 décembre 2026, main `744aef7` et habillage des espaces familles, mêmes conditions et même script. 98 Mo au repos (216 Mo après charge, 217 Mo au maximum), démarrage 0,5 s, paquet de 26 Mo, aucun échec.
+
+| Page | Requêtes simultanées | Requêtes par seconde | Médiane | 95e centile |
+| --- | --- | --- | --- | --- |
+| Accueil | 1 / 10 / 50 | 721 / 4 392 / 5 230 | 1 / 2 / 9 ms | 2 / 5 / 15 ms |
+| Espace connecté | 1 / 10 / 50 | 330 / 1 417 / 1 430 | 3 / 7 / 35 ms | 5 / 11 / 40 ms |
+
+L'écart avec les chiffres ci-dessus vient de deux campagnes distinctes sur des pages devenues plus riches ; il n'a pas été isolé page par page.
+
 ## Hébergement gratuit Hostarts
 
 Lu le 26 décembre 2026 sur [la page de l'offre](https://hostarts.dz/hebergement-web-non-profit-association) : réservée aux associations enregistrées en Algérie, 1 cœur, 1 Go de RAM, 10 Go SSD (la foire aux questions de la même page dit 5 Go), bases MySQL annoncées illimitées, TLS et sauvegardes quotidiennes. La page **ne mentionne ni Node.js, ni cPanel pour cette offre, ni SSH, ni tâches planifiées**, et cite « 50 processus PHP ».
