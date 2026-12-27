@@ -43,15 +43,13 @@ export async function financeAggregates(db: PoolConnection, organisation: string
        (SELECT COUNT(DISTINCT payee) FROM finance_expense WHERE organisation_id=? AND state='approved') AS approved`,
     [organisation, today, organisation, organisation, organisation, organisation, organisation]);
   const booksHidden = small(parties?.payers, parties?.year_payers, parties?.payees);
-  const funds = [];
-  const shares = await rows(db,
-    `SELECT f.label,COUNT(DISTINCT p.payer) AS payers FROM finance_fund f LEFT JOIN finance_payment p
-       ON p.fund_id=f.id AND p.state='reconciled' WHERE f.organisation_id=? GROUP BY f.id,f.label`, [organisation]);
-  for (const fund of full.funds) {
-    // Two funds may carry the same label: any small one hides both.
-    const few = shares.some((row) => row.label === fund.label && small(row.payers));
-    funds.push({ label: fund.label, balance: unless(booksHidden || few, fund.balance) });
-  }
+  // The bank balance less the funds is the money outside any fund: one small part, fund or not, could be subtracted
+  // out, so the fund balances are withheld together.
+  const parts = await rows(db,
+    `SELECT COUNT(DISTINCT payer) AS payers FROM finance_payment WHERE organisation_id=? AND state='reconciled'
+     GROUP BY fund_id`, [organisation]);
+  const fundsHidden = booksHidden || small(...parts.map((part) => part.payers));
+  const funds = full.funds.map((fund) => ({ label: fund.label, balance: unless(fundsHidden, fund.balance) }));
   const queue = (count: unknown, value: { count: number; amount: number }) =>
     ({ count: unless(small(count), value.count), amount: unless(small(count), value.amount) });
   return {

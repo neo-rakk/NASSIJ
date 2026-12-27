@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { chromium } from 'playwright-core';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { financeAggregates } from '../../apps/nassij/src/dashboard/aggregates.ts';
 import { financeIndicators } from '../../apps/nassij/src/dashboard/indicators.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { harness } from './identity-consolidation.ts';
@@ -402,6 +403,42 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
     assert.equal(figures.funds.length, Number(fundTotal!.total));
   } finally {
     db.release();
+  }
+
+  // D-085: the bank balance is shown beside the funds, so one small fund withholds them all. Rolled back.
+  const books = await pool.getConnection();
+  try {
+    await books.beginTransaction();
+    const org = String(organisation!.id);
+    const small = randomUUID();
+    await books.execute('INSERT INTO finance_fund SELECT ?,organisation_id,?,restriction_text,reference FROM finance_fund WHERE id=?',
+      [small, 'Fonds à deux payeurs', fund]);
+    const pays = async (label: string, target: string | null, count: number) => {
+      for (let index = 0; index < count; index += 1) {
+        await books.execute(`INSERT INTO finance_payment (id,organisation_id,payer,method,external_reference,amount,
+          received_on,bank_id,revenue_id,fund_id,state,declared_account,reconciled_account,entry_id,reference)
+          SELECT UUID(),organisation_id,?,method,?,100,?,bank_id,revenue_id,?,'reconciled',declared_account,
+          reconciled_account,entry_id,reference FROM finance_payment WHERE entry_id IS NOT NULL LIMIT 1`,
+          [label + index, label + index, today, target]);
+      }
+    };
+    await pays('general', null, 5);
+    await pays('large', fund, 5);
+    await pays('small', small, 2);
+    for (let index = 0; index < 5; index += 1) {
+      await books.execute(`INSERT INTO finance_expense (id,organisation_id,label,payee,amount,expense_id,proof_reference,
+        state,requested_account,reference) SELECT UUID(),organisation_id,label,?,1,expense_id,proof_reference,'paid',
+        requested_account,reference FROM finance_expense LIMIT 1`, ['Fournisseur ' + index]);
+    }
+    const withheldFunds = await financeAggregates(books, org);
+    assert.notEqual(withheldFunds.cash, null);
+    assert.deepEqual(withheldFunds.funds.map((item) => item.balance), [null, null]);
+    await pays('more', small, 3);
+    const shown = await financeAggregates(books, org);
+    assert.equal(shown.funds.every((item) => item.balance !== null), true);
+  } finally {
+    await books.rollback();
+    books.release();
   }
 
   // D-085: statistics rights give figures, never a record, a document, a statement or an operation.
