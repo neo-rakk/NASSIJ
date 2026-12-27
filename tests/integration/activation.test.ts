@@ -72,14 +72,16 @@ test('licences : offres, titres, activation par domaine, baux, lib√©ration et r√
 
   // The domain proof reads the instance that the fictive DNS names, instead of going out on the network.
   const sites = new Map<string, Awaited<ReturnType<typeof createAssociationApp>>>();
-  const issuer = await createLicenceApp(commercial, { mode: 'recette', keyId, privateKey, issueSecret: secret(), operatorKey: factorKey }, licenceMigrations, {
+  const issuer = await createLicenceApp(commercial, { mode: 'recette', keyId, privateKey, issueSecret: secret(), operatorKey: factorKey,
+    basePath: '/nassij' }, licenceMigrations, {
     verifyDomain: async (domain, challenge) => {
       const site = sites.get(domain);
       return site && (await site.inject('/.well-known/nassij-activation/' + challenge)).body;
     },
   });
   cleanup.push(() => issuer.close());
-  const server = await issuer.listen({ host: '127.0.0.1', port: 0 });
+  // Instances reach the service in its sub-directory: the address they are given keeps it.
+  const server = (await issuer.listen({ host: '127.0.0.1', port: 0 })) + '/nassij';
 
   let caller = 0;
   // One address per call: the per-address rate limit is not what is tested here.

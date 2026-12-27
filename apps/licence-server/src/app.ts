@@ -18,8 +18,8 @@ import type { licenceConfig } from './config.ts';
 
 type Recette = Extract<Awaited<ReturnType<typeof licenceConfig>>, { mode: 'recette' }>;
 type Config = { mode: 'production' }
-  | Omit<Recette, 'leaseSeconds' | 'origin' | 'distributionDirectory' | 'operatorKey' | 'mail' | 'proxyPeers'> &
-    { leaseSeconds?: number; origin?: string; distributionDirectory?: string; operatorKey?: Buffer; mail?: Mail; proxyPeers?: ReadonlySet<string> };
+  | Omit<Recette, 'leaseSeconds' | 'origin' | 'basePath' | 'distributionDirectory' | 'operatorKey' | 'mail' | 'proxyPeers'> &
+    { leaseSeconds?: number; origin?: string; basePath?: string; distributionDirectory?: string; operatorKey?: Buffer; mail?: Mail; proxyPeers?: ReadonlySet<string> };
 
 // Sent shortly after the act that queued them, then retried every minute; no separate worker.
 function deliverNotices(app: Awaited<ReturnType<typeof createHttpApp>>, pool: Pool, mail: Mail) {
@@ -47,7 +47,8 @@ export async function createLicenceApp(pool: Pool, config: Config, migrations: U
     'SELECT environment FROM licence_environment WHERE singleton=1',
   );
   if (store[0]?.environment !== config.mode) throw new Error('LICENCE_ENVIRONMENT_MISMATCH');
-  const app = await createHttpApp(config.mode === 'recette' ? config.proxyPeers : undefined);
+  const app = await createHttpApp(config.mode === 'recette' ? config.proxyPeers : undefined,
+    config.mode === 'recette' ? config.basePath : undefined);
   app.get('/health', async () => {
     await pool.query('SELECT 1');
     return { status: 'ready', application: 'licence-server' };
@@ -55,7 +56,9 @@ export async function createLicenceApp(pool: Pool, config: Config, migrations: U
   // Production stays closed: no publisher key ceremony, terms or payment provider has been qualified.
   if (config.mode === 'recette') {
     const sale = { termsVersion: 'recette-1', offerUnqualified: false };
-    const accounts = { factorKey: config.operatorKey, mail: config.mail, origin: () => config.origin };
+    const accounts = { factorKey: config.operatorKey, mail: config.mail,
+      // Links in messages carry the folder of the site.
+      origin: () => config.origin === undefined ? undefined : config.origin + (config.basePath ?? '') };
     registerCommerce(app, pool, { privateKey: config.privateKey, keyId: config.keyId,
       leaseSeconds: config.leaseSeconds ?? 7 * 86400, verifyDomain: options.verifyDomain ?? fetchDomainProof }, sale,
     accounts);
@@ -64,7 +67,8 @@ export async function createLicenceApp(pool: Pool, config: Config, migrations: U
     if (config.origin !== undefined) {
       registerPortal(app, pool, config, sale, accounts);
       // The publisher area exists only with the key that protects its second factors.
-      if (config.operatorKey) registerEditor(app, pool, { get origin() { return config.origin; }, operatorKey: config.operatorKey });
+      if (config.operatorKey) registerEditor(app, pool,
+        { get origin() { return config.origin; }, basePath: config.basePath, operatorKey: config.operatorKey });
     }
     // Recette only: a lease without customer, order or domain proof, for tests of the instance alone.
     app.post('/api/v3/recette/leases', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
