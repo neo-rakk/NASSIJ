@@ -1,3 +1,4 @@
+import { publicBranding } from '../site/http.ts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
@@ -85,7 +86,7 @@ export function registerCommunication(
   const contactPage = async (request: FastifyRequest, state?: { sent?: boolean; error?: string }) => {
     const lang = language(request.query);
     const shell = { lang, recette, site: await publishedSite(pool), reader: await viewer(pool, session(request)),
-      pages: await menuPages(pool) };
+      pages: await menuPages(pool), branding: await publicBranding(pool, config) };
     return layout(shell, '/site/contact', t(lang, ['Nous écrire', 'راسلونا']), contactForm(lang, state));
   };
   app.get('/site/contact', async (request, reply) => reply.type(html).send(await contactPage(request)));

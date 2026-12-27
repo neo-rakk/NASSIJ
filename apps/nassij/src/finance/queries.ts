@@ -75,7 +75,7 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
     const persons = rights.record
       ? await rows(db, 'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000', org) : [];
     const tariffs = await rows(db,
-      `SELECT t.id,t.kind,t.amount,t.state,o.title_fr,o.title_ar FROM finance_tariff t
+      `SELECT t.id,t.kind,t.amount,t.state,t.participant_rate,o.title_fr,o.title_ar FROM finance_tariff t
        LEFT JOIN activity_offer o ON o.id=t.offer_id WHERE t.organisation_id=? AND t.state IN ('proposed','approved')
        ORDER BY t.state='proposed' DESC,t.kind LIMIT 200`, org);
     const offers = rights.record ? await rows(db,

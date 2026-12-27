@@ -94,12 +94,21 @@ export function offerPage(lang: Language, recette: boolean, offer: PublicOffer, 
   const documents = offer.documents.map((item) => upload(lang, item.code, esc(t(lang, [item.fr, item.ar])), item.required)).join('');
   const notes = [
     offer.members_only ? t(lang, ['Réservé aux adhérents.', 'خاص بالمنخرطين.']) : '',
+    offer.audience_kind === 'external' ? t(lang, ['Réservé aux personnes extérieures.', 'خاص بغير المنخرطين.']) : '',
+    offer.audience_kind === 'invited' ? t(lang, ['Sur invitation.', 'بدعوة.']) : '',
     offer.fee_required ? t(lang, ['Une cotisation ou des frais s’appliquent. Aucun paiement n’est demandé sur ce site.',
       'تطبق رسوم أو اشتراك. لا يطلب أي دفع عبر هذا الموقع.']) : '',
     offer.kind === 'membership' ? t(lang, ['Le dépôt est une demande : il ne vaut pas adhésion.', 'الإيداع طلب فقط ولا يعد انخراطاً.']) : '',
     offer.full ? t(lang, ['L’offre est complète : le dossier sera placé en liste d’attente.', 'العرض مكتمل: سيوضع الملف في قائمة الانتظار.']) : '',
   ].filter(Boolean).map((note) => '<p>' + note + '</p>').join('');
+  if (offer.audience_kind === 'section' || offer.audience_kind === 'group' || offer.audience_kind === 'category') {
+    return frame([esc(offer.title_fr), esc(offer.title_ar)], notes +
+      `<p><a href="/family/register/${offer.id}?lang=${lang}">${t(lang,
+        ['Déposer depuis mon espace famille', 'الإيداع من فضاء الأسرة'])}</a></p>`, route);
+  }
   const form = `<form class="panel" method="post" enctype="multipart/form-data" action="${route}?lang=${lang}">
+    ${offer.audience_kind === 'invited' ? input(lang, 'invitation', ['Code d’invitation', 'رمز الدعوة'],
+      'required maxlength="80" autocomplete="off" dir="ltr"') : ''}
     ${input(lang, 'name', ['Nom et prénom de la personne inscrite', 'اسم ولقب الشخص المسجل'], 'required maxlength="120"')}
     ${input(lang, 'birthDate', ['Date de naissance', 'تاريخ الميلاد'], 'type="date" required')}
     <fieldset><legend>${t(lang, ['Personne mineure : représentant légal', 'القاصر: الممثل الشرعي'])}</legend>
@@ -328,17 +337,19 @@ const pieceCategories: Record<string, [string, string]> = {
   identity: ['Identité', 'الهوية'], medical: ['Médical', 'طبي'], authorization: ['Autorisation', 'ترخيص'], other: ['Autre', 'أخرى'],
 };
 
-export function offersAdminPage(lang: Language, recette: boolean, data: Data<typeof offerAdmin>, error?: string) {
+export function offersAdminPage(lang: Language, recette: boolean, data: Data<typeof offerAdmin>, error?: string, suggestion = '') {
   const back = '/activities/offers';
   const offers = list(data.offers.map((offer) => {
     const id = String(offer.id);
-    const next = offer.state === 'draft' ? ['offer.publish', 'Publier', 'نشر'] as const
+    const next = offer.state === 'draft' && (data.activityRegistration || offer.kind === 'membership') ? ['offer.publish', 'Publier', 'نشر'] as const
       : offer.state === 'published' ? ['offer.close', 'Fermer', 'غلق'] as const : undefined;
     return `${title(lang, offer)} · ${label(lang, kinds, offer.kind)} · ${label(lang, states, offer.state)} · ` +
       `${dateLine(String(offer.opens_on))} – ${dateLine(String(offer.closes_on))} · ${t(lang, ['dossiers', 'الملفات'])} ${offer.applications}` +
+      (offer.audience_kind === 'invited' && offer.state === 'published' && data.activityRegistration
+        ? ' · ' + link(lang, '/inscriptions/' + id, t(lang, ['Lien de la campagne à transmettre', 'رابط الحملة للإرسال'])) : '') +
       (next ? command(lang, next[0], back, hidden('offerId', id) + reference(lang, 'state-' + id), [next[1], next[2]]) : '');
   }), empty(lang));
-  const choices = Object.entries(kinds).filter(([kind]) => data.club || kind !== 'grade-exam')
+  const choices = Object.entries(kinds).filter(([kind]) => kind === 'membership' || data.activityRegistration && (data.club || kind !== 'grade-exam'))
     .map(([id, text]) => ({ id, label: t(lang, text) }));
   const create = command(lang, 'offer.create', back,
     select(lang, 'kind', ['Type', 'النوع'], choices) +
@@ -347,11 +358,27 @@ export function offersAdminPage(lang: Language, recette: boolean, data: Data<typ
     input(lang, 'opensOn', ['Ouverture', 'تاريخ الفتح'], 'type="date" required') +
     input(lang, 'closesOn', ['Clôture', 'تاريخ الغلق'], 'type="date" required') +
     select(lang, 'groupId', ['Groupe rejoint à la confirmation', 'الفوج عند التأكيد'],
-      data.groups.map((group) => ({ id: String(group.id), label: `${group.section} · ${group.label} · ${group.season}` })),
+      data.activityRegistration ? data.groups.map((group) => ({ id: String(group.id),
+        label: `${group.section} · ${group.label} · ${group.season}` })) : [],
       ['Aucun', 'بدون']) +
     number(lang, 'capacity', ['Nombre de places', 'عدد الأماكن']) +
     number(lang, 'minAge', ['Âge minimal', 'السن الأدنى']) + number(lang, 'maxAge', ['Âge maximal', 'السن الأقصى']) +
     check(lang, 'membersOnly', ['Réservé aux adhérents', 'خاص بالمنخرطين']) +
+    (data.activityRegistration ? `<details><summary>${t(lang, ['Public de la campagne d’activité', 'جمهور حملة النشاط'])}</summary>` +
+      select(lang, 'audienceKind', ['Restriction', 'القيد'], [
+        { id: 'external', label: t(lang, ['Personnes extérieures', 'غير المنخرطين']) },
+        { id: 'invited', label: t(lang, ['Sur invitation', 'بدعوة']) },
+        { id: 'section', label: t(lang, ['Section', 'فرع']) },
+        { id: 'group', label: t(lang, ['Groupe', 'فوج']) },
+        { id: 'category', label: t(lang, ['Catégorie', 'فئة']) },
+      ], ['Aucune autre restriction', 'دون قيد إضافي']) +
+      select(lang, 'audienceSection', ['Section admise', 'الفرع المقبول'],
+        data.sections.map((section) => ({ id: String(section.id), label: String(section.label) })), ['Aucune', 'بدون']) +
+      select(lang, 'audienceGroup', ['Groupe admis', 'الفوج المقبول'],
+        data.groups.map((group) => ({ id: String(group.id), label: `${group.section} · ${group.label}` })), ['Aucun', 'بدون']) +
+      input(lang, 'audienceCategory', ['Libellé de la catégorie vérifiée', 'تسمية الفئة المتحقق منها'], 'maxlength="160"') +
+      input(lang, 'audienceCode', ['Code à partager avec les invités (16 caractères ou plus)', 'رمز لمشاركته مع المدعوين (16 حرفاً على الأقل)'],
+        'minlength="16" maxlength="80" autocomplete="off" dir="ltr"') + '</details>' : '') +
     check(lang, 'feeRequired', ['Frais à justifier avant confirmation', 'إثبات دفع الرسوم قبل التأكيد']) +
     area(lang, 'fields', ['Questions, une par ligne : code | français | arabe | text, date ou number | obligatoire',
       'الأسئلة، سؤال في كل سطر: code | بالفرنسية | بالعربية | text أو date أو number | obligatoire'], 'dir="ltr"') +
@@ -360,7 +387,7 @@ export function offersAdminPage(lang: Language, recette: boolean, data: Data<typ
     'dir="ltr"') +
     reference(lang, 'create'), ['Enregistrer le brouillon', 'حفظ المسودة']);
   return page(lang, ['Campagnes d’inscription', 'حملات التسجيل'], notice(lang, error) +
-    menu(lang, true, false, data.club) + offers + heading(lang, ['Nouvelle campagne', 'حملة جديدة']) + create, recette, back);
+    menu(lang, true, false, data.club) + offers + suggestion + heading(lang, ['Nouvelle campagne', 'حملة جديدة']) + create, recette, back);
 }
 
 export function queuePage(lang: Language, recette: boolean, data: Data<typeof applicationQueue>, error?: string) {

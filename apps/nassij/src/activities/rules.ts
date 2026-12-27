@@ -17,6 +17,8 @@ export const documentList = z.array(z.strictObject({ code, fr: label, ar: label,
   .max(5).refine((items) => new Set(items.map((item) => item.code)).size === items.length);
 
 export const offerKind = z.enum(['membership', 'activity', 'workshop', 'stage', 'training', 'grade-exam']);
+export const registrationFeature = (kind: string) => kind === 'membership' ? 'ED-022' : 'ED-053';
+
 export type ApplicationState =
   'submitted' | 'needs-info' | 'waitlisted' | 'accepted' | 'confirmed' | 'rejected' | 'withdrawn';
 // States that hold a place when an offer has a capacity.

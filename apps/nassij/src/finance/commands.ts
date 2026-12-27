@@ -7,6 +7,7 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { individualActor, liveGrants, reference } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
+import type { Rights } from '../identity/context.ts';
 import { journalIdentity, requireMutationContext } from '../identity/context.ts';
 import { civilToday } from '../profile.ts';
 import { assertDomainReady } from '../takeover/records.ts';
@@ -47,7 +48,8 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('receivable.credit'), receivableId: id, amount, note: text, reference }),
   z.strictObject({ action: z.literal('receivable.terms'), receivableId: id, amount, note: text, reference }),
   z.strictObject({ action: z.literal('receivable.approve-amount'), receivableId: id, note: text, reference }),
-  z.strictObject({ action: z.literal('tariff.propose'), kind: kinds, offerId: id.optional(), amount, reference }),
+  z.strictObject({ action: z.literal('tariff.propose'), kind: kinds, offerId: id.optional(),
+    participantRate: z.enum(['member', 'external']).optional(), amount, reference }),
   z.strictObject({ action: z.literal('tariff.approve'), tariffId: id, reference }),
   z.strictObject({ action: z.literal('tariff.reject'), tariffId: id, reference }),
   z.strictObject({ action: z.literal('receivable.remind'), receivableId: id, note: text, reference }),
@@ -99,7 +101,7 @@ const rights: Record<Command['action'], Permission> = {
   'entry.reject': approve, 'entry.reverse': approve,
 };
 
-async function run(operation: Operation, command: Command): Promise<string> {
+async function run(operation: Operation & { context: Rights }, command: Command): Promise<string> {
   const { db, context } = operation;
   const organisation = context.organisationId;
   switch (command.action) {

@@ -9,8 +9,8 @@ import { scanUploads } from '../activities/public.ts';
 import type { AssociationConfig } from '../config.ts';
 import { quotaBytes } from '../configuration/settings.ts';
 import { individualActor, liveGrants, sqlTime } from '../identity/access.ts';
-import { journalIdentity, requireMutationContext } from '../identity/context.ts';
-import type { Context } from '../identity/context.ts';
+import { hasFeature, journalIdentity, requireFeature, requireMutationContext } from '../identity/context.ts';
+import type { Context, Rights } from '../identity/context.ts';
 import { contrastWithWhite, mediaDetails, siteCommands } from './content.ts';
 import { cleanImage } from './image.ts';
 
@@ -25,7 +25,7 @@ export async function siteRights(db: Pool | PoolConnection, session: string | un
 
 type Command = z.infer<typeof siteCommands>;
 type Operation = {
-  db: PoolConnection; context: Context; account: string;
+  db: PoolConnection; context: Context & Rights; account: string;
   demand: (right: 'edit' | 'publish') => void;
 };
 
@@ -56,6 +56,15 @@ async function saveSettings(operation: Operation, command: Extract<Command, { ac
   operation.demand('publish');
   const settings: Partial<typeof command> = { ...command };
   delete settings.action;
+  if (settings.hideNassijSignature !== undefined && !hasFeature(operation.context, 'ED-054')) {
+    requireFeature(operation.context, 'ED-054');
+  }
+  if (settings.hideNassijSignature === undefined) {
+    const [previous] = await operation.db.execute<(RowDataPacket & { hidden: string | null })[]>(
+      `SELECT JSON_UNQUOTE(JSON_EXTRACT(settings,'$.hideNassijSignature')) AS hidden FROM site_setting
+       WHERE organisation_id=? ORDER BY version DESC LIMIT 1`, [operation.context.organisationId]);
+    if (previous[0]?.hidden === 'true') settings.hideNassijSignature = true;
+  }
   assertReadable(settings);
   await assertMedia(operation, settings.logoId);
   await assertMedia(operation, settings.logoArId);

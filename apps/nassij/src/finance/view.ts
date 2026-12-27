@@ -71,7 +71,7 @@ function choices(lang: Language, data: Data, name: string, text: Text, kind: str
 const optional = (lang: Language, name: string, text: Text, items: Data['sections']) =>
   select(lang, name, text, items.map((item) => ({ id: String(item.id), label: String(item.label) })), ['Aucun', 'بدون']);
 
-export function financePage(lang: Language, recette: boolean, data: Data, error?: string) {
+export function financePage(lang: Language, recette: boolean, data: Data, error?: string, activityRegistration = false) {
   const { record, approve } = data.rights;
   const open = data.debts.filter((item) => !item.cancelled_at);
   const debts = list(lang, data.debts.map((item) => {
@@ -282,8 +282,12 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     `${t(lang, ['États détaillés', 'القوائم المفصلة'])} ${dateLine(String(item.starts_on))} – ${dateLine(String(item.ends_on))}</a>`));
   const about = (item: Data['tariffs'][number]) => item.title_fr
     ? '<bdi>' + esc(String(lang === 'ar' ? item.title_ar : item.title_fr)) + '</bdi>' : word(lang, item.kind);
+  const rates: Record<string, Text> = {
+    member: ['Adhérents', 'المنخرطون'], external: ['Personnes extérieures', 'غير المنخرطين'],
+  };
   const tariffs = table(lang, ['Tarifs', 'التعريفات'], [['Objet', 'الموضوع'], ['Montant', 'المبلغ'], ['État', 'الحالة']],
-    data.tariffs.map((item) => [about(item), money(item.amount), word(lang, item.state) +
+    data.tariffs.map((item) => [about(item) + (rates[String(item.participant_rate)]
+      ? ' · ' + t(lang, rates[String(item.participant_rate)]!) : ''), money(item.amount), word(lang, item.state) +
       (approve && item.state === 'proposed' ? details(t(lang, ['Décider', 'البت']) + ' · ' + about(item),
         command(lang, 'tariff.approve', '', ['Approuver', 'مصادقة'], hidden('tariffId', String(item.id))) +
         command(lang, 'tariff.reject', '', ['Refuser', 'رفض'], hidden('tariffId', String(item.id)))) : '')]));
@@ -291,6 +295,9 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     select(lang, 'kind', ['Nature', 'الطبيعة'], ['membership', 'activity', 'training', 'stage', 'grade-exam', 'contribution',
       'service', 'other'].map((id) => ({ id, label: word(lang, id) }))) +
     optional(lang, 'offerId', ['Campagne précise (remplace la nature)', 'حملة محددة (تعوض الطبيعة)'], data.offers) +
+    (activityRegistration ? select(lang, 'participantRate', ['Public de la campagne (facultatif)', 'جمهور الحملة (اختياري)'],
+      [{ id: '', label: t(lang, ['Tarif standard', 'التعريفة العادية']) },
+        ...Object.entries(rates).map(([id, label]) => ({ id, label: t(lang, label) }))]) : '') +
     amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']), ['Proposer', 'اقتراح'])) : '';
   return page(lang, ['Finances', 'المالية'], sections(lang, notice(lang, error) +
     `<p><a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a></p><p>` +

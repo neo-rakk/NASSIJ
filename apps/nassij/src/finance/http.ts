@@ -2,6 +2,7 @@ import multipart from '@fastify/multipart';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
+import { hasFeature, installedEdition } from '../identity/context.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { language } from '../view.ts';
@@ -34,7 +35,8 @@ export async function registerFinance(
   const submit = { preHandler: origin, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
   app.get('/finance', async (request, reply) => {
     const error = z.object({ error: z.string().max(50) }).safeParse(request.query).data?.error;
-    return reply.type(html).send(financePage(language(request.query), recette, await financeWorkspace(pool, session(request)), error));
+    return reply.type(html).send(financePage(language(request.query), recette, await financeWorkspace(pool, session(request)), error,
+      hasFeature((await installedEdition(pool, config)).rights, 'ED-053')));
   });
   app.get('/finance/mine', async (request, reply) =>
     reply.type(html).send(myAccountPage(language(request.query), recette, await myAccount(pool, session(request)))));

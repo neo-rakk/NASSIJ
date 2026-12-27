@@ -172,6 +172,8 @@ export function registerPage(lang: Language, recette: boolean, offer: PublicOffe
     ${field(lang, 'birthDate', ['Date de naissance, si la structure ne l’a pas encore',
       'تاريخ الميلاد إن لم يكن مسجلاً لدى الهيكل'], 'type="date"')}
     ${field(lang, 'representativeRelation', ['Personne mineure : votre lien avec elle', 'القاصر: صلتكم به'], 'maxlength="60"')}
+    ${offer.audience_kind === 'invited' ? field(lang, 'invitation', ['Code d’invitation', 'رمز الدعوة'],
+      'required maxlength="80" autocomplete="off" dir="ltr"') : ''}
     ${extra}${documents}
     <p><label class="check"><input type="checkbox" name="consent" value="yes" required>
     ${t(lang, ['Je certifie l’exactitude des informations et j’accepte leur traitement pour examiner ce dossier.',

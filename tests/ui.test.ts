@@ -32,7 +32,9 @@ test('menu : grades réservés aux clubs, mandat d’un seul organe limité à l
   const organ = addresses({ any: new Set(['meeting.record', 'finance.read']) });
   assert.ok(organ.includes('/governance'));
   assert.ok(!organ.includes('/finance'));
-  assert.deepEqual(addresses({ technical: true }), ['/private', '/private/audit']);
+  assert.deepEqual(addresses({ technical: true }), ['/edition', '/private', '/private/audit']);
+  assert.ok(addresses(held('governance.manage')).includes('/edition'));
+  assert.ok(!addresses(held('family.manage', 'activities.manage')).includes('/edition'));
 });
 
 test('gabarit : rubrique active, valeurs échappées et préfixe de sous-répertoire', () => {

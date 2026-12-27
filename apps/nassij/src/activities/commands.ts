@@ -13,7 +13,9 @@ import type { Context, Rights } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
 import { assertApplicationSettled, assertGroupFee } from '../finance/fees.ts';
 import { civilToday } from '../profile.ts';
-import { ageRefusals, documentCategory, documentList, fieldList, isSportsClub, offerKind, seatsTaken, unmetCriteria } from './rules.ts';
+import { campaignAudience, checkCampaignPerson, storedAudience } from './audience.ts';
+import type { AudienceRow } from './audience.ts';
+import { ageRefusals, documentCategory, documentList, fieldList, isSportsClub, offerKind, registrationFeature, seatsTaken, unmetCriteria } from './rules.ts';
 import type { ApplicationState, GroupCriteria } from './rules.ts';
 import { declare, holderOf, numberOf } from '../identity/nin.ts';
 import { open, requireKeys } from '../identity/nin-vault.ts';
@@ -55,7 +57,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('offer.create'), kind: offerKind, titleFr: z.string().trim().min(1).max(160),
     titleAr: z.string().trim().min(1).max(160), opensOn: z.iso.date(), closesOn: z.iso.date(), groupId: id.optional(),
     capacity: capacity.optional(), minAge: age.optional(), maxAge: age.optional(), membersOnly: z.boolean().default(false),
-    feeRequired: z.boolean().default(false), fields: fieldList.default([]), documents: documentList.default([]), reference }),
+    feeRequired: z.boolean().default(false), audience: campaignAudience.optional(), fields: fieldList.default([]), documents: documentList.default([]), reference }),
   z.strictObject({ action: z.literal('offer.publish'), offerId: id, reference }),
   z.strictObject({ action: z.literal('offer.close'), offerId: id, reference }),
   z.strictObject({ action: z.literal('application.request-info'), applicationId: id, message: z.string().trim().min(1).max(1000) }),
@@ -285,24 +287,30 @@ async function recordAttendance(operation: Operation, command: Of<'attendance.re
 async function createOffer(operation: Operation, command: Of<'offer.create'>) {
   assertRange(command.minAge, command.maxAge);
   if (command.closesOn < command.opensOn) throw new RequestError(422, 'INVALID_DATE_RANGE');
+  requireFeature(operation.context, registrationFeature(command.kind));
   if (command.kind === 'grade-exam') requireFeature(operation.context, 'ED-030');
   if (command.groupId) {
     if (command.kind === 'membership') throw new RequestError(422, 'INVALID_INPUT');
     await requireGroup(operation, command.groupId);
   }
+  if (command.audience && (command.kind === 'membership' || command.membersOnly)) {
+    throw new RequestError(422, 'INVALID_INPUT');
+  }
+  const audienceValue = await storedAudience(operation.db, operation.context.organisationId, command.audience);
   const offer = randomUUID();
   await operation.db.execute(
     `INSERT INTO activity_offer (id,organisation_id,group_id,kind,title_fr,title_ar,opens_on,closes_on,capacity,
-       min_age,max_age,members_only,fee_required,fields,documents,reference) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       min_age,max_age,members_only,fee_required,fields,documents,reference,audience_kind,audience_value)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [offer, operation.context.organisationId, command.groupId ?? null, command.kind, command.titleFr, command.titleAr,
       command.opensOn, command.closesOn, command.capacity ?? null, command.minAge ?? null, command.maxAge ?? null,
       command.membersOnly, command.feeRequired, JSON.stringify(command.fields), JSON.stringify(command.documents),
-      command.reference]);
+      command.reference, command.audience?.kind ?? null, audienceValue]);
   await operation.log(offer, command.reference);
   return { id: offer };
 }
 
-type Application = RowDataPacket & {
+type Application = RowDataPacket & AudienceRow & {
   id: string; offer_id: string; state: ApplicationState; applicant_name: string; birth_date: string;
   person_id: string | null; decision_reference: string | null; kind: string; capacity: number | null;
   group_id: string | null; members_only: number; fee_required: number; documents: unknown;
@@ -310,7 +318,7 @@ type Application = RowDataPacket & {
 };
 const requireApplication = (operation: Operation, application: string) => one<Application>(operation.db,
   `SELECT a.id,a.offer_id,a.state,a.applicant_name,a.birth_date,a.person_id,a.decision_reference,o.kind,o.capacity,
-     o.group_id,o.members_only,o.fee_required,o.documents
+     o.group_id,o.members_only,o.fee_required,o.documents,o.audience_kind,o.audience_value
    ,a.representation_verified_at FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
    WHERE a.id=? AND o.organisation_id=? FOR UPDATE`, [application, operation.context.organisationId]);
 
@@ -402,6 +410,7 @@ async function setRetention(operation: Operation, command: Of<'retention.set'>) 
 async function accept(operation: Operation, command: Of<'application.accept'>) {
   const { db, context } = operation;
   const application = await requireApplication(operation, command.applicationId);
+  requireFeature(context, registrationFeature(application.kind));
   if (!undecided.includes(application.state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   // The offer row serialises concurrent decisions on the last places.
   await db.execute('SELECT id FROM activity_offer WHERE id=? FOR UPDATE', [application.offer_id]);
@@ -450,7 +459,10 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
   await assertNoInterest(operation, person);
   await assertRepresentationCurrent(operation, application, person);
   if (identifier) await attachNumber(operation, identifier, person, application.id);
-  if (application.members_only) await requireMember(operation, person);
+  const [membership] = await db.execute<RowDataPacket[]>(
+    'SELECT id FROM identity_membership WHERE active_person=?', [person]);
+  if (application.members_only && !membership.length) throw new RequestError(409, 'MEMBERSHIP_REQUIRED');
+  await checkCampaignPerson(db, application, person);
   const [civil] = await db.execute<(RowDataPacket & { birth_date: string })[]>(
     'SELECT birth_date FROM person_civil WHERE person_id=?', [person]);
   if (civil[0] && civil[0].birth_date !== application.birth_date) throw new RequestError(409, 'BIRTH_DATE_MISMATCH');
@@ -462,8 +474,9 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
     "SELECT id FROM registration_application WHERE offer_id=? AND person_id=? AND id<>? AND state IN ('accepted','confirmed')",
     [application.offer_id, person, application.id]);
   if (twin.length) throw new RequestError(409, 'ALREADY_REGISTERED');
-  await db.execute('UPDATE registration_application SET person_id=?,decision_reference=?,distinct_reference=? WHERE id=?',
-    [person, command.reference, command.distinctReference ?? null, application.id]);
+  await db.execute('UPDATE registration_application SET person_id=?,decision_reference=?,distinct_reference=?,member_at_acceptance=? WHERE id=?',
+    [person, command.reference, command.distinctReference ?? null,
+      application.kind === 'membership' ? null : Boolean(membership.length), application.id]);
   return { ...await transition(operation, application, 'accepted', undefined, command.reference), personId: person };
 }
 
@@ -502,6 +515,7 @@ async function assertRepresentationCurrent(operation: Operation, application: Ap
 async function confirm(operation: Operation, command: Of<'application.confirm'>) {
   const { db, context } = operation;
   const application = await requireApplication(operation, command.applicationId);
+  requireFeature(context, registrationFeature(application.kind));
   if (application.state !== 'accepted' || !application.person_id) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   await candidatesOf(operation, application);
   await assertRepresentationCurrent(operation, application, application.person_id);
@@ -520,6 +534,7 @@ async function confirm(operation: Operation, command: Of<'application.confirm'>)
   }
   // The membership that opened this offer at acceptance may have ended since.
   if (application.members_only) await requireMember(operation, application.person_id);
+  await checkCampaignPerson(db, application, application.person_id);
   if (application.group_id) {
     const group = await requireGroup(operation, application.group_id);
     const [member] = await db.execute<RowDataPacket[]>(
@@ -537,6 +552,7 @@ async function decide(
   operation: Operation, command: Of<'application.request-info'> | Of<'application.reject'> | Of<'application.waitlist'>,
 ) {
   const application = await requireApplication(operation, command.applicationId);
+  if (command.action !== 'application.reject') requireFeature(operation.context, registrationFeature(application.kind));
   await candidatesOf(operation, application);
   // An accepted file that is never confirmed can still be refused, which frees its place.
   const releasable = command.action === 'application.reject' && application.state === 'accepted';
@@ -649,6 +665,12 @@ async function run(operation: Operation, command: ActivityCommand) {
     case 'offer.create': return createOffer(operation, command);
     case 'offer.publish':
     case 'offer.close': {
+      if (command.action === 'offer.publish') {
+        const offer = await one<RowDataPacket & { kind: string }>(db,
+          'SELECT kind FROM activity_offer WHERE id=? AND organisation_id=? FOR UPDATE', [command.offerId, context.organisationId]);
+        requireFeature(context, registrationFeature(offer.kind));
+        if (offer.kind === 'grade-exam') requireFeature(context, 'ED-030');
+      }
       const [from, to] = command.action === 'offer.publish' ? ['draft', 'published'] : ['published', 'closed'];
       const [result] = await db.execute<ResultSetHeader>(
         'UPDATE activity_offer SET state=? WHERE id=? AND organisation_id=? AND state=?',

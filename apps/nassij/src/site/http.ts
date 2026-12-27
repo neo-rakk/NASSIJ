@@ -4,6 +4,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
+import { hasFeature, installedEdition } from '../identity/context.ts';
 import { esc, language, t } from '../view.ts';
 import type { Text } from '../view.ts';
 import { communicationPage } from './admin-view.ts';
@@ -41,7 +42,7 @@ export async function registerSite(
   };
   const shell = async (request: FastifyRequest, site: Site, reader?: Viewer): Promise<Shell> => ({
     lang: language(request.query), recette, site, reader: reader ?? await viewer(pool, session(request)),
-    pages: await menuPages(pool),
+    pages: await menuPages(pool), branding: await publicBranding(pool, config),
   });
 
   app.get('/site/site.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(siteCss));
@@ -94,7 +95,7 @@ export async function registerSite(
     const query = z.object({ post: z.uuid().optional(), page: z.uuid().optional(), error: z.string().max(50).optional() })
       .safeParse(request.query).data ?? {};
     return show(reply, communicationPage(language(request.query), recette,
-      await editorRegister(pool, session(request)), query, query.error));
+      await editorRegister(pool, session(request)), query, query.error, (await publicBranding(pool, config)).editable));
   });
   const back = async (request: FastifyRequest, reply: FastifyReply, operation: () => Promise<unknown>) => {
     let suffix = '';
@@ -123,7 +124,11 @@ export async function registerSite(
     if (data?.action !== 'settings.save') return reply.redirect('/communication?lang=' + lang + '&error=INVALID_INPUT', 303);
     const settings: Omit<typeof data, 'action'> & { action?: string } = { ...data };
     delete settings.action;
+    const branding = await publicBranding(pool, config);
     try {
+      if (settings.hideNassijSignature !== undefined && !branding.editable) {
+        throw new RequestError(409, 'PRO_FEATURE_REQUIRED');
+      }
       assertReadable(settings);
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
@@ -134,8 +139,8 @@ export async function registerSite(
     const theme = new URLSearchParams(Object.entries({ accent: site.accent, secondary: settings.secondary,
       font: settings.font, headingFont: settings.headingFont }).flatMap(([key, value]) => value ? [[key, value]] : []));
     const reader = { signedIn: false, member: false };
-    return show(reply, landingPage({ lang, recette, site, reader, pages: await menuPages(pool),
-      preview: { theme: '/communication/theme.css?' + esc(theme.toString()) } }, await landing(pool, reader)));
+    return show(reply, landingPage({ lang, recette, site, reader, pages: await menuPages(pool), branding,
+      preview: { theme: '/communication/theme.css?' + esc(theme.toString()) } }, await landing(pool, config, reader)));
   });
   app.post('/api/v1/site/commands', submit, async (request) => operateSite(pool, config, request.body, session(request)));
 
@@ -161,12 +166,17 @@ export async function registerSite(
   });
 }
 
+export async function publicBranding(pool: Pool, config: AssociationConfig) {
+  const { edition, rights } = await installedEdition(pool, config);
+  return { optional: edition === 'pro', editable: hasFeature(rights, 'ED-054'), url: config.officialSite };
+}
+
 // Public pages of other modules wear the association's own header once its site is online.
 export async function publicFrame(pool: Pool, config: AssociationConfig, token: string | undefined, query: unknown) {
   const site = await currentSettings(pool);
   if (!site?.settings.enabled) return undefined;
   const shell: Shell = { lang: language(query), recette: config.mode === 'recette', site,
-    reader: await viewer(pool, token), pages: await menuPages(pool) };
+    reader: await viewer(pool, token), pages: await menuPages(pool), branding: await publicBranding(pool, config) };
   return {
     csp: withImages,
     // The title arrives escaped for the heading; the tab names the section.
@@ -184,7 +194,8 @@ export async function homePage(
   const reader = await viewer(pool, token);
   return {
     csp: withImages,
-    html: landingPage({ lang: language(query), recette: config.mode === 'recette', site, reader, pages: await menuPages(pool) },
-      await landing(pool, reader)),
+    html: landingPage({ lang: language(query), recette: config.mode === 'recette', site, reader, pages: await menuPages(pool),
+      branding: await publicBranding(pool, config) },
+      await landing(pool, config, reader)),
   };
 }

@@ -43,6 +43,13 @@ test('la preuve de domaine n’atteint aucune adresse privée', () => {
 
 test('matrice des éditions : le profil n’ouvre jamais Pro, Pro ne lève aucun profil', () => {
   assert.equal(featureAvailable('ED-020', 'essentiel', 'association'), true);
+  for (const feature of ['ED-013', 'ED-017', 'ED-022', 'ED-023', 'ED-032', 'ED-036', 'ED-043'] as const) {
+    assert.equal(featureAvailable(feature, 'essentiel', 'association'), true, feature);
+  }
+  for (const feature of ['ED-037', 'ED-038', 'ED-039', 'ED-053', 'ED-054'] as const) {
+    assert.equal(featureAvailable(feature, 'essentiel', 'association'), false, feature);
+    assert.equal(featureAvailable(feature, 'pro', 'association'), true, feature);
+  }
   assert.equal(featureAvailable('ED-039', 'essentiel', 'association'), false);
   assert.equal(featureAvailable('ED-039', 'pro', 'association'), true);
   assert.equal(featureAvailable('ED-028', 'pro', 'association'), false);

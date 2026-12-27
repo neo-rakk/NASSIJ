@@ -30,6 +30,7 @@ import { registerAssets } from './assets/http.ts';
 import { registerTakeover } from './takeover/http.ts';
 import { registerUiAssets } from '../../../packages/ui/src/assets.ts';
 import { stylesheet } from '../../../packages/ui/src/styles.ts';
+import { registerEdition } from './edition.ts';
 import { registerFrame } from './shell/context.ts';
 import { auditPage, consolePage, language, loginPage } from './view.ts';
 import { setupPage, wizardScript } from './setup-view.ts';
@@ -224,6 +225,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   await registerActivities(app, pool, config, token, requireOrigin);
   await registerFamily(app, pool, config, token, requireOrigin);
   registerDashboard(app, pool, config, token);
+  registerEdition(app, pool, config, token);
   await registerSite(app, pool, config, token, requireOrigin);
   registerCommunication(app, pool, config, token, requireOrigin);
   await registerImports(app, pool, config, token, requireOrigin);

@@ -14,7 +14,10 @@ const governanceTables = [
 const table = (name: string, order = 'id') => [name, `SELECT * FROM ${name} ORDER BY ${order}`] as const;
 const activityRecords = [
   table('activity_section'), table('activity_group'), table('activity_assignment'), table('activity_session'),
-  table('activity_attendance', 'session_id,person_id'), table('activity_offer'), table('activity_grade'),
+  table('activity_attendance', 'session_id,person_id'), table('activity_grade'),
+  ['activity_offer', `SELECT id,organisation_id,group_id,kind,title_fr,title_ar,opens_on,closes_on,capacity,min_age,max_age,
+    members_only,fee_required,fields,documents,state,reference,created_at,audience_kind,
+    IF(audience_kind='invited',NULL,audience_value) AS audience_value FROM activity_offer ORDER BY id`],
   table('activity_qualification'), table('person_civil', 'person_id'), table('person_civil_history'),
   table('identity_match', 'person_a,person_b'), table('identity_collision', 'person_a,person_b'),
   table('identity_nin_policy', 'organisation_id,version'), table('identity_consent'),

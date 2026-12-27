@@ -594,13 +594,15 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       const instanceKey = (await ensureInstanceKey(storage)).thumbprint;
       const common = { installationId: id, sub: id, environment: 'recette' as const,
         iss: 'urn:nassij:licences:recette', aud: 'nassij-installation' as const, iat: now - 120, nbf: now - 120 };
-      // Clubs hold a Pro lease; the association keeps a historical licence, which opens the common functions.
-      const sign = (expiry: number) => sport ? signLease({
+      // Activities use a Pro lease. Other association scenarios still cover historical common-only licences.
+      const freeLicence = (expiry: number) => signLicenceV2(
+        { ...common, version: 2, jti: randomUUID(), exp: expiry, options: [] }, privateKey, keyId);
+      const sign = (expiry: number) => sport || kind === 'act' ? signLease({
         ...common, version: 3, jti: randomUUID(), exp: expiry, titleId: randomUUID(), holderId: randomUUID(), edition: 'pro',
         term: 'annual', titleUntil: expiry, softwareVersion: '0.1.0', domain: '127.0.0.1', instanceKey, generation: 1,
-      }, privateKey, keyId) : signLicenceV2({ ...common, version: 2, jti: randomUUID(), exp: expiry, options: [] }, privateKey, keyId);
+      }, privateKey, keyId) : freeLicence(expiry);
       const config = { mode: 'recette' as const, origin: 'http://127.0.0.1:' + await freePort(), installationId: id,
-        setupSecret: secret(), keys, privateStorage: storage, identityKey: randomBytes(32) };
+        setupSecret: secret(), keys, privateStorage: storage, instanceKey, identityKey: randomBytes(32) };
       const app = await createAssociationApp(appDb.pool, config, { appRoot: root, migrations: nassijMigrations });
       sub.after(() => app.close());
       const setup = await app.inject({ method: 'POST', url: '/api/v1/installation',
@@ -610,7 +612,8 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       const nature = sport ? 'csa-unisport' : 'association';
       if (kind === 'imp') await importScenarios(app, appDb.pool, config, Boolean(sport));
       else if (kind === 'fin') await financeScenarios(app, appDb.pool, config);
-      else if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1));
+      else if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1),
+        sport ? undefined : await freeLicence(now + 3600));
       else if (kind === 'audit') await governanceAudit(app, appDb.pool, config, nature);
       else await governanceScenarios(app, appDb.pool, config, nature, await sign(now - 1));
     });

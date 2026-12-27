@@ -34,11 +34,12 @@
 | ED-018 | 2 | Automatisation de travail avancée | P | Routines récurrentes facultatives, modèles de circuits réutilisables, escalades et tableaux de suivi enrichis au-delà du nécessaire ; pas d'auto-validation interdite. |
 | ED-019 | 2 | Gouvernance spécifique CSA | S | Organes, catégories de membres statutaires, voix, compositions, commissions, échéances et contrôles CSA qualifiés ; repose sur ED-013 à ED-017. |
 | ED-020 | 3 | Sections et groupes | C | Plusieurs sections/activités/groupes compatibles, création à l'installation et en exploitation, capacité, affectations, transfert et archivage historique. |
-| ED-021 | 3 | Catalogue d'activités | C | Ateliers, stages, formations, événements, sessions, conditions, planning/calendrier, lieux, encadrants, frais licites et listes d'attente. |
-| ED-022 | 3 | Inscriptions en ligne | C | Campagnes publiques/privées, formulaires et pièces configurables, dossiers, complément, décision, paiement éventuel, suivi et notifications. |
+| ED-021 | 3 | Catalogue d'activités | C | Ateliers, stages, formations, événements, sessions, conditions, planning/calendrier, lieux, encadrants, frais licites et capacités simples ; dossiers et listes d’attente des campagnes d’activités relèvent d’ED-053. |
+| ED-022 | 3 | Adhésion en ligne à l’association | C | Demandes initiales et renouvellements, formulaires, pièces, décisions, suivi nominatif ou familial et cotisations applicables. |
+| ED-053 | 3 | Inscriptions en ligne aux activités | P | Campagnes pour activités, ateliers, stages et formations, y compris les participants extérieurs ; réutilisation de l’identité, des dossiers et de la finance. Les examens de grade exigent également ED-030. |
 | ED-023 | 3 | Présence et parcours | C | Listes de présence, suivi de participation, historique des activités, documents et attestations nécessaires. |
 | ED-024 | 3 | Carte / document adhérent | C | Document d'adhésion imprimable, justificatifs, attestations et identification de base selon besoin/profil ; aucun justificatif réglementaire réservé à Pro. |
-| ED-025 | 3 | QR et contrôle de présence avancés | P | Carte numérique et QR opaque, contrôle rapide par acteur habilité, émargement assisté, révocation ; aucune donnée privée exposée dans le code. |
+| ED-025 | 3 | QR et contrôle de présence avancés | P | V1.1 ([#47](https://github.com/neo-rakk/NASSIJ/issues/47)). Le pointage automatisé et le contrôle d’accès sont Pro. La carte, le QR révocable et la vérification simple sont communs (ED-024). |
 | ED-026 | 3 | Planification avancée | P | Planning multiressources, disponibilité, détection de conflits, récurrences complexes, substitution et optimisation manuelle assistée. |
 | ED-027 | 3 | Parcours et évaluations avancés | P | Suivi pédagogique enrichi, objectifs, progression et évaluations personnalisables non impératives, pour activités autorisées. |
 | ED-028 | 3 | Gestion sportive par discipline | S | Unisport/omnisport, catégories sportives et saisons lorsque permises, équipes, encadrants et affectations, règles par discipline qualifiée ; pas de catégories universelles codées en dur. |
@@ -57,6 +58,7 @@
 | ED-041 | 3,4 | Gestion matérielle avancée | P | Prêts et retours, réservations complexes, entretien, alertes facultatives et statistiques d'usage ; obligations d'inventaire restent C. |
 | ED-042 | 4 | Financements et dépenses spécifiques CSA | S | Analytique, contrôles et preuves spécifiques aux sections et ressources sportives selon profil ; aucune exemption commerciale. |
 | ED-043 | 5 | Site public et charte | C | Domaine client si disponible, logo, couleurs, polices, menus, pages, blocs et styles sûrs, présentation personnalisable sans code, actualités renommables, portail de connexion et inscription. |
+| ED-054 | 5 | Signature NASSIJ facultative | P | Configuration de la présence de la signature publique. En Gratuit la signature bilingue est imposée par le rendu serveur. |
 | ED-044 | 5 | Publication et communication | C | Articles, médias, agenda, brouillons/validation, publication par audience, in-app et courriel via infrastructure compatible, consentements et données mineurs protégés. |
 | ED-045 | 5 | CMS et communication avancés | P | Bibliothèque de modèles enrichie, mise en page avancée, campagnes facultatives segmentées et programmées, statistiques proportionnées ; charte complète et ciblage nécessaire restent communs. |
 | ED-046 | 5 | Connecteurs de communication | P | Intégrations facultatives SMS ou autres canaux compatibles avec territorialité/consentements, coûts tiers séparés. Courriel et notifications internes nécessaires restent C. |
@@ -115,4 +117,15 @@ Moteur central : `packages/contracts/src/editions.ts` (classe de chaque ED et `f
 - l'édition admise selon le profil est contrôlée à l'installation, à chaque mutation, à l'application d'un bail et aux commandes et activations du serveur de licences ;
 - une opération de classe P ou S nomme sa fonction par `requireFeature`, qui lit l'édition de la licence et la nature du profil. Fonction S déjà livrée et raccordée : **ED-030** (attribution de grades, examen de grade, grade exigé par un groupe) ; le retrait d'un grade reste une correction d'historique ;
 - ED-019 (gouvernance CSA) reste portée par le profil qualifié, qui impose lui-même l'édition Pro ;
-- aucune fonction P n'est encore livrée (ni ED-018, ED-025 à 027, ED-037 à 039, ED-041, ED-045, ED-046, ED-048, ED-050) ; les répétitions hebdomadaires, relances manuelles et reports d'échéance livrés sont des fonctions communes. Chaque fonction P ou S devra passer par ce même contrôle à sa livraison.
+- ED-053 et ED-054 relèvent de la consolidation V1 décrite ci-dessous. Les extensions ED-012, ED-018, ED-025 à ED-027, ED-037 à ED-039, ED-041, ED-045, ED-046, ED-048 et ED-050 restent à livrer. Les répétitions hebdomadaires simples, relances manuelles et reports d’échéance restent communs.
+
+## 7. Consolidation V1 — issue #53
+
+| Avant | Après | Continuité |
+| --- | --- | --- |
+| ED-022 couvrait toutes les campagnes | ED-022 commun pour les adhésions ; ED-053 Pro pour les autres campagnes | Dossiers, pièces, historique et dettes existants restent accessibles selon les habilitations. En Gratuit, retrait et refus d’un ancien dossier restent possibles, ainsi que la clôture de l’offre. |
+| ED-043 sans distinction de signature | ED-043 commun ; ED-054 Pro pour masquer la signature | Le réglage Pro est mémorisé. Le rendu Gratuit impose la mention même après un passage depuis Pro. |
+| ED-021, ED-023 et ED-044 | Publication, capacités simples, présences manuelles et communications essentielles restent communes | Une activité peut être publiée dans le site sans ouvrir de campagne en ligne. |
+| Gouvernance et finances du socle | Classes inchangées | Les tarifs par public d’ED-053 réutilisent l’approbation et le rapprochement financiers existants. |
+
+« Mon édition NASSIJ » s’adresse à l’administration technique et aux détenteurs d’une habilitation de gestion de la gouvernance à l’échelle de l’organisation. Les responsables qui cumulent ce droit et la gestion des campagnes voient une présentation repliée de Pro dans le module. Les profils et les habilitations continuent de contrôler l’accès aux opérations. Les fonctions en préparation sont distinctes des capacités utilisables. Certaines offres demeurent fermées à la vente.

@@ -32,6 +32,7 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   const publisher = await user('directeur-publication', 'site.edit', 'site.publish', 'activities.manage');
   const stranger = await user('sans-mandat-site');
   const member = await user('adherent-lecteur');
+  const chair = await user('presidence-recette', 'governance.manage');
   await pool.execute(`INSERT INTO identity_membership (id,person_id,effective_from,reference)
     VALUES (UUID(),?,UTC_TIMESTAMP(3)-INTERVAL 1 DAY,'RECETTE')`, [member.personId]);
 
@@ -72,6 +73,25 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   await ok(publisher, { action: 'settings.save', enabled: true, accent: '#7a1f3d', font: 'serif',
     newsLabelFr: 'Vie du club', taglineFr: 'Devise fictive', email: 'contact@example.invalid' });
   assert.equal((await get('/site/news/' + post)).statusCode, 404);
+  const edition = await get('/edition?lang=ar', chair);
+  assert.equal(edition.statusCode, 200);
+  assert.match(edition.body, /dir="rtl"/);
+  assert.match(edition.body, /https:\/\/nassij\.example\.invalid\/compte/);
+  assert.equal((await get('/edition', member)).statusCode, 403);
+  assert.doesNotMatch((await get('/family', member)).body, /href="\/edition/);
+  const free = (await get('/?lang=fr')).body.includes('Propulsé gratuitement par Nassij');
+  if (free) {
+    assert.match((await get('/?lang=fr')).body, /href="https:\/\/nassij\.example\.invalid"[^>]*>Propulsé gratuitement par Nassij/);
+    assert.match((await get('/site/contact?lang=ar')).body, /مدعوم مجانًا من نسيج/);
+    await refused(publisher, { action: 'settings.save', enabled: true, hideNassijSignature: true }, 'PRO_FEATURE_REQUIRED');
+  } else {
+    const settings = { action: 'settings.save', enabled: true, accent: '#7a1f3d', font: 'serif',
+      newsLabelFr: 'Vie du club', taglineFr: 'Devise fictive', email: 'contact@example.invalid' };
+    await ok(publisher, { ...settings, hideNassijSignature: true });
+    assert.doesNotMatch((await get('/site/contact?lang=fr')).body, /Propulsé/);
+    await ok(publisher, { ...settings, hideNassijSignature: false });
+    assert.match((await get('/?lang=fr')).body, /Propulsé par Nassij/);
+  }
   assert.match((await get('/site/theme.css')).body, /--accent:#7a1f3d;font-family:Georgia/);
   await ok(publisher, { action: 'post.state', postId: post, state: 'published' });
   const published = await get('/site/news/' + post + '?lang=ar');

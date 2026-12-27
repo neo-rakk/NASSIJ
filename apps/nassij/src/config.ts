@@ -28,6 +28,8 @@ export type AssociationConfig = {
   origin: string;
   installationId: string;
   setupSecret: string;
+  officialSite?: string;
+  clientPortal?: string;
   privateStorage: string;
   keys: ReadonlyMap<string, CryptoKey>;
   trust?: Awaited<ReturnType<typeof licenceTrust>>;
@@ -82,12 +84,23 @@ export function associationSecuritySettings(e = process.env): SecuritySettings {
 const publicKeys = async (keys: Record<string, string>) => new Map(await Promise.all(
   Object.entries(keys).map(async ([id, pem]) => [id, await importSPKI(pem, 'EdDSA')] as const)));
 
+function publicHttps(value?: string) {
+  if (!value) return undefined;
+  const url = new URL(value);
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error('INVALID_PUBLISHER_URL');
+  }
+  return url.href.replace(/\/+$/, '');
+}
+
 export async function associationConfig(e = process.env): Promise<AssociationConfig> {
   const security = associationSecuritySettings(e);
   const { mode } = security;
   const config: AssociationConfig = {
     ...security,
     origin: readOrigin(e.NASSIJ_PUBLIC_ORIGIN, mode),
+    officialSite: publicHttps(e.NASSIJ_OFFICIAL_SITE),
+    clientPortal: publicHttps(e.NASSIJ_CLIENT_PORTAL),
     privateStorage: z.string().min(1).parse(e.NASSIJ_PRIVATE_STORAGE),
     keys: new Map(),
     proxyPeers: new Set((e.NASSIJ_TRUSTED_PROXY_IPS ?? '').split(',').map((ip) => ip.trim()).filter(Boolean)
