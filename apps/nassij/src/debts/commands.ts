@@ -14,7 +14,7 @@ import { provenances, recordOrigin, takeoverState } from '../takeover/records.ts
 
 const fields = z.strictObject({
   creditor: z.string().trim().min(1).max(160), label: z.string().trim().min(1).max(160), amount: z.string().max(14),
-  dueOn: z.iso.date().optional(), reference,
+  incurredOn: z.iso.date().optional(), dueOn: z.iso.date().optional(), reference,
 });
 export type NewDebt = z.infer<typeof fields>;
 const commands = z.discriminatedUnion('action', [
@@ -24,11 +24,13 @@ const commands = z.discriminatedUnion('action', [
 
 // Shared by the form and the takeover file.
 export async function insertDebt(db: PoolConnection, organisation: string, input: NewDebt, account: string) {
+  if (input.incurredOn && input.incurredOn > civilToday()) throw new RequestError(422, 'INVALID_DATE_RANGE');
   const id = randomUUID();
   await db.execute(
-    `INSERT INTO third_party_debt (id,organisation_id,creditor,label,amount,due_on,reference,account_id)
-     VALUES (?,?,?,?,?,?,?,?)`,
-    [id, organisation, input.creditor, input.label, centimes(input.amount), input.dueOn ?? null, input.reference, account]);
+    `INSERT INTO third_party_debt (id,organisation_id,creditor,label,amount,incurred_on,due_on,reference,account_id)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+    [id, organisation, input.creditor, input.label, centimes(input.amount), input.incurredOn ?? null, input.dueOn ?? null,
+      input.reference, account]);
   return id;
 }
 
@@ -48,9 +50,11 @@ export async function operateDebts(pool: Pool, config: AssociationConfig, sessio
     let subject: string;
     if (command.action === 'debt.record') {
       subject = await insertDebt(db, organisation, command, actor.accountId);
-      if ((await takeoverState(db, organisation)).mode === 'existing') {
+      const takeover = await takeoverState(db, organisation);
+      // A debt that arose since NASSIJ is in use is ordinary work: it does not reopen the takeover.
+      if (takeover.mode === 'existing' && (!command.incurredOn || command.incurredOn <= takeover.operatingFrom)) {
         await recordOrigin(db, organisation, { domain: 'receivables', subjectType: 'third-party-debt', subjectId: subject,
-          label: command.creditor + ' · ' + command.label, provenance: command.provenance, evidence: command.reference },
+          label: command.creditor + ' · ' + command.label, originDate: command.incurredOn, provenance: command.provenance, evidence: command.reference },
         { account: actor.accountId });
       }
     } else {
@@ -74,7 +78,7 @@ export async function operateDebts(pool: Pool, config: AssociationConfig, sessio
 }
 
 export type Debt = RowDataPacket & {
-  id: string; creditor: string; label: string; amount: number; due_on: string | null; reference: string;
+  id: string; creditor: string; label: string; amount: number; incurred_on: string | null; due_on: string | null; reference: string;
   closed_on: string | null; closed_reference: string | null;
 };
 

@@ -145,12 +145,13 @@ const writers: Record<DomainCode, Writer> = {
   },
   async debts(recording, rows) {
     for (const row of rows) {
-      const { creditor, label, amount, dueOn, reference } = row.values as Record<string, string>;
+      const { creditor, label, amount, incurredOn, dueOn, reference } = row.values as Record<string, string>;
       const created = await insertDebt(recording.db, recording.context.organisationId,
-        { creditor: creditor!, label: label!, amount: amount!, dueOn: dueOn || undefined, reference: reference! },
+        { creditor: creditor!, label: label!, amount: amount!, incurredOn: incurredOn || undefined,
+          dueOn: dueOn || undefined, reference: reference! },
         recording.accountId);
       await recording.trace({ domain: 'receivables', subjectType: 'third-party-debt', subjectId: created,
-        label: creditor + ' · ' + label, evidence: reference! });
+        label: creditor + ' · ' + label, originDate: incurredOn || undefined, evidence: reference! });
     }
   },
   async documents(recording, rows) {

@@ -239,6 +239,14 @@ async function recording({ pool, config, club, record, finance, approve, secreta
   await operateTakeover(pool, config, { action: 'takeover.verify', recordId: owedEntry!.id, verdict: 'verified', reference: 'PV' },
     { channel: 'local', evidence: 'RECETTE-OPERATEUR' });
   assert.equal((await debts2(approve)).statusCode, 200);
+  // A debt that arose since NASSIJ is in use stays out of the takeover: the domain is not reopened.
+  const [opened] = await rows('SELECT operating_from FROM takeover');
+  await pool.query('UPDATE takeover SET operating_from=DATE_SUB(operating_from, INTERVAL 1 DAY)');
+  const fresh = await call('/api/v1/debts/commands', 'POST', { action: 'debt.record', creditor: 'Nouveau fournisseur fictif',
+    label: 'Facture récente', amount: '10', incurredOn: today, reference: 'RECETTE' }, treasurer);
+  assert.equal(fresh.statusCode, 200, fresh.body);
+  assert.equal((await rows(`SELECT id FROM takeover_record WHERE subject_type='third-party-debt'`)).length, 1);
+  await pool.query('UPDATE takeover SET operating_from=?', [opened!.operating_from]);
   assert.match((await call('/debts?lang=ar', 'GET', undefined, treasurer)).body, /Fournisseur fictif/);
 
   // A declared attachment links nobody and opens nothing.

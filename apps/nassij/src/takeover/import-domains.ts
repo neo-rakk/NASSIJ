@@ -130,6 +130,7 @@ export const domains: Domain[] = [
       column('creditor', 'Créancier', 'الدائن', 'text', ['Fournisseur fictif', 'مورد وهمي'], { required: true, max: 160 }),
       column('label', 'Objet', 'الموضوع', 'text', ['Facture 2025', 'فاتورة 2025'], { required: true, max: 160 }),
       column('amount', 'Reste dû (DZD)', 'المبلغ المتبقي (دج)', 'amount', ['1500,00', '1500,00'], { required: true }),
+      column('incurredOn', 'Née le', 'تاريخ نشوء الدين', 'past-date', ['01/09/2025', '01/09/2025']),
       column('dueOn', 'Échéance d’origine', 'تاريخ الاستحقاق الأصلي', 'date', ['30/09/2025', '30/09/2025']),
       proof,
     ] },
