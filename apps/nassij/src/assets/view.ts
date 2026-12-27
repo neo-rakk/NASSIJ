@@ -59,7 +59,8 @@ function item(lang: Language, data: Data, asset: Asset) {
     fact(['Emplacement', 'المكان'], asset.location) + fact(['Détenteur', 'الحائز'], asset.holder) +
     fact(['Acquis le', 'اقتني في'], asset.acquired_on) +
     fact(['Valeur', 'القيمة'], asset.acquisition_value === null ? null : dinars(Number(asset.acquisition_value))) +
-    fact(['Sorti le', 'أخرج في'], asset.withdrawn_on) + fact(['Justificatif', 'الإثبات'], asset.reference) + actions + '</li>';
+    fact(['Sorti le', 'أخرج في'], asset.withdrawn_on) + fact(['Justificatif', 'الإثبات'], asset.reference) +
+    `<p><a href="/assets/operations/${esc(asset.id)}?lang=${lang}">${t(lang,['Prêts et entretien','الإعارة والصيانة'])}</a></p>` + actions + '</li>';
 }
 
 export function assetsPage(lang: Language, recette: boolean, data: Data, error?: string) {
