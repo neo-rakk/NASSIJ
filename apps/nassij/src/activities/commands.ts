@@ -124,6 +124,17 @@ export async function insertGrade(
   return grade;
 }
 
+export async function insertQualification(
+  db: PoolConnection, input: Omit<Of<'qualification.record'>, 'action'>, account: string,
+) {
+  const qualification = randomUUID();
+  await db.execute(
+    `INSERT INTO activity_qualification (id,person_id,kind,label,valid_until,reference,account_id)
+     VALUES (?,?,?,?,?,?,?)`,
+    [qualification, input.personId, input.kind, input.label, input.validUntil ?? null, input.reference, account]);
+  return qualification;
+}
+
 type Operation = {
   db: PoolConnection; context: Context & Partial<Rights>; personId: string; accountId: string; ninKeys: NinKeys | undefined;
   demand(permission: Permission): Promise<void>;
@@ -668,12 +679,7 @@ async function run(operation: Operation, command: ActivityCommand) {
       await requirePerson(db, context.organisationId, command.personId);
       await assertNoInterest(operation, command.personId);
       if (command.validUntil && command.validUntil < civilToday()) throw new RequestError(422, 'INVALID_DATE_RANGE');
-      const qualification = randomUUID();
-      await db.execute(
-        `INSERT INTO activity_qualification (id,person_id,kind,label,valid_until,reference,account_id)
-         VALUES (?,?,?,?,?,?,?)`,
-        [qualification, command.personId, command.kind, command.label, command.validUntil ?? null, command.reference,
-          operation.accountId]);
+      const qualification = await insertQualification(db, command, operation.accountId);
       await operation.log(qualification, command.reference);
       return { id: qualification };
     }

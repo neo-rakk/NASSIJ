@@ -29,6 +29,8 @@ export const messages: Record<IssueCode, Text> = {
   REPRESENTATIVE_REQUIRED: ['Personne mineure sans représentant légal indiqué.', 'قاصر دون ذكر الممثل الشرعي.'],
   GROUP_SEASON: ['Un groupe et sa saison vont ensemble.', 'يذكر الفوج مع موسمه.'],
   UNKNOWN_SECTION: ['Section inconnue : reprenez d’abord les sections.', 'فرع غير معروف: استرجعوا الفروع أولا.'],
+  UNKNOWN_KIND: ['Indiquez catégorie, niveau ou condition.', 'اذكروا صنف أو مستوى أو شرط.'],
+  EXPIRED: ['Cette qualification n’est plus valable : elle n’est pas reprise.', 'انتهت صلاحية هذا المؤهل: لا يسترجع.'],
 };
 const severity = (lang: Language, issue: Issue) =>
   t(lang, issue.severity === 'error' ? ['À corriger', 'للتصحيح'] : ['À vérifier', 'للتحقق']);

@@ -6,7 +6,7 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
-import { insertGrade, insertGroup, insertSection } from '../activities/commands.ts';
+import { insertGrade, insertGroup, insertQualification, insertSection } from '../activities/commands.ts';
 import type { AssociationConfig } from '../config.ts';
 import { requestManualEntry } from '../finance/entries.ts';
 import { ledger, openExercise, post } from '../finance/ledger.ts';
@@ -19,6 +19,7 @@ import { identityIndex, nameKey } from '../identity/civil.ts';
 import { journalIdentity, requireFeature } from '../identity/context.ts';
 import type { Context, Rights } from '../identity/context.ts';
 import type { Row } from './import-check.ts';
+import { qualificationKinds } from './import-domains.ts';
 import type { DomainCode } from './import-domains.ts';
 import { inspect } from './import-preview.ts';
 import { readSheet } from './import-sheet.ts';
@@ -107,6 +108,16 @@ const writers: Record<DomainCode, Writer> = {
         originDate: awardedOn!, evidence: reference! });
     }
   },
+  async qualifications(recording, rows) {
+    for (const row of rows) {
+      const { name, kind, label, validUntil, reference } = row.values as Record<string, string>;
+      const created = await insertQualification(recording.db, { personId: (await personOf(recording, row))!,
+        kind: qualificationKinds.get(kind!.toLowerCase())!, label: label!, validUntil: validUntil || undefined,
+        reference: reference! }, recording.accountId);
+      await recording.trace({ domain: 'grades', subjectType: 'qualification', subjectId: created,
+        label: name + ' · ' + label, evidence: reference! });
+    }
+  },
   // An opening debt is neither income nor money received: its counterpart is an opening account.
   async receivables(recording, rows) {
     const { receivableAccountId, openingAccountId } = recording.choices;
@@ -158,7 +169,8 @@ const writers: Record<DomainCode, Writer> = {
 
 // Whoever records holds the right the takeover register demands for each part the file feeds.
 async function assertRecorder(db: PoolConnection, person: string, code: DomainCode, rows: Row[]) {
-  const parts: TakeoverDomain[] = code !== 'memberships' ? [code]
+  // Qualifications are declared and verified with the grades.
+  const parts: TakeoverDomain[] = code !== 'memberships' ? [code === 'qualifications' ? 'grades' : code]
     : ['members', ...rows.some((row) => row.values.memberSince) ? ['memberships' as const] : []];
   const held = new Set((await liveGrants(db, person))
     .filter((grant) => grant.family_id === null && grant.organ_id === null).map((grant) => grant.permission));
