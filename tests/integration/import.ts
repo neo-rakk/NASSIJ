@@ -125,7 +125,7 @@ type Recorded = {
 };
 
 // An organisation already at work, installed in the middle of a term and of a financial year.
-async function recording({ pool, config, club, record, finance, approve, secretary, treasurer }: Recorded) {
+async function recording({ pool, config, club, record, finance, approve, secretary, treasurer, call }: Recorded) {
   const rows = async (sql: string) => (await pool.query<RowDataPacket[]>(sql))[0];
   const done = async (domain: string, content: string, cookie: string, fields?: Record<string, string>) => {
     const response = await record(domain, content, cookie, fields);
@@ -191,6 +191,20 @@ async function recording({ pool, config, club, record, finance, approve, secreta
   assert.deepEqual([Number(debt!.amount), debt!.due_on, debt!.kind], [150000, '2025-09-30', 'other']);
   assert.equal((await rows(`SELECT l.entry_id FROM finance_line l JOIN finance_account a ON a.id=l.ledger_id
     WHERE a.kind IN ('revenue','bank')`)).length, 0);
+
+  // Until the takeover is verified, nobody is chased for the debt and the accounts are not closed for good.
+  const waits = async (command: object, cookie: string) => {
+    const response = await call('/api/v1/finance/commands', 'POST', { reference: 'RECETTE', ...command }, cookie);
+    assert.match(response.body, /TAKEOVER_INCOMPLETE/);
+  };
+  const taken = (await rows('SELECT id FROM finance_receivable'))[0]!.id as string;
+  const reminder = { action: 'receivable.remind', receivableId: taken, note: 'Relance fictive' };
+  await waits(reminder, treasurer);
+  await waits({ action: 'exercise.close', exerciseId: (await rows('SELECT id FROM finance_exercise'))[0]!.id }, approve);
+  const [entry] = await rows(`SELECT id FROM takeover_record WHERE domain='receivables'`);
+  await operateTakeover(pool, config, { action: 'takeover.verify', recordId: entry!.id, verdict: 'verified', reference: 'PV' },
+    { channel: 'local', evidence: 'RECETTE-OPERATEUR' });
+  await finance(reminder);
 
   const header = 'Numéro de compte;Débit (DZD);Crédit (DZD);Référence du justificatif\n';
   await refused('opening-balances', header + '5120;100;;Relevé 7\n1000;;90;Relevé 7', treasurer, 409, /équilibr/);

@@ -9,6 +9,7 @@ import { individualActor, liveGrants, reference } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
 import { journalIdentity, requireMutationContext } from '../identity/context.ts';
 import { civilToday } from '../profile.ts';
+import { assertDomainReady } from '../takeover/records.ts';
 import { decideManualEntry, manualKinds, requestManualEntry, reverseManualEntry } from './entries.ts';
 import type { Operation } from './ledger.ts';
 import { decidePayment, declarePayment } from './payments.ts';
@@ -126,6 +127,9 @@ async function run(operation: Operation, command: Command): Promise<string> {
       return exercise;
     }
     case 'exercise.close': {
+      // A closing fixes the accounts for good: what was taken over is verified first.
+      await assertDomainReady(db, organisation, 'opening-balances');
+      await assertDomainReady(db, organisation, 'receivables');
       const [pending] = await db.execute<RowDataPacket[]>(
         `SELECT p.id FROM finance_payment p JOIN finance_exercise x ON x.id=? AND p.received_on BETWEEN x.starts_on AND x.ends_on
          WHERE p.state='declared'`, [command.exerciseId]);

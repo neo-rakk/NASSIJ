@@ -393,3 +393,9 @@ antérieure à la mise en exploitation garde sa date et n'exige aucun règlement
 reprise n'est pas clos (terminé ou sans objet) ; ensuite, seule l'admission ordinaire, avec règlement, reste ouverte ; ce qui reste dû est repris comme créance,
 sans produit ni encaissement. Soldes et budgets restent proposés jusqu'à la validation d'une seconde personne. Un
 représentant nommé dans un fichier ne reçoit aucun droit. Détail : [reprise-imports](architecture/reprise-imports.md).
+
+## D-107 — Ce qui attend la vérification d'une reprise
+
+27 décembre 2026, modalités proposées par le développement, à auditer au jalon. En reprise, la clôture d'un exercice attend
+que les soldes d'ouverture et les créances soient clos, et une créance reprise n'est pas relancée avant sa vérification par
+une autre personne. Le reste du travail courant n'est pas suspendu. Détail : [reprise-imports](architecture/reprise-imports.md).
