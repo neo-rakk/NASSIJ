@@ -50,6 +50,17 @@ test('D-085 — les indicateurs agrégés ne se donnent que pour toute l’organ
     assert.equal(granting(permission, 'organisation'), true, permission);
     assert.equal(granting(permission, 'organ'), false, permission);
   }
+  // Only a section bureau has a perimeter for activities, and records open no wider than that.
+  const over = (kind: string, permission: string, scope: string) => {
+    const rules = JSON.parse(JSON.stringify(recetteFramework('association')));
+    rules.organs.find((organ: { kind: string }) => organ.kind === kind).functions[0].permissions = [{ permission, scope }];
+    return frameworkRules.safeParse(rules).success;
+  };
+  assert.equal(over('section-bureau', 'activities.stats', 'organ'), true);
+  assert.equal(over('section-bureau', 'activities.read', 'organ'), true);
+  assert.equal(over('section-bureau', 'finance.stats', 'organ'), false);
+  assert.equal(over('commission', 'activities.read', 'organ'), false);
+  assert.equal(granting('activities.read', 'organisation'), false);
   // Records and management stay out of what a statutory function can open.
   for (const permission of ['finance.read', 'membership.manage', 'activities.manage']) {
     assert.equal(granting(permission, 'organisation'), false, permission);

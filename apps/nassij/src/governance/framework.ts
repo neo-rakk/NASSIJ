@@ -1,7 +1,7 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
-import { organPermissions, statsPermissions } from '../identity/access.ts';
+import { organPermissions, sectionPermissions, statsPermissions } from '../identity/access.ts';
 import type { GovernanceConstraint } from '../regulatory.ts';
 
 const code = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
@@ -26,11 +26,10 @@ const officeFunction = z.strictObject({
     membership: z.boolean(), categories: z.strictObject({ organ: code, codes: z.array(code).min(1).max(12) }).optional(),
     attestation: z.boolean(), onLoss: z.enum(['review', 'suspend-access']),
   }).optional(),
-  // A statutory function never opens identity administration or archive access. Aggregated figures (D-085) are
-  // granted only when the statutes say so, and cover the whole organisation: they have no organ perimeter.
-  permissions: z.array(z.strictObject({ permission: z.enum([...organPermissions, ...statsPermissions]),
-    scope: z.enum(['organ', 'organisation']) }).refine((item) => item.scope === 'organisation' ||
-    !(statsPermissions as readonly string[]).includes(item.permission))).max(12),
+  // A statutory function never opens identity administration or archive access. Figures and the reading of a
+  // section (D-085) are granted only when the statutes say so; their scope is checked with the organ below.
+  permissions: z.array(z.strictObject({ permission: z.enum([...organPermissions, ...statsPermissions, 'activities.read']),
+    scope: z.enum(['organ', 'organisation']) })).max(12),
   source: basis,
 });
 export type FunctionRule = z.infer<typeof officeFunction>;
@@ -109,6 +108,14 @@ export const frameworkRules = z.strictObject({
       }
       // A section or commission office never carries a right over the whole organisation.
       if (!singleInstance(item.kind) && entry.permissions.some((right) => right.scope !== 'organ')) fail('SCOPE_EXCEEDS_ORGAN');
+      // Over one organ, only a section bureau has a perimeter for activities; over the organisation, records are not
+      // opened by statutes and figures are.
+      for (const right of entry.permissions) {
+        const figures = (statsPermissions as readonly string[]).includes(right.permission);
+        const section = (sectionPermissions as readonly string[]).includes(right.permission);
+        if (!figures && !section) continue;
+        if (right.scope === 'organ' ? !section || item.kind !== 'section-bureau' : !figures) fail('SCOPE_UNAVAILABLE');
+      }
     }
   }
   for (const item of value.obligations) {

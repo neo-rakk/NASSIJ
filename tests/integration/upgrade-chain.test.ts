@@ -16,7 +16,7 @@ const source = new URL('../../apps/nassij/migrations/', import.meta.url);
 // main, then PR #7, #8, #9 and #10, the finance tariffs, the public site and the takeover of existing organisations.
 const stages = [
   ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010', '011'],
-  ['012', '015', '019'], ['013', '016'], ['014', '017', '021'], ['018'], ['022'], ['023'], ['024'], ['025'], ['026'],
+  ['012', '015', '019'], ['013', '016'], ['014', '017', '021'], ['018'], ['022'], ['023'], ['024'], ['025'], ['026'], ['028'],
 ];
 
 async function schema(pool: Pool) {
