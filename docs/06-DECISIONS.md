@@ -364,3 +364,11 @@ Modalités proposées par le développement, à auditer au jalon :
 ## D-096 — Site public : présentation par choix fermés et événements portés par les articles
 
 27 décembre 2026, lot UI/UX, modalités proposées par le développement, à auditer au jalon. La personnalisation reste une suite de valeurs vérifiées (couleurs, polices, modèle, ordre des blocs), sans HTML ni script saisi ; l'aperçu n'écrit rien. Un événement est un article daté : mêmes droits, mêmes lecteurs, même retrait, sans moteur distinct (migration `025`, ajout seul). Détail : [lot-5-site-public](architecture/lot-5-site-public.md).
+
+## D-100 — Installation en cours de mandat : la reprise de l'existant est un parcours principal
+
+27 décembre 2026, **validé par le porteur**. L'installation de NASSIJ ne constitue ni l'organisation, ni une assemblée, ni une élection. Les organisations existantes reprennent leurs vraies dates, mandats, décisions et obligations, avec provenance, preuves et statut de vérification, sans historique fabriqué ni échéance réinitialisée. Exigences : [REPRISE-001](cdc/REPRISE-001.md).
+
+## D-101 — Socle commun de reprise
+
+27 décembre 2026, modalités proposées par le développement, à auditer au jalon. Un seul registre (`takeover_record`) porte la trace de ce qui précède l'application, pour tous les moteurs ; chaque domaine se clôt après vérification par une autre personne que le déclarant ; les droits existants des domaines sont réutilisés. Le compte technique prépare la seule gouvernance, sans pouvoir vérifier ni recevoir de droit.
