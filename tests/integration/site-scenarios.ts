@@ -117,6 +117,46 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
     summaryFr: 'Ouverte à tous.', visible: true });
   assert.match((await get('/')).body, /Section fictive vitrine/);
 
+  // An event appears on the calendar once published, and leaves it when it is over.
+  const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  const event = { ...draft, titleFr: 'Tournoi fictif', titleAr: 'دورة وهمية', eventStart: at(48), placeFr: 'Stade fictif' };
+  await refused(publisher, { ...event, eventEnd: at(1) }, 'INVALID_DATE_RANGE');
+  await refused(publisher, { ...draft, eventEnd: at(1) }, 'INVALID_DATE_RANGE');
+  const announced = await ok(publisher, event);
+  assert.doesNotMatch((await get('/site/events')).body, /Tournoi fictif/);
+  await ok(publisher, { action: 'post.state', postId: announced, state: 'published' });
+  assert.match((await get('/site/events')).body, /Tournoi fictif[\s\S]*Stade fictif/);
+  assert.match((await get('/?lang=ar')).body, /دورة وهمية/);
+  await ok(publisher, { ...event, postId: announced, eventStart: at(-48), eventEnd: at(-47) });
+  assert.doesNotMatch((await get('/site/events')).body, /Tournoi fictif/);
+
+  // A preview shows the settings of the form and records nothing.
+  const versions = async () => Number((await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM site_setting'))[0][0]!.n);
+  const before = await versions();
+  const preview = (who: User, fields: Record<string, string>) => app.inject({ method: 'POST', url: '/communication/preview?lang=fr',
+    payload: new URLSearchParams({ action: 'settings.save', enabled: 'yes', ...fields }).toString(),
+    headers: { origin: config.origin, cookie: who.cookie, 'content-type': 'application/x-www-form-urlencoded' } });
+  const layout = { template: 'columns', accent: '#1d3557', secondary: '#14213d', taglineFr: 'Devise en aperçu',
+    order_contact: '1', show_contact: 'yes', order_about: '2', order_news: '3' };
+  const shown = await preview(publisher, layout);
+  assert.equal(shown.statusCode, 200, shown.body);
+  assert.match(shown.body, /tpl-columns[\s\S]*Devise en aperçu/);
+  assert.match(shown.body, /\/communication\/theme\.css\?accent=%231d3557&amp;secondary=%2314213d/);
+  assert.doesNotMatch(shown.body, /block-news/);
+  assert.equal((await preview(editor, layout)).statusCode, 403);
+  assert.equal((await preview(publisher, { ...layout, secondary: '#ffee88' })).headers.location,
+    '/communication?lang=fr&error=SITE_CONTRAST');
+  assert.equal(await versions(), before);
+  assert.doesNotMatch((await get('/')).body, /Devise en aperçu/);
+
+  // The same settings, saved, reorder and hide the blocks of the public page.
+  await ok(publisher, { action: 'settings.save', enabled: true, template: 'columns', secondary: '#14213d',
+    home: ['sections', 'news'], hideOffersMenu: true });
+  const arranged = (await get('/?lang=fr')).body;
+  assert.ok(arranged.indexOf('block-sections') < arranged.indexOf('block-news'));
+  assert.doesNotMatch(arranged, /block-about|block-contact|href="\/inscriptions\?/);
+  assert.match((await get('/site/theme.css')).body, /--site-second:#14213d/);
+
   // Images: authorised upload only, public only with public content.
   assert.match(await addImage(stranger, pixel), /error=IDENTITY_ACCESS_DENIED/);
   assert.match(await addImage(editor, Buffer.from('%PDF-1.4\n')), /error=DOCUMENT_TYPE_REFUSED/);
@@ -160,7 +200,7 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
       assert.deepEqual(report.violations.map((entry) => entry.id), [], path);
     };
     for (const lang of ['fr', 'ar']) {
-      for (const path of ['/', '/site/news', '/site/news/' + post, '/site/pages/charte']) await audit(path + '?lang=' + lang);
+      for (const path of ['/', '/site/news', '/site/events', '/site/news/' + post, '/site/pages/charte']) await audit(path + '?lang=' + lang);
     }
     assert.equal(await screen.locator('html').getAttribute('dir'), 'rtl');
     const [cookieName, cookieValue] = publisher.cookie.split('=');
