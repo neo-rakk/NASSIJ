@@ -145,6 +145,18 @@ async function recording({ pool, config, club, record, finance, approve, secreta
   await refused('memberships', roster, secretary, 409, /organisation existante/);
   await operateTakeover(pool, config, { action: 'takeover.declare', operatingFrom: today, reference: 'PV-RECETTE' },
     { channel: 'local', evidence: 'RECETTE-OPERATEUR' });
+  // Once the memberships are closed, nobody is admitted without payment by dating them back.
+  const local = { channel: 'local', evidence: 'RECETTE-OPERATEUR' } as const;
+  const close = (state: string) =>
+    operateTakeover(pool, config, { action: 'takeover.domain', domain: 'memberships', state, reference: 'PV' }, local);
+  const persons = async () => (await rows('SELECT id FROM identity_person')).length;
+  const known = await persons();
+  for (const state of ['not-applicable', 'complete']) {
+    await close(state);
+    await refused('memberships', roster, secretary, 409, /reprise des adhésions est close/);
+  }
+  assert.equal(await persons(), known);
+  await close('in-progress');
   await done('memberships', roster, secretary);
   const members = await rows(`SELECT p.name,m.effective_from,m.receivable_id FROM identity_membership m
     JOIN identity_person p ON p.id=m.person_id WHERE p.name LIKE '% Reprise' ORDER BY p.name`);

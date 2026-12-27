@@ -37,7 +37,9 @@ la transaction qui écrit : **tout le fichier est enregistré, ou rien**. Il fau
 | Budgets | lignes **proposées** sur l'exercice en cours | approbation par une seconde personne |
 
 Une adhésion reprise n'est admise que pour une organisation existante et à une date antérieure ou égale à la mise en
-exploitation : elle ne contourne pas la cotisation obligatoire des nouvelles admissions.
+exploitation : elle ne contourne pas la cotisation obligatoire des nouvelles admissions. Une fois le domaine
+« adhésions » clos (terminé ou sans objet), le fichier qui contient une date d'adhésion est refusé en entier, avant toute
+écriture.
 
 ## Inventaire par domaine
 

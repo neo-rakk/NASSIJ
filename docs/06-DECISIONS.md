@@ -389,6 +389,7 @@ L'enregistrement passera par les moteurs existants et le socle de reprise. Déta
 
 27 décembre 2026, modalités proposées par le développement, à auditer au jalon. Un fichier vérifié est enregistré en une
 seule transaction par les moteurs existants, chaque élément restant « déclaré » au registre de reprise. Une adhésion
-antérieure à la mise en exploitation garde sa date et n'exige aucun règlement ; ce qui reste dû est repris comme créance,
+antérieure à la mise en exploitation garde sa date et n'exige aucun règlement tant que le domaine « adhésions » de la
+reprise n'est pas clos (terminé ou sans objet) ; ensuite, seule l'admission ordinaire, avec règlement, reste ouverte ; ce qui reste dû est repris comme créance,
 sans produit ni encaissement. Soldes et budgets restent proposés jusqu'à la validation d'une seconde personne. Un
 représentant nommé dans un fichier ne reçoit aucun droit. Détail : [reprise-imports](architecture/reprise-imports.md).

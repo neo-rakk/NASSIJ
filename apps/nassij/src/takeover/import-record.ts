@@ -24,7 +24,7 @@ import { inspect } from './import-preview.ts';
 import { readSheet } from './import-sheet.ts';
 import { takeoverDomains } from './domains.ts';
 import type { TakeoverDomain } from './domains.ts';
-import { provenances, recordOrigin, takeoverState } from './records.ts';
+import { provenances, recordOrigin, domainReady, takeoverState } from './records.ts';
 import type { Origin } from './records.ts';
 
 const choices = z.object({
@@ -183,6 +183,11 @@ export async function recordImport(
     const takeover = await takeoverState(db, context.organisationId);
     if (takeover.mode !== 'existing') throw new RequestError(409, 'TAKEOVER_NOT_APPLICABLE');
     await assertRecorder(db, actor.personId, report.domain.code, report.rows);
+    // Asked before anything is written: the first backdated row would reopen the domain for the following ones.
+    if (report.domain.code === 'memberships' && report.rows.some((row) => row.values.memberSince)
+      && await domainReady(db, context.organisationId, 'memberships')) {
+      throw new RequestError(409, 'TAKEOVER_CLOSED');
+    }
     let recorded = 0;
     await writers[report.domain.code]({
       db, context, ...actor, operatingFrom: takeover.operatingFrom, choices: parsed.data,

@@ -188,6 +188,8 @@ const errors: Record<string, Text> = {
   IMPORT_REFUSED: ['Le fichier a des lignes à corriger : rien n’a été enregistré.', 'في الملف أسطر للتصحيح: لم يسجل أي شيء.'],
   TAKEOVER_NOT_APPLICABLE: ['La reprise ne concerne qu’une organisation existante et des faits antérieurs à sa mise en exploitation.',
     'يخص الاسترجاع تنظيما موجودا ووقائع سابقة لبدء الاستغلال.'],
+  TAKEOVER_CLOSED: ['La reprise des adhésions est close : une nouvelle adhésion suit l’admission ordinaire, avec son règlement.',
+    'أغلق استرجاع الانخراطات: كل انخراط جديد يتبع القبول العادي مع دفع الاشتراك.'],
   IMPORT_EMPTY: ['Le fichier ne contient aucune ligne.', 'الملف لا يحتوي على أي سطر.'],
   NOT_FOUND: ['Élément introuvable.', 'العنصر غير موجود.'],
   INVALID_DATE_RANGE: ['Vérifiez les dates.', 'تحقق من التواريخ.'],

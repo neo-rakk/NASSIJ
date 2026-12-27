@@ -5,7 +5,7 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { membershipFee } from '../finance/fees.ts';
 import { civilToday } from '../profile.ts';
-import { takeoverState } from '../takeover/records.ts';
+import { domainReady, takeoverState } from '../takeover/records.ts';
 import { requireGrant } from './access.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet } from './civil.ts';
 import { journalIdentity } from './context.ts';
@@ -58,6 +58,8 @@ async function assertPredates(db: PoolConnection, organisation: string, admissio
   if (state.mode !== 'existing' || admission.application || admission.since! > state.operatingFrom) {
     throw new RequestError(409, 'TAKEOVER_NOT_APPLICABLE');
   }
+  // Once the memberships are taken over, whoever joins is a new admission and pays as one.
+  if (await domainReady(db, organisation, 'memberships')) throw new RequestError(409, 'TAKEOVER_CLOSED');
 }
 
 // Returns the new membership, or nothing when the record is already a member: what is running is left as it is.
