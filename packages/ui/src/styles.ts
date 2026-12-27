@@ -114,13 +114,15 @@ const shell = `
 .nj-brand{display:inline-flex;align-items:center;gap:var(--nj-space-2);font-weight:600;font-size:1.3rem;letter-spacing:.06em;
 color:var(--nj-green-900);text-decoration:none}
 html[lang=ar] .nj-brand{letter-spacing:0;font-size:1.5rem}
-.nj-brand img{height:2.25rem;width:auto}
+.nj-brand img{height:2.5rem;width:auto;max-width:100%}.nj-brand .nj-emblem{display:none}
 .nj-weave{flex:none;height:.5rem;background:repeating-linear-gradient(90deg,var(--nj-gold) 0 .5rem,transparent .5rem 1rem) top/100% 50% no-repeat,
 repeating-linear-gradient(90deg,transparent 0 .5rem,var(--nj-gold) .5rem 1rem) bottom/100% 50% no-repeat}
 .nj-frame{display:flex;min-height:100vh;align-items:stretch}
 .nj-side{display:flex;flex-direction:column;gap:var(--nj-space-3);background:var(--nj-green-900);color:#e8f0ed;padding:var(--nj-space-4) 0;
 border:0;margin:0;overflow-y:auto}
-.nj-side .nj-brand{color:#fff;padding-inline:var(--nj-space-4)}
+/* The official logo keeps its colours: on the deep green column it sits on a white plate. */
+.nj-side .nj-brand{color:#fff;margin-inline:var(--nj-space-3);padding:var(--nj-space-2) var(--nj-space-3)}
+.nj-side .nj-brand:has(img){background:#fff;border-radius:.5rem;justify-content:center}
 .nj-side:not(:popover-open){display:none}
 .nj-side:popover-open{inset-block:0;inset-inline:0 auto;width:min(19rem,85vw);height:100%;box-shadow:0 0 2rem rgb(0 0 0/35%)}
 .nj-side::backdrop{background:rgb(7 54 51/45%)}
@@ -165,7 +167,9 @@ main{width:100%;max-width:76rem;margin-inline:auto;padding:var(--nj-space-5) var
 main{padding-inline:var(--nj-space-6)}
 [data-collapsed] .nj-side:not(:popover-open){width:4.25rem}
 [data-collapsed] .nj-side .nj-label,[data-collapsed] .nj-side .nj-group p,[data-collapsed] .nj-side .nj-brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-[data-collapsed] .nj-side .nj-brand{justify-content:center;padding:0;min-height:2.25rem}
+[data-collapsed] .nj-side .nj-brand{justify-content:center;margin-inline:var(--nj-space-2);padding:var(--nj-space-1);min-height:2.25rem}
+[data-collapsed] .nj-side .nj-brand:has(.nj-emblem) .nj-logo{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+[data-collapsed] .nj-side .nj-brand .nj-emblem{display:block;height:2.25rem}
 [data-collapsed] .nj-side a:not(.nj-brand){justify-content:center;padding:0}
 }
 .nj-close{align-self:flex-end;margin-inline-end:var(--nj-space-2);color:#fff}

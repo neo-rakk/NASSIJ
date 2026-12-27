@@ -100,7 +100,7 @@ export function publicPage(lang: Language, path: string, title: Text, body: stri
   return htmlDocument(lang, {
     title: t(lang, title) + ' - ' + t(lang, ['NASSIJ', 'نسيج']), bodyClass: options.wide ? 'nj-site' : 'nj-plain',
     body: `<a class="nj-skip" href="#main">${t(lang, ['Aller au contenu', 'انتقل إلى المحتوى'])}</a>
-<header class="bar"><a class="brand" href="${link(lang, '/')}">${wordmark(lang)}</a>
+<header class="bar"><a class="brand nj-brand" href="${link(lang, '/')}">${wordmark(lang)}</a>
 <nav aria-label="${t(lang, ['Menu principal', 'القائمة الرئيسية'])}" class="nj-site-menu">${items}
 <a href="${link(other, path)}" lang="${other}">${other === 'ar' ? 'العربية' : 'Français'}</a></nav></header>
 <div class="nj-weave" aria-hidden="true"></div>
