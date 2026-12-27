@@ -9,7 +9,7 @@ export const campaignAudience = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('invited'), code: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/) }),
   z.strictObject({ kind: z.literal('section'), id: z.uuid() }),
   z.strictObject({ kind: z.literal('group'), id: z.uuid() }),
-  z.strictObject({ kind: z.literal('category'), label: z.string().trim().min(1).max(160) }),
+  z.strictObject({ kind: z.literal('category'), label: z.string().trim().min(1).max(80) }),
 ]);
 type Audience = z.infer<typeof campaignAudience>;
 export type AudienceRow = { audience_kind: Audience['kind'] | null; audience_value: string | null };

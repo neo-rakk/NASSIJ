@@ -3,8 +3,10 @@ ALTER TABLE activity_offer
   ADD COLUMN IF NOT EXISTS audience_value VARCHAR(160) NULL,
   ADD CONSTRAINT IF NOT EXISTS offer_audience_value CHECK (
     (audience_kind IS NULL AND audience_value IS NULL) OR
-    (audience_kind='external' AND audience_value IS NULL) OR
-    (audience_kind IN ('invited','section','group','category') AND audience_value IS NOT NULL)
+    (audience_kind IS NOT NULL AND (
+      (audience_kind='external' AND audience_value IS NULL) OR
+      (audience_kind IN ('invited','section','group','category') AND audience_value IS NOT NULL)
+    ))
   );
 
 ALTER TABLE registration_application ADD COLUMN IF NOT EXISTS member_at_acceptance BOOLEAN NULL;

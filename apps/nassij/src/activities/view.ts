@@ -376,7 +376,7 @@ export function offersAdminPage(lang: Language, recette: boolean, data: Data<typ
         data.sections.map((section) => ({ id: String(section.id), label: String(section.label) })), ['Aucune', 'بدون']) +
       select(lang, 'audienceGroup', ['Groupe admis', 'الفوج المقبول'],
         data.groups.map((group) => ({ id: String(group.id), label: `${group.section} · ${group.label}` })), ['Aucun', 'بدون']) +
-      input(lang, 'audienceCategory', ['Libellé de la catégorie vérifiée', 'تسمية الفئة المتحقق منها'], 'maxlength="160"') +
+      input(lang, 'audienceCategory', ['Libellé de la catégorie vérifiée', 'تسمية الفئة المتحقق منها'], 'maxlength="80"') +
       input(lang, 'audienceCode', ['Code à partager avec les invités (16 caractères ou plus)', 'رمز لمشاركته مع المدعوين (16 حرفاً على الأقل)'],
         'minlength="16" maxlength="80" autocomplete="off" dir="ltr"') + '</details>' : '') +
     check(lang, 'feeRequired', ['Frais à justifier avant confirmation', 'إثبات دفع الرسوم قبل التأكيد']) +
@@ -462,7 +462,7 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
         ['Refuser le dossier et libérer la place', 'رفض الملف وتحرير المكان'])
     : '';
   const minor = ageOn(String(file.birth_date), civilToday()) < civilMajority;
-  const verification = !minor || !['submitted', 'needs-info', 'waitlisted'].includes(String(file.state)) ? ''
+  const verification = !data.canProcess || !minor || !['submitted', 'needs-info', 'waitlisted'].includes(String(file.state)) ? ''
     : heading(lang, ['Représentation du mineur', 'تمثيل القاصر']) + (file.representation_verified_at
       ? '<p>' + t(lang, ['Vérifiée', 'تم التحقق']) + ' · ' + local(file.representation_verified_at) + '</p>'
       : command(lang, 'application.verify-representation', back, hiddenId +

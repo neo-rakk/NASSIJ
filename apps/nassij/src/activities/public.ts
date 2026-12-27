@@ -8,12 +8,12 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { quotaBytes } from '../configuration/settings.ts';
 import { maxFileBytes, maxFiles, maxPerHousehold, maxPerOffer } from './limits.ts';
-import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
+import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
 import { individualActor } from '../identity/access.ts';
 import { ageOn, civilMajority } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
-import { assertAge, documentList, fieldList, json, registrationFeature, seatsTaken } from './rules.ts';
+import { assertAge, documentList, fieldList, json, requireRegistration, seatsTaken } from './rules.ts';
 import { activePolicy, assertSeen, eraseNumber, hasGround, recordGround } from '../identity/nin.ts';
 import { authorisedFamilyMembers, representationChangedSince } from '../identity/representation.ts';
 import { normaliseNin, requireKeys, seal } from '../identity/nin-vault.ts';
@@ -190,10 +190,13 @@ export async function submitApplication(
   return transaction(pool, async (db) => {
     const context = await requireMutationContext(db, config);
     const offer = await requireOpenOffer(db, context, offerId);
-    requireFeature(context, registrationFeature(offer.kind));
-    if (offer.kind === 'grade-exam') requireFeature(context, 'ED-030');
+    requireRegistration(context, offer.kind);
     const own = account ? await accountApplicant(db, account.session, personId!, form) : undefined;
     checkInvitation(offer, form.invitation ?? '');
+    if (own && offer.members_only) {
+      const [members] = await db.execute<RowDataPacket[]>('SELECT id FROM identity_membership WHERE active_person=?', [personId!]);
+      if (!members.length) throw new RequestError(409, 'MEMBERSHIP_REQUIRED');
+    }
     await checkCampaignPerson(db, offer, own ? personId : undefined);
     const person = typed ?? own!.person;
     const { birthDate, name } = person;
@@ -420,7 +423,7 @@ export async function completeApplication(
     const allowed = input.action === 'reply' ? ['needs-info'] : ['submitted', 'needs-info', 'waitlisted', 'accepted'];
     if (!allowed.includes(file.state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
     if (input.action === 'reply') {
-      requireFeature(context, registrationFeature(file.kind));
+      requireRegistration(context, file.kind);
       if (!message && !uploads.length) throw new RequestError(422, 'INVALID_INPUT');
       await addDocuments(db, config, file.id, documentList.parse(json(file.documents)), uploads);
     }

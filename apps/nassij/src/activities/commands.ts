@@ -15,7 +15,7 @@ import { assertApplicationSettled, assertGroupFee } from '../finance/fees.ts';
 import { civilToday } from '../profile.ts';
 import { campaignAudience, checkCampaignPerson, storedAudience } from './audience.ts';
 import type { AudienceRow } from './audience.ts';
-import { ageRefusals, documentCategory, documentList, fieldList, isSportsClub, offerKind, registrationFeature, seatsTaken, unmetCriteria } from './rules.ts';
+import { ageRefusals, documentCategory, documentList, fieldList, isSportsClub, offerKind, requireRegistration, seatsTaken, unmetCriteria } from './rules.ts';
 import type { ApplicationState, GroupCriteria } from './rules.ts';
 import { declare, holderOf, numberOf } from '../identity/nin.ts';
 import { open, requireKeys } from '../identity/nin-vault.ts';
@@ -287,8 +287,7 @@ async function recordAttendance(operation: Operation, command: Of<'attendance.re
 async function createOffer(operation: Operation, command: Of<'offer.create'>) {
   assertRange(command.minAge, command.maxAge);
   if (command.closesOn < command.opensOn) throw new RequestError(422, 'INVALID_DATE_RANGE');
-  requireFeature(operation.context, registrationFeature(command.kind));
-  if (command.kind === 'grade-exam') requireFeature(operation.context, 'ED-030');
+  requireRegistration(operation.context, command.kind);
   if (command.groupId) {
     if (command.kind === 'membership') throw new RequestError(422, 'INVALID_INPUT');
     await requireGroup(operation, command.groupId);
@@ -358,6 +357,7 @@ async function candidatesOf(operation: Operation, application: Application) {
 
 async function verifyRepresentation(operation: Operation, command: Of<'application.verify-representation'>) {
   const application = await requireApplication(operation, command.applicationId);
+  requireRegistration(operation.context, application.kind);
   // An accepted file is checked again when the representation changed before its confirmation.
   if (![...undecided, 'accepted'].includes(application.state) || ageOn(application.birth_date, civilToday()) >= civilMajority) {
     throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
@@ -410,7 +410,7 @@ async function setRetention(operation: Operation, command: Of<'retention.set'>) 
 async function accept(operation: Operation, command: Of<'application.accept'>) {
   const { db, context } = operation;
   const application = await requireApplication(operation, command.applicationId);
-  requireFeature(context, registrationFeature(application.kind));
+  requireRegistration(context, application.kind);
   if (!undecided.includes(application.state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   // The offer row serialises concurrent decisions on the last places.
   await db.execute('SELECT id FROM activity_offer WHERE id=? FOR UPDATE', [application.offer_id]);
@@ -515,7 +515,7 @@ async function assertRepresentationCurrent(operation: Operation, application: Ap
 async function confirm(operation: Operation, command: Of<'application.confirm'>) {
   const { db, context } = operation;
   const application = await requireApplication(operation, command.applicationId);
-  requireFeature(context, registrationFeature(application.kind));
+  requireRegistration(context, application.kind);
   if (application.state !== 'accepted' || !application.person_id) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   await candidatesOf(operation, application);
   await assertRepresentationCurrent(operation, application, application.person_id);
@@ -552,7 +552,7 @@ async function decide(
   operation: Operation, command: Of<'application.request-info'> | Of<'application.reject'> | Of<'application.waitlist'>,
 ) {
   const application = await requireApplication(operation, command.applicationId);
-  if (command.action !== 'application.reject') requireFeature(operation.context, registrationFeature(application.kind));
+  if (command.action !== 'application.reject') requireRegistration(operation.context, application.kind);
   await candidatesOf(operation, application);
   // An accepted file that is never confirmed can still be refused, which frees its place.
   const releasable = command.action === 'application.reject' && application.state === 'accepted';
@@ -668,8 +668,7 @@ async function run(operation: Operation, command: ActivityCommand) {
       if (command.action === 'offer.publish') {
         const offer = await one<RowDataPacket & { kind: string }>(db,
           'SELECT kind FROM activity_offer WHERE id=? AND organisation_id=? FOR UPDATE', [command.offerId, context.organisationId]);
-        requireFeature(context, registrationFeature(offer.kind));
-        if (offer.kind === 'grade-exam') requireFeature(context, 'ED-030');
+        requireRegistration(context, offer.kind);
       }
       const [from, to] = command.action === 'offer.publish' ? ['draft', 'published'] : ['published', 'closed'];
       const [result] = await db.execute<ResultSetHeader>(
