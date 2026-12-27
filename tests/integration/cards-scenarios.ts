@@ -122,6 +122,12 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
 
   const command = {action:'point.add',label:'Entrée fictive',zone:'Gymnase',starts:'00:00',ends:'23:59',scope:'members'};
   const point = await post(advanced,clerk.cookie,command);
+  const statistics = '/api/v1/cards/statistics';
+  const reportPage = '/cards/pro/statistics';
+  assert.equal((await get(statistics,unknown.cookie)).statusCode,403);
+  assert.equal((await get(statistics,verifier.cookie)).statusCode,403);
+  assert.equal((await get(statistics,clerk.cookie)).statusCode,pro ? 200 : 409);
+  assert.equal((await get(reportPage,clerk.cookie)).statusCode,pro ? 200 : 409);
   assert.equal(point.statusCode,pro ? 200 : 409,point.body);
   if (pro) {
     const activity = '/api/v1/activities/commands';
@@ -162,6 +168,28 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     assert.equal(repeated.json().allowed,false);
     assert.equal(repeated.json().replayed,true);
     assert.equal((await reader(secret,'different')).statusCode,409);
+    const refused = await reader(secret,'invalid-code',randomUUID());
+    assert.equal(refused.statusCode,200,refused.body);
+    assert.equal(refused.json().allowed,false);
+    // Even if a purge is pending, old decisions must not enter the report.
+    await pool.execute(`INSERT INTO card_access_decision (id,point_id,request_id,allowed,reason,occurred_at)
+      VALUES (?,?,?,0,'invalid-card',UTC_TIMESTAMP(3)-INTERVAL 3651 DAY)`,[randomUUID(),pointId,randomUUID()]);
+    const filtered = await get(statistics+'?days=7&point='+pointId,clerk.cookie);
+    assert.equal(filtered.statusCode,200,filtered.body);
+    assert.equal(filtered.headers['cache-control'],'no-store');
+    const stats = filtered.json();
+    assert.deepEqual(stats.total,{allowed:1,refused:1});
+    assert.deepEqual(stats.reasons,[{reason:'invalid-card',count:1}]);
+    assert.equal(stats.hourly.reduce((sum: number,row: {allowed:number})=>sum+row.allowed,0),1);
+    assert.equal(stats.daily.reduce((sum: number,row: {refused:number})=>sum+row.refused,0),1);
+    assert.doesNotMatch(filtered.body,/carte-membre|input_digest|manual_reference|person_id/);
+    assert.deepEqual((await get(statistics+'?point='+pointId+'&zone=Inconnue',clerk.cookie)).json().total,{allowed:0,refused:0});
+    assert.equal((await get(statistics+'?days=999',clerk.cookie)).statusCode,422);
+    assert.equal((await get(statistics+'?point='+randomUUID(),clerk.cookie)).statusCode,404);
+    const page = await get(reportPage+'?lang=ar&point='+pointId,clerk.cookie);
+    assert.equal(page.statusCode,200,page.body);
+    assert.match(page.body,/dir="rtl"/);
+    assert.match(page.body,/أسباب الرفض/);
     assert.equal((await post(advanced,clerk.cookie,{action:'terminal.revoke',terminal:id})).statusCode,200);
     assert.equal((await reader(secret,code,randomUUID())).statusCode,403);
   }
@@ -174,4 +202,5 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[expired]);
   assert.equal((await post(verify,verifier.cookie,{code:latest})).statusCode,409);
   assert.equal((await get('/cards/show/'+replacement,member.cookie)).statusCode,200);
+  assert.equal((await get(statistics,clerk.cookie)).statusCode,409);
 }

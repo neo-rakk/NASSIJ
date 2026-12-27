@@ -189,8 +189,47 @@ export function proPage(lang: Language, data: Awaited<ReturnType<typeof import('
     ${data.terminals.some((x) => !x.revoked_at) ? form('terminal.revoke', select('terminal',['Terminal','الجهاز'],
       data.terminals.filter((x) => !x.revoked_at).map((x) => ({ id:x.id,label:x.point+' · '+x.label }))),
       ['Révoquer le terminal','إلغاء ترخيص الجهاز']) : ''}
-    <h3>${t(lang,['Fréquentation sur sept jours','وتيرة الدخول خلال سبعة أيام'])}</h3>
-    <ul>${data.stats.map((row) => `<li>${date(String(row.day))} · ${esc(row.point)} · ${row.allowed} ${t(lang,['accords','سماح'])}
-      · ${row.refused} ${t(lang,['refus','رفض'])}</li>`).join('')}</ul></section>` : '';
+    <p>${link(lang, '/cards/pro/statistics', t(lang,['Rapport de fréquentation filtrable','تقرير وتيرة الدخول قابل للتصفية']))}</p>
+    </section>` : '';
   return notice(lang,error) + outcome + ordinary + manual + administration;
+}
+
+export function statisticsPage(lang: Language, data: Awaited<ReturnType<typeof import('./statistics.ts').accessStatistics>>) {
+  const reasons: Record<string, Text> = {
+    'point-closed': ['Poste fermé','نقطة الدخول مغلقة'],
+    'invalid-card': ['Carte inactive ou inconnue','بطاقة غير سارية أو مجهولة'],
+    'outside-hours': ['Hors créneau','خارج الوقت المحدد'],
+    'not-eligible': ['Conditions non remplies','الشروط غير مستوفاة'],
+    other: ['Autre motif','سبب آخر'],
+  };
+  const counts = (rows: readonly { label: string; allowed: number; refused: number }[], heading: Text) =>
+    `<table><caption>${t(lang,heading)}</caption><thead><tr><th scope="col">${t(lang,heading)}</th>
+    <th scope="col">${t(lang,['Autorisations','السماح'])}</th><th scope="col">${t(lang,['Refus','الرفض'])}</th></tr></thead>
+    <tbody>${rows.map((row) => `<tr><th scope="row"><bdi>${esc(row.label)}</bdi></th><td>${row.allowed}</td><td>${row.refused}</td></tr>`).join('')}</tbody></table>`;
+  const points = data.points.map((point) => `<option value="${esc(point.id)}"${point.id === data.point ? ' selected' : ''}>
+    ${esc(point.zone + ' · ' + point.label)}</option>`).join('');
+  const selectedMissing = data.point && !data.points.some((point) => point.id === data.point);
+  return `<p>${link(lang,'/cards/pro',t(lang,['Retour au contrôle d’accès','العودة إلى مراقبة الدخول']))}</p>
+    <section><form method="get" action="/cards/pro/statistics">${hidden('lang',lang)}
+      <label>${t(lang,['Période glissante (jours)','الفترة المتحركة (أيام)'])}<select name="days">
+      ${[7,30,90].map((n) => `<option value="${n}"${n === data.requestedDays ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>${t(lang,['Zone (nom exact, facultatif)','المنطقة (الاسم الدقيق، اختياري)'])}
+      <input name="zone" maxlength="120" value="${esc(data.zone)}"></label>
+      <label>${t(lang,['Poste','نقطة الدخول'])}<select name="point"><option value="">${t(lang,['Tous','الكل'])}</option>
+      ${selectedMissing ? `<option selected value="${esc(data.point)}">${esc(data.point)}</option>` : ''}${points}</select></label>
+      ${button(lang,['Afficher','عرض'])}</form>
+      ${data.pointListLimited ? `<p>${t(lang,['Liste limitée à 200 postes ; filtrez par nom de zone pour inclure les autres postes.',
+        'القائمة محدودة بـ 200 نقطة؛ صفّوا باسم المنطقة لتشملوا النقاط الأخرى.'])}</p>` : ''}
+      <p>${t(lang,['Période maximale effective (jours) selon la conservation configurée :',
+        'أقصى فترة فعلية (أيام) حسب مدة الاحتفاظ المضبوطة:'])} ${data.effectiveDays}</p>
+      <p>${t(lang,['Décompte des décisions conservées, et non des personnes uniques ou des passages physiques. Heures d’Algérie.',
+        'عدد القرارات المحفوظة وليس عدد الأشخاص الفريدين أو عمليات الدخول الفعلية. بتوقيت الجزائر.'])}</p>
+      <p><strong>${data.total.allowed}</strong> ${t(lang,['autorisations','سماح'])} ·
+      <strong>${data.total.refused}</strong> ${t(lang,['refus','رفض'])}</p>
+      ${data.daily.length ? counts(data.daily.map((row) => ({ label:row.day,...row })),['Par jour','حسب اليوم']) :
+        `<p role="status">${t(lang,['Aucune décision conservée pour ces filtres.','لا توجد قرارات محفوظة لهذه الفلاتر.'])}</p>`}
+      ${counts(data.hourly.map((row) => ({ label:String(row.hour).padStart(2,'0') + ':00',...row })),['Par heure','حسب الساعة'])}
+      <h2>${t(lang,['Motifs de refus','أسباب الرفض'])}</h2>
+      <ul>${data.reasons.map((row) => `<li>${t(lang,reasons[row.reason] ?? reasons.other!)} : ${row.count}</li>`).join('')}</ul>
+    </section>`;
 }
