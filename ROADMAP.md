@@ -313,6 +313,7 @@ Aucune anomalie P0 ou P1 connue ouverte. Depuis le dernier audit, la PR #10, les
 | P2 | Communication et avis : aucun envoi réel de courriel essayé chez un hébergeur | délivrance non démontrée | chantier A, sur hébergement réel |
 | P2 | N3-05 : antivirus réel non essayé | pièces jointes non qualifiées | chantier C1 |
 | P2 | N4-04 : états officiels et fiscalité ; NC-01/02 : rappels et échéances | fonctions partielles | chantiers C2 et C3 |
+| P2 | Licences : le portail ne reçoit pas les pièces d’une demande gratuite mise à l’examen ; elles passent par l’assistance | traitement manuel | à prévoir avant ouverture |
 | P2 | Licences : adresse non vérifiée | voir [rapport-licences](docs/architecture/rapport-licences.md) | avant ouverture de la production |
 | P2 | Reprise : les mandats vérifiés ne s’appliquent que par la commande opérateur, comme le rattachement d’un bureau à sa section | intervention sur le serveur | écran à prévoir |
 | P3 | Reprise : bascule « nouvelle » vers « existante » sans retour ; l’opérateur local peut vérifier sa propre déclaration en changeant de référence ; une obligation vérifiée puis contestée reste listée | traçabilité, pas de droit indu par le web | à la demande |
@@ -326,7 +327,7 @@ Qualification juridique, comptable et données personnelles (E01 à E03), héber
 
 ### Migrations
 
-Instance : `001` à `019` et `021` à `026` et `028` (`020` et `027` inutilisées, à ne plus prendre) ; prochaine `029`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.
+Instance : `001` à `019`, `021` à `026` et `028` à `031` (`020` et `027` inutilisées, à ne plus prendre) ; prochaine `032`. Serveur de licences : `001` à `008` ; prochaine `009`. Numéros attribués par le coordinateur d'intégration.
 
 PR #24 à #31 du lot UI/UX (§14) intégrées ; CI verte sur `main` à `51ff0a8`. Elles n'ont pas eu d'audit indépendant.
 
@@ -346,7 +347,12 @@ PR #24 à #31 du lot UI/UX (§14) intégrées ; CI verte sur `main` à `51ff0a8`
 
 - Première tranche (27 décembre 2026, migration 026) : choix du parcours dans l'installateur, dates réelles, centre de reprise par domaine, registre de provenance et de vérification, protection des domaines non clos ; recette sur une association et un CSA.
 - Deuxième tranche : mandats en cours déclarés, vérifiés puis appliqués, habilitations initiales, vacances à leur date réelle, obligations en retard (D-102).
-- Imports CSV/Excel : vérification sans écriture puis enregistrement tout ou rien pour adhérents, sections et groupes, grades, créances, soldes d’ouverture et budgets (D-105, D-106).
+- Imports CSV/Excel : vérification sans écriture puis enregistrement tout ou rien pour adhérents, sections et groupes, grades, qualifications, créances, soldes d’ouverture et budgets (D-105, D-106).
+- Registres du patrimoine, des documents et archives et des dettes envers des tiers, avec import (D-108, D-109, D-116) ; rattachements familiaux déclarés sans ouvrir de droit (D-117). Le fichier ne stocke aucune pièce et les dettes ne passent aucune écriture.
 - Restent : les domaines non couverts, listés dans [reprise-imports](docs/architecture/reprise-imports.md). Voir [REPRISE-001](docs/cdc/REPRISE-001.md).
 
-Les PR #32 à #42 sont intégrées ; CI verte sur `main` à `5c5eeda`. Elles n’ont pas eu d’audit indépendant.
+Les PR #32 à #54 utiles sont intégrées (#36 et #37 remplacées par #38 et #42) ; CI verte sur `main` à `9194c33`. Elles n’ont pas eu d’audit indépendant.
+
+Licences (D-110 à D-115, PR #46) : expiration, suspension, révocation, renouvellement et examen des demandes gratuites en cas d’anomalie ; la vente reste fermée en production. Trois paquets de recette reproductibles (PR #48, [notice](docs/architecture/recette-distributions.md)) ; aucun essai sur cPanel ou VPS réel.
+
+Prochaine décision libre : D-120 (D-118 et D-119 réservées aux imports).
