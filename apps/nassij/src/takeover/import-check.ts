@@ -6,7 +6,8 @@ import type { Cell } from './import-sheet.ts';
 export type Issue = { line: number; column?: Column; code: IssueCode; severity: 'error' | 'warning' };
 export type IssueCode = 'MISSING' | 'TOO_LONG' | 'BAD_DATE' | 'FUTURE_DATE' | 'BAD_AMOUNT' | 'DUPLICATE_IN_FILE' |
   'ALREADY_PRESENT' | 'SIMILAR_PERSON' | 'UNKNOWN_PERSON' | 'AMBIGUOUS_PERSON' | 'UNKNOWN_ACCOUNT' | 'ACCOUNT_KIND' |
-  'ONE_SIDE' | 'REPRESENTATIVE_REQUIRED' | 'GROUP_SEASON' | 'UNKNOWN_SECTION';
+  'ONE_SIDE' | 'REPRESENTATIVE_REQUIRED' | 'GROUP_SEASON' | 'UNKNOWN_SECTION' |
+  'OWN_RECORD';
 export type Row = { line: number; values: Record<string, string> };
 export type Parsed = { rows: Row[]; issues: Issue[]; missing: Column[]; ignored: string[] };
 

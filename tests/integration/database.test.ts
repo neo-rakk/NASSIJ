@@ -608,7 +608,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
         payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
       assert.equal(setup.statusCode, 201, setup.body);
       const nature = sport ? 'csa-unisport' : 'association';
-      if (kind === 'imp') await importScenarios(app, appDb.pool, config);
+      if (kind === 'imp') await importScenarios(app, appDb.pool, config, Boolean(sport));
       else if (kind === 'fin') await financeScenarios(app, appDb.pool, config);
       else if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1));
       else if (kind === 'audit') await governanceAudit(app, appDb.pool, config, nature);

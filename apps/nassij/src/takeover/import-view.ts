@@ -5,6 +5,7 @@ import type { Language, Text } from '../view.ts';
 import type { Issue, IssueCode } from './import-check.ts';
 import type { Domain } from './import-domains.ts';
 import type { Preview } from './import-preview.ts';
+import { provenances } from './records.ts';
 import { maxRows } from './import-sheet.ts';
 
 export const messages: Record<IssueCode, Text> = {
@@ -15,8 +16,10 @@ export const messages: Record<IssueCode, Text> = {
   BAD_AMOUNT: ['Montant illisible ou nul : écrivez par exemple 1500,00.', 'مبلغ غير مقروء أو منعدم: اكتبوا مثلا 1500,00.'],
   DUPLICATE_IN_FILE: ['Ligne en double dans le fichier.', 'سطر مكرر في الملف.'],
   ALREADY_PRESENT: ['Déjà enregistré dans NASSIJ.', 'مسجل من قبل في نسيج.'],
-  SIMILAR_PERSON: ['Une fiche ressemble à cette personne : à départager avant la reprise.',
-    'توجد بطاقة تشبه هذا الشخص: يجب الفصل بينهما قبل الاسترجاع.'],
+  SIMILAR_PERSON: ['Une fiche porte déjà ce nom : la reprise lui sera rattachée. Vérifiez que c’est la même personne.',
+    'توجد بطاقة بهذا الاسم: سيربط بها الاسترجاع. تأكدوا أنه نفس الشخص.'],
+  OWN_RECORD: ['Cette ligne vous concerne ou concerne un proche : une autre personne doit la reprendre.',
+    'هذا السطر يخصكم أو يخص قريبا: يجب أن يسترجعه شخص آخر.'],
   UNKNOWN_PERSON: ['Aucune fiche à ce nom : reprenez d’abord les adhérents.', 'لا توجد بطاقة بهذا الاسم: استرجعوا المنخرطين أولا.'],
   AMBIGUOUS_PERSON: ['Plusieurs fiches à ce nom : ajoutez la date de naissance ou départagez-les.',
     'توجد عدة بطاقات بهذا الاسم: أضيفوا تاريخ الميلاد أو افصلوا بينها.'],
@@ -35,6 +38,49 @@ function uploadForm(lang: Language, domain: Domain) {
 <label>${t(lang, ['Fichier CSV ou Excel (.xlsx)', 'ملف CSV أو Excel (.xlsx)'])}<input type="file" name="file" required accept=".csv,.xlsx"></label>
 <button>${t(lang, ['Vérifier le fichier', 'فحص الملف'])}</button>
 <button class="nj-btn is-secondary" name="output" value="csv">${t(lang, ['Télécharger le rapport', 'تنزيل التقرير'])}</button></form>`;
+}
+
+const provenanceLabels: Record<(typeof provenances)[number], Text> = {
+  original: ['Original', 'الأصل'], 'certified-copy': ['Copie certifiée', 'نسخة مصادق عليها'], copy: ['Copie', 'نسخة'],
+  register: ['Registre tenu par l’organisation', 'سجل يمسكه التنظيم'], declaration: ['Déclaration', 'تصريح'],
+};
+
+function choice(lang: Language, name: string, label: Text, values: [string, string][]) {
+  return `<label>${t(lang, label)}<select name="${name}" required><option value="">—</option>` +
+    values.map(([value, text]) => `<option value="${esc(value)}">${esc(text)}</option>`).join('') + '</select></label>';
+}
+
+// Recording asks for the same file again: nothing of it was kept, and only what was checked is accepted.
+function recordForm(lang: Language, report: Preview) {
+  if (report.refused || !report.rows.length || report.missing.length) return '';
+  if (!report.declared) {
+    return `<p class="notice">${t(lang, ['Pour enregistrer, déclarez d’abord la reprise de l’existant.', 'للتسجيل، صرحوا أولا باسترجاع الموجود.'])}
+<a href="/takeover?lang=${lang}">${t(lang, ['Reprise de l’existant', 'استرجاع الموجود'])}</a></p>`;
+  }
+  const side = lang === 'ar' ? 1 : 0;
+  const account = (name: string, label: Text, kind: string) => choice(lang, name, label,
+    report.accounts.filter((entry) => entry.kind === kind).map((entry) => [entry.id, entry.code + ' · ' + entry.label]));
+  const accounts = report.domain.code === 'receivables'
+    ? account('receivableAccountId', ['Compte des créances', 'حساب المستحقات'], 'receivable') +
+      account('openingAccountId', ['Compte de contrepartie d’ouverture', 'الحساب المقابل للافتتاح'], 'other') : '';
+  const agree = report.issues.length ? `<label><input type="checkbox" name="agree" value="yes" required> ${t(lang, ['J’ai vérifié les points « à vérifier ».', 'تحققت من النقاط «للتحقق».'])}</label>` : '';
+  return card(['Enregistrer la reprise', 'تسجيل الاسترجاع'][side]!,
+    `<p>${t(lang, ['Tout le fichier est enregistré, ou rien. Chaque ligne reste « déclarée » jusqu’à sa vérification par une autre personne.',
+      'يسجل الملف كله أو لا شيء. يبقى كل سطر «مصرحا به» إلى أن يتحقق منه شخص آخر.'])}</p>
+<form method="post" enctype="multipart/form-data" action="/takeover/import/${report.domain.code}/record?lang=${lang}">
+<input type="hidden" name="digest" value="${report.digest}">
+<label>${t(lang, ['Même fichier', 'نفس الملف'])}<input type="file" name="file" required accept=".csv,.xlsx"></label>` +
+    choice(lang, 'provenance', ['Provenance des informations', 'مصدر المعلومات'],
+      provenances.map((value) => [value, provenanceLabels[value][side]!])) + accounts + agree +
+    `<button data-confirm="${esc(['Enregistrer ces données reprises ?', 'تسجيل هذه البيانات المسترجعة؟'][side]!)}">${t(lang, ['Enregistrer', 'تسجيل'])}</button></form>`);
+}
+
+export function donePage(lang: Language, recette: boolean, recorded: number) {
+  return page(lang, ['Reprise enregistrée', 'تم تسجيل الاسترجاع'], `<p role="status">${t(lang, ['Éléments enregistrés : ', 'العناصر المسجلة: '])}<bdi dir="ltr">${recorded}</bdi></p>
+<p class="notice">${t(lang, ['Ils restent à vérifier par une autre personne habilitée. Les écritures de soldes et les budgets attendent aussi leur approbation dans les finances.',
+  'يجب أن يتحقق منها شخص مؤهل آخر. قيود الأرصدة والميزانيات تنتظر أيضا المصادقة في المالية.'])}</p>
+<p><a href="/takeover?lang=${lang}">${t(lang, ['Reprise de l’existant', 'استرجاع الموجود'])}</a> · <a href="/takeover/import?lang=${lang}">${t(lang, ['Retour aux imports', 'العودة إلى الاستيراد'])}</a></p>`,
+  recette, '/takeover/import');
 }
 
 const notes = (lang: Language) => `<p class="notice">${t(lang, ['La vérification n’enregistre rien. Elle compare le fichier avec ce que NASSIJ connaît déjà. Une valeur absente reste inconnue : n’en inventez pas.',
@@ -69,7 +115,7 @@ export function reportPage(lang: Language, recette: boolean, report: Preview) {
       t(lang, messages[issue.code])])) : '';
   const rest = report.issues.length > shown.length ? `<p>${t(lang, ['La liste complète est dans le rapport téléchargeable.', 'القائمة الكاملة في التقرير القابل للتنزيل.'])}</p>` : '';
   return page(lang, ['Vérification du fichier', 'فحص الملف'], `<p><bdi>${esc(of(report.domain.label))}</bdi></p>` +
-    notes(lang) + missing + ignored + summary + balance + issues + rest +
+    notes(lang) + missing + ignored + summary + balance + issues + rest + recordForm(lang, report) +
     card(of(['Vérifier à nouveau', 'إعادة الفحص']), uploadForm(lang, report.domain)) +
     `<p><a href="/takeover/import?lang=${lang}">${t(lang, ['Retour aux imports', 'العودة إلى الاستيراد'])}</a></p>`,
   recette, '/takeover/import');
