@@ -33,7 +33,7 @@ export function activationStore(privateStorage: string): Store {
 }
 
 async function call(server: string, path: string, body: object) {
-  const response = await fetch(new URL(path, server), {
+  const response = await fetch(server + path, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
     headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
@@ -49,7 +49,8 @@ function licenceServer(value: string, mode: AssociationConfig['mode']) {
   if (url.protocol !== 'https:' && !(mode === 'recette' && loopback && url.protocol === 'http:')) {
     throw new Error('LICENCE_SERVER_MUST_USE_HTTPS');
   }
-  return url.origin;
+  // The publisher may serve its licence service from a sub-directory.
+  return url.origin + url.pathname.replace(/\/+$/, '');
 }
 
 async function signed(config: AssociationConfig, activationId: string, purpose: 'confirm' | 'renew' | 'release') {

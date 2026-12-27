@@ -15,7 +15,9 @@ const deviceCookie = 'nassij_device';
 const readCookie = (request: FastifyRequest, name: string) => (request.headers.cookie ?? '').split(';')
   .map((part) => part.trim()).find((part) => part.startsWith(name + '='))?.slice(name.length + 1);
 
-export function web(site: { origin?: string }, cookieName: string, cookiePath: string) {
+export function web(site: { origin?: string; basePath?: string }, cookieName: string, path: string) {
+  // Cookies stay inside the folder of the site.
+  const cookiePath = (site.basePath ?? '') + path || '/';
   const language = (request: FastifyRequest): Language =>
     z.object({ lang: z.literal('ar') }).safeParse(request.query).success ? 'ar' : 'fr';
   const to = (reply: FastifyReply, request: FastifyRequest, path: string, query: Record<string, string> = {}) => {

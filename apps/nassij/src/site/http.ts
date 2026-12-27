@@ -4,25 +4,26 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
-import { language } from '../view.ts';
+import { esc, language } from '../view.ts';
 import { communicationPage } from './admin-view.ts';
-import { addMedia, operateSite } from './commands.ts';
+import { addMedia, assertReadable, operateSite, siteRights } from './commands.ts';
+import { fonts, siteCommands } from './content.ts';
 import { siteCommand } from './form.ts';
 import { maxImageBytes } from './image.ts';
 import {
-  currentSettings, editorRegister, landing, mediaFile, menuPages, publishedPage, publishedSite, readPost, viewer,
+  currentSettings, editorRegister, landing, mediaFile, menuPages, publishedPage, publishedSite, readPost, upcomingEvents, viewer,
   visiblePosts,
 } from './queries.ts';
 import type { Site, Viewer } from './queries.ts';
 import { siteCss, themeCss } from './theme.ts';
-import { contentPage, landingPage, localised, newsPage, postPage } from './view.ts';
+import { contentPage, eventsPage, landingPage, localised, newsPage, postPage } from './view.ts';
 import type { Shell } from './view.ts';
 
 const record = z.record(z.string(), z.string());
 const identifier = z.object({ id: z.uuid() });
 const html = 'text/html; charset=utf-8';
 // The only pages that show images: the rest of the application keeps refusing every one.
-const withImages = "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const withImages = "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const perPage = 10;
 
 export async function registerSite(
@@ -43,14 +44,29 @@ export async function registerSite(
   });
 
   app.get('/site/site.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(siteCss));
-  app.get('/site/theme.css', async (_request, reply) =>
-    reply.type('text/css; charset=utf-8').send(themeCss(await publishedSite(pool))));
+  app.get('/site/theme.css', async (_request, reply) => {
+    const site = await publishedSite(pool);
+    return reply.type('text/css; charset=utf-8').send(themeCss({ ...site.settings, accent: site.accent }));
+  });
+  // The colours and fonts of a preview, before anything is saved.
+  app.get('/communication/theme.css', async (request, reply) => {
+    await siteRights(pool, session(request));
+    const charter = z.object({ accent: z.string().max(7).default(''), secondary: z.string().max(7).optional(),
+      font: z.enum(fonts).default('system'), headingFont: z.enum(fonts).optional() }).safeParse(request.query).data;
+    if (!charter) throw new RequestError(404, 'NOT_FOUND');
+    return reply.type('text/css; charset=utf-8').send(themeCss(charter));
+  });
   app.get('/site/news', async (request, reply) => {
     const site = await publishedSite(pool);
     const page = z.object({ page: z.coerce.number().int().min(1).max(1000) }).safeParse(request.query).data?.page ?? 1;
     const reader = await viewer(pool, session(request));
     const posts = await visiblePosts(pool, reader, perPage + 1, (page - 1) * perPage);
     return show(reply, newsPage(await shell(request, site, reader), posts.slice(0, perPage), page, posts.length > perPage));
+  });
+  app.get('/site/events', async (request, reply) => {
+    const site = await publishedSite(pool);
+    const reader = await viewer(pool, session(request));
+    return show(reply, eventsPage(await shell(request, site, reader), await upcomingEvents(pool, reader, 60)));
   });
   app.get('/site/news/:id', async (request, reply) => {
     const site = await publishedSite(pool);
@@ -96,6 +112,30 @@ export async function registerSite(
     if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
     return operateSite(pool, config, siteCommand(parsed.data), session(request));
   }));
+  // Renders the home page with the settings of the form, without recording them.
+  app.post('/communication/preview', submit, async (request, reply) => {
+    const lang = language(request.query);
+    const rights = await siteRights(pool, session(request));
+    if (!rights.publish) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const form = record.safeParse(request.body);
+    const data = form.success ? siteCommands.safeParse(siteCommand(form.data)).data : undefined;
+    if (data?.action !== 'settings.save') return reply.redirect('/communication?lang=' + lang + '&error=INVALID_INPUT', 303);
+    const settings: Omit<typeof data, 'action'> & { action?: string } = { ...data };
+    delete settings.action;
+    try {
+      assertReadable(settings);
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      return reply.redirect('/communication?lang=' + lang + '&error=' + error.code, 303);
+    }
+    const stored = (await currentSettings(pool))!;
+    const site: Site = { ...stored, settings, accent: settings.accent ?? stored.accent };
+    const theme = new URLSearchParams(Object.entries({ accent: site.accent, secondary: settings.secondary,
+      font: settings.font, headingFont: settings.headingFont }).flatMap(([key, value]) => value ? [[key, value]] : []));
+    const reader = { signedIn: false, member: false };
+    return show(reply, landingPage({ lang, recette, site, reader, pages: await menuPages(pool),
+      preview: { theme: '/communication/theme.css?' + esc(theme.toString()) } }, await landing(pool, reader)));
+  });
   app.post('/api/v1/site/commands', submit, async (request) => operateSite(pool, config, request.body, session(request)));
 
   await app.register(async (scope) => {

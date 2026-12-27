@@ -45,12 +45,20 @@ async function assertMedia(operation: Operation, id: string | undefined) {
   if (!rows.length) throw missing();
 }
 
+// White text is drawn on both colours of the charter.
+export function assertReadable(settings: { accent?: string; secondary?: string }) {
+  if ([settings.accent, settings.secondary].some((colour) => colour && contrastWithWhite(colour) < 4.5)) {
+    throw new RequestError(422, 'SITE_CONTRAST');
+  }
+}
+
 async function saveSettings(operation: Operation, command: Extract<Command, { action: 'settings.save' }>) {
   operation.demand('publish');
   const settings: Partial<typeof command> = { ...command };
   delete settings.action;
-  if (settings.accent && contrastWithWhite(settings.accent) < 4.5) throw new RequestError(422, 'SITE_CONTRAST');
+  assertReadable(settings);
   await assertMedia(operation, settings.logoId);
+  await assertMedia(operation, settings.logoArId);
   await assertMedia(operation, settings.heroId);
   const [versions] = await operation.db.execute<(RowDataPacket & { version: number })[]>(
     'SELECT COALESCE(MAX(version),0) AS version FROM site_setting WHERE organisation_id=?', [operation.context.organisationId]);
@@ -86,6 +94,11 @@ async function savePost(operation: Operation, command: Extract<Command, { action
     operation.demand(await currentState(operation, 'site_post', command.postId) === 'published' ? 'publish' : 'edit');
   } else operation.demand('edit');
   await assertMedia(operation, command.mediaId);
+  if (command.eventEnd && !(command.eventStart && command.eventEnd >= command.eventStart)) {
+    throw new RequestError(422, 'INVALID_DATE_RANGE');
+  }
+  const event = [command.eventStart ? sqlTime(command.eventStart) : null, command.eventEnd ? sqlTime(command.eventEnd) : null,
+    command.placeFr || null, command.placeAr || null];
   const id = command.postId ?? randomUUID();
   const values = [command.titleFr, command.titleAr || null, command.summaryFr || null, command.summaryAr || null,
     command.bodyFr, command.bodyAr ?? null, command.category || null, command.audience, command.mediaId ?? null,
@@ -93,12 +106,13 @@ async function savePost(operation: Operation, command: Extract<Command, { action
   if (command.postId) {
     // A published post without a new date keeps the date it appeared.
     await db.execute(`UPDATE site_post SET title_fr=?,title_ar=?,summary_fr=?,summary_ar=?,body_fr=?,body_ar=?,category=?,
-      audience=?,media_id=?,pinned=?,publish_at=COALESCE(?,publish_at),account_id=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?`,
-      [...values, id]);
+      audience=?,media_id=?,pinned=?,publish_at=COALESCE(?,publish_at),account_id=?,
+      event_starts_at=?,event_ends_at=?,place_fr=?,place_ar=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?`,
+      [...values, ...event, id]);
   } else {
     await db.execute(`INSERT INTO site_post (title_fr,title_ar,summary_fr,summary_ar,body_fr,body_ar,category,audience,
-      media_id,pinned,publish_at,account_id,id,organisation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [...values, id, context.organisationId]);
+      media_id,pinned,publish_at,account_id,event_starts_at,event_ends_at,place_fr,place_ar,id,organisation_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [...values, ...event, id, context.organisationId]);
   }
   return id;
 }
@@ -131,8 +145,8 @@ async function removeMedia(operation: Operation, id: string) {
     `SELECT id FROM site_post WHERE media_id=? AND state<>'archived' UNION ALL
      SELECT organisation_id FROM site_setting s WHERE organisation_id=? AND version=
        (SELECT MAX(version) FROM site_setting WHERE organisation_id=s.organisation_id)
-       AND (JSON_VALUE(settings,'$.logoId')=? OR JSON_VALUE(settings,'$.heroId')=?)`,
-    [id, operation.context.organisationId, id, id]);
+       AND (JSON_VALUE(settings,'$.logoId')=? OR JSON_VALUE(settings,'$.logoArId')=? OR JSON_VALUE(settings,'$.heroId')=?)`,
+    [id, operation.context.organisationId, id, id, id]);
   if (used.length) throw new RequestError(409, 'MEDIA_IN_USE');
   const [result] = await operation.db.execute<ResultSetHeader>(
     'UPDATE site_media SET content=NULL,removed_at=UTC_TIMESTAMP(3) WHERE id=? AND organisation_id=? AND removed_at IS NULL',

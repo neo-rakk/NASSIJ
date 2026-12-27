@@ -346,3 +346,7 @@ Le texte d'un message reste sur l'instance ; le courriel, facultatif et sans ser
 ## D-095 — Espace famille : droits par personne et dossier désigné
 
 26 décembre 2026, chantier C, modalités proposées par le développement, à auditer au jalon. L'espace famille n'affiche et ne permet que ce que le droit détenu à l'instant sur chaque personne autorise : représentation, consultation ou paiement, sans que l'un entraîne les autres. Un dossier déposé depuis un compte désigne la personne concernée ; il ne peut être accepté ni sur une autre fiche ni en créant une nouvelle. La limite de dossiers d'un compte court sur un an. Aucune règle juridique nouvelle n'en découle. Détail : [FAMILLE-001](cdc/FAMILLE-001.md).
+
+## D-096 — Site public : présentation par choix fermés et événements portés par les articles
+
+27 décembre 2026, lot UI/UX, modalités proposées par le développement, à auditer au jalon. La personnalisation reste une suite de valeurs vérifiées (couleurs, polices, modèle, ordre des blocs), sans HTML ni script saisi ; l'aperçu n'écrit rien. Un événement est un article daté : mêmes droits, mêmes lecteurs, même retrait, sans moteur distinct (migration `025`, ajout seul). Détail : [lot-5-site-public](architecture/lot-5-site-public.md).
