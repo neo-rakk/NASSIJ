@@ -7,6 +7,8 @@ export const permission = z.enum([
   'people.manage', 'membership.manage', 'family.manage', 'family.request', 'family.decide',
   'access.delegate', 'archives.read', 'activities.manage', 'registration.decide', 'finance.read', 'finance.record', 'finance.approve', 'governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify',
   'site.edit', 'site.publish', 'communication.send',
+  // Reading records without managing them (D-085).
+  'members.read', 'activities.read',
   // Aggregated figures only: never a person, a record or an operation (D-085).
   'members.stats', 'finance.stats', 'activities.stats',
 ]);

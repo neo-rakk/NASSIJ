@@ -43,7 +43,8 @@ async function staff(db: PoolConnection, session: string | undefined) {
   const grants = await liveGrants(db, actor.personId);
   const holds = (permission: string) => grants.some((grant) => grant.permission === permission &&
     grant.family_id === null && grant.organ_id === null);
-  return { ...actor, manage: holds('activities.manage'), decide: holds('registration.decide') };
+  return { ...actor, manage: holds('activities.manage'), decide: holds('registration.decide'),
+    read: holds('activities.read') };
 }
 
 const groupList = `SELECT g.id,g.label,g.season,g.level,g.min_age,g.max_age,g.capacity,g.archived_at,s.label AS section,
@@ -57,7 +58,7 @@ export async function activityHome(pool: Pool, session: string | undefined) {
     const actor = await staff(db, session);
     const org = await organisation(db);
     // Without a mandate, only the groups one coaches are listed.
-    const own = actor.manage || actor.decide ? '' : ` AND g.id IN (SELECT group_id FROM activity_assignment
+    const own = actor.manage || actor.decide || actor.read ? '' : ` AND g.id IN (SELECT group_id FROM activity_assignment
       WHERE person_id=? AND role='coach' AND ended_at IS NULL)`;
     const groups = await rows(db, groupList + ' WHERE s.organisation_id=?' + own + ' ORDER BY g.archived_at,s.label,g.season,g.label LIMIT 300',
       own ? [org.id, actor.personId] : [org.id]);
@@ -78,7 +79,7 @@ export async function groupDetail(pool: Pool, session: string | undefined, group
       `SELECT a.id,a.person_id,a.role,a.starts_at,a.ended_at,p.name FROM activity_assignment a
        JOIN identity_person p ON p.id=a.person_id WHERE a.group_id=? ORDER BY a.ended_at IS NOT NULL,a.role,p.name LIMIT 500`, [group]);
     const coach = assignments.some((item) => item.person_id === actor.personId && item.role === 'coach' && !item.ended_at);
-    if (!actor.manage && !coach) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    if (!actor.manage && !actor.read && !coach) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     const sessions = await rows(db,
       `SELECT x.id,x.starts_at,x.ends_at,x.place,x.cancelled_at,x.starts_at<=UTC_TIMESTAMP(3) AS started,
          (SELECT COUNT(*) FROM activity_attendance t WHERE t.session_id=x.id AND t.status='present') AS present,
@@ -95,15 +96,16 @@ export async function groupDetail(pool: Pool, session: string | undefined, group
     // Members who no longer meet a criterion are shown to the manager; nobody is removed automatically.
     const unmet: Record<string, string[]> = {};
     for (const item of assignments) {
-      if (item.role === 'member' && !item.ended_at) {
+      // Criteria and roll calls stay with those who act on the group: reading it gives the roster and the totals.
+      if ((actor.manage || coach) && item.role === 'member' && !item.ended_at) {
         unmet[String(item.person_id)] = await unmetCriteria(db, detail as unknown as GroupCriteria, String(item.person_id));
       }
     }
     const qualifications = actor.manage ? await rows(db,
       `SELECT q.id,q.kind,q.label,q.valid_until,p.name FROM activity_qualification q JOIN identity_person p ON p.id=q.person_id
        WHERE p.organisation_id=? AND q.withdrawn_at IS NULL ORDER BY p.name,q.kind,q.label LIMIT 500`, [org.id]) : [];
-    return { actor, club, group: detail, conditions: conditionList(detail.required_conditions), unmet, qualifications,
-      assignments, sessions, attendance, persons: persons as unknown as Named[], groups };
+    return { actor, coach, club, group: detail, conditions: conditionList(detail.required_conditions), unmet, qualifications,
+      assignments, sessions, attendance: actor.manage || coach ? attendance : [], persons: persons as unknown as Named[], groups };
   });
 }
 
