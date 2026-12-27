@@ -1,6 +1,6 @@
 // Takeover imports: the dry run reports what a file would meet, is reserved to the role of each domain and writes nothing.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
@@ -214,6 +214,44 @@ async function recording({ pool, config, club, record, finance, approve, secreta
   const [assetEntry] = await rows(`SELECT id FROM takeover_record WHERE domain='assets'`);
   await operateTakeover(pool, config, { action: 'takeover.verify', recordId: assetEntry!.id, verdict: 'verified', reference: 'PV' },
     { channel: 'local', evidence: 'RECETTE-OPERATEUR' });
+  const [borrower] = await rows("SELECT id FROM identity_person WHERE name='Nadia Reprise'");
+  const uses = (command:object,cookie=treasurer) => call('/api/v1/assets/operations','POST',
+    {reference:'RECETTE', assetId:asset!.id, ...command},cookie);
+  const loan = {action:'use.open',operationId:randomUUID(),kind:'loan',borrowerId:borrower!.id,quantity:8,purpose:'Prêt fictif'};
+  assert.equal((await uses(loan,secretary)).statusCode,403);
+  const desk = '/api/v1/assets/'+asset!.id+'/operations';
+  assert.equal((await call(desk,'GET',undefined,secretary)).statusCode,403);
+  assert.equal((await call(desk,'GET',undefined,approve)).statusCode,200);
+  if (club) {
+    assert.equal((await uses(loan)).statusCode,200);
+    assert.match((await uses(loan)).body,/REQUEST_STATE_CONFLICT/);
+    const maintenance={action:'use.open',operationId:randomUUID(),kind:'maintenance',quantity:4,purpose:'Entretien fictif'};
+    const outcomes=await Promise.all([uses(maintenance),uses({...maintenance,operationId:randomUUID()})]);
+    assert.deepEqual(outcomes.map(x=>x.statusCode).sort(),[200,409]);
+    const allocated=await rows('SELECT id,kind,remaining FROM asset_use');
+    const maintenanceId=allocated.find(x=>x.kind==='maintenance')!.id;
+    assert.equal(allocated.reduce((sum,x)=>sum+Number(x.remaining),0),12);
+    assert.match((await uses({...maintenance,operationId:randomUUID()})).body,/ASSET_QUANTITY_UNAVAILABLE/);
+    assert.match((await assets(exit,approve)).body,/ASSET_IN_USE/);
+    const partial={action:'use.return',operationId:randomUUID(),useId:loan.operationId,quantity:3,state:'good'};
+    assert.equal((await uses(partial)).statusCode,200);
+    assert.match((await uses(partial)).body,/REQUEST_STATE_CONFLICT/);
+    assert.match((await uses({...partial,operationId:randomUUID(),quantity:6})).body,/ASSET_RETURN_EXCEEDS/);
+    const report=JSON.parse((await call(desk,'GET',undefined,treasurer)).body);
+    assert.equal(report.available,3);
+    assert.equal(report.returns.length,1);
+    const page=await call('/assets/operations/'+asset!.id+'?lang=ar','GET',undefined,treasurer);
+    assert.equal(page.statusCode,200);
+    assert.match(page.body,/الإعارة والصيانة/);
+    assert.equal((await uses({...partial,operationId:randomUUID(),quantity:5})).statusCode,200);
+    assert.equal((await uses({...partial,operationId:randomUUID(),useId:maintenanceId,quantity:4})).statusCode,200);
+    assert.equal((await rows('SELECT id FROM asset_use_return')).length,3);
+    assert.equal(JSON.parse((await call(desk,'GET',undefined,approve)).body).available,12);
+  } else {
+    assert.match((await uses(loan)).body,/PRO_FEATURE_REQUIRED/);
+    assert.equal((await rows('SELECT id FROM asset_use')).length,0);
+    assert.equal(JSON.parse((await call(desk,'GET',undefined,treasurer)).body).canOpen,false);
+  }
   assert.equal((await assets(exit, approve)).statusCode, 200);
   assert.equal((await rows('SELECT id FROM asset_event')).length, 3);
   assert.match((await call('/assets?lang=ar', 'GET', undefined, approve)).body, /Tatami fictif/);
