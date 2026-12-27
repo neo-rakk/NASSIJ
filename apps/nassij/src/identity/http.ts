@@ -13,6 +13,7 @@ import { identityIndex } from './civil.ts';
 import { identifierRegister, myIdentifiers, operateIdentifiers } from './nin.ts';
 import { ninPurposes } from './processing.ts';
 import { enrolPage, identifiersPage, managementPage, memberPage, reviewPage } from './view.ts';
+import type { RegisterLine } from './view.ts';
 
 const form = z.record(z.string(), z.string());
 
@@ -50,6 +51,7 @@ export function registerIdentity(
     return {
       review: grants.some((grant) => grant.permission === 'family.decide'),
       manage: allowed('people.manage') || allowed('membership.manage') || allowed('family.manage'),
+      register: allowed('members.read') || allowed('membership.manage') || allowed('people.manage'),
       archive: allowed('archives.read'),
       finance: allowed('finance.read') || allowed('finance.record') || allowed('finance.approve'),
       activities: allowed('activities.manage') || allowed('registration.decide'),
@@ -60,13 +62,17 @@ export function registerIdentity(
   };
   const management = async (request: FastifyRequest, invite?: string) => {
     const access = await permissions(request);
-    if (!access.manage) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    if (!access.manage && !access.register) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    // The register of memberships is read, never changed, from here: no number, contact or family.
+    const [register] = access.register ? await pool.query<(RowDataPacket & RegisterLine)[]>(
+      `SELECT p.name,m.effective_from,m.ended_at,COUNT(*) OVER() AS total FROM identity_membership m
+       JOIN identity_person p ON p.id=m.person_id ORDER BY m.ended_at IS NOT NULL,p.name,m.effective_from LIMIT 200`) : [];
     const [people] = access.people || access.membership
       ? await pool.query<(RowDataPacket & { id: string; name: string })[]>(
         'SELECT id,name FROM identity_person ORDER BY name,id LIMIT 100',
       ) : [[]];
     const suspected = access.people ? await suspectedDuplicates(pool) : [];
-    return managementPage(language(request.query), recette, people, access, suspected, err(request), invite);
+    return managementPage(language(request.query), recette, people, access, suspected, err(request), invite, access.register ? register : undefined);
   };
 
   app.get('/identity/enrol', async (request, reply) =>

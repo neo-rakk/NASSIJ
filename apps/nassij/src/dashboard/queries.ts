@@ -75,8 +75,8 @@ async function followUp(pool: Pool, config: AssociationConfig, session: string |
     // statistics right gives the same figures with small groups withheld (D-085).
     const detail = {
       books: holds('finance.read') || holds('finance.record') || holds('finance.approve'),
-      members: holds('membership.manage') || holds('people.manage'),
-      sections: manage,
+      members: holds('members.read') || holds('membership.manage') || holds('people.manage'),
+      sections: manage || holds('activities.read'),
     };
     const books = detail.books ? await financeIndicators(db, organisation)
       : holds('finance.stats') ? await financeAggregates(db, organisation) : undefined;
@@ -92,8 +92,8 @@ async function followUp(pool: Pool, config: AssociationConfig, session: string |
     return {
       today, lead, activity, management, applications, books, registry, sections, detail,
       finance: detail.books,
-      people: holds('people.manage') || holds('membership.manage') || holds('family.manage'),
-      activities: manage || holds('registration.decide') || coached.length > 0,
+      people: holds('people.manage') || holds('membership.manage') || holds('family.manage') || holds('members.read'),
+      activities: manage || holds('registration.decide') || holds('activities.read') || coached.length > 0,
     };
   });
 }

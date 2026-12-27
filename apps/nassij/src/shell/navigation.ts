@@ -30,7 +30,7 @@ const groups: { label: NavGroup['label']; items: Entry[] }[] = [
   ] },
   { label: ['Association', 'الجمعية'], items: [
     { href: '/identity/management', label: ['Dossiers', 'الملفات'], icon: 'folder',
-      when: broad('people.manage', 'membership.manage', 'family.manage') },
+      when: broad('people.manage', 'membership.manage', 'family.manage', 'members.read') },
     { href: '/identity/review', label: ['Demandes familiales', 'طلبات الأسر'], icon: 'people',
       when: (rights) => rights.any.has('family.decide') },
     { href: '/governance', label: ['Gouvernance', 'الحوكمة'], icon: 'governance', when: governance },
@@ -38,7 +38,7 @@ const groups: { label: NavGroup['label']; items: Entry[] }[] = [
   ] },
   { label: ['Activités', 'النشاطات'], items: [
     { href: '/activities', label: ['Sections et groupes', 'الفروع والأفواج'], icon: 'activity',
-      when: (rights) => rights.coach || broad('activities.manage', 'registration.decide')(rights) },
+      when: (rights) => rights.coach || broad('activities.manage', 'registration.decide', 'activities.read')(rights) },
     { href: '/activities/offers', label: ['Campagnes d’inscription', 'حملات التسجيل'], icon: 'file', when: broad('activities.manage') },
     { href: '/activities/applications', label: ['Dossiers d’inscription', 'ملفات التسجيل'], icon: 'folder', when: broad('registration.decide') },
     { href: '/activities/grades', label: ['Grades', 'الدرجات'], icon: 'grade',

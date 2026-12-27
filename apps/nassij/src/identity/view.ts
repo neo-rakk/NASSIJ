@@ -1,4 +1,4 @@
-import { sections } from '../../../../packages/ui/src/kit.ts';
+import { sections, emptyState, table } from '../../../../packages/ui/src/kit.ts';
 import { esc, field, notice, page, t } from '../view.ts';
 import { card } from '../../../../packages/ui/src/kit.ts';
 import type { Language, Text } from '../view.ts';
@@ -137,12 +137,25 @@ function duplicates(lang: Language, suspected: Suspicion[]) {
   return '<h2>' + t(lang, ['Doublons possibles', 'بطاقات قد تكون مكررة']) + '</h2>' + forms;
 }
 
+export type RegisterLine = { name: string; effective_from: string; ended_at: string | null; total: number };
+function memberRegister(lang: Language, lines: RegisterLine[]) {
+  const total = Number(lines[0]?.total ?? 0);
+  return '<h2>' + t(lang, ['Registre des adhésions', 'سجل العضويات']) + '</h2>' + (lines.length
+    ? table(t(lang, ['Adhésions', 'العضويات']),
+      [t(lang, ['Personne', 'الشخص']), t(lang, ['Depuis le', 'منذ']), t(lang, ['Terminée le', 'انتهت في'])],
+      lines.map((item) => ['<bdi>' + esc(item.name) + '</bdi>', dateLine(String(item.effective_from).slice(0, 10)),
+        item.ended_at ? dateLine(String(item.ended_at).slice(0, 10)) : '—'])) +
+      (total > lines.length ? '<p>' + t(lang, [`${lines.length} affichées sur ${total}.`, `يظهر ${lines.length} من ${total}.`]) + '</p>' : '')
+    : emptyState(t(lang, ['Aucune adhésion enregistrée.', 'لا توجد عضويات مسجلة.'])));
+}
+
 export function managementPage(lang: Language, recette: boolean, people: { id: string; name: string }[],
   permission: { people: boolean; membership: boolean; family: boolean }, suspected: Suspicion[], error?: string,
-  invite?: string) {
+  invite?: string, register?: RegisterLine[]) {
   const selection = people.map((person) => ({ id: person.id, label: person.name }));
   const body = `<p><a href="/identity?lang=${lang}">${t(lang, ['Mon dossier', 'ملفي'])}</a></p>` + notice(lang, error) +
     (invite ? `<p>${t(lang, ['Invitation à transmettre par un canal privé.', 'أرسل الدعوة عبر قناة خاصة.'])} <code dir="ltr">${esc(invite)}</code></p>` : '') +
+    (register ? memberRegister(lang, register) : '') +
     (permission.people ? '<h2>' + t(lang, ['Nouveau dossier', 'ملف جديد']) + '</h2>' + action(lang, '/identity/management', hidden('action', 'person.create') +
       field(lang, 'name', ['Nom du dossier', 'اسم الملف'], 'required maxlength="120"') +
       field(lang, 'distinctReference', ['Vérification d’homonymie (si une fiche porte déjà ce nom)',

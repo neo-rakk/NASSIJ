@@ -664,6 +664,31 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const space = await familySpaceScenarios({ app, pool, config, h, user, ok, refused, offer, multipart, manager,
     secretary, piece });
 
+  // D-085: reading records without managing them.
+  const reader = await user('lecteur-dossiers');
+  await h.mandate(reader.personId, 'members.read');
+  await h.mandate(reader.personId, 'activities.read');
+  const read = async (route: string) => h.call(route, 'GET', undefined, reader.cookie);
+  for (const route of ['/activities', '/activities/groups/' + juniors, '/identity/management']) {
+    const screen = await read(route);
+    assert.equal(screen.statusCode, 200, route + screen.body);
+    assert.doesNotMatch(screen.body, /action="\/activities\/command|action="\/identity\/management/, route);
+  }
+  assert.match((await read('/identity/management')).body, /Registre des adhésions/);
+  for (const route of ['/activities/offers', '/activities/applications', '/finance']) {
+    assert.equal((await read(route)).statusCode, 403, route);
+  }
+  await refused(reader, { action: 'group.archive', groupId: juniors, reference }, 'IDENTITY_ACCESS_DENIED');
+  await refused(reader, { action: 'assignment.start', groupId: juniors, personId: stranger.personId, role: 'member', reference },
+    'IDENTITY_ACCESS_DENIED');
+  const ending = await h.call('/identity/management', 'POST',
+    { action: 'membership.end', 'membership-personId': reader.personId, reference }, reader.cookie);
+  assert.match(String(ending.headers.location), /IDENTITY_ACCESS_DENIED/);
+  // Without either right, the same pages stay closed.
+  for (const route of ['/activities/groups/' + juniors, '/identity/management']) {
+    assert.equal((await h.call(route, 'GET', undefined, stranger.cookie)).statusCode, 403, route);
+  }
+
   const [[organisation]] = await pool.query<RowDataPacket[]>('SELECT id FROM organisation');
   const db = await pool.getConnection();
   try {

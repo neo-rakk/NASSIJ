@@ -303,7 +303,7 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
         ${['present', 'absent', 'excused'].map((value) => `<option value="${value}"${value === current ? ' selected' : ''}>${t(lang, states[value]!)}</option>`).join('')}
         </select></div>`;
     }).join('');
-    return line + (present.length ? `<details><summary>${t(lang, ['Faire l’appel', 'تسجيل الحضور'])} · ${local(session.starts_at)}</summary>` +
+    return line + ((data.actor.manage || data.coach) && present.length ? `<details><summary>${t(lang, ['Faire l’appel', 'تسجيل الحضور'])} · ${local(session.starts_at)}</summary>` +
       command(lang, 'attendance.record', back, hidden('sessionId', id) + choices, ['Enregistrer les présences', 'حفظ الحضور']) +
       '</details>' : '');
   }), empty(lang));
