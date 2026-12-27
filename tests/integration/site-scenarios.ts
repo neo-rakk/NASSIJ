@@ -226,6 +226,9 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
     const [cookieName, cookieValue] = publisher.cookie.split('=');
     await context.addCookies([{ name: cookieName!, value: cookieValue!, url: config.origin }]);
     for (const lang of ['fr', 'ar']) await audit('/communication?lang=' + lang + '&post=' + post);
+    const [chairCookie, chairToken] = chair.cookie.split('=');
+    await context.addCookies([{ name: chairCookie!, value: chairToken!, url: config.origin }]);
+    for (const lang of ['fr', 'ar']) await audit('/edition?lang=' + lang);
   } finally {
     await browser.close();
   }

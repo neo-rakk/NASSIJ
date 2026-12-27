@@ -699,6 +699,25 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const latestArchive = await identityArchive(pool, archivist.cookie.split('=')[1]);
   const archivedOffers = latestArchive.activities.activity_offer as { id: string; audience_value: string | null }[];
   assert.equal(archivedOffers.find((item) => item.id === invited)?.audience_value, null);
+
+  const paidTraining = await offer({ kind: 'training', feeRequired: true, audience: { kind: 'external' } });
+  await ok(manager, { action: 'offer.publish', offerId: paidTraining, reference });
+  const trained = await submit('/inscriptions/' + paidTraining, external);
+  assert.equal(trained.statusCode, 201, trained.body);
+  const [trainingFile] = await rows('SELECT id FROM registration_application WHERE offer_id=?', paidTraining);
+  await ok(secretary, { action: 'application.accept', applicationId: trainingFile!.id, personId: invitedPerson, reference });
+  const { treasurer, controller, money, debtors, revenue, year } = books ??= await openBooks();
+  for (const [participantRate, amount] of [['member', '1000'], ['external', '2000']]) {
+    const tariffId = await money(treasurer, { action: 'tariff.propose', kind: 'training', offerId: paidTraining,
+      participantRate, amount });
+    await money(controller, { action: 'tariff.approve', tariffId });
+  }
+  const trainingDebt = await money(treasurer, { action: 'application.invoice', applicationId: trainingFile!.id, amount: '2000',
+    dueOn: year + '-12-31', receivableAccountId: debtors, revenueAccountId: revenue });
+  const [pricing] = await rows(`SELECT r.amount_state,t.participant_rate FROM finance_receivable r
+    JOIN finance_tariff t ON t.id=r.tariff_id WHERE r.id=?`, trainingDebt);
+  assert.equal(pricing?.amount_state, 'tariff');
+  assert.equal(pricing?.participant_rate, 'external');
   for (const route of ['/activities', '/activities/groups/' + juniors, '/identity/management']) {
     const screen = await read(route);
     assert.equal(screen.statusCode, 200, route + screen.body);

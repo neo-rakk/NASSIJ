@@ -33,10 +33,12 @@ export async function proposeTariff(
   }
   let kind = command.kind;
   if (command.offerId) {
-    const [offers] = await operation.db.execute<(RowDataPacket & { kind: string })[]>(
-      'SELECT kind FROM activity_offer WHERE id=? AND organisation_id=?', [command.offerId, operation.context.organisationId]);
+    const [offers] = await operation.db.execute<(RowDataPacket & { kind: string; fee_required: number })[]>(
+      'SELECT kind,fee_required FROM activity_offer WHERE id=? AND organisation_id=?', [command.offerId, operation.context.organisationId]);
     if (!offers[0]) throw new RequestError(404, 'NOT_FOUND');
-    if (command.participantRate && offers[0].kind === 'membership') throw new RequestError(422, 'INVALID_INPUT');
+    if (command.participantRate && (offers[0].kind === 'membership' || !offers[0].fee_required)) {
+      throw new RequestError(422, 'INVALID_INPUT');
+    }
     // The tariff of an offer carries the kind of its debts.
     kind = ['membership', 'training', 'stage', 'grade-exam'].includes(offers[0].kind) ? offers[0].kind : 'activity';
   }
