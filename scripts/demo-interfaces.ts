@@ -93,7 +93,7 @@ async function club() {
   };
 
   const president = await person('Karim Haddad (fictif)', 'president', ['governance.read', 'governance.manage',
-    'meeting.manage', 'finance.read', 'finance.approve', 'activities.manage', 'site.edit', 'site.publish', 'communication.send']);
+    'meeting.manage', 'finance.read', 'finance.approve', 'activities.manage', 'site.edit', 'site.publish', 'communication.send', 'members.stats']);
   const secretary = await person('Amel Boudiaf (fictive)', 'secretaire', ['people.manage', 'membership.manage',
     'family.manage', 'family.decide', 'registration.decide', 'meeting.record', 'governance.read', 'communication.send']);
   const treasurer = await person('Yacine Merah (fictif)', 'tresorier', ['finance.record', 'finance.read']);
