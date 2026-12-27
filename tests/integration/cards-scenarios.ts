@@ -83,6 +83,24 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   const point = await post(advanced,clerk.cookie,command);
   assert.equal(point.statusCode,pro ? 200 : 409,point.body);
   if (pro) {
+    const activity = '/api/v1/activities/commands';
+    const section = (await post(activity,clerk.cookie,{action:'section.create',label:'Section de recette',reference:'RECETTE'})).json().id;
+    const group = (await post(activity,clerk.cookie,{action:'group.create',sectionId:section,label:'Groupe',season:'Recette',reference:'RECETTE'})).json().id;
+    const assignment = await post(activity,clerk.cookie,{action:'assignment.start',groupId:group,personId:member.personId,role:'member',reference:'RECETTE'});
+    assert.equal(assignment.statusCode,200,assignment.body);
+    await pool.execute('UPDATE activity_assignment SET starts_at=UTC_TIMESTAMP(3)-INTERVAL 2 HOUR WHERE id=?',[assignment.json().id]);
+    const session = (await post(activity,clerk.cookie,{action:'session.plan',groupId:group,place:'Salle',reference:'RECETTE',
+      startsAt:new Date(Date.now()-60_000).toISOString(),endsAt:new Date(Date.now()+3600_000).toISOString()})).json().id;
+    const scan = {action:'scan-session',target:session,code};
+    assert.equal((await post(advanced,unknown.cookie,scan)).statusCode,403);
+    assert.equal((await post(advanced,clerk.cookie,scan)).statusCode,200);
+    assert.equal((await post(advanced,clerk.cookie,scan)).json().alreadyRecorded,true);
+    const manual = {action:'attendance.record',sessionId:session,entries:[{personId:member.personId,status:'excused'}]};
+    assert.equal((await post(activity,clerk.cookie,manual)).statusCode,200);
+    assert.equal((await post(advanced,clerk.cookie,scan)).json().alreadyRecorded,true);
+    const [[attendance]] = await pool.execute<(RowDataPacket & {status:string})[]>(
+      'SELECT status FROM activity_attendance WHERE session_id=? AND person_id=?',[session,member.personId]);
+    assert.equal(attendance?.status,'excused');
     const pointId = point.json().id;
     const terminal = await post(advanced,clerk.cookie,{action:'terminal.add',point:pointId,label:'Tablette fictive'});
     assert.equal(terminal.statusCode,200,terminal.body);

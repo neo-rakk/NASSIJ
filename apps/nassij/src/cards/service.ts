@@ -23,7 +23,7 @@ const personState = (db: Database, person: string) => db.execute<(RowDataPacket 
     LEFT JOIN identity_membership m ON m.active_person=p.id AND m.effective_from<=UTC_TIMESTAMP(3) WHERE p.id=?`, [person])
   .then(([rows]) => rows[0]);
 
-export async function mayView(db: Database, actor: Actor, person: string) {
+async function mayView(db: Database, actor: Actor, person: string) {
   if (actor.personId === person) return true;
   if ((await authorisedFamilyMembers(db, actor.personId)).some((member) => member.id === person && member.canRepresent)) return true;
   return (await liveGrants(db, actor.personId)).some((grant) => grant.permission === 'membership.manage' &&

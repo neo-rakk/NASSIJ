@@ -27,6 +27,7 @@ import { assessLicence } from '../../apps/nassij/src/licensing.ts';
 import { signLease } from '../../packages/contracts/src/licence-v3.ts';
 import { migrate, openDatabase, transaction } from '../../packages/shared/src/database.ts';
 import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
+import { harness } from './identity-consolidation.ts';
 import { baseInstallation } from '../scenarios.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -401,5 +402,52 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     const history = await call('GET', '/api/v1/customer', undefined, association.token);
     assert.equal(history.status, 200);
     assert.match(JSON.stringify(history.body), /club\.example\.dz.*nouveau\.example\.dz/);
+  });
+  await t.test('montée Gratuit vers Pro réelle sur le même domaine : carte et QR préservés', async () => {
+    const holder = await customer('association', 'upgrade-cards@example.invalid');
+    const freeTitle = (await holder.order('essentiel')).body.titleId!;
+    const proOrder = (await holder.order('pro-annual')).body.orderId!;
+    const proTitle = (await confirmPayment(commercial, {
+      orderId: proOrder, reference: 'VIR-FICTIF-CARTES', operator: 'recette',
+    })).titleId;
+    const db = await database('upgrade_cards');
+    await migrate(db, 'nassij', nassijMigrations);
+    await seedRecetteProfiles(db, 'recette');
+    const local = await instance('cartes-upgrade.example.dz','cartes-upgrade');
+    local.config.identityKey = randomBytes(32);
+    const app = await serve(db,local.config);
+    const before = await activate(db,local.config,local.store,{server,licenceKey:await holder.key(freeTitle)});
+    assert.ok('lease' in before);
+    const setup = await app.inject({method:'POST',url:'/api/v1/installation',
+      headers:{origin:local.config.origin,'x-nassij-setup':local.config.setupSecret},
+      payload:{...baseInstallation,licence:before.lease}});
+    assert.equal(setup.statusCode,201,setup.body);
+    const h = harness(app,db,local.config);
+    const actor = await h.actor('agent-upgrade-cartes');
+    await h.mandate(actor.personId,'membership.manage');
+    await h.mandate(actor.personId,'cards.access.manage');
+    const cookie = await h.fixtureSession(actor.accountId);
+    const person = await h.actor('adhesion-upgrade-cartes');
+    const badgeCookie = await h.fixtureSession(person.accountId);
+    await db.execute("INSERT INTO identity_membership (id,person_id,effective_from,reference) VALUES (?,?,UTC_TIMESTAMP(3),'RECETTE')",
+      [randomUUID(),person.personId]);
+    const made = await h.call('/api/v1/cards/commands','POST',{action:'issue',person:person.personId,end:'2099-12-31'},cookie);
+    assert.equal(made.statusCode,200,made.body);
+    const [[card]] = await db.execute<(RowDataPacket & {id:string})[]>(
+      'SELECT id FROM member_card WHERE active_person=?',[person.personId]);
+    const qr = '/cards/show/'+card!.id+'/qr.png';
+    const previous = await h.call(qr,'GET',undefined,badgeCookie);
+    assert.equal(previous.statusCode,200);
+    const point = {action:'point.add',label:'Gymnase',zone:'Salle',starts:'07:00',ends:'22:00',scope:'members'};
+    assert.equal((await h.call('/api/v1/cards/pro','POST',point,cookie)).statusCode,409);
+    await release(db,local.config,local.store);
+    const after = await activate(db,local.config,local.store,{server,licenceKey:await holder.key(proTitle)});
+    assert.equal(after.installed,true);
+    const context = await transaction(db,(connection) => requireMutationContext(connection,local.config));
+    assert.equal(context.edition,'pro');
+    const current = await h.call(qr,'GET',undefined,badgeCookie);
+    assert.equal(current.statusCode,200);
+    assert.deepEqual(current.rawPayload,previous.rawPayload);
+    assert.equal((await h.call('/api/v1/cards/pro','POST',point,cookie)).statusCode,200);
   });
 });
