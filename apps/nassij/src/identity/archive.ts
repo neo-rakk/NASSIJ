@@ -15,7 +15,7 @@ const table = (name: string, order = 'id') => [name, `SELECT * FROM ${name} ORDE
 const activityRecords = [
   table('activity_section'), table('activity_group'), table('activity_assignment'), table('activity_session'),
   table('activity_attendance', 'session_id,person_id'), table('activity_grade'),
-  ['activity_offer', `SELECT id,organisation_id,group_id,kind,title_fr,title_ar,opens_on,closes_on,capacity,min_age,max_age,
+  ['activity_offer', `SELECT id,organisation_id,group_id,kind,title_fr,title_ar,opens_on,closes_on,capacity,min_age,max_age,renewal,
     members_only,fee_required,fields,documents,state,reference,created_at,audience_kind,
     IF(audience_kind='invited',NULL,audience_value) AS audience_value FROM activity_offer ORDER BY id`],
   table('activity_qualification'), table('person_civil', 'person_id'), table('person_civil_history'),
