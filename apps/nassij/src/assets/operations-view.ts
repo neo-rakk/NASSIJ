@@ -27,6 +27,13 @@ export function assetOperationsPage(lang:Language,recette:boolean,data:Data,erro
     ${data.people.length?form('use.open',hidden('kind','loan')+
       `<label for="borrower">${t(lang,['Emprunteur','المستعير'])}</label><select required id="borrower" name="borrowerId"><option value="">${t(lang,['Choisir','اختيار'])}</option>${borrowerChoices}</select>`+
       amount('loan-quantity',data.available)+due('loan-due')+purpose('loan-purpose')+proof('loan-reference'),['Enregistrer le prêt','تسجيل الإعارة']):`<p>${t(lang,['Aucune personne trouvée.','لم يتم العثور على شخص.'])}</p>`}
+    ${data.people.length?form('reservation.open',
+      `<label for="reservation-borrower">${t(lang,['Bénéficiaire de la réservation','المستفيد من الحجز'])}</label><select required id="reservation-borrower" name="borrowerId"><option value="">${t(lang,['Choisir','اختيار'])}</option>${borrowerChoices}</select>`+
+      amount('reservation-quantity',data.available)+field(lang,'startsOn',['Début prévu','البداية المتوقعة'],`type="date" required min="${data.today}" id="reservation-start"`)+
+      field(lang,'dueOn',['Échéance de retour prévue','أجل الإرجاع المتوقع'],`type="date" required min="${data.today}" id="reservation-end"`)+
+      purpose('reservation-purpose')+proof('reservation-proof'),['Réserver le matériel','حجز المعدات']):''}
+    <p>${t(lang,['La quantité réservée est bloquée dès la réservation, sans réutilisation automatique à échéance.',
+      'تحجز الكمية منذ التسجيل ولا تتاح تلقائيا عند حلول الأجل.'])}</p>
     </section><section><h2>${t(lang,['Immobiliser pour entretien','تخصيص للصيانة'])}</h2>
     ${form('use.open',hidden('kind','maintenance')+amount('maintenance-quantity',data.available)+due('maintenance-due')+
       purpose('maintenance-purpose')+proof('maintenance-reference'),['Enregistrer l’entretien','تسجيل الصيانة'])}</section>`:'';
@@ -48,15 +55,25 @@ export function assetOperationsPage(lang:Language,recette:boolean,data:Data,erro
         · <bdi>${esc(item.reference)}</bdi>${item.note?' · <bdi>'+esc(item.note)+'</bdi>':''}</li>`).join('')}</ul>`:''}
       ${action}</li>`;
   }).join('');
+  const reservations=data.reservations.map(r=>{
+    const cancel=data.canReturn&&r.remaining>0?form('reservation.cancel',hidden('reservationId',r.id)+amount('cancel-'+r.id,r.remaining)+proof('cancel-proof-'+r.id),['Annuler la quantité','إلغاء الكمية']):'';
+    const fulfill=data.canOpen&&r.remaining>0&&r.starts_on<=data.today&&r.due_on>=data.today
+      &&data.asset.state!=='damaged'&&data.asset.state!=='unknown'?form('reservation.fulfill',hidden('reservationId',r.id)+amount('fulfill-'+r.id,r.remaining)+proof('fulfill-proof-'+r.id),['Convertir en prêt','تحويل إلى إعارة']):'';
+    return `<li><bdi>${esc(r.borrower)}</bdi> · <bdi>${esc(r.purpose)}</bdi> · ${r.remaining}/${r.quantity}
+      · <bdi>${esc(r.starts_on)} – ${esc(r.due_on)}</bdi> · <bdi>${esc(r.reference)}</bdi>${cancel}${fulfill}</li>`;
+  }).join('');
   const body=notice(lang,error)+`<p><a href="/assets?lang=${lang}">${t(lang,['Retour à l’inventaire','العودة إلى الجرد'])}</a></p>
     <h2><bdi>${esc(data.asset.label)}</bdi></h2>
     <p>${t(lang,['Quantité inscrite','الكمية المسجلة'])}: ${data.asset.quantity} ·
-      ${t(lang,['Disponible','متاح'])}: ${data.available} · ${t(lang,['Prêté','معار'])}: ${data.stock.loaned} · ${t(lang,['En entretien','قيد الصيانة'])}: ${data.stock.maintenance} · ${t(lang,['Inutilisable ou non vérifié','غير صالح أو غير معاين'])}: ${data.stock.unusable}</p>
+      ${t(lang,['Disponible','متاح'])}: ${data.available} · ${t(lang,['Prêté','معار'])}: ${data.stock.loaned} · ${t(lang,['En entretien','قيد الصيانة'])}: ${data.stock.maintenance} · ${t(lang,['Réservé','محجوز'])}: ${data.stock.reserved} · ${t(lang,['Inutilisable ou non vérifié','غير صالح أو غير معاين'])}: ${data.stock.unusable}</p>
     <p>${t(lang,['Un retour dégradé ou non constaté reste bloqué jusqu’à une vérification documentée. Aucune écriture comptable automatique.',
       'يبقى المرتجع المتضرر أو غير المعاين محجوزا حتى التحقق الموثق. لا يوجد قيد محاسبي تلقائي.'])}</p>
     ${!data.canOpen&&data.edition==='essentiel'?`<p>🔒 Pro · ${t(lang,['Les nouveaux prêts et immobilisations sont réservés à Pro. Les opérations existantes restent consultables.',
       'الإعارات والتخصيصات الجديدة للنسخة المحترفة. تبقى العمليات السابقة قابلة للاطلاع.'])}</p>`:''}
-    ${loan}<section><h2>${t(lang,['Historique des allocations','سجل التخصيصات'])}</h2>
+    <p>${t(lang,['Prêts en retard','إعارات متأخرة'])}: ${Number(data.alerts.find(a=>a.kind==='loan')?.count??0)}
+      · ${t(lang,['Réservations échues à régulariser','حجوزات منتهية للتسوية'])}: ${Number(data.alerts.find(a=>a.kind==='reservation')?.count??0)}</p>
+    ${loan}<section><h2>${t(lang,['Réservations','الحجوزات'])}</h2>${reservations?`<ul>${reservations}</ul>`:`<p>${t(lang,['Aucune réservation.','لا توجد حجوزات.'])}</p>`}</section>
+    <section><h2>${t(lang,['Historique des allocations','سجل التخصيصات'])}</h2>
       ${details?`<ul>${details}</ul>`:`<p>${t(lang,['Aucune opération.','لا توجد عمليات.'])}</p>`}
       ${data.moreReturns?`<p>${t(lang,['Les 200 derniers retours de cette page sont affichés ; tous restent conservés.',
         'تعرض آخر 200 عملية إرجاع لهذه الصفحة؛ وتبقى جميعها محفوظة.'])}</p>`:''}
