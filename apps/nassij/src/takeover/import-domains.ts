@@ -9,7 +9,7 @@ export type Column = { key: string; label: Text; kind: Kind; required?: boolean;
 // The same codes as the takeover centre.
 export type DomainCode = 'memberships' | 'sections' | 'grades' | 'qualifications' |
   'receivables' | 'opening-balances' | 'budgets' | 'assets' |
-  'documents';
+  'documents' | 'debts';
 export type Domain = {
   code: DomainCode; label: Text; permission: Permission; columns: Column[];
   // Columns that together identify a record: the same values twice in one file is a duplicate.
@@ -122,6 +122,15 @@ export const domains: Domain[] = [
       column('title', 'Intitulé', 'العنوان', 'text', ['PV de l’assemblée', 'محضر الجمعية'], { required: true, max: 200 }),
       column('documentDate', 'Date du document', 'تاريخ الوثيقة', 'past-date', ['', '']),
       column('location', 'Lieu de conservation', 'مكان الحفظ', 'text', ['Armoire 1', 'الخزانة 1'], { required: true, max: 160 }),
+      proof,
+    ] },
+  { code: 'debts', label: ['Dettes envers des tiers', 'الديون تجاه الغير'], permission: 'finance.record',
+    unique: ['creditor', 'label', 'dueOn'], columns: [
+      column('creditor', 'Créancier', 'الدائن', 'text', ['Fournisseur fictif', 'مورد وهمي'], { required: true, max: 160 }),
+      column('label', 'Objet', 'الموضوع', 'text', ['Facture 2025', 'فاتورة 2025'], { required: true, max: 160 }),
+      column('amount', 'Reste dû (DZD)', 'المبلغ المتبقي (دج)', 'amount', ['1500,00', '1500,00'], { required: true }),
+      column('incurredOn', 'Née le', 'تاريخ نشوء الدين', 'past-date', ['01/09/2025', '01/09/2025']),
+      column('dueOn', 'Échéance d’origine', 'تاريخ الاستحقاق الأصلي', 'date', ['30/09/2025', '30/09/2025']),
       proof,
     ] },
 ];

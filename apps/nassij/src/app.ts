@@ -24,6 +24,7 @@ import { registerFamily } from './family/http.ts';
 import { registerDashboard } from './dashboard/http.ts';
 import { homePage, registerSite } from './site/http.ts';
 import { registerCommunication } from './communication/http.ts';
+import { registerDebts } from './debts/http.ts';
 import { registerArchives } from './archives/http.ts';
 import { registerAssets } from './assets/http.ts';
 import { registerTakeover } from './takeover/http.ts';
@@ -229,5 +230,6 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   registerTakeover(app, pool, config, token, requireOrigin);
   registerAssets(app, pool, config, token, requireOrigin);
   registerArchives(app, pool, config, token, requireOrigin);
+  registerDebts(app, pool, config, token, requireOrigin);
   return app;
 }

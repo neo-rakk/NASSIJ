@@ -98,6 +98,14 @@ const checks: Record<DomainCode, (db: PoolConnection, organisation: string, acto
       if (present.has(key(label, category, location))) found('ALREADY_PRESENT');
     };
   },
+  async debts(db, organisation) {
+    const present = new Set((await query(db,
+      'SELECT creditor,label,due_on FROM third_party_debt WHERE organisation_id=? AND closed_on IS NULL', organisation))
+      .map((row) => key(row.creditor, row.label, row.due_on)));
+    return (row, found) => {
+      if (present.has(key(row.values.creditor, row.values.label, row.values.dueOn))) found('ALREADY_PRESENT');
+    };
+  },
   async documents(db, organisation) {
     const present = new Set((await query(db, 'SELECT title,document_date FROM archive_document WHERE organisation_id=?',
       organisation)).map((row) => key(row.title, row.document_date)));

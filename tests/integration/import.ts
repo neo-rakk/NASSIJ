@@ -227,6 +227,28 @@ async function recording({ pool, config, club, record, finance, approve, secreta
   assert.equal((await rows("SELECT id FROM takeover_record WHERE domain='documents'")).length, 1);
   assert.match((await call('/archives?lang=ar', 'GET', undefined, secretary)).body, /PV fictif/);
 
+  const owed = 'Créancier;Objet;Reste dû (DZD);Échéance d’origine;Référence du justificatif\n';
+  await done('debts', owed + 'Fournisseur fictif;Facture ancienne;2500,50;30/09/2025;Facture 12', treasurer);
+  const [due] = await rows('SELECT id,amount,due_on FROM third_party_debt');
+  assert.deepEqual([Number(due!.amount), due!.due_on], [250050, '2025-09-30']);
+  const settle = { action: 'debt.close', debtId: due!.id, closedOn: today, reference: 'RECETTE' };
+  const debts2 = (cookie: string) => call('/api/v1/debts/commands', 'POST', settle, cookie);
+  assert.equal((await debts2(treasurer)).statusCode, 403);
+  assert.match((await debts2(approve)).body, /TAKEOVER_INCOMPLETE/);
+  const [owedEntry] = await rows(`SELECT id FROM takeover_record WHERE subject_type='third-party-debt'`);
+  await operateTakeover(pool, config, { action: 'takeover.verify', recordId: owedEntry!.id, verdict: 'verified', reference: 'PV' },
+    { channel: 'local', evidence: 'RECETTE-OPERATEUR' });
+  assert.equal((await debts2(approve)).statusCode, 200);
+  // A debt that arose since NASSIJ is in use stays out of the takeover: the domain is not reopened.
+  const [opened] = await rows('SELECT operating_from FROM takeover');
+  await pool.query('UPDATE takeover SET operating_from=DATE_SUB(operating_from, INTERVAL 1 DAY)');
+  const fresh = await call('/api/v1/debts/commands', 'POST', { action: 'debt.record', creditor: 'Nouveau fournisseur fictif',
+    label: 'Facture récente', amount: '10', incurredOn: today, reference: 'RECETTE' }, treasurer);
+  assert.equal(fresh.statusCode, 200, fresh.body);
+  assert.equal((await rows(`SELECT id FROM takeover_record WHERE subject_type='third-party-debt'`)).length, 1);
+  await pool.query('UPDATE takeover SET operating_from=?', [opened!.operating_from]);
+  assert.match((await call('/debts?lang=ar', 'GET', undefined, treasurer)).body, /Fournisseur fictif/);
+
   // Without a licence allowing to write, both registers stay readable.
   const [licence] = await rows('SELECT licence_token FROM installation');
   await pool.query("UPDATE installation SET licence_token='illisible'");
