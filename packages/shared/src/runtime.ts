@@ -41,14 +41,14 @@ export function readPublicUrl(value: string | undefined, mode: Mode) {
 }
 
 // Accepts requests with or without the folder, since some front servers strip it and others forward it.
-export function withoutBasePath(url: string, basePath: string) {
+function withoutBasePath(url: string, basePath: string) {
   if (!basePath || !url.startsWith(basePath)) return url;
   const rest = url.slice(basePath.length);
   return rest === '' || rest.startsWith('?') ? '/' + rest : rest.startsWith('/') ? rest : url;
 }
 
 // Root addresses written by the pages and redirects get the folder. User text cannot match: its quotes are escaped.
-export const withBasePath = (html: string, basePath: string) =>
+const withBasePath = (html: string, basePath: string) =>
   html.replace(/(\s(?:href|action|src)=")\/(?!\/)/g, '$1' + basePath + '/');
 
 export async function verifyPrivateStorage(location: string, appRoot: string) {
