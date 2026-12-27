@@ -1,0 +1,55 @@
+name: Distributions de recette
+
+on:
+  push:
+    tags:
+      - 'v*-rc.*'
+
+permissions:
+  contents: read
+
+jobs:
+  recette:
+    uses: ./.github/workflows/lot-0.yml
+
+  distributions:
+    name: Paquets cPanel, VPS et serveur de licences
+    needs: recette
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Construire les distributions du tag
+        shell: bash
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          npm ci
+          NASSIJ_RECIPE_TAG="$GITHUB_REF_NAME" npm run package
+      - name: Vérifier les archives, leur commit et leurs empreintes
+        working-directory: dist/packages/distributions
+        shell: bash
+        run: |
+          sha256sum --strict -c SHA256SUMS.txt
+          for archive in NASSIJ-cPanel.zip NASSIJ-License-Server.zip; do
+            unzip -tq "$archive"
+            unzip -p "$archive" VERSION.txt | grep -Fx "Commit : $GITHUB_SHA"
+            unzip -p "$archive" VERSION.txt | grep -Fx "Tag de recette : $GITHUB_REF_NAME"
+            unzip -p "$archive" app.cjs >/dev/null
+          done
+          tar -tzf NASSIJ-VPS.tar.gz > "$RUNNER_TEMP/nassij-vps-files.txt"
+          grep -Fx ./deploy/nassij.service "$RUNNER_TEMP/nassij-vps-files.txt"
+          grep -Fx ./deploy/nginx.conf "$RUNNER_TEMP/nassij-vps-files.txt"
+          tar -xOf NASSIJ-VPS.tar.gz ./VERSION.txt | grep -Fx "Commit : $GITHUB_SHA"
+          tar -xOf NASSIJ-VPS.tar.gz ./VERSION.txt | grep -Fx "Tag de recette : $GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nassij-distributions-${{ github.ref_name }}
+          path: dist/packages/distributions/
+          if-no-files-found: error
