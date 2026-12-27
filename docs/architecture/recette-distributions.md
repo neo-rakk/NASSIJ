@@ -8,7 +8,9 @@
 | `NASSIJ-cPanel.zip` | instance d'une association | hébergement mutualisé cPanel, à la racine d'un domaine ou sous-domaine |
 | `NASSIJ-VPS.tar.gz` | même instance | VPS Linux avec nginx et systemd |
 
-Chaque paquet contient `VERSION.txt` (commit d'origine) et cette notice. `SHA256SUMS.txt` donne les empreintes : `sha256sum -c SHA256SUMS.txt`.
+Chaque paquet contient `VERSION.txt` avec le commit d’origine et, pour une RC GitHub, le tag de recette. Vérifier les archives depuis leur dossier avec `sha256sum -c SHA256SUMS.txt`.
+
+Le [workflow Distributions de recette](../../.github/workflows/distributions-recette.yml) s’exécute sur les tags de forme `vX.Y.Z-rc.N`. Il rejoue la CI complète sur le commit du tag puis produit les trois paquets et leurs empreintes. Le compte GitHub de publication récupère l’artefact `nassij-distributions-<tag>` depuis cette exécution et joint ses quatre fichiers à une préversion GitHub du même tag. Le tag de recette identifie la distribution publiée. La version interne déclarée par le serveur de licences reste celle du catalogue de recette.
 
 Ordre à suivre : le serveur de licences, puis les instances.
 
