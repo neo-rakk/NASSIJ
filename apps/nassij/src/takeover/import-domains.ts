@@ -6,7 +6,8 @@ import type { Permission } from '../identity/access.ts';
 type Kind = 'text' | 'date' | 'past-date' | 'amount';
 export type Column = { key: string; label: Text; kind: Kind; required?: boolean; max?: number; example: Text };
 // The same codes as the takeover centre.
-export type DomainCode = 'memberships' | 'sections' | 'grades' | 'receivables' | 'opening-balances' | 'budgets';
+export type DomainCode = 'memberships' | 'sections' | 'grades' | 'qualifications' |
+  'receivables' | 'opening-balances' | 'budgets';
 export type Domain = {
   code: DomainCode; label: Text; permission: Permission; columns: Column[];
   // Columns that together identify a record: the same values twice in one file is a duplicate.
@@ -20,6 +21,12 @@ const name = (key: string, fr: string, ar: string, example: [string, string], re
 const proof = column('reference', 'Référence du justificatif', 'مرجع الإثبات', 'text', ['Registre 2024, p. 3', 'سجل 2024، ص 3'],
   { required: true, max: 120 });
 const sectionColumn = name('section', 'Section', 'الفرع', ['Judo', 'الجيدو']);
+
+// The words a file may use for the nature of a qualification.
+export const qualificationKinds = new Map<string, 'category' | 'level' | 'condition'>([
+  ['category', 'category'], ['catégorie', 'category'], ['صنف', 'category'], ['level', 'level'], ['niveau', 'level'],
+  ['مستوى', 'level'], ['condition', 'condition'], ['شرط', 'condition'],
+]);
 
 export const domains: Domain[] = [
   { code: 'memberships', label: ['Adhérents et adhésions', 'المنخرطون والانخراطات'], permission: 'people.manage', unique: ['name', 'birthDate'], columns: [
@@ -37,7 +44,7 @@ export const domains: Domain[] = [
       column('season', 'Saison', 'الموسم', 'text', ['2026-2027', '2026-2027'], { max: 40 }),
       proof,
     ] },
-  { code: 'grades', label: ['Grades et qualifications', 'الدرجات والمؤهلات'], permission: 'activities.manage',
+  { code: 'grades', label: ['Grades', 'الدرجات'], permission: 'activities.manage',
     unique: ['name', 'birthDate', 'discipline', 'grade'], columns: [
       name('name', 'Nom et prénom', 'الاسم واللقب', ['Amine Exemple', 'أمين مثال']),
       column('birthDate', 'Date de naissance', 'تاريخ الميلاد', 'past-date', ['14/03/2012', '14/03/2012']),
@@ -45,6 +52,16 @@ export const domains: Domain[] = [
       name('grade', 'Grade', 'الدرجة', ['Ceinture jaune', 'الحزام الأصفر']),
       column('awardedOn', 'Obtenu le', 'تاريخ الحصول', 'past-date', ['20/06/2025', '20/06/2025'], { required: true }),
       column('authority', 'Délivré par', 'الجهة المانحة', 'text', ['Jury fictif', 'لجنة وهمية'], { required: true, max: 160 }),
+      proof,
+    ] },
+  { code: 'qualifications', label: ['Qualifications', 'المؤهلات'], permission: 'activities.manage',
+    unique: ['name', 'birthDate', 'kind', 'label'], columns: [
+      name('name', 'Nom et prénom', 'الاسم واللقب', ['Amine Exemple', 'أمين مثال']),
+      column('birthDate', 'Date de naissance', 'تاريخ الميلاد', 'past-date', ['14/03/2012', '14/03/2012']),
+      column('kind', 'Nature (catégorie, niveau ou condition)', 'الطبيعة (صنف، مستوى أو شرط)', 'text', ['niveau', 'مستوى'],
+        { required: true, max: 20 }),
+      column('label', 'Qualification', 'المؤهل', 'text', ['Arbitre régional', 'حكم جهوي'], { required: true, max: 120 }),
+      column('validUntil', 'Valable jusqu’au', 'صالح إلى غاية', 'date', ['31/12/2027', '31/12/2027']),
       proof,
     ] },
   { code: 'receivables', label: ['Créances non réglées', 'المستحقات غير المحصلة'], permission: 'finance.record',

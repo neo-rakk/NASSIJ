@@ -102,7 +102,7 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
       await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
       const tab = await context.newPage();
       await tab.goto(config.origin + '/takeover/import?lang=' + lang);
-      assert.equal(await tab.locator('input[type=file]').count(), 3);
+      assert.equal(await tab.locator('input[type=file]').count(), 4);
       const card = tab.locator('section', { has: tab.locator('form[action^="/takeover/import/memberships"]') });
       await card.locator('input[type=file]').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from(members) });
       await card.locator('button:not([name])').click();
@@ -178,6 +178,14 @@ async function recording({ pool, config, club, record, finance, approve, secreta
     'Nadia Reprise;Natation;Niveau 2;20/06/2024;Jury fictif;Diplôme 5';
   if (club) await done('grades', grades, secretary);
   else await refused('grades', grades, secretary, 409, /role="alert"/);
+
+  const skills = 'Nom et prénom;Nature (catégorie, niveau ou condition);Qualification;Valable jusqu’au;Référence du justificatif\n';
+  await refused('qualifications', skills + 'Nadia Reprise;autre;Arbitre;;Diplôme 9', secretary, 409, /à corriger/);
+  await refused('qualifications', skills + 'Nadia Reprise;niveau;Arbitre;01/01/2020;Diplôme 9', secretary, 409, /à corriger/);
+  await done('qualifications', skills + 'Nadia Reprise;Niveau;Arbitre fictif;31/12/2099;Diplôme 9', secretary);
+  assert.deepEqual((await rows('SELECT kind,label FROM activity_qualification')).map((row) => [row.kind, row.label]),
+    [['level', 'Arbitre fictif']]);
+  assert.equal((await rows("SELECT id FROM takeover_record WHERE domain='grades' AND subject_type='qualification'")).length, 1);
 
   await finance({ action: 'account.create', code: '6000', label: 'Charges fictives', kind: 'expense' });
   await finance({ action: 'exercise.open', startsOn: year + '-01-01', endsOn: year + '-12-31' }, approve);
