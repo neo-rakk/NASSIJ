@@ -355,7 +355,7 @@ Les PR #32 à #54 utiles sont intégrées (#36 et #37 remplacées par #38 et #42
 
 Licences (D-110 à D-115, PR #46) : expiration, suspension, révocation, renouvellement et examen des demandes gratuites en cas d’anomalie ; la vente reste fermée en production. Trois paquets de recette reproductibles (PR #48, [notice](docs/architecture/recette-distributions.md)) ; aucun essai sur cPanel ou VPS réel.
 
-Les décisions D-120 à D-122 sont utilisées (D-118 et D-119 réservées aux imports). Prochaine décision libre : D-123.
+Les décisions D-120 à D-122 sont utilisées (D-118 et D-119 réservées aux imports). D-123 attribuée à F1a ; prochaine décision libre : D-124.
 
 ## 16. Consolidation Gratuit et Pro V1
 
@@ -379,3 +379,21 @@ La release v1.1.0 doit provenir du commit consolidé de main. Les trois distribu
 Le porteur demande une version fonctionnellement complète avant son essai métier dans son CSA d'aïkido. La référence est la V1.1.0 consolidée ; la [matrice EDITIONS-001](docs/cdc/EDITIONS-001.md) §2 et §8 est le registre unique des 54 exigences ED, avec état observé sur le commit de release : 17 T (fonction principale recettée), 21 P (partiel), 14 N (extension non identifiée comme livrée), 2 H (hors périmètre). Les états T ne sont pas une homologation de production. Les 12 extensions Pro avancées non livrées, le complément ED-025, les spécialisations sportives et les manques communs sont tous dans le périmètre de finalisation ; pas de report implicite après le pilote. Ne pas restreindre l'accès à la gouvernance ou aux finances nécessaires en Gratuit.
 
 Ordre de travail : (1) audit initial et plan par ED, contrats et migrations réservés ; (2) modules sportifs et activité (ED-028/029/031/026/027), matériel et ED-025 ; (3) import, workflow, documents et rapports (ED-011/012/017/018/047/048) ; (4) finance et recouvrement (ED-032–039/042) ; (5) CMS, communications et intégrations (ED-043–046/050), serveur de licences ; (6) non-régression complète C/P/S, finition FR/AR et distributions uniques ; (7) qualification technique sur cPanel/VPS en Algérie, puis pilote CSA autorisé lorsque les prérequis sont levés. Ordre indicatif ajustable selon dépendances ; aucune mise en production ou collecte réelle implicite. Les tests automatisés fictifs accompagnent chaque lot. Pour chaque ED, noter preuve, commit, limites et statut ; aucune fonction simulée présentée comme opérationnelle. Ne pas réécrire la release v1.1.0 existante.
+
+### 19.1 — Reprise de réalisation F1 (27 décembre 2026)
+
+Base vérifiée via GitHub sous neo-rakk : `7aa01a6ccad2d8c8cc9d17ca11feeb3a065fe3b2` (main). Inventaire récursif non tronqué : 441 entrées. Migrations instance jusqu'à 035 (020 et 027 restent réservées), serveur licences jusqu'à 008. La répartition 17 T / 21 P / 14 N / 2 H est confirmée **dans la matrice**, pas encore par réexécution exhaustive ; la revue verticale de chaque ED reste une tâche du lot concerné. La pile existante (Fastify, MariaDB, TypeScript, HTML rendu serveur) est conservée.
+
+| Lot | Exigences et dépendances | État et porte de sortie |
+| --- | --- | --- |
+| F1 | ED-019/025–031/041 ; identité, groupes, habilitations, profil et calendrier existants | F1a ED-025 ci-dessous ; F1b planification et ressources, F1c dossiers sportifs/équipes/grades/compétitions, F1d pédagogie, F1e prêts/maintenance. |
+| F2 | ED-007/011/012/015–018/036/047/048 ; dépendances identité, gouvernance, archives, règles et import | À auditer par ED ; couvrir reprise des données, documents privés, demandes et automatismes autorisés ; rapports sur données sources. |
+| F3 | ED-032–039/042 ; finance commune, plan comptable, créances, échéances, ventilation et outbox | À auditer par ED ; aucune confirmation de paiement sans preuve fournisseur ; qualification et dépendances externes séparées. |
+| F4 | ED-043–046/050 et ED-002/049 ; communication/CMS/API, droits commerciaux et licences | À auditer par ED ; aucune simulation d'envoi ou vente réelle ; intégrations isolées et qualifiées. |
+| F5 | ED-001/003–006/008–010/013–014/020–024/040/053/054 et non-régression de toutes les lignes C/P/S | Reprise V1.1, profils fictifs, sécurité, FR/AR, accessibilité, charge, sauvegarde/restauration, nouvelles distributions ; aucune release finale sans preuve. |
+
+Les lots ne reportent aucune ligne obligatoire ; la matrice EDITIONS-001 conserve l'état de chacune. Les lignes ED-051/052 sont toujours H. Numéros de migration à partir de 036/009 attribués séquentiellement au moment des lots qui en ont besoin. F1a ne crée aucune migration.
+
+**F1a — ED-025 (état initial P).** Le code existant `cards/pro.ts`, `cards/http.ts`, migration 034 et `cards-scenarios.ts` confirme scan, contrôle, points/zones/horaires, terminal et agrégats simples. Ajout du rapport de décisions d'accès par période glissante, zone et poste, ventilation jour/heure/motif, sans identités ni nouveaux enregistrements. Filtrage au-delà de la rétention même si la purge bornée n'a pas encore achevé son travail. Le rapport réemploie les droits ED-025 et `cards.access.manage`. Cas ajoutés : accord/refus, répétition non comptée, ancien enregistrement exclu, filtre vide, période/point invalide, tiers et vérificateur refusés, Gratuit et licence expirée refusés, AR RTL. Tests en attente de CI ; ne pas basculer ED-025 à T. Essais des équipements, procédure de secours et mesure de charge sur hébergement restent ouverts.
+
+**Anomalie F1a-01 (P2, constat sur main de départ) :** l'ancien agrégat des sept jours n'appliquait pas explicitement la durée de conservation, alors que la purge se limite à 1000 lignes par opération. Remplacement du rapport par une lecture bornée à la politique et à la période ; validation de non-régression attendue en CI. Ne change pas la politique de purge ni sa qualification réelle.

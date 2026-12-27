@@ -248,11 +248,6 @@ export async function proCardDesk(pool: Pool, config: AssociationConfig, session
     'SELECT id,label,zone,disabled_at FROM card_access_point ORDER BY label,id LIMIT 200'))[0] : [];
   const terminals = manage ? (await pool.query<(RowDataPacket & { id: string; label: string; point: string; revoked_at: string | null })[]>(
     'SELECT t.id,t.label,p.label AS point,t.revoked_at FROM card_access_terminal t JOIN card_access_point p ON p.id=t.point_id ORDER BY p.label,t.label LIMIT 250'))[0] : [];
-  const stats = manage ? (await pool.query<(RowDataPacket & { day: string; point: string; allowed: number; refused: number })[]>(
-    `SELECT DATE(d.occurred_at + INTERVAL 1 HOUR) AS day,p.label AS point,SUM(d.allowed) AS allowed,SUM(NOT d.allowed) AS refused
-      FROM card_access_decision d JOIN card_access_point p ON p.id=d.point_id
-      WHERE d.occurred_at>=UTC_TIMESTAMP(3)-INTERVAL 7 DAY GROUP BY DATE(d.occurred_at + INTERVAL 1 HOUR),p.id,p.label
-      ORDER BY day DESC,p.label LIMIT 200`))[0] : [];
   type Choice = RowDataPacket & { id: string; label: string };
   const sessions = activities || coach ? (await pool.execute<Choice[]>(`SELECT x.id,
       CONCAT(s.label,' · ',g.label,' · ',DATE_FORMAT(x.starts_at+INTERVAL 1 HOUR,'%Y-%m-%d %H:%i')) AS label
@@ -277,5 +272,5 @@ export async function proCardDesk(pool: Pool, config: AssociationConfig, session
     `SELECT a.meeting_id,p.name,DATE_FORMAT(a.arrived_at+INTERVAL 1 HOUR,'%H:%i') AS minute FROM card_meeting_arrival a
       JOIN identity_person p ON p.id=a.person_id WHERE a.meeting_id IN (${openMeetings.map(() => '?').join(',')})
       ORDER BY a.arrived_at DESC LIMIT 100`, openMeetings.map((meeting) => meeting.id)))[0] : [];
-  return { manage, check, admissions, points, terminals, stats, sessions, events, groups, people, openMeetings, arrivals };
+  return { manage, check, admissions, points, terminals, sessions, events, groups, people, openMeetings, arrivals };
 }
