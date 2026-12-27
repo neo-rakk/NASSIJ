@@ -9,6 +9,7 @@ import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { financeAggregates } from '../../apps/nassij/src/dashboard/aggregates.ts';
 import { financeIndicators } from '../../apps/nassij/src/dashboard/indicators.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
+import { dinarsBigInt } from '../../apps/nassij/src/finance/money.ts';
 import { harness } from './identity-consolidation.ts';
 
 type Body = Record<string, unknown>;
@@ -214,6 +215,46 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   assert.match(csv.body, /"compte";"intitule"/);
   assert.equal((await h.call(statementsUrl, 'GET', undefined, payer.cookie)).statusCode, 403);
   assert.equal((await h.call(statementsUrl + '/ledger.csv', 'GET')).statusCode, 401);
+
+  // ED-039: hypotheses must neither post an entry nor affect budget authorisations.
+  const projectionUrl = statementsUrl + '/projection';
+  const assumptions = { additionalRevenue: '1234567890,01', additionalExpense: '67,89' };
+  assert.equal((await h.call(projectionUrl, 'GET')).statusCode, 401);
+  assert.equal((await h.call(projectionUrl, 'GET', undefined, payer.cookie)).statusCode, 403);
+  assert.equal((await h.call(projectionUrl, 'POST', assumptions, payer.cookie)).statusCode, 403);
+  const initialProjection = await h.call(projectionUrl, 'GET', undefined, auditor.cookie);
+  if (club) {
+    assert.equal(initialProjection.statusCode, 200, initialProjection.body);
+    assert.match(initialProjection.body, /Scénarios financiers Pro/);
+    assert.match(initialProjection.body, /Enveloppes approuvées/);
+    assert.match(initialProjection.body, /Compte fictif 6000/);
+    assert.match(initialProjection.body, /100,00 DZD/);
+    assert.match(initialProjection.body, new RegExp(past + '-01-01'));
+    const [actual] = await rows(`SELECT COALESCE(SUM(CASE a.kind
+      WHEN 'revenue' THEN CAST(n.credit AS SIGNED)-CAST(n.debit AS SIGNED)
+      WHEN 'expense' THEN CAST(n.credit AS SIGNED)-CAST(n.debit AS SIGNED) ELSE 0 END),0) AS result
+      FROM finance_line n JOIN finance_entry e ON e.id=n.entry_id JOIN finance_account a ON a.id=n.ledger_id
+      WHERE e.exercise_id=?`, current);
+    const [before] = await rows('SELECT COUNT(*) AS count FROM finance_entry');
+    const budgetBefore = await rows('SELECT id,amount,state FROM finance_budget ORDER BY id');
+    const expenseBefore = await rows('SELECT id,amount,state FROM finance_expense ORDER BY id');
+    const scenario = await h.call(projectionUrl + '?lang=ar', 'POST', assumptions, auditor.cookie);
+    assert.equal(scenario.statusCode, 200, scenario.body);
+    assert.match(scenario.body, /dir="rtl"/);
+    assert.ok(scenario.body.includes(dinarsBigInt(BigInt(String(actual!.result)) + 123456789001n - 6789n)), scenario.body);
+    assert.equal((await h.call(projectionUrl, 'POST', { ...assumptions, additionalExpense: '-1' }, auditor.cookie)).statusCode, 422);
+    const closedProjection = await h.call('/finance/statements/' + previous + '/projection', 'GET', undefined, auditor.cookie);
+    assert.equal(closedProjection.statusCode, 200, closedProjection.body);
+    assert.match(closedProjection.body, /Exercice clos/);
+    assert.equal(String((await rows('SELECT COUNT(*) AS count FROM finance_entry'))[0]!.count), String(before!.count));
+    assert.deepEqual(await rows('SELECT id,amount,state FROM finance_budget ORDER BY id'), budgetBefore);
+    assert.deepEqual(await rows('SELECT id,amount,state FROM finance_expense ORDER BY id'), expenseBefore);
+    await balanced();
+  } else {
+    assert.equal(initialProjection.statusCode, 409, initialProjection.body);
+    assert.equal((await h.call(projectionUrl, 'POST', assumptions, auditor.cookie)).statusCode, 409);
+    assert.equal((await h.call(statementsUrl, 'GET', undefined, auditor.cookie)).statusCode, 200);
+  }
 
   // Two records nobody has told apart are one person: their accounts cannot validate each other, and a relation
   // carried by the duplicate of the decider still counts.
@@ -492,6 +533,17 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {
     for (const lang of ['fr', 'ar']) {
+      if (club) {
+        const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+        const [name, value] = auditor.cookie.split('=');
+        await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
+        const tab = await context.newPage();
+        assert.equal((await tab.goto(config.origin + projectionUrl + '?lang=' + lang))?.status(), 200);
+        const report = await new AxeBuilder({ page: tab }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+        assert.deepEqual(report.violations.map((item) => item.id + ' ' + item.nodes[0]?.html), [], projectionUrl);
+        assert.ok(await tab.evaluate('document.documentElement.scrollWidth<=window.innerWidth'), 'overflow ' + projectionUrl);
+        await context.close();
+      }
       for (const [who, route] of [[president, '/finance'], [treasurer, '/finance'], [payer, '/finance/mine'], [payer, '/finance/receipt/' + paidStage],
         [auditor, statementsUrl]] as const) {
         const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
