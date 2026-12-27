@@ -25,6 +25,7 @@ avec `base` égal à son sous-répertoire (vide à la racine). Les adresses de l
   la route garde son contrôle serveur.
 - Utiliser les composants de `kit.ts` et les classes `nj-`. Ne pas créer de seconde feuille par module ; un besoin
   commun s'ajoute à `styles.ts`.
+- Écran long à titres `<h2>` : `sections(lang, contenu)` en fait une carte par titre, avec un sommaire dès trois cartes.
 - Aucun attribut `style` ni script en ligne (politique de sécurité du contenu).
 - Action sensible : `<button data-confirm="Question ?">` ouvre une confirmation. Sans script, le formulaire part
   directement : la règle métier reste vérifiée par le serveur.
