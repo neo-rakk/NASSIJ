@@ -384,3 +384,11 @@ est refusé plutôt que deviné. La lecture CSV et `.xlsx` est écrite dans l'ap
 bornes sur la taille, les lignes et le contenu décompressé. Chaque domaine exige le droit nominatif de sa fonction.
 L'enregistrement passera par les moteurs existants et le socle de reprise. Détail :
 [reprise-imports](architecture/reprise-imports.md).
+
+## D-106 — Enregistrer une reprise sans paiement ni décision inventés
+
+27 décembre 2026, modalités proposées par le développement, à auditer au jalon. Un fichier vérifié est enregistré en une
+seule transaction par les moteurs existants, chaque élément restant « déclaré » au registre de reprise. Une adhésion
+antérieure à la mise en exploitation garde sa date et n'exige aucun règlement ; ce qui reste dû est repris comme créance,
+sans produit ni encaissement. Soldes et budgets restent proposés jusqu'à la validation d'une seconde personne. Un
+représentant nommé dans un fichier ne reçoit aucun droit. Détail : [reprise-imports](architecture/reprise-imports.md).
