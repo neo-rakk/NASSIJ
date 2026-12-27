@@ -22,7 +22,7 @@ const record = z.record(z.string(), z.string());
 const identifier = z.object({ id: z.uuid() });
 const html = 'text/html; charset=utf-8';
 // The only pages that show images: the rest of the application keeps refusing every one.
-const withImages = "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const withImages = "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const perPage = 10;
 
 export async function registerSite(

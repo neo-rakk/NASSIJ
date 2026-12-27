@@ -23,7 +23,10 @@ import { registerFamily } from './family/http.ts';
 import { registerDashboard } from './dashboard/http.ts';
 import { homePage, registerSite } from './site/http.ts';
 import { registerCommunication } from './communication/http.ts';
-import { auditPage, consolePage, css, language, loginPage, setupPage, wizardScript } from './view.ts';
+import { registerUiAssets } from '../../../packages/ui/src/assets.ts';
+import { stylesheet } from '../../../packages/ui/src/styles.ts';
+import { registerFrame } from './shell/context.ts';
+import { auditPage, consolePage, language, loginPage, setupPage, wizardScript } from './view.ts';
 
 type Config = AssociationConfig;
 const formSchema = z.record(z.string(), z.string());
@@ -82,6 +85,9 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   const rateLimit = { max: 8, timeWindow: '1 minute' };
   const profiles = () => listProfiles(pool, civilToday(), config.mode, config.publication);
 
+  registerUiAssets(app);
+  registerFrame(app, pool, config, token);
+
   app.get('/health', async () => {
     await pool.query('SELECT singleton FROM installation_guard WHERE singleton=1');
     return { status: 'ready', application: 'nassij' };
@@ -94,7 +100,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     return reply.type('text/plain; charset=utf-8').send(config.instanceKey);
   });
   app.get('/wizard.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(wizardScript));
-  app.get('/base.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(css));
+  app.get('/base.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(stylesheet()));
   app.get('/', async (request, reply) => {
     const lang = language(request.query);
     if (await installed(pool)) {

@@ -66,7 +66,8 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
   for (const who of [member, parent]) assert.match((await get('/notifications', who)).body, /Assemblée fictive/);
   const other = await get('/notifications', stranger);
   assert.doesNotMatch(other.body, /Assemblée fictive/);
-  assert.doesNotMatch((await get('/notifications', member)).body, /<script/);
+  // The one script of a signed-in page is the application's own file; nothing typed by a person becomes one.
+  assert.doesNotMatch((await get('/notifications', member)).body, /<script(?! defer src="\/ui\/shell\.js\?v=)/);
   assert.match((await get('/notifications?lang=ar', member)).body, /جمعية عامة/);
   const id = String((await rows('SELECT id FROM communication_message'))[0]!.id);
   const read = (who: User) => h.call('/notifications/read', 'POST', { messageId: id }, who.cookie);

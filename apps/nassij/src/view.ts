@@ -1,11 +1,15 @@
 import { purposes, territories } from './profile.ts';
 import type { listProfiles } from './profile.ts';
 
-export type Language = 'fr' | 'ar';
-export type Text = readonly [string, string];
+import { esc, t } from '../../../packages/ui/src/html.ts';
+import type { Language, Text } from '../../../packages/ui/src/html.ts';
+import { frame, htmlDocument, wordmark } from '../../../packages/ui/src/shell.ts';
+import { currentFrame } from './shell/context.ts';
+
+export { esc, t };
+export type { Language, Text };
 export const language = (query: unknown): Language =>
   typeof query === 'object' && query !== null && 'lang' in query && query.lang === 'ar' ? 'ar' : 'fr';
-export const t = (lang: Language, text: Text) => text[lang === 'fr' ? 0 : 1];
 
 const labels: Record<string, Text> = {
   'association-commune': ['Association communale', 'جمعية بلدية'],
@@ -214,19 +218,17 @@ const errors: Record<string, Text> = {
   ORIGIN_DENIED: ['Rechargez la page depuis l’adresse configurée.', 'أعد تحميل الصفحة من العنوان المعتمد.'],
 };
 
-export function esc(value: string) {
-  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-}
-
 export function page(lang: Language, title: Text, content: string, recette: boolean, route = '/', theme = false) {
   const heading = t(lang, title);
-  return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${heading} · NASSIJ</title><link rel="stylesheet" href="/base.css">${theme ? '<link rel="stylesheet" href="/private/theme.css">' : ''}</head>
-<body><header class="bar"><a class="brand" href="/?lang=${lang}"><span class="mark" aria-hidden="true">ن</span> NASSIJ</a>
-<nav aria-label="${t(lang, ['Langue', 'اللغة'])}"><a href="${route}?lang=fr" lang="fr">Français</a><a href="${route}?lang=ar" lang="ar">العربية</a></nav></header>
-<main id="main"><h1>${heading}</h1>${recette ? '<p class="notice">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${content}</main></body></html>`;
+  const signedIn = currentFrame();
+  const body = `<h1>${heading}</h1>${recette ? '<p class="notice">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${content}`;
+  return htmlDocument(lang, {
+    title: heading + ' · NASSIJ', stylesheets: theme ? ['/private/theme.css'] : [], bodyClass: signedIn ? undefined : 'nj-plain',
+    body: signedIn ? frame(lang, signedIn, route === '/' ? signedIn.path : route, body)
+      : `<header class="bar"><a class="brand nj-brand" href="/?lang=${lang}">${wordmark(lang)}</a>
+<nav class="nj-lang" aria-label="${t(lang, ['Langue', 'اللغة'])}"><a href="${route}?lang=fr" lang="fr">Français</a><a href="${route}?lang=ar" lang="ar">العربية</a></nav></header>
+<div class="nj-weave" aria-hidden="true"></div><main id="main">${body}</main>`,
+  });
 }
 
 export function notice(lang: Language, code?: string) {
@@ -328,32 +330,6 @@ export function auditPage(lang: Language, recette: boolean, events: { action: st
   return page(lang, labels['technical-audit']!, `<p><a href="/private?lang=${lang}">${t(lang, ['Console technique', 'لوحة التحكم التقنية'])}</a></p><ol>${entries}</ol>`,
     recette, '/private/audit', true);
 }
-
-export const css = `
-.scroll{overflow-x:auto;margin-block-end:1.25rem}table{border-collapse:collapse;width:100%;background:#fff}caption{font-weight:750;text-align:start;padding-block:.4rem}th,td{border:1px solid #a8b7b2;padding:.35rem .6rem;text-align:start;vertical-align:top}
-.trap{position:absolute;inset-inline-start:-200vw}details>summary{cursor:pointer;font-weight:600;padding-block:.25rem}
-:root{font:100%/1.55 system-ui,sans-serif;color:#192b29;background:#f5f7f6;--accent:#14645c}
-*{box-sizing:border-box}body{margin:0}a{color:#075950;text-underline-offset:.23em}
-.bar{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;
-padding:1rem max(5vw,1rem);background:#fff;border-block-end:3px solid var(--accent)}
-.brand{display:inline-flex;align-items:center;gap:.6rem;font-weight:750;text-decoration:none;letter-spacing:.04em}
-.mark{display:grid;place-items:center;border-radius:.4rem;background:#14645c;color:white;width:2rem;height:2rem}
-nav{display:flex;gap:1rem}main{max-width:58rem;margin-inline:auto;padding:2rem max(4vw,1rem) 4rem}
-h1{font-size:clamp(1.8rem,4vw,2.7rem);line-height:1.15;margin-block:0 1rem}h2{font-size:1.25rem}
-fieldset,.panel{border:1px solid #a8b7b2;border-radius:.65rem;background:#fff;margin:0 0 1.25rem;padding:1.1rem;min-width:0}
-legend{font-weight:750;padding-inline:.5rem}form{margin-block-start:1.25rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem}
-label:not(.check),.field{display:grid;gap:.35rem;font-weight:600}.panel label{margin-block-end:1rem}
-input,select,textarea,button{font:inherit}input:not([type=checkbox]),select,textarea{width:100%;border:1px solid #697f79;
-border-radius:.35rem;padding:.5rem;color:inherit;background:#fff;min-height:2.75rem}
-textarea{min-height:5rem;resize:vertical}.check{display:flex;gap:.5rem;align-items:center;min-height:2.75rem}
-button{padding:.6rem 1rem;border:1px solid #124840;border-radius:.4rem;background:#14645c;color:#fff;font-weight:700;cursor:pointer}
-:focus-visible{outline:3px solid #1d5fba;outline-offset:3px}
-.wizard-nav{display:flex;gap:.75rem;margin-block:1rem}.wizard-nav button:first-child{background:#fff;color:#075950}
-.notice,.error{padding:.6rem .8rem;border-inline-start:4px solid;background:#fef3d6;color:#493706}
-.error{background:#ffebeb;color:#6b2121}code,.digest{display:block;overflow-wrap:anywhere}li{overflow-wrap:anywhere}
-.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-`;
-
 
 export const wizardScript = `
 const form = document.querySelector('#setup-wizard');
