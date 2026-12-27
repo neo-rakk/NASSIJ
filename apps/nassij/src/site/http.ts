@@ -4,7 +4,8 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
-import { esc, language } from '../view.ts';
+import { esc, language, t } from '../view.ts';
+import type { Text } from '../view.ts';
 import { communicationPage } from './admin-view.ts';
 import { addMedia, assertReadable, operateSite, siteRights } from './commands.ts';
 import { fonts, siteCommands } from './content.ts';
@@ -16,7 +17,7 @@ import {
 } from './queries.ts';
 import type { Site, Viewer } from './queries.ts';
 import { siteCss, themeCss } from './theme.ts';
-import { contentPage, eventsPage, landingPage, localised, newsPage, postPage } from './view.ts';
+import { contentPage, eventsPage, landingPage, layout, localised, newsPage, postPage } from './view.ts';
 import type { Shell } from './view.ts';
 
 const record = z.record(z.string(), z.string());
@@ -158,6 +159,21 @@ export async function registerSite(
         return addMedia(pool, config, fields, file, session(request));
       }));
   });
+}
+
+// Public pages of other modules wear the association's own header once its site is online.
+export async function publicFrame(pool: Pool, config: AssociationConfig, token: string | undefined, query: unknown) {
+  const site = await currentSettings(pool);
+  if (!site?.settings.enabled) return undefined;
+  const shell: Shell = { lang: language(query), recette: config.mode === 'recette', site,
+    reader: await viewer(pool, token), pages: await menuPages(pool) };
+  return {
+    csp: withImages,
+    // The title arrives escaped for the heading; the tab names the section.
+    render: (title: Text, content: string, route: string) => layout(shell, route,
+      t(shell.lang, ['Inscriptions', 'التسجيلات']), `<h1>${t(shell.lang, title)}</h1>` + (shell.recette ? '<p class="notice">' +
+        t(shell.lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : '') + content),
+  };
 }
 
 // "/" belongs to the public site once it is switched on; until then it stays the sign-in page.

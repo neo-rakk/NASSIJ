@@ -1,5 +1,6 @@
 import { ageOn, civilMajority } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
+import { day } from '../site/view.ts';
 import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { action, button, dateLine, hidden, ref, select } from '../identity/view.ts';
@@ -49,13 +50,18 @@ function command(lang: Language, name: string, returnTo: string, content: string
 const tracking = (lang: Language) => '<p>' + link(lang, '/inscriptions/suivi',
   t(lang, ['Suivre un dossier déjà déposé', 'متابعة ملف مودع'])) + '</p>';
 
-export function offersPage(lang: Language, recette: boolean, offers: PublicOffer[], error?: string) {
+// How a public page is framed: the application's bare layout, or the association's public site.
+export type Frame = (title: Text, content: string, route: string) => string;
+const bare = (lang: Language, recette: boolean): Frame => (title, content, route) => page(lang, title, content, recette, route);
+
+export function offersPage(lang: Language, recette: boolean, offers: PublicOffer[], error?: string,
+  frame = bare(lang, recette)) {
   const items = offers.map((offer) => `<section class="panel"><h2>${title(lang, offer)}</h2>
-    <p>${label(lang, kinds, offer.kind)} · ${t(lang, ['jusqu’au', 'إلى غاية'])} ${dateLine(offer.closes_on)}
+    <p>${label(lang, kinds, offer.kind)} · ${t(lang, ['jusqu’au', 'إلى غاية'])} ${day(lang, offer.closes_on)}
     ${offer.full ? ' · ' + t(lang, ['Complet : liste d’attente', 'مكتمل: قائمة الانتظار']) : ''}</p>
     <p>${link(lang, '/inscriptions/' + offer.id, t(lang, ['Déposer un dossier : ', 'إيداع ملف: ']) + title(lang, offer))}</p></section>`).join('');
-  return page(lang, ['Inscriptions ouvertes', 'التسجيلات المفتوحة'],
-    notice(lang, error) + (items || empty(lang)) + tracking(lang), recette, '/inscriptions');
+  return frame(['Inscriptions ouvertes', 'التسجيلات المفتوحة'],
+    notice(lang, error) + (items || empty(lang)) + tracking(lang), '/inscriptions');
 }
 
 const upload = (lang: Language, code: string, text: string, required: boolean) =>
@@ -79,7 +85,8 @@ function identifierFields(lang: Language, policy: Policy | undefined) {
     '</fieldset>';
 }
 
-export function offerPage(lang: Language, recette: boolean, offer: PublicOffer, error?: string, policy?: Policy) {
+export function offerPage(lang: Language, recette: boolean, offer: PublicOffer, error?: string, policy?: Policy,
+  frame = bare(lang, recette)) {
   const route = '/inscriptions/' + offer.id;
   const extra = offer.fields.map((item) => input(lang, 'field_' + item.code, [esc(item.fr), esc(item.ar)],
     `${item.type === 'text' ? 'maxlength="500"' : 'type="' + item.type + '"'}${item.required ? ' required' : ''}`)).join('');
@@ -109,18 +116,19 @@ export function offerPage(lang: Language, recette: boolean, offer: PublicOffer, 
     ${t(lang, ['Je certifie l’exactitude des informations et j’accepte leur traitement pour examiner ce dossier.',
     'أشهد بصحة المعلومات وأوافق على معالجتها لدراسة هذا الملف.'])}</label></p>
     ${button(lang, ['Déposer le dossier', 'إيداع الملف'])}</form>`;
-  return page(lang, [esc(offer.title_fr), esc(offer.title_ar)], notice(lang, error) + notes + form + tracking(lang), recette, route);
+  return frame([esc(offer.title_fr), esc(offer.title_ar)], notice(lang, error) + notes + form + tracking(lang), route);
 }
 
-export function submittedPage(lang: Language, recette: boolean, token: string, state: string) {
-  return page(lang, ['Dossier déposé', 'تم إيداع الملف'],
+export function submittedPage(lang: Language, recette: boolean, token: string, state: string, frame = bare(lang, recette)) {
+  return frame(['Dossier déposé', 'تم إيداع الملف'],
     `<p role="status">${label(lang, states, state)}</p>
      <p>${t(lang, ['Notez ce code de suivi. Il ne sera plus affiché et donne accès aux dossiers de votre famille.',
     'احتفظ برمز المتابعة. لن يعرض مرة أخرى وهو يفتح ملفات عائلتك.'])}</p>
-     <p><code dir="ltr">${esc(token)}</code></p>` + tracking(lang), recette, '/inscriptions');
+     <p><code dir="ltr">${esc(token)}</code></p>` + tracking(lang), '/inscriptions');
 }
 
-export function trackingPage(lang: Language, recette: boolean, data?: { token: string; files: Followed[] }, error?: string) {
+export function trackingPage(lang: Language, recette: boolean, data?: { token: string; files: Followed[] }, error?: string,
+  frame = bare(lang, recette)) {
   const enter = `<form class="panel" method="post" action="/inscriptions/suivi?lang=${lang}">
     ${input(lang, 'token', ['Code de suivi', 'رمز المتابعة'], 'required maxlength="22" autocomplete="off"')}
     ${button(lang, ['Afficher mes dossiers', 'عرض ملفاتي'])}</form>`;
@@ -146,9 +154,9 @@ export function trackingPage(lang: Language, recette: boolean, data?: { token: s
     return `<section class="panel"><h2>${esc(file.name)} · ${esc(t(lang, [file.offer.fr, file.offer.ar]))}</h2>
       <p><strong>${label(lang, states, file.state)}</strong></p>${lapsed}${history}${file.lapsed ? '' : complement + withdraw}${revoke}</section>`;
   }).join('') ?? '';
-  return page(lang, ['Suivi des dossiers', 'متابعة الملفات'], notice(lang, error) + files + enter +
+  return frame(['Suivi des dossiers', 'متابعة الملفات'], notice(lang, error) + files + enter +
     '<p>' + link(lang, '/inscriptions', t(lang, ['Voir les inscriptions ouvertes', 'التسجيلات المفتوحة'])) + '</p>',
-  recette, '/inscriptions/suivi');
+  '/inscriptions/suivi');
 }
 
 /* Staff and member pages */

@@ -3,6 +3,8 @@ import type { Language, Text } from '../view.ts';
 import { button, dateLine, hidden } from '../identity/view.ts';
 import { dinars } from '../finance/money.ts';
 import { local } from '../activities/view.ts';
+import { badge, card, emptyState } from '../../../../packages/ui/src/kit.ts';
+import type { Tone } from '../../../../packages/ui/src/kit.ts';
 import type { PublicOffer } from '../activities/queries.ts';
 import type { familySpace } from './queries.ts';
 
@@ -15,6 +17,8 @@ const states: Record<string, Text> = {
 };
 const list = (items: string[]) => items.length ? '<ul>' + items.map((item) => '<li>' + item + '</li>').join('') + '</ul>' : '';
 const state = (lang: Language, value: string) => states[value] ? t(lang, states[value]!) : esc(value);
+const tones: Record<string, Tone> = { 'needs-info': 'warn', rejected: 'danger', confirmed: 'ok', accepted: 'ok' };
+const stateBadge = (lang: Language, value: string) => badge(t(lang, states[value] ?? [value, value]), tones[value] ?? 'neutral');
 const day = (value: string) => dateLine(value.slice(0, 10));
 
 // Reminders are read from the records each time the page is opened: nothing is stored or sent.
@@ -42,8 +46,8 @@ function pending(lang: Language, data: Space) {
     items.push(`<a href="/identity?lang=${lang}">${t(lang, ['Une demande de rattachement attend un complément',
       'طلب تغيير الأسرة ينتظر استكمالاً'])}</a>`);
   }
-  return '<h2>' + t(lang, ['À suivre', 'للمتابعة']) + '</h2>' +
-    (list(items) || '<p>' + t(lang, ['Rien à faire pour le moment.', 'لا يوجد ما يتطلب المتابعة حالياً.']) + '</p>');
+  return card(t(lang, ['À suivre', 'للمتابعة']),
+    list(items) || emptyState(t(lang, ['Rien à faire pour le moment.', 'لا يوجد ما يتطلب المتابعة حالياً.'])));
 }
 
 function fileBlock(lang: Language, person: Member, file: Member['files'][number]) {
@@ -62,7 +66,7 @@ function fileBlock(lang: Language, person: Member, file: Member['files'][number]
      accept="application/pdf,image/png,image/jpeg"></label>`).join(''), ['Envoyer le complément', 'إرسال الاستكمال']) : '';
   const withdraw = ['submitted', 'needs-info', 'waitlisted', 'accepted'].includes(file.state)
     ? send('withdraw', '', ['Retirer ce dossier', 'سحب هذا الملف']) : '';
-  return `<section class="panel"><h4>${title}</h4><p><strong>${state(lang, file.state)}</strong></p>${history}` +
+  return `<section class="panel"><h3>${title}</h3><p>${stateBadge(lang, file.state)}</p>${history}` +
     (provided.length ? '<p>' + t(lang, ['Pièces fournies : ', 'الوثائق المقدمة : ']) + provided.join('، ') + '</p>' : '') +
     (person.represent ? reply + withdraw : '') + '</section>';
 }
@@ -74,20 +78,22 @@ const rightsOf = (lang: Language, person: Member) => person.self ? t(lang, ['Mon
 const activeMembership = (person: Member) => person.memberships.some((item) => !item.ended_at);
 const sheet = (lang: Language, id: string) => `/family/member/${esc(id)}?lang=${lang}`;
 
-// One line per person: what needs attention, and the way to the full sheet.
+// One card per person: what needs attention, and the way to the full sheet.
 function summary(lang: Language, data: Space, person: Member) {
   const today = new Date().toISOString().slice(0, 10);
   const next = data.activities.find((item) => item.id === person.id)?.sessions.find((item) => !item.cancelled_at);
   const waiting = person.represent ? person.files.filter((file) => file.state === 'needs-info').length : 0;
   const overdue = data.accounts.find((item) => item.id === person.id)?.debts.filter((debt) => late(debt, today)).length ?? 0;
-  const facts = [
-    activeMembership(person) ? t(lang, ['Adhésion en cours', 'العضوية سارية']) : t(lang, ['Pas d’adhésion en cours', 'لا توجد عضوية سارية']),
-    next ? t(lang, ['Prochaine séance : ', 'الحصة القادمة : ']) + local(next.starts_at) : '',
-    waiting ? t(lang, ['Compléments demandés : ', 'استكمالات مطلوبة : ']) + waiting : '',
-    overdue ? t(lang, ['Échéances dépassées : ', 'مستحقات متأخرة : ']) + overdue : '',
-  ].filter(Boolean);
-  return `<li class="panel"><h3><a href="${sheet(lang, person.id)}">${esc(person.name)}</a></h3><p>${rightsOf(lang, person)}` +
-    (person.family ? ' · ' + t(lang, ['Famille ', 'أسرة ']) + esc(person.family) : '') + '</p>' + list(facts) + '</li>';
+  const flags = [
+    activeMembership(person) ? badge(t(lang, ['Adhésion en cours', 'العضوية سارية']), 'ok')
+      : badge(t(lang, ['Pas d’adhésion en cours', 'لا توجد عضوية سارية'])),
+    waiting ? badge(t(lang, ['Compléments demandés : ', 'استكمالات مطلوبة : ']) + waiting, 'warn') : '',
+    overdue ? badge(t(lang, ['Échéances dépassées : ', 'مستحقات متأخرة : ']) + overdue, 'danger') : '',
+  ].filter(Boolean).join(' ');
+  return `<section class="nj-card"><h2><a href="${sheet(lang, person.id)}"><bdi>${esc(person.name)}</bdi></a></h2>
+<p>${rightsOf(lang, person)}${person.family ? ' · ' + t(lang, ['Famille ', 'أسرة ']) + esc(person.family) : ''}</p><p>${flags}</p>` +
+    (next ? `<p class="nj-card-foot">${t(lang, ['Prochaine séance : ', 'الحصة القادمة : '])}${local(next.starts_at)}</p>` : '') +
+    '</section>';
 }
 
 function calendar(lang: Language, sessions: Record<string, unknown>[]) {
@@ -114,7 +120,7 @@ function memberBlock(lang: Language, data: Space, person: Member) {
     `<a href="/finance/receipt/${esc(String(receipt.id))}?lang=${lang}">${t(lang, ['Reçu du ', 'وصل بتاريخ '])}${day(String(receipt.received_on))}` +
     `<span class="sr-only"> · ${esc(person.name)}</span></a>` +
     (receipt.state === 'reversed' ? ' · ' + t(lang, ['Contrepassé', 'ملغى بقيد عكسي']) : '')));
-  const part = (title: Text, content: string) => content ? `<section class="panel"><h2>${t(lang, title)}</h2>${content}</section>` : '';
+  const part = (title: Text, content: string) => content ? card(t(lang, title), content) : '';
   return `<p>${rightsOf(lang, person)}` + (person.family ? ' · ' + t(lang, ['Famille ', 'أسرة ']) + esc(person.family) : '') + '</p>' +
     part(['Adhésions', 'العضويات'], memberships) +
     part(['Dossiers', 'الملفات'], person.files.map((file) => fileBlock(lang, person, file)).join('')) +
@@ -138,8 +144,8 @@ export function familyPage(lang: Language, recette: boolean, data: Space, offers
   return page(lang, ['Espace famille', 'فضاء الأسرة'], notice(lang, error) +
     `<p><a href="/identity?lang=${lang}">${t(lang, ['Mon dossier et changement de famille', 'ملفي وتغيير الأسرة'])}</a> · ` +
     `<a href="/identity/identifiers?lang=${lang}">${t(lang, ['Numéro d’identification national', 'رقم التعريف الوطني'])}</a></p>` +
-    pending(lang, data) + '<h2>' + t(lang, ['Membres', 'الأفراد']) + '</h2>' +
-    '<ul class="grid">' + data.people.map((person) => summary(lang, data, person)).join('') + '</ul>' +
+    pending(lang, data) +
+    '<div class="nj-grid">' + data.people.map((person) => summary(lang, data, person)).join('') + '</div>' +
     paying.map((account) => `<section class="panel"><h2>${esc(account.name)}</h2><p>${t(lang, ['Paiement pour cette personne',
       'الدفع عن هذا الشخص'])}</p><p><a href="/finance/mine?lang=${lang}">${t(lang, ['Créances et reçus', 'الديون والوصولات'])}</a></p></section>`)
       .join('') +

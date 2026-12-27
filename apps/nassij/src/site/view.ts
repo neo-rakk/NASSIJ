@@ -13,7 +13,7 @@ export type Shell = {
 };
 
 // Stored instants are UTC; readers see the Algerian civil day, written out in their language.
-function day(lang: Language, value: string | null | undefined) {
+export function day(lang: Language, value: string | null | undefined) {
   if (!value) return '';
   const instant = new Date(value.length === 10 ? value + 'T12:00:00Z' : value.replace(' ', 'T') + 'Z');
   const text = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-DZ' : 'fr-DZ',
