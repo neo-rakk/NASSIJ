@@ -155,6 +155,11 @@ export async function remindReceivable(
   if (receivable.cancelled_at || balance.paid >= balance.due || receivable.due_on >= civilToday()) {
     throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   }
+  // Nobody is chased for a debt taken over until a second person has confirmed it.
+  const [unverified] = await operation.db.execute<RowDataPacket[]>(
+    `SELECT id FROM takeover_record WHERE domain='receivables' AND subject_type='receivable' AND subject_id=?
+     AND status<>'verified'`, [receivable.id]);
+  if (unverified.length) throw new RequestError(409, 'TAKEOVER_INCOMPLETE');
   await followUp(operation, receivable.id, 'reminder', command.note, command.reference);
   return receivable.id;
 }

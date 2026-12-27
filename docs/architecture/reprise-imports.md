@@ -41,6 +41,14 @@ exploitation : elle ne contourne pas la cotisation obligatoire des nouvelles adm
 « adhésions » clos (terminé ou sans objet), le fichier qui contient une date d'adhésion est refusé en entier, avant toute
 écriture.
 
+## Opérations qui attendent la vérification
+
+- La clôture d'un exercice attend que les domaines « soldes d'ouverture » et « créances » soient clos.
+- Une créance reprise n'est pas relancée tant qu'une autre personne ne l'a pas vérifiée.
+
+Une organisation nouvelle n'est pas concernée. Une organisation existante sans solde ni créance à reprendre déclare ces
+domaines « sans objet ».
+
 ## Inventaire par domaine
 
 | Domaine | Fichier vérifié | Moteur existant pour l'enregistrement | Ce qui manque |
