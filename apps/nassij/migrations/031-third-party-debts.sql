@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS third_party_debt (
   label VARCHAR(160) NOT NULL,
   -- Montant restant dû à la reprise, en centimes.
   amount BIGINT UNSIGNED NOT NULL,
+  -- Date à laquelle la dette est née ; vide tant qu'elle n'est pas établie.
+  incurred_on DATE,
   -- L'échéance d'origine reste, même dépassée ; vide tant qu'elle n'est pas établie.
   due_on DATE,
   reference VARCHAR(120) NOT NULL,
