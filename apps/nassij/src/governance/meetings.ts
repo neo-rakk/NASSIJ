@@ -18,6 +18,7 @@ import { personRecords } from './persons.ts';
 import type { PersonRecords } from './persons.ts';
 import { sitting } from './recount.ts';
 import { addDays, electedCandidates, fromSql, quorumMet, voteOutcome } from './rules.ts';
+import { assertDomainReady } from '../takeover/records.ts';
 
 const id = z.uuid();
 const code = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
@@ -354,7 +355,9 @@ async function assertOneVoicePerPerson(operation: Operation, list: readonly Elec
 async function convene(operation: Operation, meeting: Meeting) {
   expect(meeting, 'draft');
   await assertApplicable(operation, meeting);
-  const { db } = operation;
+  const { db, context } = operation;
+  // The list of those entitled to sit is frozen here: it must rest on a verified composition.
+  await assertDomainReady(db, context.organisationId, 'governance');
   const now = new Date();
   const scheduled = fromSql(meeting.scheduled_at);
   await assertSecondCall(db, meeting, now);

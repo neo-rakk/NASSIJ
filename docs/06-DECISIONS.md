@@ -372,3 +372,7 @@ Modalités proposées par le développement, à auditer au jalon :
 ## D-101 — Socle commun de reprise
 
 27 décembre 2026, modalités proposées par le développement, à auditer au jalon. Un seul registre (`takeover_record`) porte la trace de ce qui précède l'application, pour tous les moteurs ; chaque domaine se clôt après vérification par une autre personne que le déclarant ; les droits existants des domaines sont réutilisés. Le compte technique prépare la seule gouvernance, sans pouvoir vérifier ni recevoir de droit.
+
+## D-102 — Reprise des mandats en cours
+
+27 décembre 2026, modalités proposées par le développement, à auditer au jalon. Un mandat en cours est d'abord déclaré, puis vérifié par une autre personne, puis appliqué par l'opérateur avec les moteurs de gouvernance existants. Les habilitations initiales ne suivent que la vérification et expirent avec le mandat. Les obligations non exécutées gardent leur échéance d'origine. La convocation d'une réunion attend la clôture de la reprise de la gouvernance. Voir [REPRISE-001](cdc/REPRISE-001.md).
