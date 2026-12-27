@@ -46,6 +46,8 @@ Créer un compte non privilégié, extraire dans `/srv/nassij/app`, préparer la
 
 ## Serveur de licences
 
+Le serveur peut occuper un sous-répertoire : `LICENCE_ORIGIN=https://hote/nassij` préfixe liens, redirections, cookies et liens des courriels, et les requêtes sont acceptées avec ou sans le dossier. Sous cPanel, déclarer ce dossier comme « Application URL » ; les instances reçoivent la même adresse dans `NASSIJ_LICENCE_SERVER`. Changer d'adresse ensuite revient à changer ces deux réglages et à relancer l'activation. L'essai sur un cPanel réel reste à faire.
+
 Le paquet de recette se configure comme décrit dans [l'exploitation](lot-0-exploitation.md) ; `LICENCE_TRUSTED_PROXY_IPS` déclare le mandataire immédiat. En recette il n'écoute que sur la boucle locale. Son mode production reste fermé : il ne sert que `/health`.
 
 ## Sauvegarder et restaurer
