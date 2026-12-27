@@ -367,6 +367,9 @@ Livrables du chantier : frontière ED-022/ED-053, signature ED-054, publics des 
 
 Sur données fictives, suivre les écarts du [registre de qualification](docs/architecture/qualification-v1.md). Le renouvellement en ligne de l’adhésion reste dans ED-022. La migration 035 enregistre la période à renouveler sans modifier les dossiers ni périodes précédemment confirmés.
 
-## 18. Préparation technique V1.1
+## 18. Consolidation technique V1.1
 
-[Issue #47](https://github.com/neo-rakk/NASSIJ/issues/47) et [CARTES-001](docs/cdc/CARTES-001.md). Migrations 033 et 034 pour les cartes et contrôles. Préparer et recetter sur des organisations fictives. L’ouverture V1.1 suit la qualification V1. Les essais d’imprimante, webcam et lecteurs physiques, l’hébergement réel, la qualification des politiques de traitement et les preuves G3/G4 sont suivis séparément.
+[Issue #47](https://github.com/neo-rakk/NASSIJ/issues/47) et [CARTES-001](docs/cdc/CARTES-001.md). Migrations 033 et 034 pour les cartes et contrôles. Le porteur a validé le regroupement V1/V1.1 dans main et la publication v1.1.0 comme version de qualification, sans autoriser la production. Recetter les fonctionnalités sur des organisations fictives. Les essais d’imprimante, webcam et lecteurs physiques, l’hébergement réel, la qualification des politiques de traitement et les preuves G3/G4 sont suivis séparément.
+
+
+La release v1.1.0 doit provenir du commit consolidé de main. Les trois distributions de recette sont reconstruites et vérifiées par la CI ; aucune vente, collecte réelle ou mise en production n’est autorisée.

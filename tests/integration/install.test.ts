@@ -45,12 +45,12 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
       [file, createHash('sha256').update(await readFile(join(into, file))).digest('hex')] as const));
   };
   const first = await build(join(folder, 'a'));
-  assert.deepEqual(first.map(([file]) => file), ['nassij-0.1.0.tar.gz', 'nassij-licences-0.1.0.tar.gz']);
+  assert.deepEqual(first.map(([file]) => file), ['nassij-1.1.0.tar.gz', 'nassij-licences-1.1.0.tar.gz']);
   assert.deepEqual(await build(join(folder, 'b')), first);
 
   const app = join(folder, 'app');
   await mkdir(app);
-  await run('tar', ['-xzf', join(folder, 'a', 'nassij-0.1.0.tar.gz'), '-C', app]);
+  await run('tar', ['-xzf', join(folder, 'a', 'nassij-1.1.0.tar.gz'), '-C', app]);
   const entries = await readdir(app);
   for (const expected of ['app.cjs', 'apps', 'packages', 'package.json', 'package-lock.json', 'deploy']) {
     assert.ok(entries.includes(expected), expected);

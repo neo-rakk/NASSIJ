@@ -10,6 +10,6 @@ Le code et les essais automatiques démontrent la faisabilité sur des installat
 | Finances | Créances, écritures, paiements rapprochés et clôtures testés. | Plan comptable réel, fiscalité, états officiels et validation comptable. Ne pas ouvrir une qualification sur données fictives. |
 | G3 — hébergement et exploitation | Paquets de recette et essais MariaDB/Chromium. | H01–H13 sur cPanel et VPS réellement autorisés, résidence Algérie, restauration et montée N-1, SMTP, scanner, mesures sous charge, recette multi-profils, sécurité et accessibilité. |
 | G4 — vente | Fermée. | Qualifications juridiques, contractuelles, assurance des données, clés de production et paiement autorisé. |
-| V1.1 (#47) | Développement sur une branche séparée. | La qualification de V1 précède l’ouverture de la V1.1. Qualifier la collecte photo, la procédure de secours, la lecture et l’impression sur matériels réels. |
+| V1.1 (#47) | Regroupement V1/V1.1 dans main autorisé par le porteur ; release de qualification. | La qualification sur données fictives et les portes G3/G4 restent exigées avant production. Qualifier la collecte photo, la procédure de secours, la lecture et l’impression sur matériels réels. |
 
 Autres travaux consignés dans la [feuille de route](../../ROADMAP.md) : import des activités, dépôt des pièces numérisées, prêts et entretien du matériel, rappels et livraison réelle des courriels, refonte de certains écrans et recette graphique FR/AR. Leur état ne se déduit pas des paquets de Claude ni d’une CI verte.
