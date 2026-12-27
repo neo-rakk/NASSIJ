@@ -364,3 +364,11 @@ Modalités proposées par le développement, à auditer au jalon :
 ## D-096 — Site public : présentation par choix fermés et événements portés par les articles
 
 27 décembre 2026, lot UI/UX, modalités proposées par le développement, à auditer au jalon. La personnalisation reste une suite de valeurs vérifiées (couleurs, polices, modèle, ordre des blocs), sans HTML ni script saisi ; l'aperçu n'écrit rien. Un événement est un article daté : mêmes droits, mêmes lecteurs, même retrait, sans moteur distinct (migration `025`, ajout seul). Détail : [lot-5-site-public](architecture/lot-5-site-public.md).
+
+## D-105 — Import : vérifier avant d'écrire, sans rien inventer
+
+Un fichier repris est d'abord contrôlé sans écriture ; une valeur absente reste inconnue et une date ou un montant ambigu
+est refusé plutôt que deviné. La lecture CSV et `.xlsx` est écrite dans l'application, sans dépendance nouvelle, avec des
+bornes sur la taille, les lignes et le contenu décompressé. Chaque domaine exige le droit nominatif de sa fonction.
+L'enregistrement passera par les moteurs existants et le socle de reprise. Détail :
+[reprise-imports](architecture/reprise-imports.md).

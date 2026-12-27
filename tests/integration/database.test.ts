@@ -33,6 +33,7 @@ import { familyAndDecisionConsolidation, recoveryConsolidation } from './identit
 import { activityScenarios } from './activities.ts';
 import { financeUpgrade } from './finance-migration.ts';
 import { financeScenarios } from './finance.ts';
+import { importScenarios } from './import.ts';
 import { governanceAudit } from './governance-audit.ts';
 import { governanceScenarios } from './governance-consolidation.ts';
 import { identityScenarios } from './identity.test-support.ts';
@@ -580,9 +581,10 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
     });
   }
 
-  for (const [scenario, kind] of [scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin'] as const).map((kind) => [item, kind] as const))) {
+  for (const [scenario, kind] of [scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp'] as const).map((kind) => [item, kind] as const))) {
     const sport = 'profile' in scenario;
-    const title = { gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ', fin: 'Lot 4 — finance — ' }[kind];
+    const title = { gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ', fin: 'Lot 4 — finance — ',
+      imp: 'Reprise — vérification des fichiers importés — ' }[kind];
     await t.test(title + scenario.legalName, async (sub) => {
       const appDb = await provision(sub, (kind === 'audit' ? 'aud' : kind) + (sport ? 'csa' : 'asso'));
       await migrate(appDb.pool, 'nassij', nassijMigrations);
@@ -606,7 +608,8 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
         payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
       assert.equal(setup.statusCode, 201, setup.body);
       const nature = sport ? 'csa-unisport' : 'association';
-      if (kind === 'fin') await financeScenarios(app, appDb.pool, config);
+      if (kind === 'imp') await importScenarios(app, appDb.pool, config);
+      else if (kind === 'fin') await financeScenarios(app, appDb.pool, config);
       else if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1));
       else if (kind === 'audit') await governanceAudit(app, appDb.pool, config, nature);
       else await governanceScenarios(app, appDb.pool, config, nature, await sign(now - 1));

@@ -1,0 +1,71 @@
+// What can be taken over from the organisation's existing records, column by column. NASSIJ never invents a value:
+// a column left empty stays unknown.
+import type { Text } from '../view.ts';
+import type { Permission } from '../identity/access.ts';
+
+type Kind = 'text' | 'date' | 'past-date' | 'amount';
+export type Column = { key: string; label: Text; kind: Kind; required?: boolean; max?: number; example: Text };
+// The same codes as the takeover centre.
+export type DomainCode = 'memberships' | 'sections' | 'grades' | 'receivables' | 'opening-balances' | 'budgets';
+export type Domain = {
+  code: DomainCode; label: Text; permission: Permission; columns: Column[];
+  // Columns that together identify a record: the same values twice in one file is a duplicate.
+  unique: string[];
+};
+
+const column = (key: string, fr: string, ar: string, kind: Kind, example: [string, string], options: Partial<Column> = {}): Column =>
+  ({ key, label: [fr, ar], kind, example, ...options });
+const name = (key: string, fr: string, ar: string, example: [string, string], required = true) =>
+  column(key, fr, ar, 'text', example, { required, max: 120 });
+const proof = column('reference', 'Référence du justificatif', 'مرجع الإثبات', 'text', ['Registre 2024, p. 3', 'سجل 2024، ص 3'],
+  { required: true, max: 120 });
+const sectionColumn = name('section', 'Section', 'الفرع', ['Judo', 'الجيدو']);
+
+export const domains: Domain[] = [
+  { code: 'memberships', label: ['Adhérents et adhésions', 'المنخرطون والانخراطات'], permission: 'people.manage', unique: ['name', 'birthDate'], columns: [
+    name('name', 'Nom et prénom', 'الاسم واللقب', ['Amine Exemple', 'أمين مثال']),
+    column('birthDate', 'Date de naissance', 'تاريخ الميلاد', 'past-date', ['14/03/2012', '14/03/2012']),
+    column('memberSince', 'Adhérent depuis le', 'منخرط منذ', 'past-date', ['01/09/2023', '01/09/2023']),
+    name('representative', 'Représentant légal', 'الممثل الشرعي', ['Salima Exemple', 'سليمة مثال'], false),
+    proof,
+  ] },
+  { code: 'sections', label: ['Sections et groupes', 'الفروع والأفواج'], permission: 'activities.manage',
+    unique: ['section', 'season', 'group'], columns: [
+      sectionColumn,
+      name('discipline', 'Discipline', 'الاختصاص', ['Judo', 'الجيدو'], false),
+      name('group', 'Groupe', 'الفوج', ['Benjamins', 'الأصاغر'], false),
+      column('season', 'Saison', 'الموسم', 'text', ['2026-2027', '2026-2027'], { max: 40 }),
+      proof,
+    ] },
+  { code: 'grades', label: ['Grades et qualifications', 'الدرجات والمؤهلات'], permission: 'activities.manage',
+    unique: ['name', 'birthDate', 'discipline', 'grade'], columns: [
+      name('name', 'Nom et prénom', 'الاسم واللقب', ['Amine Exemple', 'أمين مثال']),
+      column('birthDate', 'Date de naissance', 'تاريخ الميلاد', 'past-date', ['14/03/2012', '14/03/2012']),
+      name('discipline', 'Discipline', 'الاختصاص', ['Judo', 'الجيدو']),
+      name('grade', 'Grade', 'الدرجة', ['Ceinture jaune', 'الحزام الأصفر']),
+      column('awardedOn', 'Obtenu le', 'تاريخ الحصول', 'past-date', ['20/06/2025', '20/06/2025'], { required: true }),
+      column('authority', 'Délivré par', 'الجهة المانحة', 'text', ['Jury fictif', 'لجنة وهمية'], { required: true, max: 160 }),
+      proof,
+    ] },
+  { code: 'receivables', label: ['Créances non réglées', 'المستحقات غير المحصلة'], permission: 'finance.record',
+    unique: ['name', 'label', 'dueOn'], columns: [
+      name('name', 'Nom et prénom', 'الاسم واللقب', ['Amine Exemple', 'أمين مثال']),
+      column('birthDate', 'Date de naissance', 'تاريخ الميلاد', 'past-date', ['14/03/2012', '14/03/2012']),
+      column('label', 'Libellé', 'البيان', 'text', ['Cotisation 2025-2026', 'اشتراك 2025-2026'], { required: true, max: 160 }),
+      column('amount', 'Reste dû (DZD)', 'المبلغ المتبقي (دج)', 'amount', ['1500,00', '1500,00'], { required: true }),
+      column('dueOn', 'Échéance d’origine', 'تاريخ الاستحقاق الأصلي', 'date', ['30/09/2025', '30/09/2025'], { required: true }),
+      proof,
+    ] },
+  { code: 'opening-balances', label: ['Soldes d’ouverture', 'أرصدة الافتتاح'], permission: 'finance.record', unique: ['account'], columns: [
+    column('account', 'Numéro de compte', 'رقم الحساب', 'text', ['5120', '5120'], { required: true, max: 20 }),
+    column('debit', 'Débit (DZD)', 'مدين (دج)', 'amount', ['25000,00', '25000,00']),
+    column('credit', 'Crédit (DZD)', 'دائن (دج)', 'amount', ['', '']),
+    proof,
+  ] },
+  { code: 'budgets', label: ['Budgets', 'الميزانيات'], permission: 'finance.record', unique: ['account', 'section'], columns: [
+    column('account', 'Numéro de compte de charge', 'رقم حساب الأعباء', 'text', ['6000', '6000'], { required: true, max: 20 }),
+    { ...sectionColumn, required: false },
+    column('amount', 'Montant approuvé (DZD)', 'المبلغ المعتمد (دج)', 'amount', ['100000,00', '100000,00'], { required: true }),
+    proof,
+  ] },
+];
