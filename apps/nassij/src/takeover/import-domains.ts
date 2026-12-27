@@ -1,5 +1,6 @@
 // What can be taken over from the organisation's existing records, column by column. NASSIJ never invents a value:
 // a column left empty stays unknown.
+import type { DocumentKind } from '../archives/commands.ts';
 import type { Text } from '../view.ts';
 import type { Permission } from '../identity/access.ts';
 
@@ -7,7 +8,8 @@ type Kind = 'text' | 'date' | 'past-date' | 'amount';
 export type Column = { key: string; label: Text; kind: Kind; required?: boolean; max?: number; example: Text };
 // The same codes as the takeover centre.
 export type DomainCode = 'memberships' | 'sections' | 'grades' | 'qualifications' |
-  'receivables' | 'opening-balances' | 'budgets' | 'assets';
+  'receivables' | 'opening-balances' | 'budgets' | 'assets' |
+  'documents';
 export type Domain = {
   code: DomainCode; label: Text; permission: Permission; columns: Column[];
   // Columns that together identify a record: the same values twice in one file is a duplicate.
@@ -32,6 +34,14 @@ export const qualificationKinds = new Map<string, 'category' | 'level' | 'condit
 export const assetStateWords = new Map<string, 'good' | 'worn' | 'damaged' | 'unknown'>([
   ['', 'unknown'], ['bon', 'good'], ['جيدة', 'good'], ['usé', 'worn'], ['مستعمل', 'worn'], ['dégradé', 'damaged'],
   ['متضرر', 'damaged'], ['non constaté', 'unknown'], ['غير معاين', 'unknown'],
+]);
+
+// The words a file may use for the nature of a document.
+export const documentKindWords = new Map<string, DocumentKind>([
+  ['statuts', 'statutes'], ['قانون أساسي', 'statutes'], ['agrément', 'approval'], ['اعتماد', 'approval'],
+  ['procès-verbal', 'minutes'], ['محضر', 'minutes'], ['courrier', 'correspondence'], ['مراسلة', 'correspondence'],
+  ['convention', 'agreement'], ['اتفاقية', 'agreement'], ['comptable', 'accounting'], ['محاسبية', 'accounting'],
+  ['registre', 'register'], ['سجل', 'register'], ['autre', 'other'], ['أخرى', 'other'],
 ]);
 
 export const domains: Domain[] = [
@@ -64,7 +74,7 @@ export const domains: Domain[] = [
     unique: ['name', 'birthDate', 'kind', 'label'], columns: [
       name('name', 'Nom et prénom', 'الاسم واللقب', ['Amine Exemple', 'أمين مثال']),
       column('birthDate', 'Date de naissance', 'تاريخ الميلاد', 'past-date', ['14/03/2012', '14/03/2012']),
-      column('kind', 'Nature (catégorie, niveau ou condition)', 'الطبيعة (صنف، مستوى أو شرط)', 'text', ['niveau', 'مستوى'],
+      column('kind', 'Nature (catégorie/niveau/condition)', 'الطبيعة (صنف/مستوى/شرط)', 'text', ['niveau', 'مستوى'],
         { required: true, max: 20 }),
       column('label', 'Qualification', 'المؤهل', 'text', ['Arbitre régional', 'حكم جهوي'], { required: true, max: 120 }),
       column('validUntil', 'Valable jusqu’au', 'صالح إلى غاية', 'date', ['31/12/2027', '31/12/2027']),
@@ -96,12 +106,22 @@ export const domains: Domain[] = [
       column('label', 'Désignation', 'التسمية', 'text', ['Tatami', 'بساط'], { required: true, max: 160 }),
       column('category', 'Catégorie', 'الصنف', 'text', ['Matériel sportif', 'عتاد رياضي'], { required: true, max: 80 }),
       column('quantity', 'Quantité', 'الكمية', 'text', ['1', '1'], { required: true, max: 7 }),
-      column('state', 'État (bon, usé, dégradé ou non constaté)', 'الحالة (جيدة، مستعمل، متضرر أو غير معاين)', 'text',
+      column('state', 'État (bon/usé/dégradé/non constaté)', 'الحالة (جيدة/مستعمل/متضرر/غير معاين)', 'text',
         ['bon', 'جيدة'], { max: 20 }),
       column('location', 'Emplacement', 'المكان', 'text', ['Salle 1', 'القاعة 1'], { max: 120 }),
       column('holder', 'Détenteur ou responsable', 'الحائز أو المسؤول', 'text', ['', ''], { max: 120 }),
       column('acquiredOn', 'Acquis le', 'تاريخ الاقتناء', 'past-date', ['', '']),
       column('value', 'Valeur d’acquisition (DZD)', 'قيمة الاقتناء (دج)', 'amount', ['', '']),
+      proof,
+    ] },
+  { code: 'documents', label: ['Documents et archives', 'الوثائق والأرشيف'], permission: 'governance.manage',
+    unique: ['title', 'documentDate'], columns: [
+      column('kind', 'Nature (statuts/agrément/procès-verbal/courrier/convention/comptable/registre/autre)',
+        'الطبيعة (قانون أساسي/اعتماد/محضر/مراسلة/اتفاقية/محاسبية/سجل/أخرى)', 'text', ['procès-verbal', 'محضر'],
+        { required: true, max: 30 }),
+      column('title', 'Intitulé', 'العنوان', 'text', ['PV de l’assemblée', 'محضر الجمعية'], { required: true, max: 200 }),
+      column('documentDate', 'Date du document', 'تاريخ الوثيقة', 'past-date', ['', '']),
+      column('location', 'Lieu de conservation', 'مكان الحفظ', 'text', ['Armoire 1', 'الخزانة 1'], { required: true, max: 160 }),
       proof,
     ] },
 ];

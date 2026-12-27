@@ -11,7 +11,7 @@ import { centimes } from '../finance/money.ts';
 import { civilToday } from '../profile.ts';
 import { readRows } from './import-check.ts';
 import type { Issue, IssueCode, Row } from './import-check.ts';
-import { assetStateWords, domains, qualificationKinds } from './import-domains.ts';
+import { assetStateWords, documentKindWords, domains, qualificationKinds } from './import-domains.ts';
 import type { Domain, DomainCode } from './import-domains.ts';
 import { readSheet } from './import-sheet.ts';
 import type { Cell } from './import-sheet.ts';
@@ -96,6 +96,14 @@ const checks: Record<DomainCode, (db: PoolConnection, organisation: string, acto
       if (!/^[1-9]\d{0,5}$/.test(quantity!)) found('BAD_QUANTITY');
       if (!assetStateWords.has((state ?? '').toLowerCase())) found('UNKNOWN_STATE');
       if (present.has(key(label, category, location))) found('ALREADY_PRESENT');
+    };
+  },
+  async documents(db, organisation) {
+    const present = new Set((await query(db, 'SELECT title,document_date FROM archive_document WHERE organisation_id=?',
+      organisation)).map((row) => key(row.title, row.document_date)));
+    return (row, found) => {
+      if (!documentKindWords.has(row.values.kind!.toLowerCase())) found('UNKNOWN_KIND');
+      if (present.has(key(row.values.title, row.values.documentDate))) found('ALREADY_PRESENT');
     };
   },
   async qualifications(db, organisation, actor) {

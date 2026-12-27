@@ -37,6 +37,7 @@ la transaction qui écrit : **tout le fichier est enregistré, ou rien**. Il fau
 | Soldes d'ouverture | une écriture `opening` **proposée** | validation par une seconde personne dans les finances |
 | Budgets | lignes **proposées** sur l'exercice en cours | approbation par une seconde personne |
 | Patrimoine | bien inventorié, date et valeur si elles sont établies | aucune écriture, aucun amortissement |
+| Documents | pièce inscrite au registre avec son lieu de conservation | aucun fichier stocké, aucune durée de conservation |
 
 Une adhésion reprise n'est admise que pour une organisation existante et à une date antérieure ou égale à la mise en
 exploitation : elle ne contourne pas la cotisation obligatoire des nouvelles admissions. Une fois le domaine
@@ -65,7 +66,7 @@ domaines « sans objet ».
 | Soldes comptables d'ouverture | oui | écriture manuelle `opening`, validée à deux | — |
 | Budgets | oui | proposition puis approbation | — |
 | Patrimoine et inventaire | oui | registre d'inventaire (ED-040), sans écriture comptable | prêts, entretien (ED-041) |
-| Documents et archives | non | pièces rattachées à un dossier ou une dépense | registre documentaire général (absent) |
+| Documents et archives | oui | registre de ce qui est conservé et où (ED-005) | dépôt des fichiers numérisés ; durées de conservation (non établies) |
 | Échéances et obligations | non | échéancier de gouvernance | reprise des obligations en retard à leur date d'origine |
 
 Le numéro d'identification national n'est pas importé : il suit sa propre déclaration avec consentement.
