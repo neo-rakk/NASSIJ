@@ -28,6 +28,7 @@ export async function publicOffers(pool: Pool, config: AssociationConfig, id?: s
   return transaction(pool, async (db) => {
     const today = civilToday();
     const { rights } = await installedEdition(db, config);
+    if (!hasFeature(rights, 'ED-022')) return [];
     const [offers] = await db.execute<PublicOfferRow[]>('SELECT ' + publicOfferColumns + openOffers + ` AND (kind='membership' OR ?)
       AND (kind<>'grade-exam' OR ?) AND ${id ? 'id=?' : "(audience_kind IS NULL OR audience_kind<>'invited')"}
       ORDER BY closes_on,title_fr LIMIT 100`,
@@ -207,7 +208,7 @@ export async function applicationDetail(pool: Pool, config: AssociationConfig, s
     const [file] = await rows(db,
       `SELECT a.id,a.state,a.applicant_name,a.birth_date,a.representative_name,a.representative_relation,a.answers,
          a.person_id,a.decision_reference,a.payment_reference,a.representation_verified_at,h.email,h.phone,o.kind,o.title_fr,o.title_ar,o.fields,
-         o.documents,o.members_only,o.fee_required
+         o.documents,o.members_only,o.fee_required,o.renewal
        FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
        JOIN registration_household h ON h.id=a.household_id WHERE a.id=? AND o.organisation_id=?`, [application, org.id]);
     if (!file) throw new RequestError(404, 'NOT_FOUND');
