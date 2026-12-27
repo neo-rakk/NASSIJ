@@ -2,6 +2,7 @@ import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { button, dateLine, hidden } from '../identity/view.ts';
 import { dinars } from '../finance/money.ts';
+import { local } from '../activities/view.ts';
 import type { PublicOffer } from '../activities/queries.ts';
 import type { familySpace } from './queries.ts';
 
@@ -12,7 +13,6 @@ const states: Record<string, Text> = {
   waitlisted: ['Liste d’attente', 'قائمة الانتظار'], accepted: ['Accepté, en attente de confirmation', 'مقبول في انتظار التأكيد'],
   confirmed: ['Confirmé', 'مؤكد'], rejected: ['Refusé', 'مرفوض'], withdrawn: ['Retiré', 'مسحوب'],
 };
-const heading = (lang: Language, text: Text) => '<h3>' + t(lang, text) + '</h3>';
 const list = (items: string[]) => items.length ? '<ul>' + items.map((item) => '<li>' + item + '</li>').join('') + '</ul>' : '';
 const state = (lang: Language, value: string) => states[value] ? t(lang, states[value]!) : esc(value);
 const day = (value: string) => dateLine(value.slice(0, 10));
@@ -35,9 +35,8 @@ function pending(lang: Language, data: Space) {
     }
   }
   for (const account of data.accounts) {
-    const late = account.debts.filter((debt) => String(debt.due_on).slice(0, 10) < today &&
-      Number(debt.paid) + Number(debt.pending) < Number(debt.due));
-    if (late.length) items.push(esc(account.name) + ' · ' + t(lang, ['Échéances dépassées : ', 'مستحقات متأخرة : ']) + late.length);
+    const overdue = account.debts.filter((debt) => late(debt, today));
+    if (overdue.length) items.push(esc(account.name) + ' · ' + t(lang, ['Échéances dépassées : ', 'مستحقات متأخرة : ']) + overdue.length);
   }
   if (data.familyComplements) {
     items.push(`<a href="/identity?lang=${lang}">${t(lang, ['Une demande de rattachement attend un complément',
@@ -68,11 +67,37 @@ function fileBlock(lang: Language, person: Member, file: Member['files'][number]
     (person.represent ? reply + withdraw : '') + '</section>';
 }
 
+const late = (debt: Record<string, unknown>, today: string) => String(debt.due_on).slice(0, 10) < today &&
+  Number(debt.paid) + Number(debt.pending) < Number(debt.due);
+const rightsOf = (lang: Language, person: Member) => person.self ? t(lang, ['Mon dossier', 'ملفي']) : person.represent
+  ? t(lang, ['Représentation', 'تمثيل']) : t(lang, ['Consultation', 'اطلاع']);
+const activeMembership = (person: Member) => person.memberships.some((item) => !item.ended_at);
+const sheet = (lang: Language, id: string) => `/family/member/${esc(id)}?lang=${lang}`;
+
+// One line per person: what needs attention, and the way to the full sheet.
+function summary(lang: Language, data: Space, person: Member) {
+  const today = new Date().toISOString().slice(0, 10);
+  const next = data.activities.find((item) => item.id === person.id)?.sessions.find((item) => !item.cancelled_at);
+  const waiting = person.represent ? person.files.filter((file) => file.state === 'needs-info').length : 0;
+  const overdue = data.accounts.find((item) => item.id === person.id)?.debts.filter((debt) => late(debt, today)).length ?? 0;
+  const facts = [
+    activeMembership(person) ? t(lang, ['Adhésion en cours', 'العضوية سارية']) : t(lang, ['Pas d’adhésion en cours', 'لا توجد عضوية سارية']),
+    next ? t(lang, ['Prochaine séance : ', 'الحصة القادمة : ']) + local(next.starts_at) : '',
+    waiting ? t(lang, ['Compléments demandés : ', 'استكمالات مطلوبة : ']) + waiting : '',
+    overdue ? t(lang, ['Échéances dépassées : ', 'مستحقات متأخرة : ']) + overdue : '',
+  ].filter(Boolean);
+  return `<li class="panel"><h3><a href="${sheet(lang, person.id)}">${esc(person.name)}</a></h3><p>${rightsOf(lang, person)}` +
+    (person.family ? ' · ' + t(lang, ['Famille ', 'أسرة ']) + esc(person.family) : '') + '</p>' + list(facts) + '</li>';
+}
+
+function calendar(lang: Language, sessions: Record<string, unknown>[]) {
+  return list(sessions.map((item) => local(item.starts_at) + ' · <bdi>' + esc(String(item.label)) + '</bdi> · <bdi>' +
+    esc(String(item.place ?? '')) + '</bdi>' + (item.cancelled_at ? ' · ' + t(lang, ['Annulée', 'ملغاة']) : '')));
+}
+
 function memberBlock(lang: Language, data: Space, person: Member) {
   const activity = data.activities.find((item) => item.id === person.id);
   const account = data.accounts.find((item) => item.id === person.id);
-  const rights = person.self ? t(lang, ['Mon dossier', 'ملفي']) : person.represent
-    ? t(lang, ['Représentation', 'تمثيل']) : t(lang, ['Consultation', 'اطلاع']);
   const memberships = list(person.memberships.map((item) => day(item.effective_from) +
     (item.ended_at ? ' – ' + day(item.ended_at) : ' – ' + t(lang, ['en cours', 'سارية']))));
   const groups = list((activity?.groups ?? []).map((group) => esc(`${group.section} · ${group.label} · ${group.season}`)));
@@ -80,6 +105,7 @@ function memberBlock(lang: Language, data: Space, person: Member) {
     day(String(grade.awarded_on))));
   const attendance = activity?.recorded
     ? `<p>${t(lang, ['Présences : ', 'الحضور : '])}${activity.present}/${activity.recorded}</p>` : '';
+  const sessions = calendar(lang, activity?.sessions ?? []);
   const money = list((account?.debts ?? []).map((debt) => esc(String(debt.label)) + ' · <bdi dir="ltr">' + dinars(Number(debt.due)) + '</bdi>' +
     ' · ' + t(lang, ['réglé ', 'مسدد ']) + '<bdi dir="ltr">' + dinars(Number(debt.paid)) + '</bdi> · ' + t(lang, ['échéance ', 'الأجل ']) +
     day(String(debt.due_on)) + (Number(debt.pending)
@@ -88,13 +114,20 @@ function memberBlock(lang: Language, data: Space, person: Member) {
     `<a href="/finance/receipt/${esc(String(receipt.id))}?lang=${lang}">${t(lang, ['Reçu du ', 'وصل بتاريخ '])}${day(String(receipt.received_on))}` +
     `<span class="sr-only"> · ${esc(person.name)}</span></a>` +
     (receipt.state === 'reversed' ? ' · ' + t(lang, ['Contrepassé', 'ملغى بقيد عكسي']) : '')));
-  return `<section class="panel"><h2>${esc(person.name)}</h2><p>${rights}` +
-    (person.family ? ' · ' + t(lang, ['Famille ', 'أسرة ']) + esc(person.family) : '') + '</p>' +
-    (memberships ? heading(lang, ['Adhésions', 'العضويات']) + memberships : '') +
-    (person.files.length ? heading(lang, ['Dossiers', 'الملفات']) +
-      person.files.map((file) => fileBlock(lang, person, file)).join('') : '') +
-    (groups || grades || attendance ? heading(lang, ['Parcours', 'المسار']) + groups + grades + attendance : '') +
-    (money || receipts ? heading(lang, ['Paiements et reçus', 'المدفوعات والوصولات']) + money + receipts : '') + '</section>';
+  const part = (title: Text, content: string) => content ? `<section class="panel"><h2>${t(lang, title)}</h2>${content}</section>` : '';
+  return `<p>${rightsOf(lang, person)}` + (person.family ? ' · ' + t(lang, ['Famille ', 'أسرة ']) + esc(person.family) : '') + '</p>' +
+    part(['Adhésions', 'العضويات'], memberships) +
+    part(['Dossiers', 'الملفات'], person.files.map((file) => fileBlock(lang, person, file)).join('')) +
+    part(['Calendrier', 'الرزنامة'], sessions) +
+    part(['Parcours', 'المسار'], groups + grades + attendance) +
+    part(['Paiements et reçus', 'المدفوعات والوصولات'], money + receipts);
+}
+
+export function memberPage(lang: Language, recette: boolean, data: Space, person: Member, error?: string) {
+  // The name stays out of the page title, which the shared layout writes into both <title> and the heading.
+  return page(lang, ['Fiche d’un membre', 'بطاقة فرد'], notice(lang, error) +
+    `<p><a href="/family?lang=${lang}">${t(lang, ['Retour à l’espace famille', 'العودة إلى فضاء الأسرة'])}</a></p>` +
+    `<h2><bdi>${esc(person.name)}</bdi></h2>` + memberBlock(lang, data, person), recette, '/family/member/' + esc(person.id));
 }
 
 export function familyPage(lang: Language, recette: boolean, data: Space, offers: PublicOffer[], error?: string) {
@@ -105,7 +138,8 @@ export function familyPage(lang: Language, recette: boolean, data: Space, offers
   return page(lang, ['Espace famille', 'فضاء الأسرة'], notice(lang, error) +
     `<p><a href="/identity?lang=${lang}">${t(lang, ['Mon dossier et changement de famille', 'ملفي وتغيير الأسرة'])}</a> · ` +
     `<a href="/identity/identifiers?lang=${lang}">${t(lang, ['Numéro d’identification national', 'رقم التعريف الوطني'])}</a></p>` +
-    pending(lang, data) + data.people.map((person) => memberBlock(lang, data, person)).join('') +
+    pending(lang, data) + '<h2>' + t(lang, ['Membres', 'الأفراد']) + '</h2>' +
+    '<ul class="grid">' + data.people.map((person) => summary(lang, data, person)).join('') + '</ul>' +
     paying.map((account) => `<section class="panel"><h2>${esc(account.name)}</h2><p>${t(lang, ['Paiement pour cette personne',
       'الدفع عن هذا الشخص'])}</p><p><a href="/finance/mine?lang=${lang}">${t(lang, ['Créances et reçus', 'الديون والوصولات'])}</a></p></section>`)
       .join('') +

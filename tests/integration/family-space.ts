@@ -66,6 +66,11 @@ export async function familySpaceScenarios(tools: Tools) {
     assert.equal(response.statusCode, 200, response.body);
     return response.body;
   };
+  // The sheet of a member carries the detail; it follows the same rights as the overview.
+  const sheet = async (who: User, personId: string) => {
+    const response = await h.call('/family/member/' + personId, 'GET', undefined, who.cookie);
+    return response.statusCode === 200 ? response.body : '';
+  };
   const enrol = (who: User | undefined, personId: string) => post(who, '/family/register/' + open,
     { personId, representativeRelation: 'parent', consent: 'yes' }, piece);
 
@@ -93,14 +98,27 @@ export async function familySpaceScenarios(tools: Tools) {
   await refused(secretary, { ...accept, personId: 'new' }, 'APPLICANT_DESIGNATED');
   await refused(secretary, { ...accept, personId: younger }, 'APPLICANT_DESIGNATED');
 
+  // A session is stored in UTC and read in Algerian time, one hour later.
+  const section = (await ok(manager, { action: 'section.create', label: 'Section espace', reference })).id;
+  const group = (await ok(manager, { action: 'group.create', sectionId: section, label: 'Groupe espace', season: '2029-2030',
+    reference })).id;
+  await pool.execute("INSERT INTO activity_assignment (id,group_id,person_id,role,reference) VALUES (UUID(),?,?,'member',?)",
+    [group, elder, reference]);
+  await pool.execute(`INSERT INTO activity_session (id,group_id,starts_at,ends_at,place,reference)
+    VALUES (UUID(),?,'2030-03-01 09:00:00','2030-03-01 10:00:00','Salle fictive',?)`, [group, reference]);
+  assert.match(await space(parent), /2030-03-01 10:00/);
+  assert.match(await sheet(parent, elder), /2030-03-01 10:00[\s\S]*Salle fictive/);
+
   // What the officer writes reaches the representative, not someone who only consults or pays.
   await ok(secretary, { action: 'application.request-info', applicationId: file, message: 'Note réservée au représentant' });
-  const seen = await space(parent);
+  const seen = await sheet(parent, elder);
   assert.match(seen, /Note réservée au représentant/);
-  assert.match(seen, /Cadet Espace/);
-  const consulted = await space(reader);
+  assert.match(await space(parent), /Cadet Espace/);
+  const consulted = await sheet(reader, elder);
   assert.match(consulted, /Atelier familial/);
   assert.doesNotMatch(consulted, /Note réservée|action="\/family\/files/);
+  assert.equal(await sheet(payer, elder), '');
+  assert.equal(await sheet(outsider, elder), '');
   const paying = await space(payer);
   assert.match(paying, /Aînée Espace/);
   assert.doesNotMatch(paying, /Note réservée|action="\/family\/files|Certificat médical/);
@@ -123,6 +141,7 @@ export async function familySpaceScenarios(tools: Tools) {
   await pool.execute("UPDATE family_authority SET revoked_at=UTC_TIMESTAMP(3) WHERE person_id=? AND kind<>'represent'", [younger]);
   parent.cookie = await h.fixtureSession(parent.accountId);
   assert.doesNotMatch(await space(parent), /Cadet Espace/);
+  assert.equal(await sheet(parent, younger), '');
   const other = String(files.find((item) => item.person_id === younger)!.id);
   assert.equal((await post(parent, '/family/files', { applicationId: other, action: 'withdraw' })).statusCode, 404);
   return { parent, offerId: open };
