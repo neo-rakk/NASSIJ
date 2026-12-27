@@ -20,7 +20,7 @@ import { signLease } from '../packages/contracts/src/licence-v3.ts';
 import { migrate, openDatabase } from '../packages/shared/src/database.ts';
 import { harness } from '../tests/integration/identity-consolidation.ts';
 import { baseInstallation, scenarios } from '../tests/scenarios.ts';
-import { seedRecetteProfiles } from './recette-profiles.ts';
+import { seedRecetteProfiles } from '../apps/nassij/src/recette-profiles.ts';
 
 const [mode = 'serve', target = 'dist/captures'] = process.argv.slice(2);
 const root = fileURLToPath(new URL('../', import.meta.url));

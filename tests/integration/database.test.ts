@@ -26,7 +26,7 @@ import { licenceTrust } from '../../apps/nassij/src/licensing.ts';
 import { operateGovernance } from '../../apps/nassij/src/governance/commands.ts';
 import { regulatoryPublication } from '../../apps/nassij/src/regulatory.ts';
 import { recetteFramework } from '../../scripts/recette-governance.ts';
-import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
+import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
 import { deferredOfficeUpgrade } from './governance-migration.ts';
 import { scheduledRuleUpgrade } from './configuration-migration.ts';
 import { familyAndDecisionConsolidation, recoveryConsolidation } from './identity-consolidation.ts';
