@@ -1,6 +1,3 @@
-import { purposes, territories } from './profile.ts';
-import type { listProfiles } from './profile.ts';
-
 import { esc, t } from '../../../packages/ui/src/html.ts';
 import type { Language, Text } from '../../../packages/ui/src/html.ts';
 import { frame, htmlDocument, wordmark } from '../../../packages/ui/src/shell.ts';
@@ -37,7 +34,7 @@ const labels: Record<string, Text> = {
   'export.created': ['Export créé', 'تم إنشاء التصدير'],
   'session.denied': ['Connexion refusée', 'رُفض تسجيل الدخول'],
 };
-function displayLabel(lang: Language, value: string) {
+export function displayLabel(lang: Language, value: string) {
   const label = labels[value];
   return esc(label ? t(lang, label) : value);
 }
@@ -238,51 +235,8 @@ export function notice(lang: Language, code?: string) {
 
 export const field = (lang: Language, name: string, label: Text, attrs = 'required') =>
   `<label>${t(lang, label)}<input name="${name}" ${attrs}></label>`;
-const options = (lang: Language, values: string[]) =>
+export const options = (lang: Language, values: string[]) =>
   values.map((value) => `<option value="${esc(value)}">${displayLabel(lang, value)}</option>`).join('');
-const group = (lang: Language, title: Text, content: string) =>
-  `<fieldset><legend>${t(lang, title)}</legend><div class="grid">${content}</div></fieldset>`;
-
-export function setupPage(
-  lang: Language, profiles: Awaited<ReturnType<typeof listProfiles>>,
-  id: string, recette: boolean, code?: string,
-) {
-  const profileOptions = profiles.map((p) =>
-    `<option value="${esc(p.code)}" ${p.available ? '' : 'disabled'}>${displayLabel(lang, p.code)}
-${p.available ? '' : ' · ' + t(lang, ['Qualification en attente', 'التأهيل قيد الانتظار'])}</option>`).join('');
-  const body = notice(lang, code) + `<p>${t(lang, ['Base, migrations et espace privé vérifiés.', 'تم التحقق من قاعدة البيانات والترحيلات والمساحة الخاصة.'])}</p>
-<p>${t(lang, ['Identifiant d’installation', 'معرّف التثبيت'])} <code dir="ltr">${esc(id)}</code></p>
-<form id="setup-wizard" action="/setup?lang=${lang}" method="post">` +
-  group(lang, ['Droits d’usage', 'حقوق الاستخدام'],
-    field(lang, 'setupSecret', ['Secret d’installation', 'سر التثبيت'], 'type="password" required maxlength="256" autocomplete="off"') +
-    `<label>${t(lang, ['Licence signée', 'الرخصة الموقعة'])}<textarea name="licence" required maxlength="6000" dir="ltr"></textarea></label>`) +
-  group(lang, ['Profil et identité', 'الملف والهوية'],
-    `<div class="field"><label for="profile">${t(lang, ['Profil réglementaire', 'الملف التنظيمي'])}</label><select id="profile" name="profile" required><option value=""></option>${profileOptions}</select></div>
-<div class="field"><label for="territory">${t(lang, ['Portée', 'النطاق'])}</label><select id="territory" name="territory">${options(lang, territories.options)}</select></div>
-<div class="field"><label for="purpose">${t(lang, ['Domaine', 'المجال'])}</label><select id="purpose" name="purpose">${options(lang, purposes.options)}</select></div>` +
-    field(lang, 'statutoryObject', ['Objet statutaire', 'الغرض النظامي'], 'required maxlength="300"') +
-    field(lang, 'legalName', ['Dénomination', 'التسمية'], 'required maxlength="160"') +
-    field(lang, 'seat', ['Siège', 'المقر'], 'required maxlength="240"') +
-    field(lang, 'registration', ['Référence d’enregistrement', 'مرجع التسجيل'], 'required maxlength="100"') +
-    field(lang, 'approval', ['Référence d’agrément si applicable', 'مرجع الاعتماد عند الاقتضاء'], 'maxlength="100"') +
-    field(lang, 'statutes', ['Référence des statuts', 'مرجع القانون الأساسي'], 'required maxlength="100"') +
-    field(lang, 'statutesDate', ['Date d’effet des statuts', 'تاريخ سريان القانون الأساسي'], 'type="date" required') +
-    `<label>${t(lang, ['Disciplines, une par ligne si applicable', 'التخصصات، واحد في كل سطر عند الاقتضاء'])}<textarea name="disciplines" maxlength="2430"></textarea></label>`) +
-  group(lang, ['Fonctions et apparence', 'الوظائف والمظهر'],
-    field(lang, 'seasonStart', ['Début de saison', 'بداية الموسم'], 'type="date"') +
-    field(lang, 'seasonEnd', ['Fin de saison', 'نهاية الموسم'], 'type="date"') +
-    field(lang, 'fiscalStart', ['Début d’exercice', 'بداية السنة المالية'], 'type="date"') +
-    field(lang, 'fiscalEnd', ['Fin d’exercice', 'نهاية السنة المالية'], 'type="date"') +
-    field(lang, 'accent', ['Couleur d’accent', 'اللون المميز'], 'type="color" value="#14645c"')) +
-  group(lang, ['Administrateur technique', 'المسؤول التقني'],
-    field(lang, 'administrator', ['Nom', 'الاسم'], 'required maxlength="120" autocomplete="name"') +
-    field(lang, 'email', ['Adresse électronique', 'البريد الإلكتروني'], 'required type="email" maxlength="254" autocomplete="username"') +
-    field(lang, 'password', ['Mot de passe (15 caractères minimum)', 'كلمة المرور (15 حرفًا على الأقل)'],
-      'required type="password" minlength="15" maxlength="128" autocomplete="new-password"')) +
-  `<div id="setup-confirm"><p>${t(lang, ['La finalisation vérifie la cohérence du profil, des références et des droits d’usage.', 'عند الإنهاء يتم التحقق من توافق الملف والمراجع وحقوق الاستخدام.'])}</p>
-<button>${t(lang, ['Vérifier et finaliser', 'التحقق والإنهاء'])}</button></div></form><script defer src="/wizard.js"></script>`;
-  return page(lang, ['Installer NASSIJ', 'تثبيت نسيج'], body, recette);
-}
 
 export function loginPage(lang: Language, recette: boolean, code?: string, identity = false, route = '/') {
   const body = notice(lang, code) + `<form class="panel" action="/login?lang=${lang}" method="post">
@@ -330,62 +284,3 @@ export function auditPage(lang: Language, recette: boolean, events: { action: st
   return page(lang, labels['technical-audit']!, `<p><a href="/private?lang=${lang}">${t(lang, ['Console technique', 'لوحة التحكم التقنية'])}</a></p><ol>${entries}</ol>`,
     recette, '/private/audit', true);
 }
-
-export const wizardScript = `
-const form = document.querySelector('#setup-wizard');
-if (form) {
-  const stages = [...form.querySelectorAll('fieldset'), form.querySelector('#setup-confirm')];
-  const navigation = document.createElement('div');
-  navigation.className = 'wizard-nav';
-  const previous = document.createElement('button');
-  const next = document.createElement('button');
-  const arabic = document.documentElement.lang === 'ar';
-  previous.type = next.type = 'button';
-  previous.textContent = arabic ? 'السابق' : 'Précédent';
-  next.textContent = arabic ? 'التالي' : 'Suivant';
-  navigation.append(previous, next);
-  form.append(navigation);
-  let position = 0;
-
-  function showStage(focus) {
-    stages.forEach((stage, index) => { stage.hidden = index !== position; });
-    previous.hidden = position === 0;
-    next.hidden = position === stages.length - 1;
-    if (focus) {
-      const heading = stages[position].querySelector('legend, p');
-      heading.tabIndex = -1;
-      heading.focus();
-    }
-  }
-
-  previous.addEventListener('click', () => {
-    position -= 1;
-    showStage(true);
-  });
-  function advance() {
-    const invalid = [...stages[position].querySelectorAll('input,select,textarea')]
-      .find((control) => !control.checkValidity());
-    if (invalid) {
-      invalid.reportValidity();
-      return;
-    }
-    position += 1;
-    showStage(true);
-  }
-  next.addEventListener('click', advance);
-  form.addEventListener('submit', (event) => {
-    if (position < stages.length - 1) {
-      event.preventDefault();
-      advance();
-    }
-  });
-  form.addEventListener('invalid', (event) => {
-    const stage = stages.findIndex((section) => section.contains(event.target));
-    if (stage !== -1 && stage !== position) {
-      position = stage;
-      showStage(false);
-    }
-  }, true);
-  showStage(false);
-}
-`;

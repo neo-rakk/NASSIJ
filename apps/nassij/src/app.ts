@@ -26,7 +26,8 @@ import { registerCommunication } from './communication/http.ts';
 import { registerUiAssets } from '../../../packages/ui/src/assets.ts';
 import { stylesheet } from '../../../packages/ui/src/styles.ts';
 import { registerFrame } from './shell/context.ts';
-import { auditPage, consolePage, language, loginPage, setupPage, wizardScript } from './view.ts';
+import { auditPage, consolePage, language, loginPage } from './view.ts';
+import { setupPage, wizardScript } from './setup-view.ts';
 
 type Config = AssociationConfig;
 const formSchema = z.record(z.string(), z.string());
@@ -109,7 +110,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
       if (token(request)) return reply.redirect(langPath('/private', request));
       return reply.type('text/html; charset=utf-8').send(loginPage(lang, recette, undefined, Boolean(config.identityKey)));
     }
-    return reply.type('text/html; charset=utf-8').send(setupPage(lang, await profiles(), config.installationId, recette));
+    return reply.type('text/html; charset=utf-8').send(setupPage(lang, await profiles(), config));
   });
 
   // Once the public site holds "/", the sign-in form stays reachable here.
@@ -134,7 +135,8 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
       return reply.code(error.status).type('text/html; charset=utf-8').send(
-        setupPage(language(request.query), await profiles(), config.installationId, recette, error.code),
+        setupPage(language(request.query), await profiles(), config,
+          { code: error.code, licence: formSchema.safeParse(request.body).data?.licence }),
       );
     }
   });
