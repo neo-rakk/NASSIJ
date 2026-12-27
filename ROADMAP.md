@@ -323,7 +323,9 @@ Qualification juridique, comptable et données personnelles (E01 à E03), héber
 
 ### Migrations
 
-Instance : `001` à `019` et `021` à `024` (`020` inutilisée) ; prochaine `025`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.
+Instance : `001` à `019` et `021` à `025` (`020` inutilisée) ; prochaine `026`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.
+
+PR #24 à #31 du lot UI/UX (§14) intégrées ; CI verte sur `main` à `51ff0a8`. Elles n'ont pas eu d'audit indépendant.
 
 ## 14. Lot UI/UX V1
 
