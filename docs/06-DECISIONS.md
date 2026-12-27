@@ -477,3 +477,7 @@ Décision du porteur dans [l’issue #53](https://github.com/neo-rakk/NASSIJ/iss
 ## D-121 — Cartes d’adhérent et contrôles V1.1
 
 La carte et la vérification simple relèvent d’ED-024. Le pointage par scan, le contrôle d’entrée spécifique et le contrôle des locaux relèvent d’ED-025. Le scan de réunion crée une arrivée provisoire. Voir [CARTES-001](cdc/CARTES-001.md).
+
+## D-122 — Finaliser NASSIJ avant le pilote CSA
+
+27 décembre 2026, décision explicite du porteur : finaliser toutes les fonctionnalités Pro prévues avant les essais métier dans son CSA d'aïkido. Les fonctionnalités communes et sportives restent dans le périmètre, sans dégradation ni nouveau verrou commercial sur les obligations statutaires ou financières. Le CSA est un pilote de la plateforme générique, jamais un profil codé en dur. Les tests automatisés sur données fictives restent obligatoires pendant le développement ; le pilote réel reste soumis aux qualifications techniques, juridiques, comptables et de protection des données. Aucun déploiement, paiement réel ni collecte réelle n'est autorisé par cette décision seule. Voir [EDITIONS-001](cdc/EDITIONS-001.md) §8 et [ROADMAP](../ROADMAP.md) §19. La release de qualification v1.1.0 reste immuable.

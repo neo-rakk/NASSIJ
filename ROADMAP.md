@@ -355,7 +355,7 @@ Les PR #32 à #54 utiles sont intégrées (#36 et #37 remplacées par #38 et #42
 
 Licences (D-110 à D-115, PR #46) : expiration, suspension, révocation, renouvellement et examen des demandes gratuites en cas d’anomalie ; la vente reste fermée en production. Trois paquets de recette reproductibles (PR #48, [notice](docs/architecture/recette-distributions.md)) ; aucun essai sur cPanel ou VPS réel.
 
-Prochaine décision libre : D-120 (D-118 et D-119 réservées aux imports).
+Les décisions D-120 à D-122 sont utilisées (D-118 et D-119 réservées aux imports). Prochaine décision libre : D-123.
 
 ## 16. Consolidation Gratuit et Pro V1
 
@@ -373,3 +373,9 @@ Sur données fictives, suivre les écarts du [registre de qualification](docs/ar
 
 
 La release v1.1.0 doit provenir du commit consolidé de main. Les trois distributions de recette sont reconstruites et vérifiées par la CI ; aucune vente, collecte réelle ou mise en production n’est autorisée.
+
+## 19. Finalisation fonctionnelle avant pilote CSA (D-122)
+
+Le porteur demande une version fonctionnellement complète avant son essai métier dans son CSA d'aïkido. La référence est la V1.1.0 consolidée ; la [matrice EDITIONS-001](docs/cdc/EDITIONS-001.md) §2 et §8 est le registre unique des 54 exigences ED, avec état observé sur le commit de release : 17 T (fonction principale recettée), 21 P (partiel), 14 N (extension non identifiée comme livrée), 2 H (hors périmètre). Les états T ne sont pas une homologation de production. Les 12 extensions Pro avancées non livrées, le complément ED-025, les spécialisations sportives et les manques communs sont tous dans le périmètre de finalisation ; pas de report implicite après le pilote. Ne pas restreindre l'accès à la gouvernance ou aux finances nécessaires en Gratuit.
+
+Ordre de travail : (1) audit initial et plan par ED, contrats et migrations réservés ; (2) modules sportifs et activité (ED-028/029/031/026/027), matériel et ED-025 ; (3) import, workflow, documents et rapports (ED-011/012/017/018/047/048) ; (4) finance et recouvrement (ED-032–039/042) ; (5) CMS, communications et intégrations (ED-043–046/050), serveur de licences ; (6) non-régression complète C/P/S, finition FR/AR et distributions uniques ; (7) qualification technique sur cPanel/VPS en Algérie, puis pilote CSA autorisé lorsque les prérequis sont levés. Ordre indicatif ajustable selon dépendances ; aucune mise en production ou collecte réelle implicite. Les tests automatisés fictifs accompagnent chaque lot. Pour chaque ED, noter preuve, commit, limites et statut ; aucune fonction simulée présentée comme opérationnelle. Ne pas réécrire la release v1.1.0 existante.
