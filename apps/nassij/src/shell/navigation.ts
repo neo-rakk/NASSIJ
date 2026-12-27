@@ -34,6 +34,7 @@ const groups: { label: NavGroup['label']; items: Entry[] }[] = [
     { href: '/finance/mine', label: ['Mes cotisations', 'اشتراكاتي'], icon: 'money', when: person },
   ] },
   { label: ['Association', 'الجمعية'], items: [
+    { href: '/cards', label: ['Cartes d’adhérent', 'بطاقات المنخرطين'], icon: 'person', when: person },
     { href: '/takeover', label: ['Reprise de l’existant', 'استلام الوضع القائم'], icon: 'folder', when: (rights) =>
       Boolean(rights.takeover) && (rights.technical || broad('governance.manage', 'people.manage', 'membership.manage',
         'family.manage', 'activities.manage', 'finance.record', 'finance.approve')(rights)) },

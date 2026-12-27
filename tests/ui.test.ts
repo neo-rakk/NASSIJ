@@ -14,7 +14,7 @@ const addresses = (values: Partial<Rights>) =>
 const held = (...permissions: string[]) => ({ broad: new Set(permissions), any: new Set(permissions) });
 
 test('menu : un membre sans mandat ne voit que son espace', () => {
-  assert.deepEqual(addresses({}), ['/dashboard', '/notifications', '/identity', '/family', '/activities/mine', '/finance/mine']);
+  assert.deepEqual(addresses({}), ['/dashboard', '/notifications', '/identity', '/family', '/activities/mine', '/finance/mine', '/cards']);
 });
 
 test('menu : les fonctions cumulées s’additionnent sans doublon', () => {

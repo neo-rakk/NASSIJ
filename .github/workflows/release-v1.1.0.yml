@@ -1,0 +1,89 @@
+name: Release de qualification v1.1.0
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-v1.1.0.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-qualification-v1-1-0
+  cancel-in-progress: false
+
+jobs:
+  recette:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/lot-0.yml
+
+  distributions:
+    name: Construire et vérifier les distributions v1.1.0
+    needs: recette
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Construire depuis le commit consolidé
+        run: |
+          test "$(node -p "require('./package.json').version")" = "1.1.0"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm ci
+          NASSIJ_RECIPE_TAG=v1.1.0 npm run package
+      - name: Vérifier les archives et leur provenance
+        working-directory: dist/packages/distributions
+        run: |
+          sha256sum --strict -c SHA256SUMS.txt
+          for archive in NASSIJ-cPanel.zip NASSIJ-License-Server.zip; do
+            unzip -tq "$archive"
+            unzip -p "$archive" VERSION.txt | grep -Fx "Commit : $GITHUB_SHA"
+            unzip -p "$archive" VERSION.txt | grep -Fx "Tag de recette : v1.1.0"
+            unzip -p "$archive" app.cjs >/dev/null
+          done
+          tar -tzf NASSIJ-VPS.tar.gz > "$RUNNER_TEMP/nassij-vps-files.txt"
+          grep -Fx ./deploy/nassij.service "$RUNNER_TEMP/nassij-vps-files.txt"
+          grep -Fx ./deploy/nginx.conf "$RUNNER_TEMP/nassij-vps-files.txt"
+          tar -xOf NASSIJ-VPS.tar.gz ./VERSION.txt | grep -Fx "Commit : $GITHUB_SHA"
+          tar -xOf NASSIJ-VPS.tar.gz ./VERSION.txt | grep -Fx "Tag de recette : v1.1.0"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nassij-distributions-v1.1.0
+          path: dist/packages/distributions/
+          if-no-files-found: error
+
+  publication:
+    name: Publier la release de qualification v1.1.0
+    needs: distributions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Publier les quatre livrables vérifiés
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name nassij-distributions-v1.1.0 --dir distributions
+          cd distributions
+          sha256sum --strict -c SHA256SUMS.txt
+          if gh release view v1.1.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "La release existe déjà : aucune substitution."
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v1.1.0" >/dev/null 2>&1; then
+            echo "Le tag existe déjà : aucune substitution."
+            exit 1
+          fi
+          gh release create v1.1.0 NASSIJ-cPanel.zip NASSIJ-VPS.tar.gz NASSIJ-License-Server.zip SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "NASSIJ v1.1.0 — version de qualification" \
+            --notes "V1 et V1.1 consolidées dans main. Paquets de recette cPanel, VPS et serveur de licences, reconstruits depuis le commit $GITHUB_SHA après CI complète. Données fictives uniquement. Aucun usage de production ni commercialisation autorisé : qualification réelle des hébergements, données personnelles, fiscalité, droit et sécurité encore ouverte. Empreintes : SHA256SUMS.txt."

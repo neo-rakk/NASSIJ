@@ -1,0 +1,196 @@
+import { action, button, hidden } from '../identity/view.ts';
+import { esc, notice, t } from '../view.ts';
+import type { Language, Text } from '../view.ts';
+import { cardState } from './service.ts';
+import type { Card, cardDesk, cardPeople, cardPerson } from './service.ts';
+
+export const title: Text = ['Cartes d’adhérent', 'بطاقات المنخرطين'];
+const field = (lang: Language, name: string, label: Text, attrs: string) =>
+  `<label>${t(lang, label)}<input name="${name}" ${attrs}></label>`;
+const states: Record<string, Text> = {
+  active: ['Active', 'سارية'], expired: ['Expirée', 'منتهية'], replaced: ['Remplacée', 'مستبدلة'],
+  lost: ['Perdue', 'مفقودة'], revoked: ['Révoquée', 'ملغاة'],
+  'membership-ended': ['Adhésion inactive', 'الانخراط غير سارٍ'], invalid: ['Carte non reconnue', 'البطاقة غير معروفة'],
+  pending: ['Photo à examiner', 'صورة قيد المراجعة'], approved: ['Photo approuvée', 'صورة معتمدة'],
+  rejected: ['Photo refusée', 'صورة مرفوضة'], resubmit: ['Nouvelle photo demandée', 'مطلوب صورة جديدة'],
+  removed: ['Photo retirée', 'أزيلت الصورة'],
+};
+const date = (s: string) => '<bdi dir="ltr">' + esc(s.slice(0,10)) + '</bdi>';
+const path = (id: string) => '/cards/member/' + id;
+const label = (lang: Language, state: string) => t(lang, states[state] ?? states.invalid!);
+const link = (lang: Language, href: string, text: string) => `<a href="${href}?lang=${lang}">${text}</a>`;
+
+export function deskPage(lang: Language, desk: Awaited<ReturnType<typeof cardDesk>>,
+  people: Awaited<ReturnType<typeof cardPeople>>, result?: { state: string; name?: string; expiresOn?: string }, advanced = false) {
+  const entries = people.map((person) => `<li>${link(lang, path(person.id), esc(person.name))}
+    ${person.pending ? ' · ' + label(lang, 'pending') : ''}</li>`).join('');
+  const verified = result ? `<p role="status"><strong>${label(lang, result.state)}</strong>
+    ${result.name ? ' · <bdi>' + esc(result.name) + '</bdi>' : ''} ${result.expiresOn ? ' · ' + date(result.expiresOn) : ''}</p>` : '';
+  const verify = desk.verify ? `<section><h2>${t(lang, ['Vérifier une carte', 'التحقق من بطاقة'])}</h2>
+    <p>${t(lang, ['Comparez le résultat avec la personne présente. Une copie du QR peut être présentée par un tiers.',
+      'قارنوا النتيجة بالشخص الحاضر. يمكن لشخص آخر تقديم نسخة من الرمز.'])}</p>${verified}
+    <div data-camera="scan"><video playsinline muted hidden></video>
+    <button type="button" data-camera-start>${t(lang, ['Ouvrir la caméra', 'تشغيل الكاميرا'])}</button>
+    <button type="button" data-camera-stop hidden>${t(lang, ['Arrêter la caméra', 'إيقاف الكاميرا'])}</button>
+    <label>${t(lang, ['Lire une image QR', 'قراءة صورة الرمز'])}<input type="file" accept="image/*" data-qr-file></label><p data-camera-status role="status"></p>
+    ${action(lang, '/cards/verify', field(lang, 'code', ['Code lu', 'الرمز المقروء'],
+      'required maxlength="100" autocomplete="off" dir="ltr"') + button(lang, ['Vérifier', 'تحقق']))}</div></section>` : '';
+  const batch = desk.manage ? action(lang, '/cards/print',
+    field(lang, 'ids', ['Identifiants de cartes à imprimer sur A4 (séparés par un espace)',
+      'معرفات البطاقات لطباعة A4 (تفصل بمسافة)'], 'required maxlength="900" dir="ltr"') +
+    button(lang, ['Préparer la planche A4', 'تحضير صفحة A4'])) : '';
+  const operations = advanced ? '<p>' + link(lang, '/cards/pro', t(lang,['Pointage et accès','الحضور والدخول'])) + '</p>' : '';
+  return operations + verify + batch + `<section><h2>${t(lang, ['Dossiers', 'الملفات'])}</h2><ul>${entries}</ul></section>`;
+}
+
+export function memberCardPage(lang: Language, person: string, data: Awaited<ReturnType<typeof cardPerson>>,
+  manage: boolean, photosEnabled: boolean, error?: string) {
+  const list = data.cards.map((card) => `<li>${link(lang, '/cards/show/' + card.id, date(card.expires_on))}
+     · ${label(lang, cardState(card))}${manage ? ' · <bdi>' + card.id + '</bdi>' : ''}${manage && card.state === 'issued' ? `<details><summary>${t(lang, ['Signaler ou retirer', 'إبلاغ أو سحب'])}</summary>
+     ${action(lang, '/cards/command', hidden('person', person) + hidden('card', card.id) +
+       field(lang, 'reason', ['Motif', 'السبب'], 'required maxlength="120"') +
+       `<button name="action" value="lost">${t(lang, ['Déclarer perdue', 'إبلاغ عن فقدان'])}</button>
+        <button name="action" value="revoke">${t(lang, ['Révoquer', 'إلغاء'])}</button>`)}</details>` : ''}</li>`).join('');
+  const issue = manage && data.active ? action(lang, '/cards/command', hidden('action','issue') + hidden('person', person) +
+    field(lang, 'end', ['Dernier jour de validité', 'آخر يوم للصلاحية'], 'type="date" required') +
+    '<p>' + t(lang, ['La nouvelle carte remplace la carte précédente.', 'تحل البطاقة الجديدة محل البطاقة السابقة.']) + '</p>' +
+    button(lang, ['Émettre ou renouveler la carte', 'إصدار البطاقة أو تجديدها'])) : '';
+  const review = data.photo?.pending && manage ? `<img class="card-portrait" src="/cards/photo/${person}/pending" alt="${t(lang,
+    ['Photo soumise', 'الصورة المقدمة'])}">
+    ${action(lang, '/cards/command', hidden('action','photo-decision') + hidden('person',person) +
+    hidden('version', data.photo.version_id!) + field(lang, 'reason', ['Motif du refus ou de la demande', 'سبب الرفض أو الطلب'], 'maxlength="300"') +
+    `<button name="decision" value="approved">${t(lang, ['Approuver', 'اعتماد'])}</button>
+       <button name="decision" value="rejected">${t(lang, ['Refuser', 'رفض'])}</button>
+       <button name="decision" value="resubmit">${t(lang, ['Demander une autre photo', 'طلب صورة أخرى'])}</button>`)}` : '';
+  const upload = data.submit && photosEnabled ? `<div data-camera="photo"><video playsinline muted hidden></video>
+    <button type="button" data-camera-start>${t(lang, ['Ouvrir la caméra', 'تشغيل الكاميرا'])}</button>
+    <button type="button" data-camera-take hidden>${t(lang, ['Prendre la photo', 'التقاط الصورة'])}</button>
+    <button type="button" data-camera-stop hidden>${t(lang, ['Arrêter la caméra', 'إيقاف الكاميرا'])}</button>
+    <p data-camera-status role="status"></p>
+    <form class="panel" method="post" enctype="multipart/form-data" action="${path(person)}/photo?lang=${lang}">
+      <label>${t(lang, ['Sélectionner une photo (4 Mio maximum)', 'اختيار صورة (4 ميبيبايت كحد أقصى)'])}
+      <input required type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+      <canvas width="160" height="160" hidden></canvas>
+      <label>${t(lang, ['Recadrage horizontal', 'الاقتصاص الأفقي'])}<input name="x" type="range" min="0" max="100" value="50"></label>
+      <label>${t(lang, ['Recadrage vertical', 'الاقتصاص العمودي'])}<input name="y" type="range" min="0" max="100" value="50"></label>
+      ${button(lang, ['Proposer la photo', 'اقتراح الصورة'])}
+    </form></div>` : '';
+  const remove = manage && (data.photo?.pending || data.photo?.approved) ? action(lang, '/cards/command',
+    hidden('action','photo-remove') + hidden('person',person) +
+    field(lang, 'reason', ['Motif de suppression de la photo', 'سبب حذف الصورة'], 'required maxlength="120"') +
+    button(lang, ['Supprimer les photos du dossier', 'حذف صور الملف'])) : '';
+  return notice(lang, error) + `<p>${link(lang, '/cards', t(lang,title))}</p>
+    <section><h2>${t(lang, ['Cartes émises', 'البطاقات الصادرة'])}</h2><ul>${list}</ul>${issue}</section>
+    <section><h2>${t(lang, ['Photographie', 'الصورة'])}</h2>
+    ${data.photo ? '<p>' + label(lang, data.photo.decision) + (data.photo.reason ? ' · ' + esc(data.photo.reason) : '') + '</p>' : ''}
+    ${data.photo?.approved ? `<img class="card-portrait" src="/cards/photo/${person}" alt="${t(lang,['Photo actuelle','الصورة الحالية'])}">` : ''}
+    ${upload}${review}${remove}</section>`;
+}
+
+export function printCards(lang: Language, rows: readonly Card[], organisation: string, logo: boolean, a4: boolean) {
+  const cards = rows.map((card) => {
+    const active = cardState(card) === 'active';
+    const picture = card.has_photo && active ? `<img class="print-photo" src="/cards/photo/${card.person_id}" alt="">` : '';
+    return `<article class="member-card"><header>${logo ? `<img src="/cards/logo?lang=${lang}" alt="">` : ''}
+    <div><strong>${esc(organisation)}</strong><br>${t(lang, ['Carte d’adhérent', 'بطاقة منخرط'])}</div></header>
+    <div class="card-body">${picture}<div><bdi class="member-name">${esc(card.name)}</bdi>
+    <div>${t(lang, ['Adhérent', 'المنخرط'])} · <bdi>${esc(card.person_id.slice(0, 13).toUpperCase())}</bdi></div>
+    <div>${t(lang, ['Carte', 'البطاقة'])} · <bdi>${esc(card.id.slice(0, 12).toUpperCase())}</bdi></div>
+    <div>${date(card.issued_at)} – ${date(card.expires_on)}</div>
+    ${!active ? '<strong>' + label(lang,cardState(card)) + '</strong>' : ''}</div>
+    ${active ? `<img class="print-qr" src="/cards/show/${card.id}/qr.png" alt="${t(lang,['QR de la carte','رمز البطاقة'])}">` : ''}</div></article>`;
+  }).join('');
+  return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1"><title>${t(lang,title)}</title>
+  <link rel="stylesheet" href="/cards/cards.css?print=1${a4 ? '&amp;paper=a4' : ''}"></head><body class="card-print">
+  <main><h1>${t(lang,title)}</h1><p>${t(lang, ['Imprimez à 100 % ou choisissez Enregistrer en PDF.',
+    'اطبعوا بنسبة 100٪ أو اختاروا الحفظ بصيغة PDF.'])}</p><button type="button" data-print>${t(lang,['Imprimer','طباعة'])}</button>
+  <section class="print-cards" aria-label="${t(lang,title)}">${cards}</section></main><script src="/cards/camera.js" defer></script></body></html>`;
+}
+
+export const style = (a4: boolean, colour = '#28523e') => `
+.card-print{font:16px system-ui,sans-serif;margin:1rem;color:#193727}.card-portrait{max-width:8rem;border-radius:.4rem}
+video,canvas{max-width:100%;display:block} [hidden]{display:none!important}
+.print-cards{display:grid;grid-template-columns:repeat(auto-fit,85.6mm);gap:${a4 ? '4mm' : '0'};max-width:${a4 ? '190mm' : '85.6mm'}}
+.member-card{width:85.6mm;height:53.98mm;box-sizing:border-box;padding:3mm;display:grid;grid-template-rows:14mm auto;
+  border:1px solid ${colour};border-radius:3mm;font-size:9pt;break-inside:avoid;background:#fff;color:#182d26}
+.member-card header{display:flex;align-items:center;gap:2mm;border-bottom:1px solid ${colour};min-width:0}
+.member-card header div,.member-name{overflow-wrap:anywhere}.member-name{display:block;font-size:10pt;font-weight:bold}
+.member-card header img{width:12mm;height:10mm;object-fit:contain}.card-body{display:flex;align-items:center;gap:2mm;line-height:1.25}
+.card-body div{min-width:0}.print-photo{width:15mm;height:19mm;object-fit:cover;border-radius:2mm}
+.print-qr{width:19mm;height:19mm;margin-inline-start:auto;flex:none}
+@page{size:${a4 ? 'A4' : '85.6mm 53.98mm'};margin:${a4 ? '10mm' : '0'}}
+@media print{.card-print{margin:0}.card-print h1,.card-print main>p,.card-print main>button{display:none}.print-cards{grid-template-columns:${a4 ? 'repeat(2,85.6mm)' : '85.6mm'}}}
+`;
+
+type Choice = { id: string; label: string };
+
+export function proPage(lang: Language, data: Awaited<ReturnType<typeof import('./pro.ts').proCardDesk>>,
+  result?: Awaited<ReturnType<typeof import('./pro.ts').operateProCard>>, error?: string) {
+  const select = (name: string, text: Text, items: readonly Choice[], optional = false) =>
+    `<label>${t(lang,text)}<select name="${name}"${optional ? '' : ' required'}>
+    <option value="">${t(lang,['Choisir','اختيار'])}</option>${items.map((item) =>
+      `<option value="${esc(item.id)}">${esc(item.label)}</option>`).join('')}</select></label>`;
+  const form = (kind: string, body: string, text: Text) =>
+    action(lang, '/cards/pro', hidden('action',kind) + body + button(lang,text));
+  const points = data.points.filter((point) => !point.disabled_at)
+    .map((point) => ({ id: point.id, label: point.zone + ' · ' + point.label }));
+  const scanner = (kind: string, fieldName: string, text: Text, choices: readonly Choice[]) =>
+    choices.length ? `<details><summary>${t(lang,text)}</summary><div data-camera="scan">
+      <video playsinline muted hidden></video>
+      <button type="button" data-camera-start>${t(lang,['Ouvrir la caméra','تشغيل الكاميرا'])}</button>
+      <button type="button" data-camera-stop hidden>${t(lang,['Arrêter la caméra','إيقاف الكاميرا'])}</button>
+      <label>${t(lang,['Lire une image QR','قراءة صورة الرمز'])}<input type="file" accept="image/*" data-qr-file></label>
+      <p data-camera-status role="status"></p>
+      ${form(kind, select(fieldName,text,choices) + field(lang,'code',['Code lu','الرمز المقروء'],
+        'required maxlength="100" autocomplete="off" dir="ltr"'), ['Valider le scan','تأكيد المسح'])}</div></details>` : '';
+  const messages: Record<string,Text> = {
+    allowed: ['Autorisé','مسموح'], 'already-entered': ['Entrée déjà enregistrée','الدخول مسجل مسبقاً'],
+    'point-closed': ['Poste fermé','نقطة الدخول مغلقة'], 'invalid-card': ['Carte inactive ou inconnue','البطاقة غير سارية أو مجهولة'],
+    'outside-hours': ['Hors créneau','خارج الوقت المحدد'], 'not-eligible': ['Conditions non remplies','الشروط غير مستوفاة'],
+  };
+  const outcome = !result ? '' : 'secret' in result ? `<p role="status">${t(lang, ['Jeton du terminal à copier maintenant.',
+    'انسخوا رمز الجهاز الآن.'])} <code dir="ltr">${esc(result.secret ?? '')}</code></p>` :
+    'reason' in result && result.reason ? `<p role="status">${t(lang,messages[result.reason] ?? messages['invalid-card']!)}</p>` :
+    `<p role="status">${'provisional' in result && result.provisional
+      ? t(lang,['Arrivée en attente de pointage statutaire.','الوصول قيد تثبيت الحضور القانوني.'])
+      : 'alreadyRecorded' in result && result.alreadyRecorded ? t(lang,['Déjà enregistré.','مسجل مسبقاً.']) :
+        t(lang,['Enregistré.','تم التسجيل.'])}</p>`;
+  const arrivals = data.arrivals.map((item) => {
+    const meeting = data.openMeetings.find((candidate) => candidate.id === item.meeting_id);
+    return `<li><bdi>${esc(item.name)}</bdi> · ${esc(item.minute)} · ${esc(meeting?.label ?? '')}</li>`;
+  }).join('');
+  const ordinary = scanner('scan-session','target',['Pointer une séance de groupe','تسجيل حضور حصة الفوج'],data.sessions) +
+    scanner('scan-meeting','target',['Relever les arrivées en réunion','تسجيل الوصول إلى اجتماع'],data.openMeetings) +
+    (arrivals ? `<details><summary>${t(lang,['Arrivées à vérifier pour le pointage statutaire','وصول ينتظر تحقق الحضور القانوني'])}</summary>
+    <ul>${arrivals}</ul></details>` : '') +
+    (data.admissions ? scanner('admit-event','target',['Contrôler une entrée à usage unique','التحقق من دخول يستخدم مرة واحدة'],data.events) : '') +
+    (data.check ? scanner('access.scan','point',['Contrôler l’accès à un poste','التحقق من الدخول عبر نقطة'],points) : '');
+  const manual = data.check && points.length ? form('access.manual',
+    select('point',['Poste','نقطة الدخول'],points) + select('person',['Adhérent vérifié','منخرط تم التحقق منه'],data.people) +
+    field(lang,'reference',['Motif et preuve du contrôle manuel','سبب وإثبات التحقق اليدوي'],'required maxlength="120"'),
+    ['Vérifier manuellement','تحقق يدوياً']) : '';
+  const administration = data.manage ? `<section><h2>${t(lang,['Zones et terminaux','المناطق والأجهزة'])}</h2>
+    ${form('point.add', field(lang,'label',['Nom du poste','اسم نقطة الدخول'],'required maxlength="120"') +
+      field(lang,'zone',['Zone','المنطقة'],'required maxlength="120"') +
+      field(lang,'starts',['Début, heure d’Algérie','البداية بتوقيت الجزائر'],'type="time" required') +
+      field(lang,'ends',['Fin, heure d’Algérie','النهاية بتوقيت الجزائر'],'type="time" required') +
+      select('scope',['Personnes autorisées','الأشخاص المصرح لهم'],[
+        { id:'members', label:t(lang,['Adhérents actifs','المنخرطون النشطون']) },
+        { id:'person', label:t(lang,['Personne précise','شخص محدد']) },
+        { id:'group', label:t(lang,['Groupe','فوج']) },
+        { id:'offer', label:t(lang,['Participants inscrits','المشاركون المسجلون']) },
+      ]) + select('scope_person',['Personne','الشخص'],data.people,true) +
+      select('scope_group',['Groupe','الفوج'],data.groups,true) +
+      select('scope_offer',['Campagne','الحملة'],data.events,true), ['Créer le poste','إنشاء نقطة الدخول'])}
+    ${points.length ? form('point.close', select('point',['Poste','نقطة الدخول'],points), ['Fermer le poste','إغلاق النقطة']) : ''}
+    ${points.length ? form('terminal.add', select('point',['Poste','نقطة الدخول'],points) +
+      field(lang,'label',['Nom du terminal','اسم الجهاز'],'required maxlength="120"'), ['Autoriser un terminal','ترخيص جهاز']) : ''}
+    ${data.terminals.some((x) => !x.revoked_at) ? form('terminal.revoke', select('terminal',['Terminal','الجهاز'],
+      data.terminals.filter((x) => !x.revoked_at).map((x) => ({ id:x.id,label:x.point+' · '+x.label }))),
+      ['Révoquer le terminal','إلغاء ترخيص الجهاز']) : ''}
+    <h3>${t(lang,['Fréquentation sur sept jours','وتيرة الدخول خلال سبعة أيام'])}</h3>
+    <ul>${data.stats.map((row) => `<li>${date(String(row.day))} · ${esc(row.point)} · ${row.allowed} ${t(lang,['accords','سماح'])}
+      · ${row.refused} ${t(lang,['refus','رفض'])}</li>`).join('')}</ul></section>` : '';
+  return notice(lang,error) + outcome + ordinary + manual + administration;
+}

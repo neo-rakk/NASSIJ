@@ -18,6 +18,12 @@ const activityRecords = [
   ['activity_offer', `SELECT id,organisation_id,group_id,kind,title_fr,title_ar,opens_on,closes_on,capacity,min_age,max_age,renewal,
     members_only,fee_required,fields,documents,state,reference,created_at,audience_kind,
     IF(audience_kind='invited',NULL,audience_value) AS audience_value FROM activity_offer ORDER BY id`],
+  table('member_card'),
+  ['member_card_photo', 'SELECT person_id,decision,reason,updated_at FROM member_card_photo ORDER BY person_id'],
+  table('card_event_admission', 'offer_id,person_id'), table('card_meeting_arrival', 'meeting_id,person_id'), table('card_access_point'),
+  ['card_access_terminal', 'SELECT id,point_id,label,revoked_at FROM card_access_terminal ORDER BY id'],
+  ['card_access_decision', `SELECT id,point_id,terminal_id,account_id,person_id,allowed,reason,manual_reference,occurred_at
+    FROM card_access_decision ORDER BY id`],
   table('activity_qualification'), table('person_civil', 'person_id'), table('person_civil_history'),
   table('identity_match', 'person_a,person_b'), table('identity_collision', 'person_a,person_b'),
   table('identity_nin_policy', 'organisation_id,version'), table('identity_consent'),

@@ -327,7 +327,7 @@ Qualification juridique, comptable et données personnelles (E01 à E03), héber
 
 ### Migrations
 
-Instance : `001` à `019`, `021` à `026` et `028` à `032` (`020` et `027` inutilisées, à ne plus prendre) ; prochaine `033`. Serveur de licences : `001` à `008` ; prochaine `009`. Numéros attribués par le coordinateur d'intégration.
+Instance : `001` à `019`, `021` à `026` et `028` à `035` (`020` et `027` inutilisées, à ne plus prendre) ; prochaine `036`. Serveur de licences : `001` à `008` ; prochaine `009`. Numéros attribués par le coordinateur d'intégration.
 
 PR #24 à #31 du lot UI/UX (§14) intégrées ; CI verte sur `main` à `51ff0a8`. Elles n'ont pas eu d'audit indépendant.
 
@@ -359,10 +359,17 @@ Prochaine décision libre : D-120 (D-118 et D-119 réservées aux imports).
 
 ## 16. Consolidation Gratuit et Pro V1
 
-Chantier [#53](https://github.com/neo-rakk/NASSIJ/issues/53), décision D-120. Voir la [correspondance des fonctions](docs/cdc/EDITIONS-001.md). La migration 032 étend les campagnes et tarifs, en conservant les dossiers et le tarif standard des installations précédentes. Prochaine migration de l’instance : 033.
+Chantier [#53](https://github.com/neo-rakk/NASSIJ/issues/53), décision D-120. Voir la [correspondance des fonctions](docs/cdc/EDITIONS-001.md). La migration 032 étend les campagnes et tarifs, en conservant les dossiers et le tarif standard des installations précédentes. Les migrations suivantes sont suivies dans la section des migrations.
 
 Livrables du chantier : frontière ED-022/ED-053, signature ED-054, publics des campagnes et tarifs par public, page d’édition et découverte repliée, comparaison commerciale. Les extensions avancées listées dans EDITIONS-001 §6 et l’issue #47 (V1.1) suivent leurs jalons propres. La qualification de production et des hébergements réels reste ouverte.
 
 ## 17. Qualification V1 avant ouverture V1.1
 
 Sur données fictives, suivre les écarts du [registre de qualification](docs/architecture/qualification-v1.md). Le renouvellement en ligne de l’adhésion reste dans ED-022. La migration 035 enregistre la période à renouveler sans modifier les dossiers ni périodes précédemment confirmés.
+
+## 18. Consolidation technique V1.1
+
+[Issue #47](https://github.com/neo-rakk/NASSIJ/issues/47) et [CARTES-001](docs/cdc/CARTES-001.md). Migrations 033 et 034 pour les cartes et contrôles. Le porteur a validé le regroupement V1/V1.1 dans main et la publication v1.1.0 comme version de qualification, sans autoriser la production. Recetter les fonctionnalités sur des organisations fictives. Les essais d’imprimante, webcam et lecteurs physiques, l’hébergement réel, la qualification des politiques de traitement et les preuves G3/G4 sont suivis séparément.
+
+
+La release v1.1.0 doit provenir du commit consolidé de main. Les trois distributions de recette sont reconstruites et vérifiées par la CI ; aucune vente, collecte réelle ou mise en production n’est autorisée.

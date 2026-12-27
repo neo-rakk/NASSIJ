@@ -16,7 +16,7 @@ const run = (command, args, options = {}) => {
 
 const { version } = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
 const recipeTag = process.env.NASSIJ_RECIPE_TAG;
-if (recipeTag && !/^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$/.test(recipeTag)) {
+if (recipeTag && !/^v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?$/.test(recipeTag)) {
   throw new Error('INVALID_RECIPE_TAG');
 }
 await mkdir(output, { recursive: true });

@@ -473,3 +473,7 @@ décision habilitée déjà prévues. Le 27 décembre 2026, le porteur du projet
 ## D-120 — Consolidation Gratuit et Pro en V1
 
 Décision du porteur dans [l’issue #53](https://github.com/neo-rakk/NASSIJ/issues/53). ED-022 conserve l’adhésion à l’association dans le socle. ED-053 couvre les campagnes d’inscription aux activités et ED-054 le retrait de la signature du site, en Pro. Les obligations, la gouvernance, les finances du socle, les dossiers et la restitution historique restent accessibles selon le profil et les habilitations. Les campagnes réutilisent l’identité permanente des personnes, y compris les externes, et la tarification approuvée. La découverte de Pro est informative et réservée aux responsables pertinents. L’issue #47 reste au jalon V1.1.
+
+## D-121 — Cartes d’adhérent et contrôles V1.1
+
+La carte et la vérification simple relèvent d’ED-024. Le pointage par scan, le contrôle d’entrée spécifique et le contrôle des locaux relèvent d’ED-025. Le scan de réunion crée une arrivée provisoire. Voir [CARTES-001](cdc/CARTES-001.md).

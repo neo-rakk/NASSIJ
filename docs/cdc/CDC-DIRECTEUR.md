@@ -46,3 +46,7 @@ Connexion globale facultative NASSIJ Connect, annuaire central et synchronisatio
 - Cahier de conception adopté sous D-022, matrices détaillées des exigences versionnées et référentiels juridiques qualifiés pour les profils développés ; arbitrages externes suivis séparément. Autorisation du porteur de démarrer le code toujours requise.
 - Recette sur environnement cPanel et VPS autorisé, données de test, rapport H01–H12. Ne déclarer aucun support réel avant résultats. Détails de pile à figer selon preuve.
 - Avant mise en vente : validation juridique et comptable (textes consolidés, plan, taxes, contrats et données), statut vendeur, domaine et hébergement conformes, moyens de règlement, coûts et tarifs/SLA, conditions de support, contrôle sécurité et recette fonctionnelle. Sans preuves, aucune promesse de conformité exhaustive ni de compatibilité universelle.
+
+## Extension V1.1
+
+Les [cartes et contrôles](CARTES-001.md) suivent l’[issue #47](https://github.com/neo-rakk/NASSIJ/issues/47). Les qualifications V1 et V1.1 restent distinctes.

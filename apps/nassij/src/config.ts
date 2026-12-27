@@ -31,6 +31,8 @@ export type AssociationConfig = {
   officialSite?: string;
   clientPortal?: string;
   privateStorage: string;
+  cardPhotoPolicy?: string;
+  cardAccessRetentionDays?: number;
   keys: ReadonlyMap<string, CryptoKey>;
   trust?: Awaited<ReturnType<typeof licenceTrust>>;
   publication?: ReturnType<typeof regulatoryPublication>;
@@ -99,6 +101,9 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
   const config: AssociationConfig = {
     ...security,
     origin: readOrigin(e.NASSIJ_PUBLIC_ORIGIN, mode),
+    cardAccessRetentionDays: e.NASSIJ_CARD_ACCESS_RETENTION_DAYS === undefined ? undefined :
+      z.coerce.number().int().min(1).max(3650).parse(e.NASSIJ_CARD_ACCESS_RETENTION_DAYS),
+    cardPhotoPolicy: e.NASSIJ_CARD_PHOTO_POLICY ? z.string().trim().min(1).max(120).parse(e.NASSIJ_CARD_PHOTO_POLICY) : undefined,
     officialSite: publicHttps(e.NASSIJ_OFFICIAL_SITE),
     clientPortal: publicHttps(e.NASSIJ_CLIENT_PORTAL),
     privateStorage: z.string().min(1).parse(e.NASSIJ_PRIVATE_STORAGE),

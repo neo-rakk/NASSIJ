@@ -136,7 +136,9 @@ export function memberPage(lang: Language, recette: boolean, data: Space, person
   // The name stays out of the page title, which the shared layout writes into both <title> and the heading.
   return page(lang, ['Fiche d’un membre', 'بطاقة فرد'], notice(lang, error) +
     `<p><a href="/family?lang=${lang}">${t(lang, ['Retour à l’espace famille', 'العودة إلى فضاء الأسرة'])}</a></p>` +
-    `<h2><bdi>${esc(person.name)}</bdi></h2>` + memberBlock(lang, data, person), recette, '/family/member/' + esc(person.id));
+    `<h2><bdi>${esc(person.name)}</bdi></h2>` +
+    (person.represent || person.self ? `<p><a href="/cards/member/${esc(person.id)}?lang=${lang}">${t(lang,
+      ['Carte et photographie','البطاقة والصورة'])}</a></p>` : '') + memberBlock(lang, data, person), recette, '/family/member/' + esc(person.id));
 }
 
 export function familyPage(lang: Language, recette: boolean, data: Space, offers: PublicOffer[], error?: string) {

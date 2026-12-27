@@ -82,8 +82,8 @@ ${hasFeature(rights, 'ED-053') && broad.has('activities.manage') ? `<p><a href="
 </section>
 <p>${t(lang, ['Pro annuel et Pro achat définitif donnent les mêmes droits fonctionnels pour la version concernée.',
     'للنسخة المحترفة السنوية والشراء النهائي الحقوق الوظيفية نفسها للإصدار المعني.'])}</p>
-<p>${t(lang, ['Prévu en V1.1 : cartes, QR Code, présence automatisée et contrôle d’accès.',
-    'مبرمج للإصدار 1.1: البطاقات ورمز الاستجابة السريعة والحضور الآلي ومراقبة الدخول.'])}</p>${portal}`;
+<p>${t(lang, ['Les cartes et la vérification simple sont incluses. Le pointage par scan, le contrôle événementiel et le contrôle d’accès sont réservés à Pro.',
+    'البطاقات والتحقق البسيط متاحان. المسح لتسجيل الحضور ومراقبة الفعاليات والدخول خاصة بالنسخة المحترفة.'])}</p>${portal}`;
     return reply.type('text/html; charset=utf-8').send(page(lang, title, content, config.mode === 'recette', '/edition'));
   });
 }
