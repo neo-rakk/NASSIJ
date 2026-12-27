@@ -69,12 +69,39 @@ async function mandatesInProgress(
   // An obligation already late at installation stays late: its due date is the original one.
   const late = { action: 'takeover.obligation', title: 'Déposer le rapport annuel (fictif)', organ: 'bureau',
     function: 'president', dueOn: on(-90), provenance: 'register', evidence: 'ECHEANCIER' };
-  await local(late);
+  const lateId = ((await local(late)) as { id: string }).id;
+  // Unverified, it stays in the takeover register and does not enter the obligations.
+  assert.equal(await count('governance_obligation WHERE trigger_type=\'takeover\''), 0);
+  await local({ action: 'takeover.verify', recordId: lateId, verdict: 'verified', reference: 'CONTROLE-ECH' },
+    'RECETTE-CONTROLEUR');
   const [obligations] = await pool.query<(RowDataPacket & { due_at: string; state: string; organ_id: string | null })[]>(
     "SELECT due_at,state,organ_id FROM governance_obligation WHERE trigger_type='takeover'");
   assert.equal(obligations[0]!.due_at.slice(0, 10), late.dueOn);
   assert.equal(obligations[0]!.state, 'pending');
   assert.ok(obligations[0]!.organ_id);
+
+  // A mandate is applied to the person it names, and contesting it suspends the rights issued on it.
+  const second = { ...declaration, person: 'Secrétaire fictif', function: 'secretaire', evidence: 'PV-TRESORIER' };
+  const secondId = ((await local(second)) as { id: string }).id;
+  await local({ action: 'takeover.verify', recordId: secondId, verdict: 'verified', reference: 'CONTROLE-PV-2' },
+    'RECETTE-CONTROLEUR');
+  const [president] = await pool.query<(RowDataPacket & { person_id: string })[]>('SELECT person_id FROM governance_office');
+  const secondApply = { ...apply, recordId: secondId, permissions: ['meeting.manage'] };
+  await assert.rejects(applyMandate(pool, config, { ...secondApply, personId: president[0]!.person_id }, 'RECETTE-OPERATEUR'),
+    /TAKEOVER_MISMATCH/);
+  const applied = await applyMandate(pool, config, secondApply, 'RECETTE-OPERATEUR');
+  const live = () => count(`identity_grant g JOIN governance_office_grant l ON l.grant_id=g.id
+    WHERE l.office_id='${applied.officeId}' AND g.revoked_at IS NULL`);
+  assert.equal(await live(), 1);
+  await local({ action: 'takeover.verify', recordId: secondId, verdict: 'disputed', reference: 'CONTESTATION' });
+  assert.equal(await live(), 0);
+  await assert.rejects(operateGovernance(pool, config,
+    { action: 'office.review', officeId: applied.officeId, outcome: 'access-restored', reference }, operator),
+  /TAKEOVER_VERIFICATION_REQUIRED/);
+  await assert.rejects(local({ action: 'takeover.record', domain: 'governance', subjectType: 'mandate',
+    label: 'Trace sans détails', provenance: 'register', evidence: 'X' }), /INVALID_INPUT/);
+  // Set aside for good, so that the governance can be closed later.
+  await local({ action: 'takeover.verify', recordId: secondId, verdict: 'rejected', reference: 'ECART' });
   await assert.rejects(assertDomainReady(pool, organisation, 'governance'), /TAKEOVER_INCOMPLETE/);
 }
 

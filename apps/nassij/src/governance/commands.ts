@@ -25,7 +25,7 @@ import type { Parameter } from './parameters.ts';
 import { personRecords } from './persons.ts';
 import { adoptedResolution, assertCountStands, suspension } from './recount.ts';
 import { canonical, civilDate, fromSql } from './rules.ts';
-import { takeoverState } from '../takeover/records.ts';
+import { takeoverState, detailsOf, mandateDetails, sameName } from '../takeover/records.ts';
 
 const id = z.uuid();
 const code = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
@@ -410,6 +410,14 @@ async function recordOffice(operation: Operation, command: Of<'office.record'>) 
   return { id: office, effectPending: pending };
 }
 
+async function mandateRecords(db: PoolConnection, organisation: string, officeId: string) {
+  const [rows] = await db.execute<(RowDataPacket & { status: string; details: unknown })[]>(
+    `SELECT status,details FROM takeover_record WHERE organisation_id=? AND domain='governance'
+     AND subject_type='mandate' AND subject_id=?`, [organisation, officeId],
+  );
+  return rows;
+}
+
 function requestedRights(rule: FunctionRule, permissions: readonly string[] | undefined) {
   return [...new Set(permissions)].map((permission) => {
     const allowed = rule.permissions.find((item) => item.permission === permission);
@@ -427,11 +435,19 @@ async function habilitate(operation: Operation, command: Of<'office.habilitate'>
   if (office.basis !== 'existing' || office.effect_pending || office.access_suspended_at) {
     throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   }
-  const [verified] = await db.execute<RowDataPacket[]>(
-    `SELECT id FROM takeover_record WHERE organisation_id=? AND domain='governance' AND subject_type='mandate'
-     AND subject_id=? AND status='verified'`, [context.organisationId, office.id],
+  const mandate = (await mandateRecords(db, context.organisationId, office.id))
+    .find((record) => record.status === 'verified');
+  if (!mandate) throw new RequestError(409, 'TAKEOVER_VERIFICATION_REQUIRED');
+  const declared = mandateDetails.safeParse(detailsOf(mandate.details));
+  const [persons] = await db.execute<(RowDataPacket & { name: string })[]>(
+    'SELECT name FROM identity_person WHERE id=?', [office.person_id],
   );
-  if (!verified.length) throw new RequestError(409, 'TAKEOVER_VERIFICATION_REQUIRED');
+  const day = (value: string) => fromSql(value).toISOString().slice(0, 10);
+  if (!declared.success || !sameName(declared.data.person, persons[0]?.name ?? '') ||
+    declared.data.organ !== office.organ_code || declared.data.function !== office.function_code ||
+    declared.data.startsOn !== day(office.starts_at) || declared.data.endsOn !== day(office.ends_at)) {
+    throw new RequestError(409, 'TAKEOVER_MISMATCH');
+  }
   const [held] = await db.execute<RowDataPacket[]>(
     'SELECT grant_id FROM governance_office_grant WHERE office_id=?', [office.id],
   );
@@ -564,6 +580,10 @@ async function reviewOffice(operation: Operation, command: Of<'office.review'>) 
     details = { cause: ['decision'], revoked: await suspendOfficeAccess(db, office, command.reference) };
   } else if (command.outcome === 'access-restored') {
     if (!office.access_suspended_at) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    const mandates = await mandateRecords(db, context.organisationId, office.id);
+    if (mandates.length && !mandates.some((record) => record.status === 'verified')) {
+      throw new RequestError(409, 'TAKEOVER_VERIFICATION_REQUIRED');
+    }
     if (fromSql(office.ends_at) <= new Date()) throw new RequestError(409, 'OFFICE_ENDED');
     const framework = await requireFramework(db, context.organisationId, today);
     assertCompliant(operation, framework.rules, 'GOVERNANCE_REVIEW_REQUIRED');
