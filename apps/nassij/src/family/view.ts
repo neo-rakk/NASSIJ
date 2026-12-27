@@ -2,6 +2,7 @@ import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { button, dateLine, hidden } from '../identity/view.ts';
 import { dinars } from '../finance/money.ts';
+import { local } from '../activities/view.ts';
 import type { PublicOffer } from '../activities/queries.ts';
 import type { familySpace } from './queries.ts';
 
@@ -68,7 +69,6 @@ function fileBlock(lang: Language, person: Member, file: Member['files'][number]
 
 const late = (debt: Record<string, unknown>, today: string) => String(debt.due_on).slice(0, 10) < today &&
   Number(debt.paid) + Number(debt.pending) < Number(debt.due);
-const stamp = (value: unknown) => '<bdi dir="ltr">' + esc(String(value).slice(0, 16)) + '</bdi>';
 const rightsOf = (lang: Language, person: Member) => person.self ? t(lang, ['Mon dossier', 'ملفي']) : person.represent
   ? t(lang, ['Représentation', 'تمثيل']) : t(lang, ['Consultation', 'اطلاع']);
 const activeMembership = (person: Member) => person.memberships.some((item) => !item.ended_at);
@@ -82,7 +82,7 @@ function summary(lang: Language, data: Space, person: Member) {
   const overdue = data.accounts.find((item) => item.id === person.id)?.debts.filter((debt) => late(debt, today)).length ?? 0;
   const facts = [
     activeMembership(person) ? t(lang, ['Adhésion en cours', 'العضوية سارية']) : t(lang, ['Pas d’adhésion en cours', 'لا توجد عضوية سارية']),
-    next ? t(lang, ['Prochaine séance : ', 'الحصة القادمة : ']) + stamp(next.starts_at) : '',
+    next ? t(lang, ['Prochaine séance : ', 'الحصة القادمة : ']) + local(next.starts_at) : '',
     waiting ? t(lang, ['Compléments demandés : ', 'استكمالات مطلوبة : ']) + waiting : '',
     overdue ? t(lang, ['Échéances dépassées : ', 'مستحقات متأخرة : ']) + overdue : '',
   ].filter(Boolean);
@@ -91,7 +91,7 @@ function summary(lang: Language, data: Space, person: Member) {
 }
 
 function calendar(lang: Language, sessions: Record<string, unknown>[]) {
-  return list(sessions.map((item) => stamp(item.starts_at) + ' · <bdi>' + esc(String(item.label)) + '</bdi> · <bdi>' +
+  return list(sessions.map((item) => local(item.starts_at) + ' · <bdi>' + esc(String(item.label)) + '</bdi> · <bdi>' +
     esc(String(item.place ?? '')) + '</bdi>' + (item.cancelled_at ? ' · ' + t(lang, ['Annulée', 'ملغاة']) : '')));
 }
 
@@ -124,10 +124,10 @@ function memberBlock(lang: Language, data: Space, person: Member) {
 }
 
 export function memberPage(lang: Language, recette: boolean, data: Space, person: Member, error?: string) {
-  const title = esc(person.name);
-  return page(lang, [title, title], notice(lang, error) +
+  // The name stays out of the page title, which the shared layout writes into both <title> and the heading.
+  return page(lang, ['Fiche d’un membre', 'بطاقة فرد'], notice(lang, error) +
     `<p><a href="/family?lang=${lang}">${t(lang, ['Retour à l’espace famille', 'العودة إلى فضاء الأسرة'])}</a></p>` +
-    memberBlock(lang, data, person), recette, '/family/member/' + esc(person.id));
+    `<h2><bdi>${esc(person.name)}</bdi></h2>` + memberBlock(lang, data, person), recette, '/family/member/' + esc(person.id));
 }
 
 export function familyPage(lang: Language, recette: boolean, data: Space, offers: PublicOffer[], error?: string) {

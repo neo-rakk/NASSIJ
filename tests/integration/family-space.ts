@@ -98,6 +98,17 @@ export async function familySpaceScenarios(tools: Tools) {
   await refused(secretary, { ...accept, personId: 'new' }, 'APPLICANT_DESIGNATED');
   await refused(secretary, { ...accept, personId: younger }, 'APPLICANT_DESIGNATED');
 
+  // A session is stored in UTC and read in Algerian time, one hour later.
+  const section = (await ok(manager, { action: 'section.create', label: 'Section espace', reference })).id;
+  const group = (await ok(manager, { action: 'group.create', sectionId: section, label: 'Groupe espace', season: '2029-2030',
+    reference })).id;
+  await pool.execute("INSERT INTO activity_assignment (id,group_id,person_id,role,reference) VALUES (UUID(),?,?,'member',?)",
+    [group, elder, reference]);
+  await pool.execute(`INSERT INTO activity_session (id,group_id,starts_at,ends_at,place,reference)
+    VALUES (UUID(),?,'2030-03-01 09:00:00','2030-03-01 10:00:00','Salle fictive',?)`, [group, reference]);
+  assert.match(await space(parent), /2030-03-01 10:00/);
+  assert.match(await sheet(parent, elder), /2030-03-01 10:00[\s\S]*Salle fictive/);
+
   // What the officer writes reaches the representative, not someone who only consults or pays.
   await ok(secretary, { action: 'application.request-info', applicationId: file, message: 'Note réservée au représentant' });
   const seen = await sheet(parent, elder);
