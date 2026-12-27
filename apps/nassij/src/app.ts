@@ -23,6 +23,7 @@ import { registerFamily } from './family/http.ts';
 import { registerDashboard } from './dashboard/http.ts';
 import { homePage, registerSite } from './site/http.ts';
 import { registerCommunication } from './communication/http.ts';
+import { registerTakeover } from './takeover/http.ts';
 import { registerUiAssets } from '../../../packages/ui/src/assets.ts';
 import { stylesheet } from '../../../packages/ui/src/styles.ts';
 import { registerFrame } from './shell/context.ts';
@@ -37,13 +38,15 @@ function installationForm(body: unknown) {
   if (!parsed.success) throw new RequestError(422, 'INVALID_INSTALLATION');
   const {
     setupSecret, disciplines, approval, seasonStart, seasonEnd, fiscalStart, fiscalEnd,
-    'technical-audit': audit, periods, ...fields
+    'technical-audit': audit, periods, installationMode, foundedOn, approvedOn, operatingFrom, ...fields
   } = parsed.data;
   return {
     setupSecret,
     input: {
       ...fields,
       approval: approval?.trim() || undefined,
+      takeover: installationMode === 'existing' ? { foundedOn: foundedOn || undefined,
+        approvedOn: approvedOn || undefined, operatingFrom: operatingFrom || undefined } : undefined,
       disciplines: (disciplines ?? '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
       season: seasonStart || seasonEnd ? { start: seasonStart, end: seasonEnd } : undefined,
       fiscalYear: fiscalStart || fiscalEnd ? { start: fiscalStart, end: fiscalEnd } : undefined,
@@ -219,5 +222,6 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   registerDashboard(app, pool, config, token);
   await registerSite(app, pool, config, token, requireOrigin);
   registerCommunication(app, pool, config, token, requireOrigin);
+  registerTakeover(app, pool, config, token, requireOrigin);
   return app;
 }
