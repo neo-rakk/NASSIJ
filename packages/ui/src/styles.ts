@@ -192,6 +192,10 @@ body.nj-site>main{max-width:66rem}
 .nj-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:var(--nj-space-1) var(--nj-space-4)}
 .nj-facts dt{color:var(--nj-muted)}.nj-facts dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 .nj-card{overflow-wrap:anywhere}
+.nj-checks{list-style:none;padding:0}.nj-checks li{display:flex;gap:var(--nj-space-3);align-items:baseline;padding-block:var(--nj-space-2);border-block-start:1px solid var(--nj-line)}
+.nj-checks .nj-badge{flex:none}
+.nj-setup dd{margin-block-end:var(--nj-space-2)}
+@media (max-width:40rem){.nj-setup .nj-steps{gap:var(--nj-space-1)}.nj-setup .nj-steps li:not([aria-current=step]){font-size:0;margin:0}}
 output{display:block;font-family:monospace;font-size:1.1rem;padding:var(--nj-space-3);background:var(--nj-green-100);direction:ltr;overflow-wrap:anywhere;margin-block-end:var(--nj-space-4)}`;
 
 export const stylesheet = (fontPath = 'ui/fonts/') => fonts(fontPath) + tokens + base + controls + components + shell + site;

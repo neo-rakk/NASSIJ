@@ -700,12 +700,14 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       assert.deepEqual(report.violations.map((entry) => entry.id), []);
     };
     await axe();
-    await page.getByLabel('Secret d’installation').fill(setupSecret);
-    await page.getByLabel('Licence signée').fill(grant.token);
     const next = page.getByRole('button', { name: 'Suivant' });
     await next.focus();
     await page.keyboard.press('Enter');
-    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Profil et identité');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Licence');
+    await axe();
+    await page.getByLabel('Secret d’installation').fill(setupSecret);
+    await page.getByLabel('Licence signée').fill(grant.token);
+    await next.click();
     await page.getByLabel('Profil réglementaire').selectOption(baseInstallation.profile);
     await page.getByLabel('Portée', { exact: true }).selectOption(baseInstallation.territory);
     await page.getByLabel('Domaine').selectOption(baseInstallation.purpose);
@@ -713,13 +715,31 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       ['Objet statutaire', baseInstallation.statutoryObject], ['Dénomination', baseInstallation.legalName],
       ['Siège', baseInstallation.seat], ['Référence d’enregistrement', baseInstallation.registration],
       ['Référence des statuts', baseInstallation.statutes], ['Date d’effet des statuts', baseInstallation.statutesDate],
-    ] as const) await page.getByLabel(label, { exact: true }).fill(value);
+    ] as const) {
+      // The identity fields are on the step after the profile.
+      if (label === 'Objet statutaire') await next.click();
+      await page.getByLabel(label, { exact: true }).fill(value);
+    }
     await next.click();
     await page.getByLabel('Début d’exercice').fill('2026-01-01');
     await page.getByLabel('Fin d’exercice').fill('2026-12-31');
     await next.click();
     await page.getByLabel('Nom', { exact: true }).fill(baseInstallation.administrator);
     await page.getByLabel('Adresse électronique').fill(loginBody.email);
+    await page.getByLabel('Mot de passe (15 caractères minimum)').fill(loginBody.password);
+    await next.click();
+    assert.match(await page.locator('#setup-summary').innerText(), new RegExp(baseInstallation.legalName));
+    await axe();
+    // An interrupted entry resumes without the secret, the licence or the password.
+    await page.reload();
+    const draft = await page.evaluate(() => Object.values(localStorage).join(''));
+    for (const hidden of [setupSecret, grant.token, loginBody.password]) assert.equal(draft.includes(hidden), false);
+    await page.getByText('Saisie reprise depuis ce navigateur.').waitFor();
+    await page.getByLabel('Secret d’installation').fill(setupSecret);
+    await page.getByLabel('Licence signée').fill(grant.token);
+    await next.click();
+    assert.equal(await page.getByLabel('Profil réglementaire').inputValue(), baseInstallation.profile);
+    for (let step = 0; step < 3; step += 1) await next.click();
     await page.getByLabel('Mot de passe (15 caractères minimum)').fill(loginBody.password);
     await next.click();
     const [setupResult] = await Promise.all([
@@ -730,6 +750,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
     assert.equal(setupResult.status(), 303,
       setupResult.status() === 403 ? 'Le navigateur a reçu un refus d’origine pour le formulaire.' : undefined);
     await page.getByRole('heading', { name: 'Connexion technique' }).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
     await page.getByLabel('Adresse électronique').fill(loginBody.email);
     await page.getByLabel('Mot de passe').fill(loginBody.password);
     await page.getByRole('button', { name: 'Se connecter' }).click();
