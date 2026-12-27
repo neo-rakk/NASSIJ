@@ -688,7 +688,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
       await inspect(manager.cookie, ['/dashboard', '/activities', '/activities/groups/' + juniors, '/activities/offers',
         '/activities/mine', ...(sport ? ['/activities/grades'] : [])]);
       await inspect(registrar.cookie, ['/identity/identifiers', '/identity/management']);
-      await inspect(space.parent.cookie, ['/family', '/family/register/' + space.offerId]);
+      await inspect(space.parent.cookie, ['/family', '/family/member/' + space.parent.personId, '/family/register/' + space.offerId]);
       await inspect(secretary.cookie, ['/dashboard', '/activities/applications', '/activities/applications/' + one,
         '/activities/applications/' + candidate]);
     }

@@ -10,7 +10,7 @@ import { publicOffers } from '../activities/queries.ts';
 import type { AssociationConfig } from '../config.ts';
 import { language } from '../view.ts';
 import { familySpace } from './queries.ts';
-import { familyPage, registerPage } from './view.ts';
+import { familyPage, memberPage, registerPage } from './view.ts';
 
 const html = 'text/html; charset=utf-8';
 
@@ -46,6 +46,18 @@ export async function registerFamily(
   app.get('/family', async (request, reply) => {
     try {
       return await space(request, reply, err(request));
+    } catch (error) {
+      return signedOut(request, reply, error);
+    }
+  });
+  // The sheet of one person, only among those the account may act for or consult today.
+  app.get('/family/member/:id', async (request, reply) => {
+    try {
+      const data = await familySpace(pool, session(request));
+      const id = z.object({ id: z.uuid() }).safeParse(request.params).data?.id;
+      const person = data.people.find((item) => item.id === id);
+      if (!person) return await space(request, reply, 'NOT_FOUND', 404);
+      return reply.type(html).send(memberPage(language(request.query), recette, data, person));
     } catch (error) {
       return signedOut(request, reply, error);
     }

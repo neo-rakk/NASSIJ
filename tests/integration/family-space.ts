@@ -66,6 +66,11 @@ export async function familySpaceScenarios(tools: Tools) {
     assert.equal(response.statusCode, 200, response.body);
     return response.body;
   };
+  // The sheet of a member carries the detail; it follows the same rights as the overview.
+  const sheet = async (who: User, personId: string) => {
+    const response = await h.call('/family/member/' + personId, 'GET', undefined, who.cookie);
+    return response.statusCode === 200 ? response.body : '';
+  };
   const enrol = (who: User | undefined, personId: string) => post(who, '/family/register/' + open,
     { personId, representativeRelation: 'parent', consent: 'yes' }, piece);
 
@@ -95,12 +100,14 @@ export async function familySpaceScenarios(tools: Tools) {
 
   // What the officer writes reaches the representative, not someone who only consults or pays.
   await ok(secretary, { action: 'application.request-info', applicationId: file, message: 'Note réservée au représentant' });
-  const seen = await space(parent);
+  const seen = await sheet(parent, elder);
   assert.match(seen, /Note réservée au représentant/);
-  assert.match(seen, /Cadet Espace/);
-  const consulted = await space(reader);
+  assert.match(await space(parent), /Cadet Espace/);
+  const consulted = await sheet(reader, elder);
   assert.match(consulted, /Atelier familial/);
   assert.doesNotMatch(consulted, /Note réservée|action="\/family\/files/);
+  assert.equal(await sheet(payer, elder), '');
+  assert.equal(await sheet(outsider, elder), '');
   const paying = await space(payer);
   assert.match(paying, /Aînée Espace/);
   assert.doesNotMatch(paying, /Note réservée|action="\/family\/files|Certificat médical/);
@@ -123,6 +130,7 @@ export async function familySpaceScenarios(tools: Tools) {
   await pool.execute("UPDATE family_authority SET revoked_at=UTC_TIMESTAMP(3) WHERE person_id=? AND kind<>'represent'", [younger]);
   parent.cookie = await h.fixtureSession(parent.accountId);
   assert.doesNotMatch(await space(parent), /Cadet Espace/);
+  assert.equal(await sheet(parent, younger), '');
   const other = String(files.find((item) => item.person_id === younger)!.id);
   assert.equal((await post(parent, '/family/files', { applicationId: other, action: 'withdraw' })).statusCode, 404);
   return { parent, offerId: open };
