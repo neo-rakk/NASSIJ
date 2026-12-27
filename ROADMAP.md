@@ -324,3 +324,9 @@ Qualification juridique, comptable et données personnelles (E01 à E03), héber
 ### Migrations
 
 Instance : `001` à `019` et `021` à `024` (`020` inutilisée) ; prochaine `025`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.
+
+## 14. Lot UI/UX V1
+
+- Fil A (27 décembre 2026) : système de design partagé, gabarit connecté (menu selon les droits, en-tête, mobile,
+  français et arabe), tableau de bord en blocs. Voir [interface](docs/architecture/interface.md). Restent : les logos
+  officiels (non fournis), la refonte écran par écran (fils B, C, D) et le dossier de validation graphique.

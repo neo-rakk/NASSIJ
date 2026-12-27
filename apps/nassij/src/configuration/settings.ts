@@ -21,13 +21,13 @@ export type Level = (typeof levels)[number];
 
 const megabyte = 1024 * 1024;
 const defaultInstallationMegabytes = 1024;
-const settingCodes = ['household-document-quota', 'installation-document-quota', 'reminder-lead-days',
+export const settingCodes = ['household-document-quota', 'installation-document-quota', 'reminder-lead-days',
   'untreated-decision-days', 'membership-fee-required'] as const;
 export type SettingCode = (typeof settingCodes)[number];
 export type Setting = { code: SettingCode; value: number; min: number; max: number; version: number };
 // Reminder delays are a product preference: they move warnings, never a deadline or a legal delay.
 const governanceSettings: readonly SettingCode[] = ['reminder-lead-days', 'untreated-decision-days'];
-const rightOver = (code: SettingCode) => governanceSettings.includes(code) ? 'governance.manage'
+export const rightOver = (code: SettingCode) => governanceSettings.includes(code) ? 'governance.manage'
   : code === 'membership-fee-required' ? 'finance.approve' : 'activities.manage';
 
 // The installation quota may only be lowered below the ceiling the operator set for the host.

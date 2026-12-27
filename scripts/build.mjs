@@ -12,6 +12,7 @@ const compile = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', 
 if (compile.error) throw compile.error;
 if (compile.status !== 0) process.exit(compile.status ?? 1);
 
+await cp(new URL('packages/ui/assets/', project), new URL('packages/ui/assets/', output), { recursive: true });
 const manifest = JSON.parse(await readFile(new URL('package.json', project), 'utf8'));
 delete manifest.scripts;
 for (const name of ['nassij', 'licence-server']) {
