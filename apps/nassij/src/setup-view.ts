@@ -14,7 +14,7 @@ const stepNames: Text[] = [
 // Where each refusal is corrected.
 const errorStep: Record<string, number> = {
   SETUP_ACCESS_DENIED: 1, LICENCE_INVALID: 1, LICENCE_EDITION_INCOMPATIBLE: 2, PROFILE_UNQUALIFIED: 2,
-  PROFILE_INCONSISTENT: 2, PROFILE_FEATURE_FORBIDDEN: 4, PROFILE_FEATURE_REQUIRED: 4,
+  PROFILE_INCONSISTENT: 2, PROFILE_FEATURE_FORBIDDEN: 4, PROFILE_FEATURE_REQUIRED: 4, INVALID_DATE_RANGE: 3,
 };
 
 const group = (lang: Language, step: number, content: string) =>
@@ -75,7 +75,18 @@ export function setupPage(
     select('territory', ['Portée', 'النطاق'], options(lang, territories.options)) +
     select('purpose', ['Domaine', 'المجال'], options(lang, purposes.options)) +
     `<label>${t(lang, ['Disciplines, une par ligne si applicable', 'التخصصات، واحد في كل سطر عند الاقتضاء'])}<textarea name="disciplines" maxlength="2430"></textarea></label>`)) +
-  group(lang, 3, grid(
+  group(lang, 3,
+    select('installationMode', ['Situation de l’organisation', 'وضعية المنظمة'],
+      '<option value=""></option>' +
+      `<option value="existing">${t(lang, ['Organisation existante : reprise de son fonctionnement', 'منظمة قائمة: استلام سيرها الحالي'])}</option>` +
+      `<option value="new">${t(lang, ['Nouvelle organisation', 'منظمة جديدة'])}</option>`) +
+    help(lang, ['Installer NASSIJ ne constitue pas l’organisation, ne tient pas d’assemblée et n’élit personne. Une organisation existante garde ses vraies dates ; les mandats, adhérents et comptes se reprennent ensuite, au centre de reprise.',
+      'تثبيت نسيج لا يؤسس المنظمة ولا يعقد جمعية ولا ينتخب أحدا. تحتفظ المنظمة القائمة بتواريخها الحقيقية؛ ثم تستلم العهدات والمنخرطون والحسابات من مركز الاستلام.']) +
+    '<div id="setup-existing">' + grid(
+      field(lang, 'foundedOn', ['Date réelle de constitution (organisation existante)', 'التاريخ الحقيقي للتأسيس (منظمة قائمة)'], 'type="date"') +
+      field(lang, 'approvedOn', ['Date de l’agrément, si établie', 'تاريخ الاعتماد إن كان ثابتا'], 'type="date"') +
+      field(lang, 'operatingFrom', ['Date de mise en exploitation de NASSIJ', 'تاريخ بدء استغلال نسيج'], 'type="date"')) +
+    '</div>' + grid(
     field(lang, 'legalName', ['Dénomination', 'التسمية'], 'required maxlength="160"') +
     field(lang, 'statutoryObject', ['Objet statutaire', 'الغرض النظامي'], 'required maxlength="300"') +
     field(lang, 'seat', ['Siège', 'المقر'], 'required maxlength="240"') +
@@ -182,6 +193,14 @@ if (form) {
     save();
   }
 
+  // The dates of an existing organisation are only asked for, and then required, when one is taken over.
+  const mode = form.querySelector('[name="installationMode"]');
+  function applyMode() {
+    const existing = mode.value === 'existing';
+    form.querySelector('#setup-existing').hidden = !existing;
+    for (const name of ['foundedOn', 'operatingFrom']) form.querySelector('[name="' + name + '"]').required = existing;
+  }
+  mode.addEventListener('change', applyMode);
   previous.addEventListener('click', () => go(position - 1));
   function advance() {
     const invalid = [...stages[position].querySelectorAll('input,select,textarea')]
@@ -218,10 +237,12 @@ if (form) {
   document.querySelector('#setup-restart').addEventListener('click', () => {
     try { localStorage.removeItem(key); sessionStorage.removeItem(key); } catch {}
     form.reset();
+    applyMode();
     document.querySelector('#setup-resumed').hidden = true;
     go(0);
   });
   restore();
+  applyMode();
   if (form.dataset.step) position = Number(form.dataset.step);
   showStage(false);
 }

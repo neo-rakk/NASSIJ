@@ -323,7 +323,7 @@ Qualification juridique, comptable et données personnelles (E01 à E03), héber
 
 ### Migrations
 
-Instance : `001` à `019` et `021` à `025` (`020` inutilisée) ; prochaine `026`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.
+Instance : `001` à `019` et `021` à `026` (`020` inutilisée) ; prochaine `027`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.
 
 PR #24 à #31 du lot UI/UX (§14) intégrées ; CI verte sur `main` à `51ff0a8`. Elles n'ont pas eu d'audit indépendant.
 
@@ -338,3 +338,8 @@ PR #24 à #31 du lot UI/UX (§14) intégrées ; CI verte sur `main` à `51ff0a8`
   d'installation en sept étapes (prérequis, licence, profil, organisation, périodes, administrateur, finalisation),
   reprise de la saisie sans les secrets. Reste : le dossier de validation graphique. La licence signée se colle encore
   dans l'assistant : l'activation du domaine reste en ligne de commande.
+
+## 15. Reprise de l'existant (D-100)
+
+- Première tranche (27 décembre 2026, migration 026) : choix du parcours dans l'installateur, dates réelles, centre de reprise par domaine, registre de provenance et de vérification, protection des domaines non clos ; recette sur une association et un CSA.
+- Restent : reprise des mandats et habilitations initiales, assemblées et obligations antérieures, imports CSV/Excel et domaines métier. Voir [REPRISE-001](docs/cdc/REPRISE-001.md).

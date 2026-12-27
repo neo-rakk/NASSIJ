@@ -26,6 +26,7 @@ async function load(pool: Pool, config: AssociationConfig, token: string): Promi
     'SELECT p.id,p.name FROM account_person a JOIN identity_person p ON p.id=a.person_id WHERE a.account_id=?', [account.id]);
   if (!technical && !linked) return undefined;
   const person = String(linked?.id ?? '');
+  const [takeover] = await rows("SELECT 1 AS existing FROM takeover WHERE mode='existing'");
   const grants = technical ? [] : await liveGrants(pool, person);
   const broad = new Set<string>(grants.filter((item) => item.family_id === null && item.organ_id === null).map((item) => item.permission));
   const [own] = technical ? [] : await rows(
@@ -39,7 +40,7 @@ async function load(pool: Pool, config: AssociationConfig, token: string): Promi
     notifications: technical ? undefined : '/notifications',
     logout: '/logout',
     navigation: navigationFor({
-      technical, broad, any: new Set<string>(grants.map((item) => item.permission)), coach: Boolean(own?.coach),
+      technical, takeover: Boolean(takeover), broad, any: new Set<string>(grants.map((item) => item.permission)), coach: Boolean(own?.coach),
       club: isSportsClub(String(organisation.profile_code)),
       settings: broad.has('governance.read') || broad.has('people.manage') ||
         settingCodes.some((code) => broad.has(rightOver(code))),

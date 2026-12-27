@@ -34,6 +34,9 @@ export const installationInput = z.strictObject({
   email: z.email().max(254).transform((email) => email.toLowerCase()),
   password: z.string().min(15).max(128),
   licence: z.string().min(1).max(6000),
+  // Present when an organisation already in activity takes over: its installation founds and elects nothing.
+  takeover: z.strictObject({ foundedOn: z.iso.date(), approvedOn: z.iso.date().optional(),
+    operatingFrom: z.iso.date() }).optional(),
 });
 const policySchema = z.strictObject({
   capabilities: z.array(capabilitySchema),

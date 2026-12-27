@@ -27,6 +27,7 @@ Ce dossier recueille les besoins transmis indépendamment de leur ordre d'appari
 | [FINANCE-001](FINANCE-001.md) | Finance associative | Comptabilité, recouvrement, contrôles et subventions | Base retenue D-022, validation comptable/juridique à produire |
 | [SECURITE-001](SECURITE-001.md) | Données, sécurité, exploitation | Mineurs, intégrité, accès, hébergement et recette | Base retenue D-022, conformité à démontrer |
 
+| [REPRISE-001](REPRISE-001.md) | Installation et gouvernance | Reprise d’une organisation existante, en cours de mandat et d’exercice | Exigence validée par le porteur (D-100), réalisation par tranches |
 | [EDITIONS-001](EDITIONS-001.md) | Éditions | Matrice des 52 exigences Essentiel/Pro | Validée, recette à réaliser |
 | [ACTIVATION-001](ACTIVATION-001.md) | Activation et mobilité | Domaine/instance uniques, titre d'achat, baux et libération sécurisée | Validée, adaptation du contrat et recette à réaliser |
 
