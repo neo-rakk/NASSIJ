@@ -20,18 +20,18 @@ export function themeCss(charter: Charter) {
 }
 
 export const siteCss = `
-.site{background:#f7f8f5;color:#20312f}.site h1,.site h2,.site h3{font-family:var(--site-heading,inherit);line-height:1.25;color:inherit}
+.site{background:var(--nj-bg);color:var(--nj-text)}.site h1,.site h2,.site h3{font-family:var(--site-heading,inherit);line-height:1.25;color:inherit}
 :where(.site) nav{display:flex;gap:1rem}
 .site main{max-width:none;margin:0;padding:0}.wrap{width:min(70rem,100% - 2rem);margin-inline:auto}
 .skip{position:absolute;inset-inline-start:-200vw}.skip:focus{inset-inline-start:1rem;inset-block-start:1rem;background:#fff;padding:.5rem 1rem;z-index:2}
-.masthead{background:#fff;border-block-end:1px solid #dfe5e1}.masthead .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.25rem;padding-block:.75rem}
+.masthead{background:#fff;border-block-end:1px solid var(--nj-line)}.masthead .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.25rem;padding-block:.75rem}
 .masthead .brand{margin-inline-end:auto;letter-spacing:0;font-size:1.1rem;color:var(--accent)}.logo{max-height:3.25rem;max-width:10rem;width:auto}
-.languages{gap:.25rem}.languages a,.menu a{display:inline-block;padding:.45rem .65rem;border-radius:.4rem;text-decoration:none;color:#20312f}
+.languages{gap:.25rem}.languages a,.menu a{display:inline-block;padding:.45rem .65rem;border-radius:.4rem;text-decoration:none;color:var(--nj-text)}
 .languages [aria-current]{background:#eef2ef;font-weight:700}
 .menu{flex-basis:100%;flex-wrap:wrap;gap:.25rem;border-block-start:1px solid #eef2ef;padding-block-start:.5rem}
 .menu a[aria-current]{box-shadow:inset 0 -3px var(--accent);font-weight:700}.menu a:hover{background:#eef2ef}
 .cta,.menu a.cta{display:inline-block;padding:.65rem 1.15rem;border-radius:.45rem;background:var(--accent);color:#fff;font-weight:700;text-decoration:none}
-.preview{margin:0;padding:.6rem 1rem;text-align:center;background:#20312f;color:#fff}
+.preview{margin:0;padding:.6rem 1rem;text-align:center;background:var(--nj-text);color:#fff}
 .site .notice.wrap{margin-block:.75rem}
 .hero{background:var(--accent);color:#fff;padding-block:clamp(2rem,6vw,4.5rem)}.hero .wrap{display:grid;gap:2rem;align-items:center}
 .hero h1{font-size:clamp(2rem,6vw,3.25rem);margin:0 0 .75rem}.tagline{font-size:1.25rem;margin-block:0 1.25rem}
@@ -42,10 +42,10 @@ export const siteCss = `
 .body{padding-block:2.5rem}.block{margin-block-end:2.75rem}.block>h2{font-size:1.6rem;margin-block:0 1rem;padding-block-end:.4rem;border-block-end:3px solid var(--accent);display:inline-block}
 @media(min-width:60rem){.tpl-columns .body{display:grid;grid-template-columns:1fr 1fr;gap:0 2.5rem;align-items:start}.tpl-columns .block-news{grid-column:1/-1}}
 .cards{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr));padding:0;list-style:none;margin:0}
-.cards>li{border:1px solid #dfe5e1;border-radius:.8rem;background:#fff;padding:1.15rem;box-shadow:0 1px 3px #20312f14}
+.cards>li{border:1px solid var(--nj-line);border-radius:.8rem;background:#fff;padding:1.15rem;box-shadow:0 1px 3px rgb(32 49 47/8%)}
 .cards h2,.cards h3{margin-block:.25rem .5rem;font-size:1.15rem}.cards img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:.5rem;margin-block-end:.75rem}
-.meta{font-size:.9rem;color:#4a5e5b;margin-block:0 .4rem}.empty{color:#4a5e5b}
-article{max-width:44rem;margin-inline:auto;background:#fff;border:1px solid #dfe5e1;border-radius:.8rem;padding:clamp(1.25rem,4vw,2.5rem)}article img{max-width:100%;height:auto;border-radius:.65rem}
+.meta{font-size:.9rem;color:var(--nj-muted);margin-block:0 .4rem}.empty{color:var(--nj-muted)}
+article{max-width:44rem;margin-inline:auto;background:#fff;border:1px solid var(--nj-line);border-radius:.8rem;padding:clamp(1.25rem,4vw,2.5rem)}article img{max-width:100%;height:auto;border-radius:.65rem}
 .site footer{background:var(--site-second,var(--accent));color:#fff;padding-block:2rem}
 .site footer .wrap{display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
 .site footer a{color:#fff}.site footer h2{font-size:1.05rem}.site footer ul{list-style:none;padding:0}.site footer :focus-visible{outline-color:#fff}

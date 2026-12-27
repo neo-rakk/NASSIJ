@@ -4,6 +4,7 @@ import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
+import { publicFrame } from '../site/http.ts';
 import { language } from '../view.ts';
 import { operateActivities } from './commands.ts';
 import { activityCommand } from './form.ts';
@@ -11,11 +12,12 @@ import { maxFileBytes, maxFiles } from './limits.ts';
 import {
   collectionPolicy, completeApplication, followHousehold, submitApplication, withdrawConsent,
 } from './public.ts';
-import type { Upload } from './public.ts';
+import type { Followed, Upload } from './public.ts';
 import {
   activityHome, applicationDetail, applicationDocument, applicationQueue, gradeAdmin, groupDetail, myActivities,
   offerAdmin, publicOffers,
 } from './queries.ts';
+import type { PublicOffer } from './queries.ts';
 import {
   applicationPage, gradesPage, groupPage, homePage, minePage, offerPage, offersAdminPage, offersPage, queuePage,
   submittedPage, trackingPage,
@@ -73,53 +75,59 @@ export async function registerActivities(
     if (!(error instanceof RequestError)) throw error;
     return error;
   };
+  // Visitors stay on the association's site: same header, menu and colours when it is published.
+  const framed = async (request: FastifyRequest, reply: FastifyReply) => {
+    const site = await publicFrame(pool, config, session(request), request.query);
+    if (site) reply.header('content-security-policy', site.csp);
+    return site?.render;
+  };
+  const offersView = async (request: FastifyRequest, reply: FastifyReply, error?: string) =>
+    offersPage(language(request.query), recette, await publicOffers(pool), error, await framed(request, reply));
+  const offerView = async (request: FastifyRequest, reply: FastifyReply, found: PublicOffer, error?: string) =>
+    offerPage(language(request.query), recette, found, error, await collectionPolicy(pool, config), await framed(request, reply));
+  const followView = async (request: FastifyRequest, reply: FastifyReply, data?: { token: string; files: Followed[] }, error?: string) =>
+    trackingPage(language(request.query), recette, data, error, await framed(request, reply));
   const limited = { preHandler: origin, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
 
-  app.get('/inscriptions', async (request, reply) =>
-    show(reply, offersPage(language(request.query), recette, await publicOffers(pool), err(request))));
+  app.get('/inscriptions', async (request, reply) => show(reply, await offersView(request, reply, err(request))));
   app.get('/inscriptions/:id', async (request, reply) => {
-    const lang = language(request.query);
     try {
-      return show(reply, offerPage(lang, recette, await offer(param(request)), undefined,
-        await collectionPolicy(pool, config)));
+      return show(reply, await offerView(request, reply, await offer(param(request))));
     } catch (error) {
       const failure = refused(error);
-      return show(reply, offersPage(lang, recette, await publicOffers(pool), failure.code), failure.status);
+      return show(reply, await offersView(request, reply, failure.code), failure.status);
     }
   });
-  app.get('/inscriptions/suivi', async (request, reply) => show(reply, trackingPage(language(request.query), recette)));
+  app.get('/inscriptions/suivi', async (request, reply) => show(reply, await followView(request, reply)));
   // The code travels in request bodies only, never in an address or a log.
   app.post('/inscriptions/suivi', limited, async (request, reply) => {
-    const lang = language(request.query);
     const token = body(request).token ?? '';
     try {
-      return show(reply, trackingPage(lang, recette, { token, files: await followHousehold(pool, token) }));
+      return show(reply, await followView(request, reply, { token, files: await followHousehold(pool, token) }));
     } catch (error) {
       const failure = refused(error);
-      return show(reply, trackingPage(lang, recette, undefined, failure.code), failure.status);
+      return show(reply, await followView(request, reply, undefined, failure.code), failure.status);
     }
   });
 
   await app.register(async (scope) => {
     await scope.register(multipart, { limits: { fileSize: maxFileBytes, files: maxFiles, fields: 40, fieldSize: 4096, parts: 50 } });
     scope.post('/inscriptions/:id', limited, async (request, reply) => {
-      const lang = language(request.query);
       const id = param(request);
       try {
         const { fields, uploads } = await readParts(request);
         // Hidden from people; automated form fillers complete it.
         if (fields.website) throw new RequestError(422, 'INVALID_INPUT');
         const result = await submitApplication(pool, config, id, fields, uploads);
-        return show(reply, submittedPage(lang, recette, result.token, result.state), 201);
+        return show(reply, submittedPage(language(request.query), recette, result.token, result.state, await framed(request, reply)), 201);
       } catch (error) {
         const failure = refused(error);
         const found = (await publicOffers(pool)).find((item) => item.id === id);
-        return show(reply, found ? offerPage(lang, recette, found, failure.code, await collectionPolicy(pool, config))
-          : offersPage(lang, recette, await publicOffers(pool), failure.code), failure.status);
+        return show(reply, found ? await offerView(request, reply, found, failure.code)
+          : await offersView(request, reply, failure.code), failure.status);
       }
     });
     scope.post('/inscriptions/suivi/dossier', limited, async (request, reply) => {
-      const lang = language(request.query);
       let token = '';
       try {
         const { fields, uploads } = await readParts(request);
@@ -131,11 +139,11 @@ export async function registerActivities(
         if (action === 'withdraw-consent' || action === 'withdraw-representative-consent') {
           await withdrawConsent(pool, config, token, applicationId, action === 'withdraw-consent' ? 'applicant' : 'representative');
         } else await completeApplication(pool, config, token, applicationId, { action, ...(message ? { message } : {}) }, uploads);
-        return show(reply, trackingPage(lang, recette, { token, files: await followHousehold(pool, token) }));
+        return show(reply, await followView(request, reply, { token, files: await followHousehold(pool, token) }));
       } catch (error) {
         const failure = refused(error);
         const files = await followHousehold(pool, token).catch(() => undefined);
-        return show(reply, trackingPage(lang, recette, files ? { token, files } : undefined, failure.code), failure.status);
+        return show(reply, await followView(request, reply, files ? { token, files } : undefined, failure.code), failure.status);
       }
     });
   });
