@@ -11,7 +11,7 @@ import { domainCodes } from './domains.ts';
 import type { TakeoverDomain } from './domains.ts';
 
 export const provenances = ['original', 'certified-copy', 'copy', 'register', 'declaration'] as const;
-const recordStatuses = ['declared', 'verified', 'disputed', 'rejected'] as const;
+type RecordStatus = 'declared' | 'verified' | 'disputed' | 'rejected';
 export const domainStates = ['todo', 'in-progress', 'complete', 'not-applicable'] as const;
 export type DomainState = (typeof domainStates)[number];
 
@@ -88,7 +88,7 @@ export async function recordOrigin(db: PoolConnection, organisation: string, ent
 export type TakeoverRecord = RowDataPacket & {
   id: string; domain: TakeoverDomain; subject_type: string; subject_id: string | null; label: string;
   origin_date: string | null; recorded_at: string; provenance: (typeof provenances)[number]; evidence: string;
-  status: (typeof recordStatuses)[number]; details: unknown; recorded_by: string; verified_at: string | null;
+  status: RecordStatus; details: unknown; recorded_by: string; verified_at: string | null;
 };
 
 export async function requireRecord(db: PoolConnection, organisation: string, id: string) {
