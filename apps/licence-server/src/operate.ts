@@ -9,12 +9,16 @@ import { licenceConfig, licenceDatabase } from './config.ts';
 import { archiveDistribution, publishDistribution, withdrawDistribution } from './distribution.ts';
 import { answerSupport, closeSupport, supportThreads } from './support.ts';
 import { createOperator, disableOperator } from './operator.ts';
-import { confirmPayment } from './register.ts';
-import { allowReissue, reinstateTitle, resumeTitle, suspendTitle } from './standing.ts';
+import { approveReview, confirmPayment, refuseReview } from './register.ts';
+import { allowReissue, flagCustomer, reinstateTitle, resumeTitle, suspendTitle, unflagCustomer } from './standing.ts';
 
 const text = z.string().trim().min(3).max(120);
 const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('payment.confirm'), orderId: z.uuid(), reference: text, operator: text }),
+  ...(['order.review-approve', 'order.review-refuse'] as const).map((action) =>
+    z.strictObject({ action: z.literal(action), orderId: z.uuid(), reason: text, operator: text })),
+  ...(['customer.review-flag', 'customer.review-unflag'] as const).map((action) =>
+    z.strictObject({ action: z.literal(action), customerId: z.uuid(), reason: text, operator: text })),
   z.strictObject({ action: z.literal('title.release'), titleId: z.uuid(), reason: text, operator: text }),
   z.strictObject({ action: z.literal('title.force-release'), titleId: z.uuid(), reason: z.string().trim().min(10).max(300),
     evidence: text, operator: text }),
@@ -52,6 +56,10 @@ async function operator(db: Pool, command: { email: string; password: string }) 
 async function run(db: Pool, command: z.infer<typeof commands>) {
   switch (command.action) {
     case 'payment.confirm': return confirmPayment(db, command);
+    case 'order.review-approve': return approveReview(db, command);
+    case 'order.review-refuse': return refuseReview(db, command);
+    case 'customer.review-flag': return flagCustomer(db, command);
+    case 'customer.review-unflag': return unflagCustomer(db, command);
     case 'title.release': return releaseTitle(db, command.titleId, { operator: command.operator }, command.reason);
     case 'title.force-release': return forceRelease(db, command);
     case 'title.revoke': return revokeTitle(db, command);

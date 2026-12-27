@@ -17,7 +17,8 @@ import { authenticator } from '../../packages/shared/src/totp.ts';
 import { publishDistribution, withdrawDistribution } from '../../apps/licence-server/src/distribution.ts';
 import { answerSupport } from '../../apps/licence-server/src/support.ts';
 import { verifyPackage } from '../../apps/nassij/src/distribution.ts';
-import { confirmPayment } from '../../apps/licence-server/src/register.ts';
+import { flagCustomer } from '../../apps/licence-server/src/standing.ts';
+import { orderOffer, registerCustomer, confirmPayment } from '../../apps/licence-server/src/register.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 
 const licenceMigrations = new URL('../../apps/licence-server/migrations/', import.meta.url);
@@ -76,6 +77,9 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.getByLabel('Nom de l’organisation').fill(organisation);
     await page.getByLabel('Statut').selectOption(nature);
     await page.getByLabel(/Numéro d’enregistrement/).fill('FICTIF-' + email);
+    await page.getByLabel(/Autorité qui l’a délivré/).fill('Autorité fictive');
+    await page.getByLabel('Portée de l’organisation').selectOption('commune');
+    await page.getByLabel(/Code de la wilaya/).fill('16');
     await page.getByLabel('Courriel').fill(email);
     await page.getByLabel('Mot de passe').fill(password);
     await page.getByRole('button', { name: 'Créer le compte' }).click();
@@ -146,6 +150,8 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.getByLabel(/J’accepte les conditions/).check();
     await page.getByRole('button', { name: 'Commander' }).click();
     assert.match(await text(), /En attente de paiement/);
+    await page.goto(site + '/compte/commandes?info=examen');
+    assert.match(await text(), /vérifiera des pièces/);
     const [orders] = await pool.query<(RowDataPacket & { id: string })[]>(
       "SELECT id FROM purchase_order WHERE state='pending-payment'");
     await confirmPayment(pool, { orderId: orders[0]!.id, reference: 'RECU-FICTIF-PORTAIL', operator: 'operateur fictif' });
@@ -350,6 +356,22 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.match(await title.innerText(), /Nouvelle délivrance autorisée/);
     await decide('Réactiver la licence', 'Réactiver');
     assert.doesNotMatch(await title.innerText(), /Licence révoquée/);
+    const asking = await registerCustomer(pool, { organisationName: 'Organisation sans titre', registrationNumber: 'FICTIF-EXAMEN',
+      registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature: 'association',
+      email: 'examen@example.invalid', password: 'mot de passe fictif long' });
+    await flagCustomer(pool, { customerId: asking.id, operator: 'operateur fictif', reason: 'motif fictif' });
+    await orderOffer(pool, asking.id, { offer: 'essentiel', acceptedTerms: 'recette-1' },
+      { termsVersion: 'recette-1', offerUnqualified: true });
+    await page.goto(site + '/editeur/commandes');
+    const held = page.locator('article', { hasText: 'Licence gratuite à examiner' });
+    assert.match(await held.innerText(), /Déclaré, non vérifié/);
+    await accessible();
+    await held.locator('summary', { hasText: 'Accorder' }).click();
+    await held.getByLabel('Pièces examinées et motif').first().fill('Récépissé fictif examiné');
+    await held.getByLabel('Votre mot de passe pour décider').first().fill(operatorPassword);
+    await held.getByRole('button', { name: 'Délivrer la licence' }).click();
+    await page.getByText('Opération enregistrée').waitFor();
+    assert.equal(await held.count(), 0);
     for (const path of ['', '/commandes', '/licences', '/organisations', '/distributions', '/assistance', '/journal']) {
       await page.goto(site + '/editeur' + path);
       await accessible();

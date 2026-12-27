@@ -14,7 +14,7 @@ import { activationList, journalList, organisationList, publisherFigures } from 
 import {
   confirmOperator, endOperatorSession, loginOperator, publisherOverview, requireOperator,
 } from './operator.ts';
-import { confirmPayment } from './register.ts';
+import { approveReview, confirmPayment, refuseReview } from './register.ts';
 import { answerSupport, closeSupport, supportThreads } from './support.ts';
 import { web } from './web.ts';
 
@@ -77,6 +77,10 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
   };
   act('/editeur/commandes/:id/paiement', '/editeur/commandes', true, (request, operator, fields) =>
     confirmPayment(pool, { orderId: id(request), reference: checked(reason, fields.reference), operator }));
+  for (const [path, decide] of [['accord', approveReview], ['refus', refuseReview]] as const) {
+    act('/editeur/commandes/:id/' + path, '/editeur/commandes', true, (request, operator, fields) =>
+      decide(pool, { orderId: id(request), operator, reason: checked(reason, fields.reason) }));
+  }
   act('/editeur/titres/:id/liberation', '/editeur/licences', true, (request, operator, fields) =>
     releaseTitle(pool, id(request), { operator }, checked(reason, fields.reason)));
   act('/editeur/titres/:id/liberation-forcee', '/editeur/licences', true, (request, operator, fields) =>

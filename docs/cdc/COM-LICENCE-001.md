@@ -107,8 +107,19 @@ Décisions du porteur du 27 décembre 2026, [D-110 à D-114](../06-DECISIONS.md)
 | --- | --- | --- | --- | --- | --- |
 | Expiration | La date est atteinte | Plus de modification à la fin du bail | Consultation, export, sauvegarde | Pro annuel : versions déjà téléchargées ; gratuit : après renouvellement | Renouvellement |
 | Suspension | Décision temporaire de l'éditeur, motivée | Le bail en cours s'achève, aucun nouveau | Consultation, export, sauvegarde | Aucun | Levée par l'éditeur |
-| Révocation | Décision de l'éditeur, motivée | Arrêt des modifications dès réception | Consultation, export, sauvegarde | Aucun ; la gratuité est bloquée pour l'organisation | Décision de l'éditeur seulement |
+| Révocation | Décision de l'éditeur, motivée | Arrêt des modifications dès réception | Consultation, export, sauvegarde | Aucun ; toute nouvelle gratuité est examinée ([D-115](../06-DECISIONS.md)) | Décision de l'éditeur seulement |
 | Libération d'un domaine | Demande du client ou de l'éditeur | L'installation libérée ne modifie plus | Consultation, export, sauvegarde | Inchangés | Activer à nouveau, sans nouvel achat |
 
 Les fichiers déjà téléchargés restent chez le client dans les quatre cas. L'achat permanent n'expire pas.
+
+## Délai résiduel hors ligne
+
+La suspension et la révocation n'atteignent une installation qu'à son prochain contact avec le serveur éditeur.
+
+| Situation de l'installation | Révocation | Suspension |
+| --- | --- | --- |
+| Connectée | Au prochain renouvellement, environ 24 heures au plus | Fin du bail en cours |
+| Hors ligne | Fin du dernier bail signé : 7 jours par défaut, 30 au plus selon le réglage de l'éditeur | Fin du dernier bail signé, même borne |
+
+Aucun réglage de l'installation ne prolonge un bail. Deux limites : un administrateur qui modifie le code ou l'horloge échappe à ce mécanisme ([ADR-006](../architecture/ADR-006-activation-baux.md#limites)) ; en cas de cessation définitive du service, une déclaration de continuité lève la date de fin des licences permanentes, et une révocation postérieure au dernier export des exclusions n'y figurerait pas. Les données, leur consultation et leur export restent accessibles dans tous les cas.
 

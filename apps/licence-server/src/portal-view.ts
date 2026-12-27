@@ -9,7 +9,7 @@ import type { supportThreads } from './support.ts';
 import type { customerTransfers } from './insights.ts';
 import {
   area, button, day, esc, field, fold, link, natures, offers, price, publicPage, send, spacePage, t,
-  optionalField } from './layout.ts';
+  declarationFields } from './layout.ts';
 import type { Language, Offer, Text } from './layout.ts';
 import { newPassword } from './site-view.ts';
 import type { Notice } from './web.ts';
@@ -123,15 +123,13 @@ export function licencesPage(lang: Language, owner: Owner, history: History, sal
       `<a class="nj-btn" href="${link(lang, '/compte/commandes')}">${t(lang, ['Commander une licence', 'طلب رخصة'])}</a>`)) + released, notice);
 }
 
-function orderForm(lang: Language, nature: Nature, sale: Sale, numbered: boolean) {
+function orderForm(lang: Language, nature: Nature, sale: Sale, declared: boolean) {
   const choices = (Object.keys(catalogue.offers) as Offer[])
     .filter((code) => (catalogue.offers[code].onSale || sale.offerUnqualified) && editionServes(catalogue.offers[code].edition, nature))
     .map((code) => `<label class="check"><input type="radio" name="offer" value="${code}" required> ${t(lang, offers[code])}, ` +
       `${price(lang, catalogue.offers[code].priceDzd)}</label>`).join('');
   return `<section class="nj-card"><h2>${t(lang, ['Nouvelle commande', 'طلب جديد'])}</h2>` + send(lang, '/compte/commandes', choices +
-    (numbered || !editionServes('essentiel', nature) ? '' : optionalField(lang, 'order-registration',
-      ['Numéro d’enregistrement (pour la licence gratuite)', 'رقم التسجيل (للرخصة المجانية)'],
-      'name="registrationNumber" maxlength="60" dir="ltr"')) +
+    (declared || !editionServes('essentiel', nature) ? '' : declarationFields(lang, 'order')) +
     `<label class="check"><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
     `${t(lang, ['J’accepte les conditions de recette', 'أقبل شروط التجربة'])} (<bdi>${esc(sale.termsVersion)}</bdi>)</label>` +
     button(lang, ['Commander', 'اطلب'])) +
@@ -140,13 +138,14 @@ function orderForm(lang: Language, nature: Nature, sale: Sale, numbered: boolean
 }
 
 const orderState = (lang: Language, value: string) => value === 'fulfilled' ? badge(t(lang, ['Délivrée', 'سُلّمت']), 'ok')
+  : value === 'pending-review' ? badge(t(lang, ['En cours d’examen', 'قيد الدراسة']), 'warn')
   : value === 'cancelled' ? badge(t(lang, ['Annulée', 'ملغاة'])) : badge(t(lang, ['En attente de paiement', 'في انتظار الدفع']), 'warn');
 
 export function ordersPage(lang: Language, owner: Owner, history: History, sale: Sale, notice: Notice) {
   const rows = history.orders.map((order) => [day(order.created_at), t(lang, offers[order.offer as Offer]),
     price(lang, Number(order.price_dzd)), orderState(lang, String(order.state)),
     `<a href="${link(lang, '/compte/commandes/' + String(order.id))}">${t(lang, ['Récapitulatif', 'الملخص'])}</a>`]);
-  return clientPage(lang, owner, 'orders', ['Mes commandes', 'طلباتي'], orderForm(lang, owner.nature, sale, Boolean(owner.registrationNumber)) +
+  return clientPage(lang, owner, 'orders', ['Mes commandes', 'طلباتي'], orderForm(lang, owner.nature, sale, Boolean(owner.declared)) +
     (rows.length ? table(t(lang, ['Historique des commandes', 'سجل الطلبات']),
       [t(lang, ['Date', 'التاريخ']), t(lang, ['Offre', 'العرض']), t(lang, ['Montant', 'المبلغ']), t(lang, ['État', 'الحالة']), t(lang, ['Justificatif', 'الإثبات'])], rows)
       : emptyState(t(lang, ['Aucune commande pour le moment.', 'لا يوجد طلب بعد.']))), notice);

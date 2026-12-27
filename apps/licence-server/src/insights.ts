@@ -17,6 +17,7 @@ async function figures(pool: Pool) {
     `SELECT (SELECT COUNT(*) FROM customer) AS organisations,
        (SELECT COUNT(*) FROM activation WHERE state='active') AS activations,
        (SELECT COUNT(*) FROM purchase_order WHERE state='pending-payment') AS pending,
+       (SELECT COUNT(*) FROM purchase_order WHERE state='pending-review') AS reviews,
        (SELECT COUNT(*) FROM support_request WHERE state='open') AS support`);
   // Settled paid orders of the last twelve months, at the price each order recorded.
   const [sales] = await pool.query<Count[]>(
@@ -26,7 +27,7 @@ async function figures(pool: Pool) {
   const licence = licences[0]!;
   const total = totals[0]!;
   return {
-    organisations: number(total.organisations), activations: number(total.activations), pending: number(total.pending),
+    organisations: number(total.organisations), activations: number(total.activations), pending: number(total.pending), reviews: number(total.reviews),
     support: number(total.support), active: number(licence.active), expired: number(licence.expired),
     revoked: number(licence.revoked), suspended: number(licence.suspended), renewals: number(licence.renewals),
     sales: sales.map((row) => ({ month: String(row.month), orders: number(row.orders), amount: number(row.amount) })),

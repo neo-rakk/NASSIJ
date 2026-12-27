@@ -123,9 +123,8 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     securityPage(language(request), owner, shield, notice(request)));
   app.post('/compte/commandes', submit, async (request, reply) => attempt(request, reply, '/compte/commandes', async () => {
     const customer = await commercialCustomer(pool, accounts, await signedIn(request));
-    const { offer, acceptedTerms, registrationNumber } = form(request);
-    await orderOffer(pool, customer, { offer, acceptedTerms: acceptedTerms ?? 'none', registrationNumber }, sale);
-    return to(reply, request, '/compte/commandes', { info: 'commande' });
+    const ordered = await orderOffer(pool, customer, { acceptedTerms: 'none', ...form(request) }, sale);
+    return to(reply, request, '/compte/commandes', { info: ordered.state === 'pending-review' ? 'examen' : 'commande' });
   }));
   app.post('/compte/titres/:titleId/cle', submit, async (request, reply) => attempt(request, reply, '/compte/licences', async () => {
     const owner = await commercialCustomer(pool, accounts, await reauthenticated(request));

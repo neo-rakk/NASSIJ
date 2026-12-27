@@ -40,6 +40,11 @@ const notices = {
       'إن كان تثبيتكم قد توقف عن التعديل فأعيدوا تفعيله.']],
   'reissue-allowed': [['Une nouvelle licence peut être demandée', 'يمكن طلب رخصة جديدة'],
     ['L’éditeur a levé le blocage lié à la révocation.', 'رفع الناشر المنع المرتبط بالإلغاء.']],
+  'review-requested': [['Votre demande de licence gratuite est examinée', 'طلب الرخصة المجانية قيد الدراسة'],
+    ['L’éditeur doit vérifier des pièces avant de répondre. Préparez votre récépissé et ouvrez une demande d’assistance.',
+      'على الناشر التحقق من الوثائق قبل الرد. حضروا وصل التسجيل وافتحوا طلب مساعدة.']],
+  'review-refused': [['Votre demande de licence gratuite est refusée', 'رفض طلب الرخصة المجانية'],
+    ['Aucune donnée n’est supprimée. Écrivez à l’assistance.', 'لا تحذف أي معطيات. راسلوا المساعدة.']],
   renewal: [['Votre licence arrive à échéance', 'رخصتكم تقترب من الانتهاء'],
     ['Renouvelez-la depuis votre compte.', 'جددوها من حسابكم.']],
 } satisfies Record<string, readonly [Text, Text]>;

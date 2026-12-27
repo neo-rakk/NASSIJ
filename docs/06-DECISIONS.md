@@ -416,7 +416,7 @@ Modalités : le client demande la licence gratuite, libère le domaine depuis so
 
 27 décembre 2026, décision du porteur (message cmsg_01TFQqZnJp7oA2cNRNnwarpW5pzm8e8KKwfmaLdeV7KRfa). Une licence gratuite révoquée bloque toute nouvelle délivrance automatique visant à contourner la révocation. Le contrôle porte sur l'identité de l'organisation, pas seulement sur son adresse ou son domaine.
 
-Modalités proposées par le développement, à confirmer : la licence gratuite demande le numéro d'enregistrement déclaré par l'organisation. Le blocage vise le même compte, le même numéro ou la même dénomination, sans tenir compte des accents, de la casse, des espaces ni des variantes de lettres arabes. Une révocation Pro bloque aussi la gratuité, conformément à la règle existante « aucun repli automatique ». Limite : ces déclarations ne sont pas vérifiées auprès d'un registre ; une organisation qui change à la fois de dénomination et de numéro n'est pas reconnue.
+Modalités précisées par le porteur et mises en œuvre : [D-115](#d-115--déclaration-denregistrement-et-examen-des-demandes-gratuites).
 
 ## D-113 — Réactivation et nouvelle délivrance
 
@@ -426,5 +426,16 @@ Modalités proposées par le développement, à confirmer : la licence gratuite 
 
 27 décembre 2026, décision du porteur (message cmsg_01TFQqZnJp7oA2cNRNnwarpW5pzm8e8KKwfmaLdeV7KRfa). Les quatre situations sont distinctes ; le tableau de [COM-LICENCE-001](cdc/COM-LICENCE-001.md#états-dune-licence-et-changements) fait référence.
 
-Modalité de suspension proposée par le développement, à confirmer : elle est temporaire et n'émet plus aucune preuve, mais n'interrompt pas le bail déjà signé, qui s'achève au plus tard à son échéance (sept jours par défaut). La révocation, elle, est appliquée dès sa réception.
+Validé par le porteur le 27 décembre 2026 (D-115) : la suspension n'émet plus aucune preuve et ne renouvelle pas le bail en cours ; la révocation est appliquée dès réception de la décision signée. Le délai résiduel d'une installation hors ligne est documenté dans [COM-LICENCE-001](cdc/COM-LICENCE-001.md#délai-résiduel-hors-ligne).
 
+## D-115 — Déclaration d'enregistrement et examen des demandes gratuites
+
+27 décembre 2026, réponse du porteur (message cmsg_01TFQqZnJp7oA2cNRNnwarpW9qzhMpkqd3jVvavcgWuBDk). La licence gratuite repose d'abord sur une déclaration : numéro d'enregistrement ou référence du récépissé, autorité qui l'a délivré, portée de l'organisation et wilaya. Une déclaration n'est pas une vérification officielle. La délivrance reste automatique sans anomalie ; un doublon, une révocation antérieure ou une suspicion de fraude imposent une vérification humaine et documentaire. Le numéro seul n'est pas supposé unique.
+
+Mise en œuvre :
+
+- la demande est mise à l'examen, sans licence, si une licence de l'organisation est suspendue ou révoquée et non levée (même compte, même dénomination ou même référence), si un autre compte détient une licence gratuite avec la même référence, ou la même dénomination dans la même wilaya, ou si l'éditeur a signalé l'organisation ;
+- la « même référence » réunit le numéro, la portée et, pour une organisation communale ou de wilaya, la wilaya ; le libellé libre de l'autorité est conservé pour l'examen mais n'est pas comparé ;
+- l'éditeur accorde ou refuse depuis son espace, avec le mot de passe et le motif, qui nomme les pièces examinées. Les pièces se transmettent hors du formulaire, par la demande d'assistance : le portail ne les reçoit pas encore ;
+- le signalement d'une organisation se fait par `operate.js` (`customer.review-flag`, `customer.review-unflag`) ;
+- un renouvellement gratuit est arrêté si une suspension ou une révocation est intervenue après la délivrance de la licence renouvelée.

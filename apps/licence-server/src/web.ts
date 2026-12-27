@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 
 export type Language = 'fr' | 'ar';
-const informations = ['compte', 'liberation', 'renouvellement', 'commande', 'assistance', 'operation', 'verification',
+const informations = ['compte', 'liberation', 'renouvellement', 'examen', 'commande', 'assistance', 'operation', 'verification',
   'courriel', 'recuperation', 'motdepasse', 'sessions'] as const;
 export type Notice = { erreur?: string; info?: typeof informations[number] };
 
