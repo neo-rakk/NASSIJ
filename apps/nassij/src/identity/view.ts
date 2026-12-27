@@ -1,3 +1,4 @@
+import { sections } from '../../../../packages/ui/src/kit.ts';
 import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import type { Suspicion } from './civil.ts';
@@ -139,26 +140,26 @@ export function managementPage(lang: Language, recette: boolean, people: { id: s
   const selection = people.map((person) => ({ id: person.id, label: person.name }));
   const body = `<p><a href="/identity?lang=${lang}">${t(lang, ['Mon dossier', 'ملفي'])}</a></p>` + notice(lang, error) +
     (invite ? `<p>${t(lang, ['Invitation à transmettre par un canal privé.', 'أرسل الدعوة عبر قناة خاصة.'])} <code dir="ltr">${esc(invite)}</code></p>` : '') +
-    (permission.people ? action(lang, '/identity/management', hidden('action', 'person.create') +
+    (permission.people ? '<h2>' + t(lang, ['Nouveau dossier', 'ملف جديد']) + '</h2>' + action(lang, '/identity/management', hidden('action', 'person.create') +
       field(lang, 'name', ['Nom du dossier', 'اسم الملف'], 'required maxlength="120"') +
       field(lang, 'distinctReference', ['Vérification d’homonymie (si une fiche porte déjà ce nom)',
         'التحقق من تشابه الأسماء (إذا وجدت بطاقة بالاسم نفسه)'], 'maxlength="120" id="create-distinct"') +
       ref(lang) + button(lang, ['Créer le dossier', 'إنشاء الملف'])) : '') +
-    (permission.people && selection.length ? action(lang, '/identity/management', hidden('action', 'account.invite') +
+    (permission.people && selection.length ? '<h2>' + t(lang, ['Inviter à créer un compte', 'دعوة لإنشاء حساب']) + '</h2>' + action(lang, '/identity/management', hidden('action', 'account.invite') +
       select(lang, 'invite-personId', ['Personne à inviter', 'الشخص المدعو'], selection) +
       field(lang, 'email', ['Adresse électronique', 'البريد الإلكتروني'], 'type="email" required') +
       ref(lang) + button(lang, ['Créer l’invitation', 'إنشاء دعوة'])) : '') +
-    (permission.membership && selection.length ? action(lang, '/identity/management',
+    (permission.membership && selection.length ? '<h2>' + t(lang, ['Adhésions', 'العضويات']) + '</h2>' + action(lang, '/identity/management',
       select(lang, 'action', ['Opération d’adhésion', 'عملية العضوية'], [
         { id: 'membership.admit', label: t(lang, ['Enregistrer une adhésion', 'تسجيل عضوية']) },
         { id: 'membership.end', label: t(lang, ['Clore une adhésion', 'إنهاء عضوية']) },
       ]) + select(lang, 'membership-personId', ['Personne adhérente', 'الشخص العضو'], selection) +
       ref(lang) + button(lang, ['Enregistrer', 'حفظ'])) : '') +
-    (permission.family ? action(lang, '/identity/management', hidden('action', 'family.create') +
+    (permission.family ? '<h2>' + t(lang, ['Espace familial', 'مساحة الأسرة']) + '</h2>' + action(lang, '/identity/management', hidden('action', 'family.create') +
       field(lang, 'name', ['Nom de la famille', 'اسم الأسرة'], 'required maxlength="120"') +
       ref(lang) + button(lang, ['Créer l’espace familial', 'إنشاء مساحة الأسرة'])) : '') +
     duplicates(lang, suspected);
-  return page(lang, ['Gestion des dossiers', 'إدارة الملفات'], body, recette, '/identity/management');
+  return page(lang, ['Gestion des dossiers', 'إدارة الملفات'], sections(lang, body), recette, '/identity/management');
 }
 
 const ninStates: Record<Identified['state'], Text> = {

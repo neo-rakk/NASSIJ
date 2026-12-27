@@ -1,3 +1,4 @@
+import { sections } from '../../../../packages/ui/src/kit.ts';
 import { action, button, dateLine, hidden, ref, select } from '../identity/view.ts';
 import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
@@ -99,7 +100,7 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
   const framework = data.framework ? '<p>' + t(lang, ['Référentiel statutaire', 'المرجع القانوني الأساسي']) + ' · <bdi>' +
     esc(data.framework.reference) + '</bdi> · v' + data.framework.version + '</p>'
     : '<p class="notice">' + t(lang, ['Aucun référentiel statutaire enregistré.', 'لم يسجل أي مرجع قانوني أساسي.']) + '</p>';
-  return page(lang, ['Mon espace de responsable', 'فضاء المسؤول'], notice(lang, error) + framework +
+  return page(lang, ['Mon espace de responsable', 'فضاء المسؤول'], sections(lang, notice(lang, error) + framework +
     '<p' + (alerts ? ' class="notice"' : '') + '>' + link(lang, '/governance/agenda',
       t(lang, ['Échéances et alertes', 'الآجال والتنبيهات']) + (alerts ? ' (' + alerts + ')' : '')) + '</p>' +
     '<p>' + link(lang, '/governance/organs', t(lang, ['Organes', 'الأجهزة'])) + '</p>' +
@@ -112,7 +113,7 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
     heading(lang, ['Réunions à venir', 'الاجتماعات القادمة']) + list(meetings, none(lang)) +
     heading(lang, ['Documents et validations attendus', 'الوثائق والمصادقات المنتظرة']) + list(documents, none(lang)) +
     heading(lang, ['Passations', 'تسليم المهام']) + list(handover, none(lang)) +
-    (cadence.length ? heading(lang, ['Fréquence des réunions', 'وتيرة الاجتماعات']) + list(cadence, '') : ''), recette, '/governance');
+    (cadence.length ? heading(lang, ['Fréquence des réunions', 'وتيرة الاجتماعات']) + list(cadence, '') : '')), recette, '/governance');
 }
 
 export function organsPage(lang: Language, recette: boolean, data: Directory, error?: string) {
@@ -168,12 +169,12 @@ export function organPage(lang: Language, recette: boolean, data: Organ, error?:
       field(lang, 'place', ['Lieu', 'المكان'], 'required maxlength="200"') +
       area(lang, 'agenda', ['Ordre du jour : une ligne par point (information|, decision|, accounts|, election|)',
         'جدول الأعمال: سطر لكل نقطة (information| أو decision| أو accounts| أو election|)']) + ref(lang), ['Préparer', 'تحضير']) : '';
-  return page(lang, ['Organe', 'الجهاز'], notice(lang, error) + '<p>' + link(lang, '/governance/organs', t(lang, ['Tous les organes', 'كل الأجهزة'])) +
+  return page(lang, ['Organe', 'الجهاز'], sections(lang, notice(lang, error) + '<p>' + link(lang, '/governance/organs', t(lang, ['Tous les organes', 'كل الأجهزة'])) +
     '</p><h2>' + esc(data.organ.label) + '</h2><p>' + local(lang, data.rule?.mission) + '</p>' +
     heading(lang, ['Fonctions et mandats', 'الوظائف والعهدات']) + list(offices, none(lang)) +
     (vacancies.length ? heading(lang, ['Sièges vacants', 'المقاعد الشاغرة']) + list(vacancies, '') : '') +
     heading(lang, ['Composition et historique', 'التشكيلة وسجلها']) + list(members, none(lang)) +
-    heading(lang, ['Réunions', 'الاجتماعات']) + list(meetings, none(lang)) + forms + meeting, recette, back);
+    heading(lang, ['Réunions', 'الاجتماعات']) + list(meetings, none(lang)) + forms + meeting), recette, back);
 }
 
 export function meetingPage(lang: Language, recette: boolean, data: Meeting, error?: string) {
@@ -303,7 +304,7 @@ export function meetingPage(lang: Language, recette: boolean, data: Meeting, err
   const duplicate = data.duplicate && (data.manage || data.record || data.certify) ? '<p class="notice">' + t(lang,
     ['Deux fiches de votants désignent ou peuvent désigner la même personne : elle compte une fois. Vérifiez les fiches, puis régularisez avant toute nouvelle convocation.',
       'بطاقتان لمصوتين تخصان أو قد تخصان الشخص نفسه: يحتسب مرة واحدة. تحققوا من البطاقتين ثم سووا الوضعية قبل أي استدعاء جديد.']) + '</p>' : '';
-  return page(lang, ['Réunion', 'الاجتماع'], notice(lang, error) + review + duplicate + '<p>' + link(lang, '/governance/organs/' + data.organId,
+  return page(lang, ['Réunion', 'الاجتماع'], sections(lang, notice(lang, error) + review + duplicate + '<p>' + link(lang, '/governance/organs/' + data.organId,
     t(lang, ['Retour à l’organe', 'العودة إلى الجهاز'])) + '</p><p>' + moment(data.scheduledAt) + ' · ' + esc(data.place) + ' · ' +
     word(lang, data.kind) + ' · ' + word(lang, data.state) + (data.secondCall ? ' · ' + t(lang, ['Seconde convocation', 'استدعاء ثان']) : '') +
     '</p><p>' + t(lang, ['Votants présents ou représentés', 'المصوتون الحاضرون أو الممثلون']) + ' <bdi dir="ltr">' +
@@ -313,5 +314,5 @@ export function meetingPage(lang: Language, recette: boolean, data: Meeting, err
     heading(lang, ['Résolutions', 'القرارات']) + list(resolutions, none(lang)) +
     heading(lang, ['Procès-verbal', 'المحضر']) +
     '<p>' + t(lang, ['La validation dans l’application n’est pas une signature électronique qualifiée.',
-      'المصادقة داخل التطبيق ليست توقيعاً إلكترونياً مؤهلاً.']) + '</p>' + list(minutes, none(lang)) + tools, recette, back);
+      'المصادقة داخل التطبيق ليست توقيعاً إلكترونياً مؤهلاً.']) + '</p>' + list(minutes, none(lang)) + tools), recette, back);
 }

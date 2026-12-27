@@ -1,3 +1,4 @@
+import { sections } from '../../../../packages/ui/src/kit.ts';
 import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { action, button, dateLine, hidden, ref, select } from '../identity/view.ts';
@@ -291,7 +292,7 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
       'service', 'other'].map((id) => ({ id, label: word(lang, id) }))) +
     optional(lang, 'offerId', ['Campagne précise (remplace la nature)', 'حملة محددة (تعوض الطبيعة)'], data.offers) +
     amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']), ['Proposer', 'اقتراح'])) : '';
-  return page(lang, ['Finances', 'المالية'], notice(lang, error) +
+  return page(lang, ['Finances', 'المالية'], sections(lang, notice(lang, error) +
     `<p><a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a></p><p>` +
     t(lang, ['Aucun encaissement en espèces ni en ligne. Un règlement n’est acquis qu’après rapprochement par une autre personne. Le plan de comptes et la fiscalité restent à valider par un professionnel.',
       'لا قبض نقدي ولا دفع إلكتروني. لا يعتبر التسديد نهائياً إلا بعد مطابقته من شخص آخر. يبقى المخطط المحاسبي والجباية للتحقق من طرف مختص.']) + '</p>' +
@@ -303,7 +304,7 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     heading(lang, ['Budget', 'الميزانية']) + budgets + budgetForm +
     heading(lang, ['Écritures manuelles', 'القيود اليدوية']) + manual + manualForm +
     heading(lang, ['Comptes et exercices', 'الحسابات والسنوات المالية']) + exercises + setup +
-    heading(lang, ['États', 'القوائم']) + statementLinks + reports + journal, recette, '/finance');
+    heading(lang, ['États', 'القوائم']) + statementLinks + reports + journal), recette, '/finance');
 }
 
 export function myAccountPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof myAccount>>) {
