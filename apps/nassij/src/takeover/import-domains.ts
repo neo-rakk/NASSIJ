@@ -9,7 +9,8 @@ export type Column = { key: string; label: Text; kind: Kind; required?: boolean;
 // The same codes as the takeover centre.
 export type DomainCode = 'memberships' | 'sections' | 'grades' | 'qualifications' |
   'receivables' | 'opening-balances' | 'budgets' | 'assets' |
-  'documents' | 'debts';
+  'documents' | 'debts' |
+  'families';
 export type Domain = {
   code: DomainCode; label: Text; permission: Permission; columns: Column[];
   // Columns that together identify a record: the same values twice in one file is a duplicate.
@@ -131,6 +132,14 @@ export const domains: Domain[] = [
       column('amount', 'Reste dû (DZD)', 'المبلغ المتبقي (دج)', 'amount', ['1500,00', '1500,00'], { required: true }),
       column('incurredOn', 'Née le', 'تاريخ نشوء الدين', 'past-date', ['01/09/2025', '01/09/2025']),
       column('dueOn', 'Échéance d’origine', 'تاريخ الاستحقاق الأصلي', 'date', ['30/09/2025', '30/09/2025']),
+      proof,
+    ] },
+  // Declarations only: a family attachment opens rights, so it goes through its own request and decision.
+  { code: 'families', label: ['Rattachements familiaux déclarés', 'الانتماءات العائلية المصرح بها'], permission: 'family.manage',
+    unique: ['name', 'birthDate', 'family'], columns: [
+      name('name', 'Nom et prénom', 'الاسم واللقب', ['Amine Exemple', 'أمين مثال']),
+      column('birthDate', 'Date de naissance', 'تاريخ الميلاد', 'past-date', ['14/03/2012', '14/03/2012']),
+      column('family', 'Famille', 'الأسرة', 'text', ['Famille Exemple', 'أسرة مثال'], { required: true, max: 120 }),
       proof,
     ] },
 ];
