@@ -176,4 +176,20 @@ padding:var(--nj-space-3) max(4vw,1rem);background:var(--nj-surface);border-bloc
 body.nj-plain>main{max-width:46rem}
 @media print{.nj-side,.nj-top,button{display:none!important}}`;
 
-export const stylesheet = (fontPath = 'ui/fonts/') => fonts(fontPath) + tokens + base + controls + components + shell;
+// Public presentation pages and record sheets.
+const site = `
+.nj-grid{margin-block-end:var(--nj-space-4)}
+body.nj-site>main{max-width:66rem}
+.bar .nj-site-menu{flex-wrap:wrap;align-items:center}
+.nj-site-menu a{display:inline-flex;align-items:center;min-height:2.75rem;text-decoration:none}
+.nj-site-menu a[aria-current=page]{font-weight:600;border-block-end:2px solid var(--nj-gold)}
+.nj-lead{font-size:1.2rem;max-width:42rem;color:var(--nj-muted)}
+.nj-actions{display:flex;flex-wrap:wrap;gap:var(--nj-space-3);margin-block:var(--nj-space-5) var(--nj-space-6)}
+.nj-price{font-size:1.75rem;font-weight:600;color:var(--nj-green-900);margin:0 0 var(--nj-space-2)}
+.nj-price span{font-size:.9rem;font-weight:400;color:var(--nj-muted)}
+.nj-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:var(--nj-space-1) var(--nj-space-4)}
+.nj-facts dt{color:var(--nj-muted)}.nj-facts dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.nj-card{overflow-wrap:anywhere}
+output{display:block;font-family:monospace;font-size:1.1rem;padding:var(--nj-space-3);background:var(--nj-green-100);direction:ltr;overflow-wrap:anywhere;margin-block-end:var(--nj-space-4)}`;
+
+export const stylesheet = (fontPath = 'ui/fonts/') => fonts(fontPath) + tokens + base + controls + components + shell + site;

@@ -6,7 +6,10 @@ import { z } from 'zod';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { forceRelease, releaseTitle, revokeTitle } from './activation.ts';
 import { withdrawDistribution } from './distribution.ts';
-import { editorHome, editorLogin } from './editor-view.ts';
+import {
+  editorHome, editorLogin, journalView, licencesView, ordersView, organisationsView, supportView, versionsView,
+} from './editor-view.ts';
+import { activationList, journalList, organisationList, publisherFigures } from './insights.ts';
 import {
   confirmOperator, endOperatorSession, loginOperator, publisherOverview, requireOperator,
 } from './operator.ts';
@@ -33,19 +36,37 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
     await endOperatorSession(pool, session(request));
     return to(reply.header('set-cookie', cookie('', 0)), request, login);
   });
-  app.get(home, async (request, reply) => attempt(request, reply, login, async () => {
-    await requireOperator(pool, session(request));
-    return html(reply, editorHome(language(request), await publisherOverview(pool), await supportThreads(pool), notice(request)));
-  }));
+  function view(path: string, render: (request: FastifyRequest, operator: string) => Promise<string>) {
+    app.get(path, async (request, reply) => attempt(request, reply, login, async () => {
+      const { email } = await requireOperator(pool, session(request));
+      return html(reply, await render(request, email));
+    }));
+  }
+  const pageNumber = (request: FastifyRequest) =>
+    z.object({ page: z.coerce.number().int().min(1).max(10_000) }).catch({ page: 1 }).parse(request.query).page;
+  view(home, async (request, operator) =>
+    editorHome(language(request), operator, await publisherFigures(pool), notice(request)));
+  view('/editeur/commandes', async (request, operator) =>
+    ordersView(language(request), operator, (await publisherOverview(pool)).orders, notice(request)));
+  view('/editeur/licences', async (request, operator) => licencesView(language(request), operator,
+    (await publisherOverview(pool)).titles, await activationList(pool), notice(request)));
+  view('/editeur/organisations', async (request, operator) => organisationsView(language(request), operator,
+    await organisationList(pool, pageNumber(request)), pageNumber(request), notice(request)));
+  view('/editeur/distributions', async (request, operator) =>
+    versionsView(language(request), operator, (await publisherOverview(pool)).distributions, notice(request)));
+  view('/editeur/assistance', async (request, operator) =>
+    supportView(language(request), operator, await supportThreads(pool), notice(request)));
+  view('/editeur/journal', async (request, operator) => journalView(language(request), operator,
+    await journalList(pool, pageNumber(request)), pageNumber(request), notice(request)));
 
   // `sensitive` acts ask for the password again; the others only need the session.
-  function act(path: string, sensitive: boolean,
+  function act(path: string, back: string, sensitive: boolean,
     work: (request: FastifyRequest, operator: string, fields: Record<string, string>) => Promise<unknown>) {
-    app.post(path, submit, async (request, reply) => attempt(request, reply, home, async () => {
+    app.post(path, submit, async (request, reply) => attempt(request, reply, back, async () => {
       const operator = sensitive ? await confirmOperator(pool, session(request), form(request).password)
         : (await requireOperator(pool, session(request))).email;
       await work(request, operator, form(request));
-      return to(reply, request, home, { info: 'operation' });
+      return to(reply, request, back, { info: 'operation' });
     }));
   }
   const checked = <T>(schema: z.ZodType<T>, value: unknown) => {
@@ -53,18 +74,18 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
     if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
     return parsed.data;
   };
-  act('/editeur/commandes/:id/paiement', true, (request, operator, fields) =>
+  act('/editeur/commandes/:id/paiement', '/editeur/commandes', true, (request, operator, fields) =>
     confirmPayment(pool, { orderId: id(request), reference: checked(reason, fields.reference), operator }));
-  act('/editeur/titres/:id/liberation', true, (request, operator, fields) =>
+  act('/editeur/titres/:id/liberation', '/editeur/licences', true, (request, operator, fields) =>
     releaseTitle(pool, id(request), { operator }, checked(reason, fields.reason)));
-  act('/editeur/titres/:id/liberation-forcee', true, (request, operator, fields) =>
+  act('/editeur/titres/:id/liberation-forcee', '/editeur/licences', true, (request, operator, fields) =>
     forceRelease(pool, { titleId: id(request), operator, ...checked(evidence, fields) }));
-  act('/editeur/titres/:id/revocation', true, (request, operator, fields) =>
+  act('/editeur/titres/:id/revocation', '/editeur/licences', true, (request, operator, fields) =>
     revokeTitle(pool, { titleId: id(request), operator, reason: checked(reason, fields.reason) }));
-  act('/editeur/distributions/:id/retrait', true, (request, operator, fields) =>
+  act('/editeur/distributions/:id/retrait', '/editeur/distributions', true, (request, operator, fields) =>
     withdrawDistribution(pool, { id: id(request), operator, reason: checked(reason, fields.reason),
       security: fields.security === 'yes', replacedBy: fields.replacedBy || undefined }));
-  act('/editeur/assistance/:id', false, (request, operator, fields) =>
+  act('/editeur/assistance/:id', '/editeur/assistance', false, (request, operator, fields) =>
     answerSupport(pool, { requestId: id(request), body: fields.body ?? '', operator }));
-  act('/editeur/assistance/:id/cloture', false, (request) => closeSupport(pool, id(request)));
+  act('/editeur/assistance/:id/cloture', '/editeur/assistance', false, (request) => closeSupport(pool, id(request)));
 }

@@ -111,14 +111,15 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.goto(site + '/?lang=ar');
     assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
     await accessible();
-    for (const path of ['/inscription', '/connexion', '/inscription?lang=ar', '/connexion?lang=ar']) {
+    for (const path of ['/fonctionnalites', '/tarifs', '/documentation', '/aide', '/inscription', '/connexion',
+      '/fonctionnalites?lang=ar', '/tarifs?lang=ar', '/documentation?lang=ar', '/inscription?lang=ar', '/connexion?lang=ar']) {
       await page.goto(site + path);
       await accessible();
     }
     await page.goto(site + '/compte');
     assert.match(page.url(), /\/nassij\/connexion/);
     await page.goto(site);
-    await page.getByRole('link', { name: 'Inscrire mon organisation' }).click();
+    await page.getByRole('link', { name: 'Inscrire mon organisation' }).first().click();
     assert.equal(new URL(page.url()).pathname, '/nassij/inscription');
   });
 
@@ -135,6 +136,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.match(String(early.headers.location), /erreur=SECOND_FACTOR_ENROLMENT_REQUIRED/);
     await accessible();
     await enrol('portail@example.invalid');
+    await page.goto(site + '/compte/commandes');
     await card('Nouvelle commande').getByLabel(/Gratuit/).check();
     await page.getByLabel(/J’accepte les conditions/).check();
     await page.getByRole('button', { name: 'Commander' }).click();
@@ -149,12 +151,20 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.reload();
     assert.doesNotMatch(await text(), /En attente de paiement/);
     await accessible();
+    await page.getByRole('link', { name: 'Récapitulatif' }).first().click();
+    assert.match(await text(), /ne vaut pas facture/);
+    await accessible();
+    await page.goto(site + '/compte');
+    assert.match(await text(), /Licences actives/);
+    await accessible();
   });
 
   await t.test('clé affichée une fois, après confirmation du mot de passe', async () => {
+    await page.goto(site + '/compte/licences');
     const form = page.locator('article').first()
       .locator('form', { has: page.getByRole('button', { name: 'Générer une clé' }) });
     const ask = async (secret: string, proof: string) => {
+      await page.locator('article').first().getByText('Clé de licence', { exact: true }).click();
       await form.getByLabel('Mot de passe du compte').fill(secret);
       await form.getByLabel(/Code à usage unique/).fill(proof);
       await form.getByRole('button', { name: 'Générer une clé' }).click();
@@ -166,7 +176,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await ask(password, await code('portail@example.invalid'));
     const shown = await page.locator('output').innerText();
     assert.match(shown, /^[A-Za-z0-9_-]{43}$/);
-    await page.goto(site + '/compte');
+    await page.goto(site + '/compte/licences');
     assert.ok(!(await page.content()).includes(shown), 'la clé ne doit pas être réaffichée');
   });
 
@@ -185,11 +195,12 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await title.getByLabel('Motif').fill('Changement d’hébergeur');
     await title.getByLabel(/Je comprends/).check();
     await title.getByLabel('Mot de passe pour libérer').fill(password);
-    await title.locator('details').getByLabel(/Code à usage unique/).fill(await code('portail@example.invalid'));
+    await title.locator('details', { hasText: 'Libérer ce domaine' }).getByLabel(/Code à usage unique/).fill(await code('portail@example.invalid'));
     await title.getByRole('button', { name: 'Libérer', exact: true }).click();
     assert.match(await text(), /En attente de la désactivation/);
     await accessible();
-    await page.goto(site + '/compte?lang=ar');
+    assert.match(await text(), /Libérations et transferts/);
+    await page.goto(site + '/compte/licences?lang=ar');
     assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
     await accessible();
   });
@@ -207,6 +218,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
       { file: source, version: '../0.2.0', offered: true, operator: 'operateur fictif' }), /INVALID_REQUEST/);
 
     await login('portail@example.invalid');
+    await page.goto(site + '/compte/telechargements');
     assert.match(await text(), new RegExp(published.sha256));
     const download = page.waitForEvent('download');
     await page.getByRole('link', { name: 'Télécharger la version 0.1.0' }).click();
@@ -223,16 +235,20 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await login('sanstitre@example.invalid');
     assert.equal((await page.request.get(site + '/compte/distributions/' + published.id)).status(), 403);
     await enrol('sanstitre@example.invalid');
+    await page.goto(site + '/compte/telechargements');
     assert.equal(await page.getByRole('link', { name: /Télécharger/ }).count(), 0);
     assert.equal((await page.request.get(site + '/compte/distributions/' + published.id)).status(), 403);
 
     await withdrawDistribution(pool, { id: published.id, reason: 'défaut fictif', operator: 'operateur fictif' });
     await login('portail@example.invalid');
+    await page.goto(site + '/compte/telechargements');
     assert.equal(await page.getByRole('link', { name: /Télécharger/ }).count(), 0);
+    await accessible();
   });
 
   await t.test('support : demande, réponse de l’éditeur, isolement entre comptes', async () => {
-    const support = card('Assistance');
+    await page.goto(site + '/compte/assistance');
+    const support = card('Nouvelle demande');
     await support.getByLabel('Objet').fill('Installation <b>fictive</b>');
     await support.getByLabel('Message').fill('Question fictive sur l’installation.');
     await support.getByRole('button', { name: 'Envoyer la demande' }).click();
@@ -242,10 +258,11 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.reload();
     assert.match(await text(), /Réponse fictive de l’éditeur/);
     await accessible();
-    await page.goto(site + '/compte?lang=ar');
+    await page.goto(site + '/compte/assistance?lang=ar');
     await accessible();
 
     await login('sanstitre@example.invalid');
+    await page.goto(site + '/compte/assistance');
     assert.doesNotMatch(await text(), /Réponse fictive/);
     const intruder = (await context.cookies()).map((value) => value.name + '=' + value.value).join('; ');
     const refused = await app.inject({ method: 'POST', url: '/compte/assistance/' + requests[0]!.id,
@@ -283,10 +300,11 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await enter(totp.generate({ timestamp: Date.now() + 30_000 }));
 
     await login('sanstitre@example.invalid');
+    await page.goto(site + '/compte/commandes');
     await card('Nouvelle commande').getByLabel(/Pro annuel/).check();
     await page.getByLabel(/J’accepte les conditions/).check();
     await page.getByRole('button', { name: 'Commander' }).click();
-    await page.goto(site + '/editeur');
+    await page.goto(site + '/editeur/commandes');
     const order = page.locator('article', { hasText: 'Organisation sans titre' }).filter({ hasText: '35' });
     await order.getByLabel('Référence du paiement reçu').fill('RECU-FICTIF-EDITEUR');
     await order.getByLabel('Votre mot de passe').fill('mauvais mot de passe fictif');
@@ -297,22 +315,32 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await order.getByRole('button', { name: 'Confirmer le paiement' }).click();
     assert.match(await text(), /Opération enregistrée/);
 
+    await page.goto(site + '/editeur/assistance');
     const request = page.locator('article', { hasText: 'Installation <b>fictive</b>' });
     await request.getByLabel('Réponse').fill('Seconde réponse fictive.');
     await request.getByRole('button', { name: 'Répondre' }).click();
     assert.match(await text(), /Seconde réponse fictive/);
 
-    const title = page.locator('article', { hasText: 'Organisation sans titre' }).filter({ hasText: 'Licence' });
+    await page.goto(site + '/editeur/licences');
+    const title = page.locator('article', { hasText: 'Organisation sans titre' });
     await title.locator('summary', { hasText: 'Révoquer' }).click();
     await title.getByLabel('Motif de la révocation').fill('Essai fictif de révocation');
     await title.getByLabel('Votre mot de passe pour révoquer').fill(operatorPassword);
     await title.getByRole('button', { name: 'Révoquer la licence' }).click();
+    await page.locator('dialog').getByRole('button', { name: 'Révoquer la licence' }).click();
+    await page.getByText('Opération enregistrée').waitFor();
     const [events] = await pool.query<(RowDataPacket & { actor: string })[]>(
       "SELECT actor FROM commerce_event WHERE action IN ('order.payment-confirmed','title.revoked') ORDER BY id DESC LIMIT 2");
     assert.deepEqual(events.map((event) => event.actor), ['editeur@example.invalid', 'editeur@example.invalid']);
-    await page.goto(site + '/editeur?lang=ar');
-    assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
-    await accessible();
+    for (const path of ['', '/commandes', '/licences', '/organisations', '/distributions', '/assistance', '/journal']) {
+      await page.goto(site + '/editeur' + path);
+      await accessible();
+      await page.goto(site + '/editeur' + path + '?lang=ar');
+      assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+      await accessible();
+    }
+    await page.goto(site + '/editeur/journal');
+    assert.match(await text(), /Licence révoquée/);
 
     // A customer session is not an editor session; a disabled operator loses theirs at once.
     const cookies = await context.cookies();
@@ -337,6 +365,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.equal((await post('https://ailleurs.example', release, body)).statusCode, 403);
 
     await page.goto(site + '/compte');
+    await page.locator('.nj-menu summary').click();
     await page.getByRole('button', { name: 'Se déconnecter' }).click();
     const gone = await post(origin, release, body);
     assert.equal(gone.statusCode, 303);
@@ -345,6 +374,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await register('Club fictif du portail', 'csa-unisport', 'club@example.invalid');
     await login('club@example.invalid');
     await enrol('club@example.invalid');
+    await page.goto(site + '/compte/commandes');
     assert.equal(await card('Nouvelle commande').getByLabel(/Gratuit/).count(), 0, 'un CSA ne se voit pas proposer le gratuit');
     const intruder = (await context.cookies()).map((value) => value.name + '=' + value.value).join('; ');
     const stolen = await post(origin, '/compte/titres/' + titles[0]!.id + '/cle',

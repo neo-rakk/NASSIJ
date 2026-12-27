@@ -99,8 +99,8 @@ export async function endSession(pool: Pool, token: string | undefined) {
 }
 
 export async function customerAccount(pool: Pool, customer: string) {
-  const [rows] = await pool.execute<(RowDataPacket & { organisationName: string; nature: Nature })[]>(
-    'SELECT organisation_name AS organisationName,nature FROM customer WHERE id=?', [customer]);
+  const [rows] = await pool.execute<(RowDataPacket & { organisationName: string; nature: Nature; email: string })[]>(
+    'SELECT organisation_name AS organisationName,nature,email FROM customer WHERE id=?', [customer]);
   return rows[0]!;
 }
 

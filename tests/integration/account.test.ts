@@ -115,6 +115,7 @@ test('comptes clients : adresse vérifiée, double authentification, récupérat
   }
   const section = (heading: string) => page.locator('section', { has: page.getByRole('heading', { name: heading, exact: true }) });
   const order = async () => {
+    await page.goto(origin + '/compte/commandes');
     await section('Nouvelle commande').getByLabel(/Gratuit/).check();
     await page.getByLabel(/J’accepte les conditions/).check();
     await page.getByRole('button', { name: 'Commander' }).click();
@@ -137,7 +138,7 @@ test('comptes clients : adresse vérifiée, double authentification, récupérat
     assert.match(await text(), /double authentification est obligatoire/);
     assert.equal(await page.getByRole('heading', { name: 'Nouvelle commande' }).count(), 0);
     await accessible();
-    const security = section('Sécurité du compte');
+    const security = section('Protection du compte');
     await security.getByText('Activer la double authentification').click();
     await security.getByLabel('Mot de passe pour activer').fill(password);
     await security.getByRole('button', { name: 'Préparer' }).click();
@@ -231,18 +232,19 @@ test('comptes clients : adresse vérifiée, double authentification, récupérat
     const other = await open();
     await login(other, changed, recovery[2]);
     await page.goto(origin + '/compte');
-    await section('Sécurité du compte').getByRole('button', { name: 'Fermer les autres sessions' }).click();
+    await page.goto(origin + '/compte/securite');
+    await section('Protection du compte').getByRole('button', { name: 'Fermer les autres sessions' }).click();
     assert.match(await text(), /Autres sessions fermées/);
     await other.goto(origin + '/compte');
     assert.match(other.url(), /\/connexion/);
-    await section('Sécurité du compte').getByText('Changer le mot de passe').click();
+    await section('Protection du compte').getByText('Changer le mot de passe').click();
     await page.getByLabel('Mot de passe actuel').fill(changed);
     await page.getByLabel(/Nouveau mot de passe/).fill(password);
     const proof = page.locator('form', { has: page.getByLabel('Mot de passe actuel') }).getByLabel(/Code à usage unique/);
     await proof.fill('000000');
     await page.getByRole('button', { name: 'Enregistrer le mot de passe' }).click();
     assert.match(await text(), /Code refusé/);
-    await section('Sécurité du compte').getByText('Changer le mot de passe').click();
+    await section('Protection du compte').getByText('Changer le mot de passe').click();
     await page.getByLabel('Mot de passe actuel').fill(changed);
     await page.getByLabel(/Nouveau mot de passe/).fill(password);
     await proof.fill(recovery[3]!);
