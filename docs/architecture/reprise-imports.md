@@ -59,7 +59,7 @@ domaines « sans objet ».
 | Domaine | Fichier vérifié | Moteur existant pour l'enregistrement | Ce qui manque |
 | --- | --- | --- | --- |
 | Adhérents et adhésions | oui | fiches, moteur d'admission unique | droits de représentation des mineurs à enregistrer séparément |
-| Familles et représentants | oui (déclarations) | registre de reprise, puis demandes familiales avec décision | aucun rattachement direct (D-116) |
+| Familles et représentants | oui (déclarations) | registre de reprise, puis demandes familiales avec décision | aucun rattachement direct (D-117) |
 | Sections et groupes | oui | commandes d'activités | — |
 | Activités et séances | non | commandes d'activités | saisie manuelle seulement |
 | Grades et qualifications | oui | enregistrement avec autorité, date réelle et échéance | |
