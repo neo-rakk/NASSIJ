@@ -33,6 +33,11 @@ export const errors: Record<string, Text> = {
   OFFER_NOT_ELIGIBLE: ['Cette offre ne correspond pas au statut de votre organisation.', 'هذا العرض لا يوافق صفة هيئتكم.'],
   RENEWAL_TOO_EARLY: ['Le renouvellement ouvre 60 jours avant l’échéance.', 'يفتح التجديد قبل 60 يوما من الانتهاء.'],
   TITLE_REVOKED: ['Cette licence est révoquée.', 'هذه الرخصة ملغاة.'],
+  TITLE_SUSPENDED: ['Cette licence est suspendue : écrivez à l’assistance.', 'هذه الرخصة معلقة: راسلوا المساعدة.'],
+  REISSUE_BLOCKED: ['Une licence de cette organisation est suspendue ou révoquée : écrivez à l’assistance.',
+    'توجد رخصة معلقة أو ملغاة لهذه الهيئة: راسلوا المساعدة.'],
+  REGISTRATION_REQUIRED: ['Pour la licence gratuite, indiquez la référence, l’autorité qui l’a délivrée, la portée et la wilaya.',
+    'للرخصة المجانية، أدخلوا المرجع والسلطة التي سلمته والنطاق والولاية.'],
   ACTIVATION_RELEASED: ['Aucune installation active à libérer.', 'لا يوجد تثبيت نشط لتحريره.'],
   NOT_FOUND: ['Élément introuvable.', 'العنصر غير موجود.'],
   OPERATOR_DENIED: ['Connexion refusée : courriel, mot de passe ou code.', 'رُفض الدخول: البريد أو كلمة المرور أو الرمز.'],
@@ -54,6 +59,7 @@ const informations: Record<NonNullable<Notice['info']>, Text> = {
   compte: ['Compte créé. Connectez-vous.', 'تم إنشاء الحساب. سجل الدخول.'],
   commande: ['Commande enregistrée.', 'تم تسجيل الطلب.'],
   renouvellement: ['Licence renouvelée.', 'تم تجديد الرخصة.'],
+  examen: ['Demande enregistrée : l’éditeur vérifiera des pièces avant de répondre.', 'تم تسجيل الطلب: سيتحقق الناشر من الوثائق قبل الرد.'],
   liberation: ['Libération enregistrée.', 'تم تسجيل التحرير.'],
   assistance: ['Message envoyé.', 'تم إرسال الرسالة.'],
   operation: ['Opération enregistrée.', 'تم تسجيل العملية.'],
@@ -71,6 +77,25 @@ export const price = (lang: Language, value: number) =>
 
 export const field = (lang: Language, id: string, label: Text, attributes: string) =>
   `<label for="${id}">${t(lang, label)}</label><input id="${id}" ${attributes} required>`;
+const optionalField = (lang: Language, id: string, label: Text, attributes: string) =>
+  `<label for="${id}">${t(lang, label)}</label><input id="${id}" ${attributes}>`;
+export const scopes: Record<string, Text> = {
+  commune: ['Communale', 'بلدية'], wilaya: ['De wilaya', 'ولائية'],
+  'inter-wilayas': ['Inter-wilayas', 'ما بين الولايات'], national: ['Nationale', 'وطنية'],
+};
+// What an organisation declares of its registration, asked for the free edition only.
+export const declarationFields = (lang: Language, id: string) =>
+  `<p>${t(lang, ['Pour la licence gratuite. Cette déclaration n’est pas une vérification officielle.',
+    'للرخصة المجانية. هذا التصريح ليس تحققا رسميا.'])}</p>` +
+  optionalField(lang, id + '-number', ['Numéro d’enregistrement ou référence du récépissé', 'رقم التسجيل أو مرجع الوصل'],
+    'name="registrationNumber" maxlength="60" dir="ltr"') +
+  optionalField(lang, id + '-authority', ['Autorité qui l’a délivré', 'السلطة التي سلمته'],
+    'name="registrationAuthority" maxlength="160"') +
+  `<label for="${id}-scope">${t(lang, ['Portée de l’organisation', 'نطاق الهيئة'])}</label>` +
+  `<select id="${id}-scope" name="registrationScope"><option value=""></option>` +
+  Object.entries(scopes).map(([value, label]) => `<option value="${value}">${t(lang, label)}</option>`).join('') + '</select>' +
+  optionalField(lang, id + '-wilaya', ['Code de la wilaya du siège (ex. 16)', 'رمز ولاية المقر (مثال 16)'],
+    'name="registrationWilaya" type="number" min="1" max="99"');
 export const button = (lang: Language, label: Text, kind = '', question?: Text) =>
   `<button type="submit"${kind ? ` class="nj-btn ${kind}"` : ''}${question ? ` data-confirm="${esc(t(lang, question))}"` : ''}>${t(lang, label)}</button>`;
 export const send = (lang: Language, action: string, content: string) =>

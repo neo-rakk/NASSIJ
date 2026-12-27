@@ -3,7 +3,7 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 
 const initialVersion = '0.1.0';
-const usable = 't.revoked_at IS NULL AND (t.valid_until IS NULL OR t.valid_until>UTC_TIMESTAMP(3))';
+const usable = 't.revoked_at IS NULL AND t.suspended_at IS NULL AND (t.valid_until IS NULL OR t.valid_until>UTC_TIMESTAMP(3))';
 
 // The version marketed now is the latest one published and still maintained.
 export async function marketedVersion(db: PoolConnection) {

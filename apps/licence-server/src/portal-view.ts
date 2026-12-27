@@ -9,7 +9,7 @@ import type { supportThreads } from './support.ts';
 import type { customerTransfers } from './insights.ts';
 import {
   area, button, day, esc, field, fold, link, natures, offers, price, publicPage, send, spacePage, t,
-} from './layout.ts';
+  declarationFields } from './layout.ts';
 import type { Language, Offer, Text } from './layout.ts';
 import { newPassword } from './site-view.ts';
 import type { Notice } from './web.ts';
@@ -44,9 +44,9 @@ const offerOf = (title: History['titles'][number]): Offer =>
   title.edition === 'essentiel' ? 'essentiel' : title.term === 'annual' ? 'pro-annual' : 'pro-perpetual';
 // One row per title: the last activation is the one that counts.
 const latest = (history: History) => [...new Map(history.titles.map((row) => [String(row.id), row])).values()];
-const usable = (row: History['titles'][number]) => !row.revoked_at && (!row.valid_until || end(row.valid_until) > Date.now());
+const usable = (row: History['titles'][number]) => !row.revoked_at && !row.suspended_at && (!row.valid_until || end(row.valid_until) > Date.now());
 const state = (lang: Language, row: History['titles'][number]) => row.revoked_at
-  ? badge(t(lang, ['Révoquée', 'ملغاة']), 'danger') : usable(row) ? badge(t(lang, ['Active', 'سارية']), 'ok')
+  ? badge(t(lang, ['Révoquée', 'ملغاة']), 'danger') : row.suspended_at ? badge(t(lang, ['Suspendue', 'معلقة']), 'warn') : usable(row) ? badge(t(lang, ['Active', 'سارية']), 'ok')
     : badge(t(lang, ['Expirée', 'منتهية']), 'warn');
 
 export function overviewPage(lang: Language, owner: Owner, history: History, threads: Threads, notice: Notice) {
@@ -80,20 +80,23 @@ function titleCard(lang: Language, row: History['titles'][number], sale: Sale) {
   const active = row.activation_state === 'active';
   const waiting = row.activation_state === 'released' && !row.release_confirmed_at && row.lease_until &&
     end(row.lease_until) > Date.now();
+  if (row.suspended_at) lines.push(t(lang, ['Suspendue depuis le ', 'معلقة منذ ']) + day(row.suspended_at));
   if (row.domain) lines.push(t(lang, ['Domaine : ', 'النطاق: ']) + '<bdi>' + esc(row.domain) + '</bdi>');
   if (active) lines.push(t(lang, ['Bail technique de l’installation jusqu’au ', 'عقد التشغيل التقني للتثبيت إلى ']) + day(row.lease_until));
   if (waiting) lines.push(t(lang, ['En attente de la désactivation vérifiée de l’ancienne installation, ou de la fin de son bail le ',
     'في انتظار تعطيل مؤكد للتثبيت القديم أو انتهاء عقده في ']) + day(row.lease_until));
   const password = (suffix: string, label: Text) => field(lang, suffix + '-' + id, label,
     'name="password" type="password" autocomplete="current-password"') + codeField(lang, suffix + '-code-' + id);
-  const actions = row.revoked_at ? '' :
+  const ending = row.term === 'annual' && row.valid_until && end(row.valid_until) - Date.now() <= 60 * 86_400_000;
+  // Suspended: no key and no renewal, but the domain can still be released.
+  const actions = row.revoked_at ? '' : (row.suspended_at ? '' :
     fold(lang, ['Clé de licence', 'مفتاح الرخصة'], send(lang, `/compte/titres/${id}/cle`,
       password('key', ['Mot de passe du compte', 'كلمة مرور الحساب']) + button(lang, ['Générer une clé', 'إنشاء مفتاح']))) +
-    (row.edition === 'essentiel' && row.valid_until && end(row.valid_until) - Date.now() <= 60 * 86_400_000
-      ? send(lang, `/compte/titres/${id}/renouvellement`,
-        `<label class="check"><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
-        `${t(lang, ['J’accepte les conditions de recette', 'أقبل شروط التجربة'])}</label>` +
-        button(lang, ['Renouveler gratuitement', 'تجديد مجاني'])) : '') +
+    (ending ? send(lang, `/compte/titres/${id}/renouvellement`,
+      `<label class="check"><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
+      `${t(lang, ['J’accepte les conditions de recette', 'أقبل شروط التجربة'])}</label>` +
+      button(lang, row.edition === 'essentiel' ? ['Renouveler gratuitement', 'تجديد مجاني']
+        : ['Demander le renouvellement', 'طلب التجديد'])) : '')) +
     (active ? fold(lang, ['Libérer ce domaine', 'تحرير هذا النطاق'],
       `<p>${t(lang, ['L’installation cessera de modifier. Sauvegardez avant. Les données restent chez vous, consultables et exportables. Vous pourrez ensuite activer un autre domaine.',
         'سيتوقف التثبيت عن التعديل. أنشئوا نسخة احتياطية أولا. تبقى البيانات لديكم قابلة للاطلاع والتصدير. يمكنكم بعدها تفعيل نطاق آخر.'])}</p>` +
@@ -120,12 +123,13 @@ export function licencesPage(lang: Language, owner: Owner, history: History, sal
       `<a class="nj-btn" href="${link(lang, '/compte/commandes')}">${t(lang, ['Commander une licence', 'طلب رخصة'])}</a>`)) + released, notice);
 }
 
-function orderForm(lang: Language, nature: Nature, sale: Sale) {
+function orderForm(lang: Language, nature: Nature, sale: Sale, declared: boolean) {
   const choices = (Object.keys(catalogue.offers) as Offer[])
     .filter((code) => (catalogue.offers[code].onSale || sale.offerUnqualified) && editionServes(catalogue.offers[code].edition, nature))
     .map((code) => `<label class="check"><input type="radio" name="offer" value="${code}" required> ${t(lang, offers[code])}, ` +
       `${price(lang, catalogue.offers[code].priceDzd)}</label>`).join('');
   return `<section class="nj-card"><h2>${t(lang, ['Nouvelle commande', 'طلب جديد'])}</h2>` + send(lang, '/compte/commandes', choices +
+    (declared || !editionServes('essentiel', nature) ? '' : declarationFields(lang, 'order')) +
     `<label class="check"><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
     `${t(lang, ['J’accepte les conditions de recette', 'أقبل شروط التجربة'])} (<bdi>${esc(sale.termsVersion)}</bdi>)</label>` +
     button(lang, ['Commander', 'اطلب'])) +
@@ -134,13 +138,14 @@ function orderForm(lang: Language, nature: Nature, sale: Sale) {
 }
 
 const orderState = (lang: Language, value: string) => value === 'fulfilled' ? badge(t(lang, ['Délivrée', 'سُلّمت']), 'ok')
+  : value === 'pending-review' ? badge(t(lang, ['En cours d’examen', 'قيد الدراسة']), 'warn')
   : value === 'cancelled' ? badge(t(lang, ['Annulée', 'ملغاة'])) : badge(t(lang, ['En attente de paiement', 'في انتظار الدفع']), 'warn');
 
 export function ordersPage(lang: Language, owner: Owner, history: History, sale: Sale, notice: Notice) {
   const rows = history.orders.map((order) => [day(order.created_at), t(lang, offers[order.offer as Offer]),
     price(lang, Number(order.price_dzd)), orderState(lang, String(order.state)),
     `<a href="${link(lang, '/compte/commandes/' + String(order.id))}">${t(lang, ['Récapitulatif', 'الملخص'])}</a>`]);
-  return clientPage(lang, owner, 'orders', ['Mes commandes', 'طلباتي'], orderForm(lang, owner.nature, sale) +
+  return clientPage(lang, owner, 'orders', ['Mes commandes', 'طلباتي'], orderForm(lang, owner.nature, sale, Boolean(owner.declared)) +
     (rows.length ? table(t(lang, ['Historique des commandes', 'سجل الطلبات']),
       [t(lang, ['Date', 'التاريخ']), t(lang, ['Offre', 'العرض']), t(lang, ['Montant', 'المبلغ']), t(lang, ['État', 'الحالة']), t(lang, ['Justificatif', 'الإثبات'])], rows)
       : emptyState(t(lang, ['Aucune commande pour le moment.', 'لا يوجد طلب بعد.']))), notice);

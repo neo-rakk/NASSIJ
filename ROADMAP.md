@@ -313,7 +313,7 @@ Aucune anomalie P0 ou P1 connue ouverte. Depuis le dernier audit, la PR #10, les
 | P2 | Communication et avis : aucun envoi réel de courriel essayé chez un hébergeur | délivrance non démontrée | chantier A, sur hébergement réel |
 | P2 | N3-05 : antivirus réel non essayé | pièces jointes non qualifiées | chantier C1 |
 | P2 | N4-04 : états officiels et fiscalité ; NC-01/02 : rappels et échéances | fonctions partielles | chantiers C2 et C3 |
-| P2 | Licences : double titre gratuit, adresse non vérifiée | voir [rapport-licences](docs/architecture/rapport-licences.md) | avant ouverture de la production |
+| P2 | Licences : adresse non vérifiée | voir [rapport-licences](docs/architecture/rapport-licences.md) | avant ouverture de la production |
 | P2 | Reprise : les mandats vérifiés ne s’appliquent que par la commande opérateur, comme le rattachement d’un bureau à sa section | intervention sur le serveur | écran à prévoir |
 | P3 | Reprise : bascule « nouvelle » vers « existante » sans retour ; l’opérateur local peut vérifier sa propre déclaration en changeant de référence ; une obligation vérifiée puis contestée reste listée | traçabilité, pas de droit indu par le web | à la demande |
 | P3 | Indicateurs agrégés (D-085) : deux relevés à des dates différentes, ou un taux de 0 ou 100 %, peuvent renseigner sur une personne | confidentialité limitée | audit au jalon |

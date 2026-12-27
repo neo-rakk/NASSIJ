@@ -43,9 +43,10 @@ async function assertSuccessor(config: AssociationConfig, claims: Verified, curr
   } else if (claims.version === 3) {
     // Read without the domain and key binding: after a move the lease in place no longer matches the instance.
     const held = await heldLease(current.licence_token, config);
-    const downgrade = held?.edition === 'pro' && claims.edition !== 'pro';
-    if (!downgrade && (!held || held.holderId === claims.holderId && claims.iat >= held.iat &&
-      (held.titleId !== claims.titleId || claims.generation >= held.generation))) return;
+    // Another title of the same holder is applied on purpose, so Pro may give way to Essentiel (D-111). The same
+    // title never comes back older, nor with a lesser edition.
+    if (!held || held.holderId === claims.holderId && claims.iat >= held.iat && (held.titleId !== claims.titleId ||
+      claims.generation >= held.generation && !(held.edition === 'pro' && claims.edition !== 'pro'))) return;
   }
   throw new RequestError(409, 'LICENCE_RENEWAL_CONFLICT');
 }
