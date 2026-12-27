@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { chromium } from 'playwright-core';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import sharp from 'sharp';
@@ -78,6 +79,46 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal(portrait.headers['content-type'],'image/webp');
   assert.deepEqual(portrait.rawPayload,pending!.pending);
   assert.equal((await get('/cards/photo/'+member.personId,unknown.cookie)).statusCode,404);
+  const parent = await user('carte-representant');
+  const payer = await user('carte-payeur');
+  const family = await h.create('family.create','Famille carte fictive');
+  const request = randomUUID();
+  await pool.execute(`INSERT INTO family_request (id,version,person_id,submitted_by,to_family_id,state,reason_ref)
+    VALUES (?,1,?,?,?,'applied','RECETTE')`,[request,member.personId,clerk.personId,family]);
+  await pool.execute(`INSERT INTO family_link (id,person_id,family_id,request_id,started_at)
+    VALUES (UUID(),?,?,?,UTC_TIMESTAMP(3))`,[member.personId,family,request]);
+  await h.represent(member.personId,parent.personId,family);
+  await h.represent(member.personId,payer.personId,family,'pay');
+  assert.equal((await get('/cards/member/'+member.personId,parent.cookie)).statusCode,200);
+  assert.equal((await get('/cards/photo/'+member.personId,payer.cookie)).statusCode,404);
+  assert.equal((await upload(fake,parent.cookie)).statusCode,303);
+  await pool.execute("UPDATE family_authority SET revoked_at=UTC_TIMESTAMP(3) WHERE person_id=? AND agent_id=?",
+    [member.personId,parent.personId]);
+  assert.equal((await get('/cards/member/'+member.personId,parent.cookie)).statusCode,404);
+  assert.match(String((await upload(fake,parent.cookie)).headers.location),/IDENTITY_ACCESS_DENIED/);
+  assert.deepEqual((await get('/cards/photo/'+member.personId,member.cookie)).rawPayload,portrait.rawPayload);
+
+  const local = new URL(config.origin);
+  await app.listen({host:local.hostname,port:Number(local.port)});
+  const executablePath = process.env.NASSIJ_TEST_CHROME;
+  assert.ok(executablePath);
+  const browser = await chromium.launch({executablePath,headless:true});
+  try {
+    const ctx = await browser.newContext({viewport:{width:375,height:800}});
+    const [name,value] = member.cookie.split('=');
+    await ctx.addCookies([{name:name!,value:value!,url:config.origin}]);
+    const tab = await ctx.newPage();
+    const document = await tab.goto(config.origin+'/cards/show/'+original+'?lang=ar');
+    assert.equal(document?.status(),200);
+    assert.equal(await tab.locator('html').getAttribute('dir'),'rtl');
+    const layout = tab.locator('.member-card');
+    assert.equal(await layout.count(),1);
+    const dimensions = await layout.boundingBox();
+    assert.ok(dimensions && Math.abs(dimensions.width - 85.6 * 96 / 25.4) < 1);
+    const pdf = await tab.pdf({preferCSSPageSize:true,printBackground:true});
+    assert.equal(pdf.subarray(0,4).toString(),'%PDF');
+    await ctx.close();
+  } finally { await browser.close(); }
 
   const command = {action:'point.add',label:'Entrée fictive',zone:'Gymnase',starts:'00:00',ends:'23:59',scope:'members'};
   const point = await post(advanced,clerk.cookie,command);

@@ -39,8 +39,12 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
     return rendered.replace('</head>', '<link rel="stylesheet" href="/cards/cards.css"></head>')
       .replace('</body>', '<script src="/cards/qr-reader.js" defer></script><script src="/cards/camera.js" defer></script></body>');
   };
-  app.get('/cards/cards.css', async (request, reply) => reply.type('text/css; charset=utf-8')
-    .send(style(z.object({ paper: z.literal('a4') }).safeParse(request.query).success)));
+  app.get('/cards/cards.css', async (request, reply) => {
+    const query = z.object({ paper: z.literal('a4').optional(), print: z.literal('1').optional() }).safeParse(request.query);
+    const accent = query.data?.print ? (await currentSettings(pool))?.accent : undefined;
+    const colour = accent && /^#[0-9a-f]{6}$/i.test(accent) ? accent : undefined;
+    return reply.type('text/css; charset=utf-8').send(style(query.data?.paper === 'a4', colour));
+  });
   app.get('/cards/camera.js', async (_request, reply) => reply.type('application/javascript').send(cameraScript));
   let qrReader: Promise<string> | undefined;
   app.get('/cards/qr-reader.js', async (_request, reply) => reply.type('application/javascript')

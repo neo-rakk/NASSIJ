@@ -94,6 +94,7 @@ export function printCards(lang: Language, rows: readonly Card[], organisation: 
     return `<article class="member-card"><header>${logo ? `<img src="/cards/logo?lang=${lang}" alt="">` : ''}
     <div><strong>${esc(organisation)}</strong><br>${t(lang, ['Carte d’adhérent', 'بطاقة منخرط'])}</div></header>
     <div class="card-body">${picture}<div><bdi class="member-name">${esc(card.name)}</bdi>
+    <div>${t(lang, ['Adhérent', 'المنخرط'])} · <bdi>${esc(card.person_id.slice(0, 13).toUpperCase())}</bdi></div>
     <div>${t(lang, ['Carte', 'البطاقة'])} · <bdi>${esc(card.id.slice(0, 12).toUpperCase())}</bdi></div>
     <div>${date(card.issued_at)} – ${date(card.expires_on)}</div>
     ${!active ? '<strong>' + label(lang,cardState(card)) + '</strong>' : ''}</div>
@@ -101,19 +102,19 @@ export function printCards(lang: Language, rows: readonly Card[], organisation: 
   }).join('');
   return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1"><title>${t(lang,title)}</title>
-  <link rel="stylesheet" href="/cards/cards.css${a4 ? '?paper=a4' : ''}"></head><body class="card-print">
+  <link rel="stylesheet" href="/cards/cards.css?print=1${a4 ? '&amp;paper=a4' : ''}"></head><body class="card-print">
   <main><h1>${t(lang,title)}</h1><p>${t(lang, ['Imprimez à 100 % ou choisissez Enregistrer en PDF.',
     'اطبعوا بنسبة 100٪ أو اختاروا الحفظ بصيغة PDF.'])}</p><button type="button" data-print>${t(lang,['Imprimer','طباعة'])}</button>
   <section class="print-cards" aria-label="${t(lang,title)}">${cards}</section></main><script src="/cards/camera.js" defer></script></body></html>`;
 }
 
-export const style = (a4: boolean) => `
+export const style = (a4: boolean, colour = '#28523e') => `
 .card-print{font:16px system-ui,sans-serif;margin:1rem;color:#193727}.card-portrait{max-width:8rem;border-radius:.4rem}
 video,canvas{max-width:100%;display:block} [hidden]{display:none!important}
 .print-cards{display:grid;grid-template-columns:repeat(auto-fit,85.6mm);gap:${a4 ? '4mm' : '0'};max-width:${a4 ? '190mm' : '85.6mm'}}
 .member-card{width:85.6mm;height:53.98mm;box-sizing:border-box;padding:3mm;display:grid;grid-template-rows:14mm auto;
-  border:1px solid #28523e;border-radius:3mm;font-size:9pt;break-inside:avoid;background:#fff;color:#182d26}
-.member-card header{display:flex;align-items:center;gap:2mm;border-bottom:1px solid #28523e;min-width:0}
+  border:1px solid ${colour};border-radius:3mm;font-size:9pt;break-inside:avoid;background:#fff;color:#182d26}
+.member-card header{display:flex;align-items:center;gap:2mm;border-bottom:1px solid ${colour};min-width:0}
 .member-card header div,.member-name{overflow-wrap:anywhere}.member-name{display:block;font-size:10pt;font-weight:bold}
 .member-card header img{width:12mm;height:10mm;object-fit:contain}.card-body{display:flex;align-items:center;gap:2mm;line-height:1.25}
 .card-body div{min-width:0}.print-photo{width:15mm;height:19mm;object-fit:cover;border-radius:2mm}
