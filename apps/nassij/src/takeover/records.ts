@@ -109,6 +109,14 @@ export async function verifyRecord(db: PoolConnection, organisation: string, id:
     `UPDATE takeover_record SET status=?,verified_by=?,verified_at=UTC_TIMESTAMP(3),verification_reference=?
      WHERE id=?`, [verdict, authorKey(author), proof, id],
   );
+  // A contested element reopens a domain that had been closed on it.
+  if (verdict === 'disputed') {
+    await db.execute(
+      `UPDATE takeover_domain SET state='in-progress',reference=?,decided_by=?
+       WHERE organisation_id=? AND domain=? AND state<>'in-progress'`,
+      [proof, authorKey(author), organisation, record.domain],
+    );
+  }
   return record;
 }
 

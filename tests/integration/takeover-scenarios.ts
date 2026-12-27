@@ -86,6 +86,12 @@ export async function takeoverScenarios(app: FastifyInstance, pool: Pool, config
   await ok(controller.cookie, { ...close, domain: 'members' });
   await assertDomainReady(pool, organisation, 'members');
   await assert.rejects(assertDomainReady(pool, organisation, 'receivables'), /TAKEOVER_INCOMPLETE/);
+  // Contesting a verified element afterwards reopens the closed domain.
+  await ok(controller.cookie, { ...verify, recordId: record, verdict: 'disputed' });
+  await assert.rejects(assertDomainReady(pool, organisation, 'members'), /TAKEOVER_INCOMPLETE/);
+  await ok(controller.cookie, { ...verify, recordId: record });
+  await ok(controller.cookie, { ...close, domain: 'members' });
+  await assertDomainReady(pool, organisation, 'members');
   // Something unverified arriving later reopens the domain.
   await ok(secretary.cookie, { ...member, label: 'Feuille retrouvée (fictive)' });
   await assert.rejects(assertDomainReady(pool, organisation, 'members'), /TAKEOVER_INCOMPLETE/);
