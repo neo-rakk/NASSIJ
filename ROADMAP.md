@@ -314,6 +314,9 @@ Aucune anomalie P0 ou P1 connue ouverte. Depuis le dernier audit, la PR #10, les
 | P2 | N3-05 : antivirus réel non essayé | pièces jointes non qualifiées | chantier C1 |
 | P2 | N4-04 : états officiels et fiscalité ; NC-01/02 : rappels et échéances | fonctions partielles | chantiers C2 et C3 |
 | P2 | Licences : double titre gratuit, adresse non vérifiée | voir [rapport-licences](docs/architecture/rapport-licences.md) | avant ouverture de la production |
+| P2 | Reprise : les mandats vérifiés ne s’appliquent que par la commande opérateur, comme le rattachement d’un bureau à sa section | intervention sur le serveur | écran à prévoir |
+| P3 | Reprise : bascule « nouvelle » vers « existante » sans retour ; l’opérateur local peut vérifier sa propre déclaration en changeant de référence ; une obligation vérifiée puis contestée reste listée | traçabilité, pas de droit indu par le web | à la demande |
+| P3 | Indicateurs agrégés (D-085) : deux relevés à des dates différentes, ou un taux de 0 ou 100 %, peuvent renseigner sur une personne | confidentialité limitée | audit au jalon |
 | P3 | Recette « T01/T02 lot 0 » : 164 à 235 s en CI (limite portée à 420 s, travail à 20 min) | CI lente, échecs possibles par dépassement | découper la recette |
 | P3 | Paiement partiel non configurable ; alerte des doublons recalculée à la lecture ; points P3 des licences | confort et performance | à la demande |
 
@@ -323,7 +326,7 @@ Qualification juridique, comptable et données personnelles (E01 à E03), héber
 
 ### Migrations
 
-Instance : `001` à `019` et `021` à `026` (`020` inutilisée) ; prochaine `027`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.
+Instance : `001` à `019` et `021` à `026` et `028` (`020` et `027` inutilisées, à ne plus prendre) ; prochaine `029`. Serveur de licences : `001` à `007` ; prochaine `008`. Numéros attribués par le coordinateur d'intégration.
 
 PR #24 à #31 du lot UI/UX (§14) intégrées ; CI verte sur `main` à `51ff0a8`. Elles n'ont pas eu d'audit indépendant.
 
@@ -343,4 +346,7 @@ PR #24 à #31 du lot UI/UX (§14) intégrées ; CI verte sur `main` à `51ff0a8`
 
 - Première tranche (27 décembre 2026, migration 026) : choix du parcours dans l'installateur, dates réelles, centre de reprise par domaine, registre de provenance et de vérification, protection des domaines non clos ; recette sur une association et un CSA.
 - Deuxième tranche : mandats en cours déclarés, vérifiés puis appliqués, habilitations initiales, vacances à leur date réelle, obligations en retard (D-102).
-- Restent : imports CSV/Excel et domaines métier. Voir [REPRISE-001](docs/cdc/REPRISE-001.md).
+- Imports CSV/Excel : vérification sans écriture puis enregistrement tout ou rien pour adhérents, sections et groupes, grades, créances, soldes d’ouverture et budgets (D-105, D-106).
+- Restent : les domaines non couverts, listés dans [reprise-imports](docs/architecture/reprise-imports.md). Voir [REPRISE-001](docs/cdc/REPRISE-001.md).
+
+Les PR #32 à #42 sont intégrées ; CI verte sur `main` à `5c5eeda`. Elles n’ont pas eu d’audit indépendant.
