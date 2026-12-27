@@ -12,7 +12,7 @@ import { createConnection } from 'mysql2/promise';
 import { signLicenceV2 } from '../packages/contracts/src/licence-v2.ts';
 import { openDatabase } from '../packages/shared/src/database.ts';
 import { baseInstallation } from '../tests/scenarios.ts';
-import { seedRecetteProfiles } from './recette-profiles.ts';
+import { seedRecetteProfiles } from '../apps/nassij/src/recette-profiles.ts';
 
 const releases = fileURLToPath(new URL('../dist/releases/', import.meta.url));
 const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';

@@ -26,7 +26,7 @@ import { applyLicence } from '../../apps/nassij/src/records.ts';
 import { assessLicence } from '../../apps/nassij/src/licensing.ts';
 import { signLease } from '../../packages/contracts/src/licence-v3.ts';
 import { migrate, openDatabase, transaction } from '../../packages/shared/src/database.ts';
-import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
+import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
 import { baseInstallation } from '../scenarios.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));

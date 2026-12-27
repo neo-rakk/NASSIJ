@@ -26,7 +26,7 @@ import { licenceTrust } from '../../apps/nassij/src/licensing.ts';
 import { operateGovernance } from '../../apps/nassij/src/governance/commands.ts';
 import { regulatoryPublication } from '../../apps/nassij/src/regulatory.ts';
 import { recetteFramework } from '../../scripts/recette-governance.ts';
-import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
+import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
 import { deferredOfficeUpgrade } from './governance-migration.ts';
 import { scheduledRuleUpgrade } from './configuration-migration.ts';
 import { familyAndDecisionConsolidation, recoveryConsolidation } from './identity-consolidation.ts';
@@ -256,7 +256,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       '012-activities.sql', '013-rule-proposals.sql', '014-finance.sql', '015-activities-controls.sql', '016-configuration.sql',
       '017-finance-controls.sql', '018-editions.sql', '019-identity-nin.sql', '021-mandatory-fees.sql',
       '022-tariffs.sql', '023-site.sql', '024-communication.sql',
-      '025-site-events.sql', '026-takeover.sql', '028-section-perimeter.sql']) {
+      '025-site-events.sql', '026-takeover.sql', '028-section-perimeter.sql', '029-assets.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');

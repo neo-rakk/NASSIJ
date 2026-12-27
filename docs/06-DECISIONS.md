@@ -400,6 +400,14 @@ représentant nommé dans un fichier ne reçoit aucun droit. Détail : [reprise-
 que les soldes d'ouverture et les créances soient clos, et une créance reprise n'est pas relancée avant sa vérification par
 une autre personne. Le reste du travail courant n'est pas suspendu. Détail : [reprise-imports](architecture/reprise-imports.md).
 
+## D-108 — Registre du patrimoine
+
+27 décembre 2026, modalités proposées par le développement, à auditer au jalon. L'inventaire (ED-040) décrit les biens, leur
+état, leur emplacement et leur détenteur ; il conserve chaque changement et n'efface rien. Il n'écrit rien en comptabilité
+et ne calcule ni amortissement ni valeur. La tenue suit le droit d'enregistrement des finances, la sortie celui
+d'approbation ; un bien repris ne sort pas avant sa vérification. La compétence statutaire pour céder un bien n'est pas
+codée : la référence de la décision est exigée. Détail : [reprise-imports](architecture/reprise-imports.md).
+
 ## D-110 — Pro annuel échu, renouvellement et achat permanent
 
 27 décembre 2026, décision du porteur (message cmsg_01TFQqZnJp7oA2cNRNnwarpW5pzm8e8KKwfmaLdeV7KRfa). Une licence Pro annuelle échue laisse au client les fichiers déjà téléchargés et ne donne plus le droit d'exploiter les fonctions Pro. La consultation, l'export et la sauvegarde des données existantes restent accessibles. Le renouvellement rétablit les droits. L'achat permanent conserve le droit d'exploiter la copie acquise.

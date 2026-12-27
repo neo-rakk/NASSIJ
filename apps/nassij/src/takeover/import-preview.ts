@@ -11,7 +11,7 @@ import { centimes } from '../finance/money.ts';
 import { civilToday } from '../profile.ts';
 import { readRows } from './import-check.ts';
 import type { Issue, IssueCode, Row } from './import-check.ts';
-import { domains } from './import-domains.ts';
+import { assetStateWords, domains, qualificationKinds } from './import-domains.ts';
 import type { Domain, DomainCode } from './import-domains.ts';
 import { readSheet } from './import-sheet.ts';
 import type { Cell } from './import-sheet.ts';
@@ -85,6 +85,32 @@ const checks: Record<DomainCode, (db: PoolConnection, organisation: string, acto
       const person = personOf(index, row, found);
       if (person && own.has(person)) found('OWN_RECORD');
       if (person && present.has(key(person, row.values.discipline, row.values.grade))) found('ALREADY_PRESENT');
+    };
+  },
+  async assets(db, organisation) {
+    const present = new Set((await query(db,
+      'SELECT label,category,location FROM asset WHERE organisation_id=? AND withdrawn_on IS NULL', organisation))
+      .map((row) => key(row.label, row.category, row.location)));
+    return (row, found) => {
+      const { label, category, location, quantity, state } = row.values;
+      if (!/^[1-9]\d{0,5}$/.test(quantity!)) found('BAD_QUANTITY');
+      if (!assetStateWords.has((state ?? '').toLowerCase())) found('UNKNOWN_STATE');
+      if (present.has(key(label, category, location))) found('ALREADY_PRESENT');
+    };
+  },
+  async qualifications(db, organisation, actor) {
+    const own = await interestSet(db, organisation, actor);
+    const index = await identityIndex(db, organisation);
+    const present = new Set((await query(db, `SELECT q.person_id,q.kind,q.label FROM activity_qualification q
+      JOIN identity_person p ON p.id=q.person_id WHERE p.organisation_id=? AND q.withdrawn_at IS NULL`, organisation))
+      .map((row) => key(row.person_id, row.kind, row.label)));
+    return (row, found) => {
+      const person = personOf(index, row, found);
+      const kind = qualificationKinds.get(row.values.kind!.toLowerCase());
+      if (!kind) found('UNKNOWN_KIND');
+      if (row.values.validUntil && row.values.validUntil < civilToday()) found('EXPIRED');
+      if (person && own.has(person)) found('OWN_RECORD');
+      if (person && present.has(key(person, kind, row.values.label))) found('ALREADY_PRESENT');
     };
   },
   async receivables(db, organisation, actor) {

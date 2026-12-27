@@ -31,10 +31,12 @@ la transaction qui écrit : **tout le fichier est enregistré, ou rien**. Il fau
 | --- | --- | --- |
 | Adhérents | fiche, date de naissance, adhésion à sa date réelle | aucun règlement exigé ni inventé ; aucun droit donné au représentant nommé |
 | Sections et groupes | section, groupe et saison | critères d'âge et de places à saisir ensuite |
-| Grades | grade, date et autorité (clubs, ED-030) | qualifications |
+| Grades | grade, date et autorité (clubs, ED-030) | |
+| Qualifications | catégorie, niveau ou condition, avec son échéance | une qualification expirée n'est pas reprise |
 | Créances | écriture créance contre compte d'ouverture, échéance d'origine | aucun produit ni encaissement ; aucune relance automatique |
 | Soldes d'ouverture | une écriture `opening` **proposée** | validation par une seconde personne dans les finances |
 | Budgets | lignes **proposées** sur l'exercice en cours | approbation par une seconde personne |
+| Patrimoine | bien inventorié, date et valeur si elles sont établies | aucune écriture, aucun amortissement |
 
 Une adhésion reprise n'est admise que pour une organisation existante et à une date antérieure ou égale à la mise en
 exploitation : elle ne contourne pas la cotisation obligatoire des nouvelles admissions. Une fois le domaine
@@ -57,12 +59,12 @@ domaines « sans objet ».
 | Familles et représentants | non | demandes familiales avec décision | reprise d'un rattachement existant sans fabriquer une décision |
 | Sections et groupes | oui | commandes d'activités | — |
 | Activités et séances | non | commandes d'activités | saisie manuelle seulement |
-| Grades et qualifications | oui (grades) | enregistrement avec autorité et date réelle | qualifications |
+| Grades et qualifications | oui | enregistrement avec autorité, date réelle et échéance | |
 | Créances non réglées | oui | créances et écritures | — (vérification au registre de reprise) |
 | Dettes envers des tiers | par solde de compte | écriture d'ouverture validée à deux | registre détaillé des dettes (absent) |
 | Soldes comptables d'ouverture | oui | écriture manuelle `opening`, validée à deux | — |
 | Budgets | oui | proposition puis approbation | — |
-| Patrimoine et inventaire | non | **aucun** | registre à concevoir |
+| Patrimoine et inventaire | oui | registre d'inventaire (ED-040), sans écriture comptable | prêts, entretien (ED-041) |
 | Documents et archives | non | pièces rattachées à un dossier ou une dépense | registre documentaire général (absent) |
 | Échéances et obligations | non | échéancier de gouvernance | reprise des obligations en retard à leur date d'origine |
 

@@ -54,6 +54,7 @@ const groups: { label: NavGroup['label']; items: Entry[] }[] = [
   ] },
   { label: ['Gestion', 'التسيير'], items: [
     { href: '/finance', label: ['Finances', 'المالية'], icon: 'money', when: broad('finance.read', 'finance.record', 'finance.approve') },
+    { href: '/assets', label: ['Patrimoine', 'الممتلكات'], icon: 'folder', when: broad('finance.read', 'finance.record', 'finance.approve') },
     { href: '/communication', label: ['Site public', 'الموقع العمومي'], icon: 'site', when: broad('site.edit', 'site.publish') },
     { href: '/communication/messages', label: ['Messages', 'الرسائل'], icon: 'message', when: broad('communication.send') },
     { href: '/configuration', label: ['Configuration', 'الإعدادات'], icon: 'settings', when: (rights) => rights.settings },
