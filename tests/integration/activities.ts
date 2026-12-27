@@ -182,7 +182,10 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.equal((await app.inject({ url: '/inscriptions/' + membership })).statusCode, 200);
     assert.equal((await app.inject({ url: '/inscriptions/' + children })).statusCode, 404);
     assert.equal((await submit('/inscriptions/' + children, answer('Enfant Un'), piece)).statusCode, 409);
-    await ok(manager, { action: 'group.create', sectionId: section, label: 'Groupe commun', season: '2026-2027', reference });
+    const commonGroup = (await ok(manager, { action: 'group.create', sectionId: section, label: 'Groupe commun', season: '2026-2027', reference })).id;
+    const freePlanning = { groupId: commonGroup, startsAt: at(100*day), endsAt: at(100*day+3_600_000), place:'Salle commune', reference };
+    await refused(manager, { ...freePlanning, action:'session.plan-advanced', occurrences:2, intervalDays:2 }, 'PRO_FEATURE_REQUIRED');
+    await ok(manager, { ...freePlanning, action:'session.plan', weeks:1 });
     await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [String(installation!.licence_token)]);
     assert.equal((await app.inject({ url: '/inscriptions/' + children })).statusCode, 200);
   }
@@ -325,7 +328,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const advanced = { action: 'session.plan-advanced', groupId: juniors, startsAt: at(7*day), endsAt: at(7*day+3_600_000),
     place: 'Autre salle', occurrences: 2, intervalDays: 1, reference };
   await refused(stranger, advanced, 'IDENTITY_ACCESS_DENIED');
-  if (sport) {
+  {
+    // Both the association and the CSA start with a Pro lease; the Gratuit case is exercised above.
     // Second occurrence overlaps the second common session; rollback the entire series.
     await refused(manager, advanced, 'SCHEDULE_CONFLICT');
     assert.equal((await rows('SELECT id FROM activity_session WHERE group_id=?', juniors)).length,3);
@@ -338,8 +342,6 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     const page = await h.call('/activities/groups/'+juniors+'?lang=ar','GET',undefined,manager.cookie);
     assert.equal(page.statusCode,200,page.body);
     assert.match(page.body,/الجدولة المتقدمة/);
-  } else {
-    await refused(manager, advanced,'PRO_FEATURE_REQUIRED');
   }
   const attendance = { action: 'attendance.record', sessionId: planned, entries: [{ personId: child, status: 'present' }] };
   await refused(coach, attendance, 'REQUEST_STATE_CONFLICT');
