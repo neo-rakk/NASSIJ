@@ -336,6 +336,19 @@ Le site public (chantier A, migration `023`) sépare la rédaction (`site.edit`)
 
 Le texte d'un message reste sur l'instance ; le courriel, facultatif et sans service tiers, ne donne que l'objet et un lien. Les destinataires sont calculés par le serveur, représentants légaux des mineurs compris. Aucune demande du formulaire public n'ouvre de compte ni de dossier. Voir [lot-5-communication](architecture/lot-5-communication.md).
 
+## D-085 — Habilitations à trois niveaux et indicateurs agrégés
+
+27 décembre 2026, **validé par le porteur** : consultation des indicateurs agrégés, consultation des données et dossiers individuels, gestion et validation sont trois habilitations distinctes ; le président doit pouvoir disposer des indicateurs globaux nécessaires à ses responsabilités sans recevoir les droits de gestion ; aucune fonction ne confère automatiquement des droits non prévus. Principe inscrit dans [les principes directeurs](03-PRINCIPES-DIRECTEURS.md).
+
+Modalités proposées par le développement, à auditer au jalon :
+
+- Trois droits d'indicateurs : `members.stats`, `finance.stats`, `activities.stats`. La gouvernance garde `governance.read`. Les droits de consultation détaillée ou de gestion existants donnent déjà les mêmes chiffres en entier.
+- **Personne ne les reçoit par défaut**, président compris. Ils s'attribuent par mandat enregistré par l'opérateur sur justificatif, par délégation d'un mandat identique, ou par une règle statutaire qui les nomme pour une fonction (portée : toute l'organisation). Une instance existante ne change pas de droits à la mise à jour.
+- Un droit d'indicateurs n'ouvre ni écran métier, ni dossier, reçu, état financier, pièce ou commande. Les demandes familiales et les identités en litige restent sous leurs droits individuels.
+- Petits effectifs : toute valeur reposant sur 1 à 4 personnes est masquée dans les données elles-mêmes (écran et API), ainsi que les valeurs dont on pourrait la déduire : créances en bloc ; solde, recettes, dépenses et fonds ensemble ; files de règlements et de dépenses ; effectif et présence d'une section.
+- Limites connues : la comparaison de deux relevés à des dates différentes peut révéler une variation d'une personne ; une présence de 0 % ou 100 % vaut pour chacun des pratiquants appelés ; un solde dominé par un seul gros versement reste visible si au moins cinq payeurs existent.
+- Reste à faire : consultation détaillée en lecture seule des adhésions et des activités (aujourd'hui seuls les droits de gestion les ouvrent) ; indicateurs limités à une section, qui demandent de rattacher un bureau de section à sa section (aucune migration dans ce lot).
+
 ## D-090 — Tarifs et montant des créances
 
 - Un tarif est proposé par une personne et approuvé par une autre, pour une nature de créance ou pour une campagne précise, qui l’emporte sur la nature. Les tarifs remplacés restent dans l’historique ; les créances déjà constatées gardent leur montant.

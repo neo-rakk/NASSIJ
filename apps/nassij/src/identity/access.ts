@@ -7,7 +7,10 @@ export const permission = z.enum([
   'people.manage', 'membership.manage', 'family.manage', 'family.request', 'family.decide',
   'access.delegate', 'archives.read', 'activities.manage', 'registration.decide', 'finance.read', 'finance.record', 'finance.approve', 'governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify',
   'site.edit', 'site.publish', 'communication.send',
+  // Aggregated figures only: never a person, a record or an operation (D-085).
+  'members.stats', 'finance.stats', 'activities.stats',
 ]);
+export const statsPermissions = ['members.stats', 'finance.stats', 'activities.stats'] as const;
 export const organPermissions = ['governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify'] as const;
 export type Permission = z.infer<typeof permission>;
 export type Actor = { accountId: string; personId: string };

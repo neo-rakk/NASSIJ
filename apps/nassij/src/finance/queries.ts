@@ -48,6 +48,9 @@ async function toInvoice(db: PoolConnection, org: string[], owed: boolean) {
      ORDER BY a.submitted_at LIMIT 200`, org);
 }
 
+// Named one by one: finance.stats must never open a receipt or a statement (D-085).
+const detailRights = ['finance.read', 'finance.record', 'finance.approve'];
+
 export async function financeWorkspace(pool: Pool, session: string | undefined) {
   return transaction(pool, async (db) => {
     const actor = await individualActor(db, session);
@@ -167,7 +170,7 @@ export async function myAccount(pool: Pool, session: string | undefined) {
 export async function receipt(pool: Pool, session: string | undefined, payment: string) {
   return transaction(pool, async (db) => {
     const actor = await individualActor(db, session);
-    const staff = (await liveGrants(db, actor.personId)).some((grant) => grant.permission.startsWith('finance.') &&
+    const staff = (await liveGrants(db, actor.personId)).some((grant) => detailRights.includes(grant.permission) &&
       grant.family_id === null && grant.organ_id === null);
     const [found] = await rows(db,
       `SELECT p.payer,p.method,p.external_reference,p.amount,p.received_on,p.state,n.number,x.starts_on,i.legal_name
@@ -190,7 +193,7 @@ export async function receipt(pool: Pool, session: string | undefined, payment: 
 export async function statements(pool: Pool, session: string | undefined, exercise: string) {
   return transaction(pool, async (db) => {
     const actor = await individualActor(db, session);
-    if (!(await liveGrants(db, actor.personId)).some((grant) => grant.permission.startsWith('finance.') &&
+    if (!(await liveGrants(db, actor.personId)).some((grant) => detailRights.includes(grant.permission) &&
       grant.family_id === null && grant.organ_id === null)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     const [period] = await rows(db,
       `SELECT x.id,x.starts_on,x.ends_on,x.closed_at,o.id AS organisation_id,o.profile_code FROM finance_exercise x

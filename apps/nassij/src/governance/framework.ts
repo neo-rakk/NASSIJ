@@ -1,7 +1,7 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
-import { organPermissions } from '../identity/access.ts';
+import { organPermissions, statsPermissions } from '../identity/access.ts';
 import type { GovernanceConstraint } from '../regulatory.ts';
 
 const code = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
@@ -26,8 +26,11 @@ const officeFunction = z.strictObject({
     membership: z.boolean(), categories: z.strictObject({ organ: code, codes: z.array(code).min(1).max(12) }).optional(),
     attestation: z.boolean(), onLoss: z.enum(['review', 'suspend-access']),
   }).optional(),
-  // A statutory function never opens identity administration or archive access.
-  permissions: z.array(z.strictObject({ permission: z.enum(organPermissions), scope: z.enum(['organ', 'organisation']) })).max(12),
+  // A statutory function never opens identity administration or archive access. Aggregated figures (D-085) are
+  // granted only when the statutes say so, and cover the whole organisation: they have no organ perimeter.
+  permissions: z.array(z.strictObject({ permission: z.enum([...organPermissions, ...statsPermissions]),
+    scope: z.enum(['organ', 'organisation']) }).refine((item) => item.scope === 'organisation' ||
+    !(statsPermissions as readonly string[]).includes(item.permission))).max(12),
   source: basis,
 });
 export type FunctionRule = z.infer<typeof officeFunction>;

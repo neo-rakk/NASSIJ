@@ -38,6 +38,16 @@ Chaque règle réglementaire a une référence, un champ, une version/date d'eff
 - Interface simple, accessible sur mobile ; cohérence des données et historique des opérations.
 - Interopérabilité future, sans complexité prématurée et sans synchronisation d'informations sensibles par défaut.
 
+## Trois niveaux d'habilitation (D-085)
+
+Dans tous les domaines métier (adhésions, finances, activités, sections, gouvernance et suivants), trois droits distincts :
+
+1. consulter des indicateurs et statistiques agrégés ;
+2. consulter des données et dossiers individuels ;
+3. gérer et valider des opérations.
+
+Un niveau n'ouvre jamais un niveau supérieur. L'attribution respecte le profil juridique, les fonctions statutaires, les mandats, les délégations et le périmètre de responsabilité. Aucune fonction ne confère par son seul titre un droit que les règles applicables ne prévoient pas. Un indicateur agrégé ne doit pas permettre de remonter à une personne.
+
 ## Règle transversale de sobriété et d'accessibilité économique (D-ACCESS-001)
 
 - Cible prioritaire de qualification du logiciel associatif : hébergement mutualisé Node.js en Algérie, 1 cœur CPU, 1 Go RAM, 10 Go de stockage. Vérifier runtime, quotas et charge réelle ; ne pas promettre le fonctionnement sur tout hébergement gratuit. Le serveur de licences est indépendant.

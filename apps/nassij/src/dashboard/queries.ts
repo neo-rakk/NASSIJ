@@ -7,6 +7,7 @@ import { readSetting } from '../configuration/settings.ts';
 import { governanceAgenda } from '../governance/agenda.ts';
 import { individualActor, liveGrants } from '../identity/access.ts';
 import { civilToday } from '../profile.ts';
+import { financeAggregates, membershipAggregates, sectionAggregates } from './aggregates.ts';
 import { contestedIdentities, financeIndicators, membershipIndicators, pendingFamilyRequests, sectionIndicators }
   from './indicators.ts';
 
@@ -70,19 +71,27 @@ async function followUp(pool: Pool, config: AssociationConfig, session: string |
       retention: (await retentionDue(db, organisation)).length,
     } : undefined;
 
-    // Figures of the business engines, each under the right that already opens the matching screen.
-    const books = holds('finance.read') || holds('finance.record') || holds('finance.approve')
-      ? await financeIndicators(db, organisation) : undefined;
+    // Figures of the business engines, each under the right that already opens the matching screen. Without it, a
+    // statistics right gives the same figures with small groups withheld (D-085).
+    const detail = {
+      books: holds('finance.read') || holds('finance.record') || holds('finance.approve'),
+      members: holds('membership.manage') || holds('people.manage'),
+      sections: manage,
+    };
+    const books = detail.books ? await financeIndicators(db, organisation)
+      : holds('finance.stats') ? await financeAggregates(db, organisation) : undefined;
     const registry = {
-      members: holds('membership.manage') || holds('people.manage') ? await membershipIndicators(db, organisation) : undefined,
+      members: detail.members ? await membershipIndicators(db, organisation)
+        : holds('members.stats') ? await membershipAggregates(db, organisation) : undefined,
       familyRequests: holds('family.decide') ? await pendingFamilyRequests(db, organisation) : undefined,
       contested: holds('people.manage') ? await contestedIdentities(db, organisation) : undefined,
     };
-    const sections = manage ? await sectionIndicators(db, organisation) : undefined;
+    const sections = detail.sections ? await sectionIndicators(db, organisation)
+      : holds('activities.stats') ? await sectionAggregates(db, organisation) : undefined;
 
     return {
-      today, lead, activity, management, applications, books, registry, sections,
-      finance: holds('finance.read') || holds('finance.record') || holds('finance.approve'),
+      today, lead, activity, management, applications, books, registry, sections, detail,
+      finance: detail.books,
       people: holds('people.manage') || holds('membership.manage') || holds('family.manage'),
       activities: manage || holds('registration.decide') || coached.length > 0,
     };

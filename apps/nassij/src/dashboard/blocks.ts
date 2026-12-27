@@ -28,42 +28,53 @@ const sessionLine = (lang: Language) => (row: Session) =>
   `<a href="/activities/groups/${esc(String(row.group_id))}?lang=${lang}"><bdi>${esc(String(row.label))}</bdi></a> · ` +
   `<bdi>${local(row.starts_at)}</bdi> · <bdi>${esc(String(row.place))}</bdi>`;
 // Money keeps its exact amount; the colour is raised only when there is something to do.
-const money = (amount: number, label: Text, tone: 'neutral' | 'warn' | 'danger' = 'neutral') =>
-  ({ value: dinars(amount), label, href: '/finance', tone: amount ? tone : 'neutral' as const });
+const money = (amount: number | null, label: Text, href?: string, tone: 'neutral' | 'warn' | 'danger' = 'neutral') =>
+  ({ value: amounts(amount), label, href, tone: amount ? tone : 'neutral' as const });
+// A withheld value (D-085) is shown as such, never as zero.
+const withheld = '—';
+const amounts = (amount: number | null) => amount === null ? withheld : dinars(amount);
+const counts = (count: number | null) => count ?? withheld;
+const masking: Text = ['« — » : valeur masquée, elle porterait sur moins de 5 personnes.',
+  '« — » : قيمة محجوبة لأنها تخص أقل من 5 أشخاص.'];
 const line = (lang: Language, label: Text, value: string | number) =>
   `${t(lang, label)} : <strong><bdi>${value}</bdi></strong>`;
-const figure = (value: number, label: Text, href: string, tone: 'neutral' | 'warn' = 'neutral') =>
-  ({ value, label, href, tone: value ? tone : 'neutral' as const });
+const figure = (value: number | null, label: Text, href?: string, tone: 'neutral' | 'warn' = 'neutral') =>
+  ({ value: counts(value), label, href, tone: value ? tone : 'neutral' as const });
 
 export const blocks: Block[] = [
   { id: 'treasury', widget: (lang, data) => {
     const books = data.books;
     if (!books) return undefined;
+    // Figures link to the screens of the books only for who may open them.
+    const href = data.detail.books ? '/finance' : undefined;
     const rows = [
-      ...books.exercise ? [line(lang, ['Recettes de l’exercice', 'إيرادات السنة المالية'], dinars(books.exercise.revenue)),
-        line(lang, ['Dépenses de l’exercice', 'مصاريف السنة المالية'], dinars(books.exercise.expense))]
+      ...books.exercise ? [line(lang, ['Recettes de l’exercice', 'إيرادات السنة المالية'], amounts(books.exercise.revenue)),
+        line(lang, ['Dépenses de l’exercice', 'مصاريف السنة المالية'], amounts(books.exercise.expense))]
         : [t(lang, ['Aucun exercice ne couvre la date du jour.', 'لا توجد سنة مالية تغطي تاريخ اليوم.'])],
-      line(lang, ['Créances réglées', 'الديون المسددة'], dinars(books.receivables.paid) + ' / ' + dinars(books.receivables.due)),
-      line(lang, ['Demandes de dépense à décider', 'طلبات صرف للبت فيها'], books.toApprove.count),
-      line(lang, ['Dépenses approuvées à payer', 'مصاريف معتمدة للدفع'], books.toPay.count),
-      ...books.funds.map((fund) => `<bdi>${esc(fund.label)}</bdi> : <strong><bdi>${dinars(fund.balance)}</bdi></strong>` +
-        (fund.balance < 0 ? ' · ' + t(lang, ['fonds en déficit', 'صندوق في حالة عجز']) : '')),
+      line(lang, ['Créances réglées', 'الديون المسددة'], amounts(books.receivables.paid) + ' / ' + amounts(books.receivables.due)),
+      line(lang, ['Demandes de dépense à décider', 'طلبات صرف للبت فيها'], counts(books.toApprove.count)),
+      line(lang, ['Dépenses approuvées à payer', 'مصاريف معتمدة للدفع'], counts(books.toPay.count)),
+      ...books.funds.map((fund) => `<bdi>${esc(fund.label)}</bdi> : <strong><bdi>${amounts(fund.balance)}</bdi></strong>` +
+        (fund.balance !== null && fund.balance < 0 ? ' · ' + t(lang, ['fonds en déficit', 'صندوق في حالة عجز']) : '')),
+      ...data.detail.books ? [] : [t(lang, masking)],
     ];
     return { title: ['Trésorerie', 'الخزينة'], rows, empty: none,
-      more: { href: '/finance', label: ['Ouvrir les finances', 'فتح المالية'] },
-      stats: [money(books.cash, ['Solde des comptes bancaires', 'رصيد الحسابات البنكية']),
-        money(books.receivables.outstanding, ['Reste à recouvrer', 'المبلغ المتبقي للتحصيل']),
-        money(books.receivables.overdue, ['Dont échu', 'منه مستحق متأخر'], 'danger'),
-        figure(books.toReconcile.count, ['Règlements à rapprocher', 'تسديدات للمطابقة'], '/finance', 'warn')] };
+      ...href ? { more: { href, label: ['Ouvrir les finances', 'فتح المالية'] as Text } } : {},
+      stats: [money(books.cash, ['Solde des comptes bancaires', 'رصيد الحسابات البنكية'], href),
+        money(books.receivables.outstanding, ['Reste à recouvrer', 'المبلغ المتبقي للتحصيل'], href),
+        money(books.receivables.overdue, ['Dont échu', 'منه مستحق متأخر'], href, 'danger'),
+        figure(books.toReconcile.count, ['Règlements à rapprocher', 'تسديدات للمطابقة'], href, 'warn')] };
   } },
   { id: 'registry', widget: (lang, data) => {
     const { members, familyRequests, contested } = data.registry;
     if (!members && familyRequests === undefined && contested === undefined) return undefined;
-    const rows = members ? [line(lang, ['Adhésions des 30 derniers jours', 'انخراطات آخر 30 يوما'], members.joined),
-      line(lang, ['Adhésions terminées sur 30 jours', 'انخراطات منتهية خلال 30 يوما'], members.ended)] : [];
+    const rows = members ? [line(lang, ['Adhésions des 30 derniers jours', 'انخراطات آخر 30 يوما'], counts(members.joined)),
+      line(lang, ['Adhésions terminées sur 30 jours', 'انخراطات منتهية خلال 30 يوما'], counts(members.ended)),
+      ...data.detail.members ? [] : [t(lang, masking)]] : [];
     return { title: ['Adhésions et identités', 'الانخراط والهويات'], rows, empty: none,
       stats: [
-        ...members ? [figure(members.active, ['Adhérents actifs', 'المنخرطون النشطون'], '/identity/management')] : [],
+        ...members ? [figure(members.active, ['Adhérents actifs', 'المنخرطون النشطون'],
+          data.detail.members ? '/identity/management' : undefined)] : [],
         ...familyRequests === undefined ? [] : [figure(familyRequests, ['Demandes familiales en cours', 'طلبات أسرية جارية'],
           '/identity/review', 'warn')],
         ...contested === undefined ? [] : [figure(contested, ['Identités en litige', 'هويات متنازع عليها'],
@@ -72,14 +83,14 @@ export const blocks: Block[] = [
   } },
   { id: 'sections', widget: (lang, data) => data.sections && {
     title: ['Sections', 'الفروع'], empty: ['Aucune section.', 'لا توجد فروع.'],
-    rows: data.sections.map((section) => `<bdi>${esc(section.label)}</bdi> · ` + [
-      line(lang, ['pratiquants', 'ممارسون'], section.members),
+    rows: [...data.sections.map((section) => `<bdi>${esc(section.label)}</bdi> · ` + [
+      line(lang, ['pratiquants', 'ممارسون'], counts(section.members)),
       line(lang, ['groupes', 'أفواج'], section.groups),
       ...section.capacity === undefined ? [] : [line(lang, ['places', 'مقاعد'], section.capacity)],
       ...section.attendance === undefined ? [] : [line(lang, ['présence sur 30 jours', 'الحضور خلال 30 يوما'],
-        section.attendance + ' %')],
-    ].join(' · ')),
-    more: { href: '/activities', label: ['Sections et groupes', 'الفروع والأفواج'] },
+        section.attendance === null ? withheld : section.attendance + ' %')],
+    ].join(' · ')), ...data.detail.sections || !data.sections.length ? [] : [t(lang, masking)]],
+    ...data.detail.sections ? { more: { href: '/activities', label: ['Sections et groupes', 'الفروع والأفواج'] as Text } } : {},
   } },
   { id: 'applications', widget: (lang, data) => {
     if (!data.applications) return undefined;
