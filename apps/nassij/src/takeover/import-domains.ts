@@ -7,7 +7,7 @@ type Kind = 'text' | 'date' | 'past-date' | 'amount';
 export type Column = { key: string; label: Text; kind: Kind; required?: boolean; max?: number; example: Text };
 // The same codes as the takeover centre.
 export type DomainCode = 'memberships' | 'sections' | 'grades' | 'qualifications' |
-  'receivables' | 'opening-balances' | 'budgets';
+  'receivables' | 'opening-balances' | 'budgets' | 'assets';
 export type Domain = {
   code: DomainCode; label: Text; permission: Permission; columns: Column[];
   // Columns that together identify a record: the same values twice in one file is a duplicate.
@@ -26,6 +26,12 @@ const sectionColumn = name('section', 'Section', 'الفرع', ['Judo', 'الج�
 export const qualificationKinds = new Map<string, 'category' | 'level' | 'condition'>([
   ['category', 'category'], ['catégorie', 'category'], ['صنف', 'category'], ['level', 'level'], ['niveau', 'level'],
   ['مستوى', 'level'], ['condition', 'condition'], ['شرط', 'condition'],
+]);
+
+// The words a file may use for the state of an asset; left empty, it has not been observed.
+export const assetStateWords = new Map<string, 'good' | 'worn' | 'damaged' | 'unknown'>([
+  ['', 'unknown'], ['bon', 'good'], ['جيدة', 'good'], ['usé', 'worn'], ['مستعمل', 'worn'], ['dégradé', 'damaged'],
+  ['متضرر', 'damaged'], ['non constaté', 'unknown'], ['غير معاين', 'unknown'],
 ]);
 
 export const domains: Domain[] = [
@@ -85,4 +91,17 @@ export const domains: Domain[] = [
     column('amount', 'Montant approuvé (DZD)', 'المبلغ المعتمد (دج)', 'amount', ['100000,00', '100000,00'], { required: true }),
     proof,
   ] },
+  { code: 'assets', label: ['Patrimoine et inventaire', 'الممتلكات والجرد'], permission: 'finance.record',
+    unique: ['label', 'category', 'location'], columns: [
+      column('label', 'Désignation', 'التسمية', 'text', ['Tatami', 'بساط'], { required: true, max: 160 }),
+      column('category', 'Catégorie', 'الصنف', 'text', ['Matériel sportif', 'عتاد رياضي'], { required: true, max: 80 }),
+      column('quantity', 'Quantité', 'الكمية', 'text', ['1', '1'], { required: true, max: 7 }),
+      column('state', 'État (bon, usé, dégradé ou non constaté)', 'الحالة (جيدة، مستعمل، متضرر أو غير معاين)', 'text',
+        ['bon', 'جيدة'], { max: 20 }),
+      column('location', 'Emplacement', 'المكان', 'text', ['Salle 1', 'القاعة 1'], { max: 120 }),
+      column('holder', 'Détenteur ou responsable', 'الحائز أو المسؤول', 'text', ['', ''], { max: 120 }),
+      column('acquiredOn', 'Acquis le', 'تاريخ الاقتناء', 'past-date', ['', '']),
+      column('value', 'Valeur d’acquisition (DZD)', 'قيمة الاقتناء (دج)', 'amount', ['', '']),
+      proof,
+    ] },
 ];

@@ -110,6 +110,15 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
       assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       assert.deepEqual((await new AxeBuilder({ page: tab }).analyze()).violations.map((entry) => entry.id), []);
       if (process.env.NASSIJ_SHOTS) await tab.screenshot({ path: `${process.env.NASSIJ_SHOTS}/import-${lang}.png`, fullPage: true });
+      // The inventory, with its forms opened, on the same small screen.
+      const [token, id] = treasurer.cookie.split('=');
+      await context.clearCookies();
+      await context.addCookies([{ name: token!, value: id!, url: config.origin }]);
+      await tab.goto(config.origin + '/assets?lang=' + lang);
+      await tab.locator('details').evaluateAll((all) => all.forEach((entry) => entry.setAttribute('open', '')));
+      assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      assert.deepEqual((await new AxeBuilder({ page: tab }).analyze()).violations.map((entry) => entry.id), []);
+      if (process.env.NASSIJ_SHOTS) await tab.screenshot({ path: `${process.env.NASSIJ_SHOTS}/assets-${lang}.png`, fullPage: true });
       await context.close();
     }
   } finally {
@@ -186,6 +195,26 @@ async function recording({ pool, config, club, record, finance, approve, secreta
   assert.deepEqual((await rows('SELECT kind,label FROM activity_qualification')).map((row) => [row.kind, row.label]),
     [['level', 'Arbitre fictif']]);
   assert.equal((await rows("SELECT id FROM takeover_record WHERE domain='grades' AND subject_type='qualification'")).length, 1);
+
+  const goods = 'Désignation;Catégorie;Quantité;État (bon, usé, dégradé ou non constaté);Référence du justificatif\n';
+  await refused('assets', goods + 'Tatami fictif;Sport;zéro;neuf;Inventaire 10', treasurer, 409, /à corriger/);
+  await done('assets', goods + 'Tatami fictif;Sport;12;;Inventaire 10', treasurer);
+  const [asset] = await rows('SELECT id,state,acquired_on,acquisition_value FROM asset');
+  assert.deepEqual([asset!.state, asset!.acquired_on, asset!.acquisition_value], ['unknown', null, null]);
+  // Declared until verified: it cannot leave the inventory before.
+  const assets = async (command: object, cookie: string) =>
+    call('/api/v1/assets/commands', 'POST', { reference: 'RECETTE', ...command }, cookie);
+  const exit = { action: 'asset.withdraw', assetId: asset!.id, withdrawnOn: today, note: 'Recette' };
+  assert.equal((await assets(exit, treasurer)).statusCode, 403);
+  assert.match((await assets(exit, approve)).body, /TAKEOVER_INCOMPLETE/);
+  assert.equal((await assets({ action: 'asset.update', assetId: asset!.id, state: 'good', location: 'Salle fictive' },
+    treasurer)).statusCode, 200);
+  const [assetEntry] = await rows(`SELECT id FROM takeover_record WHERE domain='assets'`);
+  await operateTakeover(pool, config, { action: 'takeover.verify', recordId: assetEntry!.id, verdict: 'verified', reference: 'PV' },
+    { channel: 'local', evidence: 'RECETTE-OPERATEUR' });
+  assert.equal((await assets(exit, approve)).statusCode, 200);
+  assert.equal((await rows('SELECT id FROM asset_event')).length, 3);
+  assert.match((await call('/assets?lang=ar', 'GET', undefined, approve)).body, /Tatami fictif/);
 
   await finance({ action: 'account.create', code: '6000', label: 'Charges fictives', kind: 'expense' });
   await finance({ action: 'exercise.open', startsOn: year + '-01-01', endsOn: year + '-12-31' }, approve);

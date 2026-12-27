@@ -36,6 +36,7 @@ la transaction qui écrit : **tout le fichier est enregistré, ou rien**. Il fau
 | Créances | écriture créance contre compte d'ouverture, échéance d'origine | aucun produit ni encaissement ; aucune relance automatique |
 | Soldes d'ouverture | une écriture `opening` **proposée** | validation par une seconde personne dans les finances |
 | Budgets | lignes **proposées** sur l'exercice en cours | approbation par une seconde personne |
+| Patrimoine | bien inventorié, date et valeur si elles sont établies | aucune écriture, aucun amortissement |
 
 Une adhésion reprise n'est admise que pour une organisation existante et à une date antérieure ou égale à la mise en
 exploitation : elle ne contourne pas la cotisation obligatoire des nouvelles admissions. Une fois le domaine
@@ -63,7 +64,7 @@ domaines « sans objet ».
 | Dettes envers des tiers | par solde de compte | écriture d'ouverture validée à deux | registre détaillé des dettes (absent) |
 | Soldes comptables d'ouverture | oui | écriture manuelle `opening`, validée à deux | — |
 | Budgets | oui | proposition puis approbation | — |
-| Patrimoine et inventaire | non | **aucun** | registre à concevoir |
+| Patrimoine et inventaire | oui | registre d'inventaire (ED-040), sans écriture comptable | prêts, entretien (ED-041) |
 | Documents et archives | non | pièces rattachées à un dossier ou une dépense | registre documentaire général (absent) |
 | Échéances et obligations | non | échéancier de gouvernance | reprise des obligations en retard à leur date d'origine |
 
