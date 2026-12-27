@@ -59,6 +59,8 @@ Publier le `.tar.gz` : le portail nomme toujours le téléchargement en `.tar.gz
 
 Sur `https://connect-gm.com/nassij`, inscrire une association fictive, activer la double authentification, commander l'offre Gratuit (ou Pro : la confirmer avec `{"action":"payment.confirm","orderId":"…","reference":"RECETTE-1","operator":"recette"}`), puis « Licences » → « Générer une clé ». Une licence vaut pour **un seul domaine** : prévoir un compte par instance essayée en parallèle. Les courriels ne sont pas nécessaires à la recette.
 
+Donner à chaque compte d'essai un nom d'organisation et une référence d'enregistrement différents. Une demande gratuite qui reprend ceux d'un autre compte, ou qui suit une suspension ou une révocation, est mise à l'examen sans licence : l'accorder ou la refuser dans l'espace éditeur, ou avec `order.review-approve` / `order.review-refuse` (`orderId`, `reason`, `operator`). Les autres états (suspension, levée, révocation, réactivation) sont décrits dans [COM-LICENCE-001](../cdc/COM-LICENCE-001.md#états-dune-licence-et-changements).
+
 ## 2. Instance sur cPanel
 
 1. Créer la base MariaDB et son compte, et le sous-domaine avec son certificat.
