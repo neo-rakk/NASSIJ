@@ -20,6 +20,15 @@ const provenanceNames: Record<(typeof provenances)[number], Text> = {
   declaration: ['Déclaration sans pièce', 'تصريح دون وثيقة'],
 };
 
+const governanceKinds: [string, Text][] = [
+  ['meeting', ['Assemblée ou réunion passée', 'جمعية أو اجتماع سابق']], ['minutes', ['Procès-verbal', 'محضر']],
+  ['decision', ['Décision prise', 'قرار متخذ']], ['delegation', ['Délégation en cours', 'تفويض ساري']],
+  ['vacancy', ['Vacance de siège', 'شغور مقعد']], ['item', ['Autre élément', 'عنصر آخر']],
+];
+const natures: [string, Text][] = [
+  ['elected', ['Élection', 'انتخاب']], ['designated', ['Désignation', 'تعيين']], ['interim', ['Intérim', 'إنابة']],
+  ['replacement', ['Remplacement', 'استخلاف']],
+];
 const choose = (lang: Language, name: string, label: Text, entries: [string, Text][], id: string) =>
   `<div class="field"><label for="${id}">${t(lang, label)}</label><select id="${id}" name="${name}" required>` +
   entries.map(([value, text]) => `<option value="${value}">${t(lang, text)}</option>`).join('') + '</select></div>';
@@ -29,6 +38,32 @@ const form = (lang: Language, back: string, content: string, submit: Text) =>
   `<button>${t(lang, submit)}</button></form>`;
 const proof = (lang: Language, id: string) => field(lang, 'reference', ['Référence de la pièce ou de la décision', 'مرجع الوثيقة أو القرار'],
   `required maxlength="120" id="${id}"`);
+
+const holderFields = (lang: Language, prefix: string) =>
+  field(lang, 'organ', ['Code de l’organe dans le référentiel', 'رمز الجهاز في المرجع'], `required maxlength="40" dir="ltr" id="${prefix}-organ"`) +
+  field(lang, 'function', ['Code de la fonction', 'رمز الوظيفة'], `required maxlength="40" dir="ltr" id="${prefix}-function"`);
+const proofFields = (lang: Language, prefix: string) =>
+  choose(lang, 'provenance', ['Provenance', 'المصدر'], provenances.map((value) => [value, provenanceNames[value]]), prefix + '-provenance') +
+  field(lang, 'evidence', ['Référence de la preuve', 'مرجع الإثبات'], `required maxlength="120" id="${prefix}-evidence"`);
+
+const mandateForm = (lang: Language, back: string) =>
+  `<details><summary>${t(lang, ['Déclarer un mandat en cours', 'التصريح بعهدة جارية'])}</summary>` +
+  form(lang, back, hidden('action', 'takeover.mandate') +
+    field(lang, 'person', ['Titulaire', 'صاحب العهدة'], 'required maxlength="120" id="mandate-person"') + holderFields(lang, 'mandate') +
+    choose(lang, 'nature', ['Origine du mandat', 'أصل العهدة'], natures, 'mandate-nature') +
+    field(lang, 'electedOn', ['Date de l’élection ou de la désignation, si établie', 'تاريخ الانتخاب أو التعيين إن كان ثابتا'], 'type="date" id="mandate-elected"') +
+    field(lang, 'startsOn', ['Début réel du mandat', 'البداية الفعلية للعهدة'], 'type="date" required id="mandate-start"') +
+    field(lang, 'endsOn', ['Fin du mandat', 'نهاية العهدة'], 'type="date" required id="mandate-end"') +
+    proofFields(lang, 'mandate'), ['Enregistrer la déclaration', 'حفظ التصريح']) + '</details>';
+
+const obligationForm = (lang: Language, back: string) =>
+  `<details><summary>${t(lang, ['Reprendre une obligation ou une décision non exécutée', 'استلام التزام أو قرار غير منفذ'])}</summary>` +
+  form(lang, back, hidden('action', 'takeover.obligation') +
+    field(lang, 'title', ['Ce qui reste à faire', 'ما بقي إنجازه'], 'required maxlength="200" id="obligation-title"') +
+    holderFields(lang, 'obligation') +
+    field(lang, 'originDate', ['Date d’origine, si établie', 'تاريخ المنشأ إن كان ثابتا'], 'type="date" id="obligation-origin"') +
+    field(lang, 'dueOn', ['Échéance d’origine, même dépassée', 'الأجل الأصلي ولو انقضى'], 'type="date" required id="obligation-due"') +
+    proofFields(lang, 'obligation'), ['Enregistrer', 'حفظ']) + '</details>';
 
 function dates(lang: Language, data: Data) {
   const { takeover } = data;
@@ -75,8 +110,11 @@ function detail(lang: Language, data: Data, row: DomainRow) {
       `<br>${t(lang, ['Date d’origine', 'تاريخ المنشأ'])} : ${origin} · ${t(lang, ['Enregistré le', 'سجل في'])} <bdi dir="ltr">${esc(record.recorded_at.slice(0, 10))}</bdi>` +
       `<br>${t(lang, provenanceNames[record.provenance])} · <bdi>${esc(record.evidence)}</bdi>${verify}</li>`;
   }).join('');
+  const extra = !row.record ? '' : row.code === 'governance' ? mandateForm(lang, back)
+    : row.code === 'obligations' ? obligationForm(lang, back) : '';
   const add = row.record ? `<details><summary>${t(lang, ['Ajouter un élément existant', 'إضافة عنصر موجود'])}</summary>` +
-    form(lang, back, hidden('action', 'takeover.record') + hidden('domain', row.code) + hidden('subjectType', 'item') +
+    form(lang, back, hidden('action', 'takeover.record') + hidden('domain', row.code) + (row.code === 'governance' ? choose(lang, 'subjectType', ['Nature', 'الطبيعة'], governanceKinds, 'record-kind')
+      : hidden('subjectType', 'item')) +
       field(lang, 'label', ['Désignation', 'التسمية'], 'required maxlength="200" id="record-label"') +
       field(lang, 'originDate', ['Date d’origine, si elle est établie', 'تاريخ المنشأ إن كان ثابتا'], 'type="date" id="record-date"') +
       choose(lang, 'provenance', ['Provenance', 'المصدر'], provenances.map((value) => [value, provenanceNames[value]]), 'record-provenance') +
@@ -86,7 +124,7 @@ function detail(lang: Language, data: Data, row: DomainRow) {
     form(lang, back, hidden('action', 'takeover.domain') + hidden('domain', row.code) +
       choose(lang, 'state', ['Nouvel état', 'الحالة الجديدة'], domainStates.map((value) => [value, stateNames[value]!]), 'domain-state') +
       proof(lang, 'domain-reference'), ['Enregistrer', 'حفظ']) + '</details>' : '';
-  return `<h2>${t(lang, takeoverDomains[row.code].label)}</h2>` + add + close +
+  return `<h2>${t(lang, takeoverDomains[row.code].label)}</h2>` + extra + add + close +
     (records ? `<ul>${records}</ul>` : `<p>${t(lang, ['Aucun élément déclaré.', 'لا يوجد أي عنصر مصرح به.'])}</p>`);
 }
 

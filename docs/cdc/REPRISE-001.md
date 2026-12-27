@@ -31,6 +31,24 @@ Le centre de reprise (`/takeover`) et les tables `takeover`, `takeover_domain` e
 - Droits : ceux du domaine, détenus nominativement. Aucun droit nouveau. Le compte technique ne déclare que la gouvernance, tant qu'elle n'est pas close, et ne vérifie rien.
 - L'opérateur du serveur agit en local, preuve à l'appui : `identity:operate` avec `"mode":"takeover"`.
 
+## Reprise de la gouvernance
+
+1. **Référentiel.** L'opérateur enregistre les statuts applicables (`framework.record`), à leur vraie date d'effet.
+2. **Déclaration.** Au centre de reprise : mandats en cours (titulaire, organe, fonction, élection, début et fin réels, intérim ou remplacement), assemblées, procès-verbaux, décisions, délégations, vacances, et obligations non exécutées avec leur échéance d'origine. Rien n'entre dans la gouvernance à ce stade.
+3. **Vérification** par une autre personne, preuve à l'appui.
+4. **Application et habilitations.** L'opérateur applique un mandat vérifié : personne, organe, composition, mandat « antérieur » aux dates réelles, puis les seuls droits demandés que le référentiel permet à la fonction, limités à son organe et expirant avec le mandat. Le compte technique n'en reçoit aucun.
+
+```text
+npm run identity:operate  # JSON sur l'entrée standard
+{"mode":"takeover-apply","operatorEvidence":"…","command":{"recordId":"…","permissions":["governance.manage"],"reference":"…"}}
+```
+
+- En reprise, `office.record` d'un mandat antérieur n'accepte plus d'habilitation directe : `office.habilitate` exige la vérification.
+- Une vacance antérieure garde sa date réelle (`office.end` avec `endedOn`), ce qui permet le remplacement.
+- La convocation d'une réunion attend que la gouvernance soit vérifiée et close.
+- Une délégation en cours est reprise comme déclaration ; le titulaire habilité la redonne ensuite dans l'application.
+- L'éligibilité n'est pas rejugée à la reprise d'un mandat : les registres nécessaires peuvent ne pas être encore repris.
+
 ## Reste à réaliser
 
-Reprise des mandats et des habilitations initiales, assemblées et obligations antérieures (R04 à R06), imports et domaines métier (R07 à R09).
+Imports CSV/Excel et domaines métier (R07 à R09).

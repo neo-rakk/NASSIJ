@@ -342,4 +342,5 @@ PR #24 à #31 du lot UI/UX (§14) intégrées ; CI verte sur `main` à `51ff0a8`
 ## 15. Reprise de l'existant (D-100)
 
 - Première tranche (27 décembre 2026, migration 026) : choix du parcours dans l'installateur, dates réelles, centre de reprise par domaine, registre de provenance et de vérification, protection des domaines non clos ; recette sur une association et un CSA.
-- Restent : reprise des mandats et habilitations initiales, assemblées et obligations antérieures, imports CSV/Excel et domaines métier. Voir [REPRISE-001](docs/cdc/REPRISE-001.md).
+- Deuxième tranche : mandats en cours déclarés, vérifiés puis appliqués, habilitations initiales, vacances à leur date réelle, obligations en retard (D-102).
+- Restent : imports CSV/Excel et domaines métier. Voir [REPRISE-001](docs/cdc/REPRISE-001.md).

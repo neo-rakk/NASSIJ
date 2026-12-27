@@ -8,6 +8,7 @@ import { RequestError, verifyPrivateStorage } from '../../../../packages/shared/
 import { associationConfig, associationDatabase, associationSecuritySettings } from '../config.ts';
 import { login, logout } from '../session.ts';
 import { installed } from '../setup.ts';
+import { applyMandate } from '../takeover/apply.ts';
 import { operateTakeover } from '../takeover/commands.ts';
 import { identityArchive } from './archive.ts';
 import { beginEnrolment, completeEnrolment, recoverAccount } from './enrol.ts';
@@ -20,6 +21,7 @@ const request = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('identifiers'), operatorEvidence: z.string(), command: z.unknown() }),
   z.strictObject({ mode: z.literal('governance'), operatorEvidence: z.string(), command: z.unknown() }),
   z.strictObject({ mode: z.literal('takeover'), operatorEvidence: z.string(), command: z.unknown() }),
+  z.strictObject({ mode: z.literal('takeover-apply'), operatorEvidence: z.string(), command: z.unknown() }),
   z.strictObject({ mode: z.literal('recover'), operatorEvidence: z.string(), accountId: z.uuid(), reference: z.string() }),
   z.strictObject({ mode: z.literal('recover-start'), invitation: z.string() }),
   z.strictObject({ mode: z.literal('recover-complete'), invitation: z.string(), password: z.string(), otp: z.string() }),
@@ -59,6 +61,9 @@ async function main() {
     } else if (command.mode === 'takeover') {
       const data = await operateTakeover(pool, await associationConfig(), command.command,
         { channel: 'local', evidence: command.operatorEvidence });
+      console.log(JSON.stringify(data));
+    } else if (command.mode === 'takeover-apply') {
+      const data = await applyMandate(pool, await associationConfig(), command.command, command.operatorEvidence);
       console.log(JSON.stringify(data));
     } else {
       const config = associationSecuritySettings();

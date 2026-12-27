@@ -2,12 +2,81 @@ import assert from 'node:assert/strict';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { operateGovernance } from '../../apps/nassij/src/governance/commands.ts';
+import type { FrameworkRules } from '../../apps/nassij/src/governance/framework.ts';
+import { applyMandate } from '../../apps/nassij/src/takeover/apply.ts';
+import { recetteFramework } from '../../scripts/recette-governance.ts';
 import { operateTakeover } from '../../apps/nassij/src/takeover/commands.ts';
 import { assertDomainReady, takeoverState } from '../../apps/nassij/src/takeover/records.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { harness } from './identity-consolidation.ts';
 
 type Body = Record<string, unknown>;
+
+type Send = (cookie: string, command: Body) => ReturnType<ReturnType<typeof harness>['call']>;
+type Local = (command: Body, evidence?: string) => ReturnType<typeof operateTakeover>;
+
+// The organisation installs NASSIJ in the middle of its bureau's term: the president elected last year keeps the real
+// dates, receives rights only once the mandate is verified, and a late obligation stays late.
+async function mandatesInProgress(
+  pool: Pool, config: AssociationConfig, organisation: string, technical: string, send: Send, local: Local,
+) {
+  const sport = await pool.query<(RowDataPacket & { nature: string })[]>(
+    'SELECT p.nature FROM regulatory_profile p JOIN organisation o ON o.profile_code=p.code').then(([rows]) => rows[0]!.nature);
+  const operator = { channel: 'local', evidence: 'RECETTE-OPERATEUR' } as const;
+  const reference = 'RECETTE-REPRISE';
+  const day = 86_400_000;
+  const on = (offset: number) => civilToday(new Date(Date.now() + offset * day));
+  const rules = recetteFramework(sport as FrameworkRules['natures'][number]);
+  await operateGovernance(pool, config, { action: 'framework.record', effectiveFrom: '2025-01-01', rules, reference }, operator);
+
+  const declaration = {
+    action: 'takeover.mandate', person: 'Présidente fictive', organ: 'bureau', function: 'president',
+    electedOn: on(-400), startsOn: on(-399), endsOn: on(300), provenance: 'certified-copy', evidence: 'PV-ELECTION',
+  };
+  const response = await send(technical, declaration);
+  assert.equal(response.statusCode, 200, response.body);
+  const recordId = (response.json() as { id: string }).id;
+  const rights = ['governance.manage', 'meeting.manage'];
+  const apply = { recordId, permissions: rights, organLabel: 'Bureau fictif', category: rules.organs
+    .find((organ) => organ.code === 'bureau')!.categories[0]!.code, reference };
+  await assert.rejects(applyMandate(pool, config, apply, 'RECETTE-OPERATEUR'), /TAKEOVER_VERIFICATION_REQUIRED/);
+  const count = async (table: string) =>
+    Number((await pool.query<(RowDataPacket & { total: number })[]>('SELECT COUNT(*) AS total FROM ' + table))[0][0]!.total);
+  assert.equal(await count('governance_office'), 0);
+  assert.equal(await count('identity_grant'), 0);
+
+  await local({ action: 'takeover.verify', recordId, verdict: 'verified', reference: 'CONTROLE-PV' });
+  const { officeId } = await applyMandate(pool, config, apply, 'RECETTE-OPERATEUR');
+  const [offices] = await pool.query<(RowDataPacket & { starts_at: string; ends_at: string; basis: string })[]>(
+    'SELECT starts_at,ends_at,basis FROM governance_office');
+  assert.equal(offices[0]!.basis, 'existing');
+  assert.equal(offices[0]!.starts_at.slice(0, 10), declaration.startsOn);
+  assert.equal(offices[0]!.ends_at.slice(0, 10), declaration.endsOn);
+  const [grants] = await pool.query<(RowDataPacket & { permission: string; ends_at: string })[]>(
+    'SELECT permission,ends_at FROM identity_grant ORDER BY permission');
+  assert.deepEqual(grants.map((grant) => grant.permission), rights);
+  assert.ok(grants.every((grant) => grant.ends_at.slice(0, 10) === declaration.endsOn));
+  // Nothing was given to the technical account, and the same mandate is never applied or empowered twice.
+  await assert.rejects(applyMandate(pool, config, apply, 'RECETTE-OPERATEUR'), /REQUEST_STATE_CONFLICT/);
+
+  // A seat left vacant before NASSIJ keeps its real date.
+  await operateGovernance(pool, config,
+    { action: 'office.end', officeId, reason: 'vacancy', endedOn: on(-30), reference }, operator);
+  const [ended] = await pool.query<(RowDataPacket & { ended_at: string })[]>('SELECT ended_at FROM governance_office');
+  assert.equal(ended[0]!.ended_at.slice(0, 10), on(-30));
+
+  // An obligation already late at installation stays late: its due date is the original one.
+  const late = { action: 'takeover.obligation', title: 'Déposer le rapport annuel (fictif)', organ: 'bureau',
+    function: 'president', dueOn: on(-90), provenance: 'register', evidence: 'ECHEANCIER' };
+  await local(late);
+  const [obligations] = await pool.query<(RowDataPacket & { due_at: string; state: string; organ_id: string | null })[]>(
+    "SELECT due_at,state,organ_id FROM governance_obligation WHERE trigger_type='takeover'");
+  assert.equal(obligations[0]!.due_at.slice(0, 10), late.dueOn);
+  assert.equal(obligations[0]!.state, 'pending');
+  assert.ok(obligations[0]!.organ_id);
+  await assert.rejects(assertDomainReady(pool, organisation, 'governance'), /TAKEOVER_INCOMPLETE/);
+}
 
 export async function takeoverScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig) {
   const h = harness(app, pool, config);
@@ -33,6 +102,8 @@ export async function takeoverScenarios(app: FastifyInstance, pool: Pool, config
     const response = await send(cookie, command);
     assert.equal(response.json().error, error, JSON.stringify(command) + response.body);
   };
+
+  await mandatesInProgress(pool, config, organisation, technical, send, local);
 
   const state = await takeoverState(pool, organisation);
   assert.equal(state.mode, 'existing');
@@ -62,7 +133,7 @@ export async function takeoverScenarios(app: FastifyInstance, pool: Pool, config
   await local({ ...verify, recordId: unknown.id }, 'RECETTE-CONTROLEUR');
   await local(verify);
   const [rows] = await pool.query<(RowDataPacket & { subject_id: string; origin_date: string | null; recorded_at: string })[]>(
-    'SELECT subject_id,origin_date,recorded_at FROM takeover_record ORDER BY subject_id');
+    "SELECT subject_id,origin_date,recorded_at FROM takeover_record WHERE subject_id IN ('ag-2025','registre') ORDER BY subject_id");
   assert.deepEqual(rows.map((row) => row.origin_date), ['2025-01-15', null]);
   assert.ok(rows.every((row) => row.recorded_at.startsWith(civilToday().slice(0, 4))));
   await local(close);

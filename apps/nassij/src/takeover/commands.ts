@@ -11,15 +11,28 @@ import { journalIdentity, requireMutationContext } from '../identity/context.ts'
 import { civilToday } from '../profile.ts';
 import { requireSession, requireTechnicalAdmin } from '../session.ts';
 import { domainCodes, takeoverDomains } from './domains.ts';
+import { organInstances } from '../governance/context.ts';
+import { functionRule, requireFramework } from '../governance/framework.ts';
+import { addObligation } from '../governance/obligations.ts';
 import type { TakeoverDomain } from './domains.ts';
-import { domainReady, domainStates, originInput, recordOrigin, requireRecord, setDomainState, takeoverState,
+import { domainReady, domainStates, originInput, provenances, recordOrigin, requireRecord, setDomainState, takeoverState,
   verifyRecord } from './records.ts';
 import type { Author } from './records.ts';
 
+const code = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
+const provenance = z.enum(provenances);
 const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('takeover.declare'), foundedOn: z.iso.date().optional(),
     approvedOn: z.iso.date().optional(), operatingFrom: z.iso.date(), reference }),
   originInput.extend({ action: z.literal('takeover.record') }),
+  // A mandate in progress, as the documents show it. It is a declaration: nothing enters the governance before it is
+  // verified and applied.
+  z.strictObject({ action: z.literal('takeover.mandate'), person: z.string().trim().min(1).max(120), organ: code,
+    function: code, startsOn: z.iso.date(), endsOn: z.iso.date(), electedOn: z.iso.date().optional(),
+    nature: z.enum(['elected', 'designated', 'interim', 'replacement']).default('elected'), provenance, evidence: reference }),
+  // An obligation or a decision not yet carried out. Its original due date stays, however late it is.
+  z.strictObject({ action: z.literal('takeover.obligation'), title: z.string().trim().min(1).max(200), organ: code,
+    function: code, dueOn: z.iso.date(), originDate: z.iso.date().optional(), provenance, evidence: reference }),
   z.strictObject({ action: z.literal('takeover.verify'), recordId: z.uuid(),
     verdict: z.enum(['verified', 'disputed', 'rejected']), reference }),
   z.strictObject({ action: z.literal('takeover.domain'), domain: z.enum(domainCodes), state: z.enum(domainStates),
@@ -87,6 +100,41 @@ export async function operateTakeover(pool: Pool, config: AssociationConfig, inp
       case 'takeover.record': {
         await require(command.domain, takeoverDomains[command.domain].record, true);
         const id = await recordOrigin(db, organisation, command, author);
+        await log(id, command.evidence);
+        return { id };
+      }
+      case 'takeover.mandate': {
+        await require('governance', takeoverDomains.governance.record, true);
+        if (command.startsOn > civilToday() || command.endsOn <= command.startsOn) {
+          throw new RequestError(422, 'INVALID_DATE_RANGE');
+        }
+        const { person, organ, function: role, startsOn, endsOn, electedOn, nature } = command;
+        const id = await recordOrigin(db, organisation, {
+          domain: 'governance', subjectType: 'mandate', label: `${person} · ${organ}/${role}`,
+          originDate: electedOn ?? startsOn, provenance: command.provenance, evidence: command.evidence,
+          details: { person, organ, function: role, startsOn, endsOn, nature, ...(electedOn ? { electedOn } : {}) },
+        }, author);
+        await log(id, command.evidence);
+        return { id };
+      }
+      case 'takeover.obligation': {
+        await require('obligations', takeoverDomains.obligations.record, false);
+        const framework = await requireFramework(db, organisation, civilToday());
+        const holder = functionRule(framework.rules, command.organ, command.function);
+        const id = await recordOrigin(db, organisation, {
+          domain: 'obligations', subjectType: 'obligation', label: command.title, originDate: command.originDate,
+          provenance: command.provenance, evidence: command.evidence,
+          details: { organ: command.organ, function: command.function, dueOn: command.dueOn },
+        }, author);
+        const instances = await organInstances(db, organisation, command.organ);
+        await addObligation(db, {
+          organisationId: organisation, code: 'takeover', trigger: 'takeover', triggerId: id,
+          title: { fr: command.title, ar: command.title },
+          source: { code: 'takeover', article: command.evidence, kind: 'internal' },
+          responsible: { organ: command.organ, function: holder.code,
+            organId: instances.length === 1 ? instances[0]!.id : null },
+          frameworkVersion: framework.version, dueAt: new Date(command.dueOn + 'T12:00:00Z'), evidence: command.title.slice(0, 200),
+        });
         await log(id, command.evidence);
         return { id };
       }
