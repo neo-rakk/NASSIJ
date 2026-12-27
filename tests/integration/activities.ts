@@ -8,6 +8,8 @@ import AxeBuilder from '@axe-core/playwright';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { chromium } from 'playwright-core';
+import { contestedIdentities, membershipIndicators, pendingFamilyRequests, sectionIndicators }
+  from '../../apps/nassij/src/dashboard/indicators.ts';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
 import { authorisedFamilyMembers } from '../../apps/nassij/src/identity/representation.ts';
@@ -661,6 +663,21 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const space = await familySpaceScenarios({ app, pool, config, h, user, ok, refused, offer, multipart, manager,
     secretary, piece });
 
+  const [[organisation]] = await pool.query<RowDataPacket[]>('SELECT id FROM organisation');
+  const db = await pool.getConnection();
+  try {
+    const org = String(organisation!.id);
+    const sectionFigures = await sectionIndicators(db, org);
+    const [live] = await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS total FROM activity_section WHERE archived_at IS NULL');
+    assert.equal(sectionFigures.length, Number(live[0]!.total));
+    for (const line of sectionFigures) assert.ok(line.attendance === undefined || (line.attendance >= 0 && line.attendance <= 100));
+    const members = await membershipIndicators(db, org);
+    const [current] = await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS total FROM identity_membership WHERE ended_at IS NULL');
+    assert.equal(members.active, Number(current[0]!.total));
+    assert.ok(await pendingFamilyRequests(db, org) >= 0 && await contestedIdentities(db, org) >= 0);
+  } finally {
+    db.release();
+  }
   await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {

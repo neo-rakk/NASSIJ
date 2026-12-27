@@ -75,6 +75,8 @@ padding:var(--nj-space-5);min-width:0}
 .nj-card>h2{margin-block-start:0;font-size:1.05rem}
 .nj-card>ul,.nj-card>ol{list-style:none;padding:0;margin:0}
 .nj-card li{padding-block:var(--nj-space-2);border-block-start:1px solid var(--nj-line)}
+.nj-part{margin-block-end:var(--nj-space-4);scroll-margin-block-start:var(--nj-space-4)}
+.nj-part .panel,.nj-part fieldset{box-shadow:none;background:var(--nj-bg)}
 .nj-card-foot{margin-block-start:var(--nj-space-3);color:var(--nj-muted)}.nj-card-foot p:last-child{margin:0}
 .nj-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:var(--nj-space-3);list-style:none;
 padding:0;margin-block-end:var(--nj-space-5)}

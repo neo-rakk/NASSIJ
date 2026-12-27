@@ -1,3 +1,4 @@
+import { sections } from '../../../../packages/ui/src/kit.ts';
 import { ageOn, civilMajority } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
 import { esc, field, notice, page, t } from '../view.ts';
@@ -219,8 +220,8 @@ export function homePage(lang: Language, recette: boolean, data: Data<typeof act
       input(lang, 'season', ['Saison', 'الموسم'], 'required maxlength="40"') +
       input(lang, 'level', ['Niveau', 'المستوى'], 'maxlength="80"') +
       groupCriteria(lang, data.club) + ref(lang), ['Créer le groupe', 'إنشاء الفوج']) : '') : '';
-  return page(lang, ['Activités', 'النشاطات'], notice(lang, error) +
-    menu(lang, data.actor.manage, data.actor.decide, data.club) + heading(lang, ['Groupes', 'الأفواج']) + groups + forms,
+  return page(lang, ['Activités', 'النشاطات'], sections(lang, notice(lang, error) +
+    menu(lang, data.actor.manage, data.actor.decide, data.club) + heading(lang, ['Groupes', 'الأفواج']) + groups + forms),
   recette, back);
 }
 
@@ -307,12 +308,12 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
   const archive = manage ? `<details><summary>${t(lang, ['Archiver le groupe', 'أرشفة الفوج'])}</summary>` +
     command(lang, 'group.archive', back, hidden('groupId', String(data.group.id)) + reference(lang, 'archive'),
       ['Confirmer l’archivage', 'تأكيد الأرشفة']) + '</details>' : '';
-  return page(lang, [esc(`Groupe ${data.group.label}`), esc(`فوج ${data.group.label}`)], notice(lang, error) +
+  return page(lang, [esc(`Groupe ${data.group.label}`), esc(`فوج ${data.group.label}`)], sections(lang, notice(lang, error) +
     '<p>' + link(lang, '/activities', t(lang, ['Retour aux groupes', 'العودة إلى الأفواج'])) + '</p>' +
     '<p>' + esc(`${data.group.section} · ${data.group.season}`) + ' · ' + t(lang, ['effectif', 'العدد']) + ' ' +
     active.filter((item) => item.role === 'member').length + (data.group.capacity === null ? '' : '/' + data.group.capacity) + '</p>' +
     heading(lang, ['Affectations et historique', 'التعيينات والسجل']) + roster + assignForm + criteria + qualifications +
-    heading(lang, ['Planning et présences', 'البرنامج والحضور']) + sessions + plan + archive, recette, back);
+    heading(lang, ['Planning et présences', 'البرنامج والحضور']) + sessions + plan + archive), recette, back);
 }
 
 const pieceCategories: Record<string, [string, string]> = {
@@ -372,9 +373,9 @@ export function queuePage(lang: Language, recette: boolean, data: Data<typeof ap
   const items = list(data.files.map((file) => link(lang, '/activities/applications/' + file.id,
     esc(String(file.applicant_name)) + ' · ' + title(lang, file)) + ' · ' + label(lang, states, file.state) + ' · ' +
     local(file.submitted_at)), empty(lang));
-  return page(lang, ['Dossiers reçus', 'الملفات المستلمة'], notice(lang, error) +
+  return page(lang, ['Dossiers reçus', 'الملفات المستلمة'], sections(lang, notice(lang, error) +
     '<p>' + link(lang, '/activities', t(lang, ['Retour aux activités', 'العودة إلى النشاطات'])) + '</p>' + altered + items +
-    retention,
+    retention),
   recette, '/activities/applications');
 }
 
@@ -449,11 +450,11 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
       command(lang, 'application.confirm', back, hiddenId +
         reference(lang, 'confirm'), ['Confirmer l’inscription', 'تأكيد التسجيل'])
     : '';
-  return page(lang, [esc(String(file.applicant_name)), esc(String(file.applicant_name))], notice(lang, error) +
+  return page(lang, [esc(String(file.applicant_name)), esc(String(file.applicant_name))], sections(lang, notice(lang, error) +
     '<p>' + link(lang, '/activities/applications', t(lang, ['Retour aux dossiers', 'العودة إلى الملفات'])) + '</p>' +
     `<p>${title(lang, file)} · <strong>${label(lang, states, file.state)}</strong></p>` + facts +
     numbers + heading(lang, ['Pièces', 'الوثائق']) + documents + purge + heading(lang, ['Historique', 'السجل']) + history + verification +
-    decisions + confirm + release,
+    decisions + confirm + release),
   recette, back);
 }
 

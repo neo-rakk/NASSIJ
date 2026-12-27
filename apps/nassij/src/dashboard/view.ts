@@ -18,8 +18,8 @@ function draw(lang: Language, widget: Widget) {
 
 export function dashboardPage(lang: Language, recette: boolean, data: Data) {
   const widgets = blocks.flatMap((block) => block.widget(lang, data) ?? []);
-  const figures = widgets.flatMap((widget) => widget.stat
-    ? [{ ...widget.stat, label: t(lang, widget.stat.label), href: widget.stat.href + '?lang=' + lang }] : []);
+  const figures = widgets.flatMap((widget) => (widget.stats ?? []).map((stat) =>
+    ({ ...stat, label: t(lang, stat.label), href: stat.href + '?lang=' + lang })));
   const shortcuts = [
     data.activities ? link(lang, '/activities', ['Sections et groupes', 'الفروع والأفواج']) : '',
     data.people ? link(lang, '/identity/management', ['Gestion des dossiers', 'إدارة الملفات']) : '',

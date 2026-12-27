@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { chromium } from 'playwright-core';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { financeIndicators } from '../../apps/nassij/src/dashboard/indicators.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { harness } from './identity-consolidation.ts';
 
@@ -386,6 +387,23 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   assert.equal(form.headers.location, '/finance?lang=ar&error=INVALID_AMOUNT');
 
   await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
+  // Dashboard figures are the books read another way: they must agree with the workspace and the entries.
+  const [[organisation]] = await pool.query<RowDataPacket[]>('SELECT id FROM organisation');
+  const db = await pool.getConnection();
+  try {
+    const figures = await financeIndicators(db, String(organisation!.id));
+    const [cash] = await rows(`SELECT SUM(CAST(n.debit AS SIGNED)-CAST(n.credit AS SIGNED)) AS total FROM finance_line n
+      JOIN finance_account l ON l.id=n.ledger_id WHERE l.kind='bank'`);
+    assert.equal(figures.cash, Number(cash!.total));
+    assert.equal(figures.receivables.outstanding >= figures.receivables.overdue, true);
+    const [declared] = await rows("SELECT COUNT(*) AS total FROM finance_payment WHERE state='declared'");
+    assert.equal(figures.toReconcile.count, Number(declared!.total));
+    const [fundTotal] = await rows('SELECT COUNT(*) AS total FROM finance_fund');
+    assert.equal(figures.funds.length, Number(fundTotal!.total));
+  } finally {
+    db.release();
+  }
+
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {
     for (const lang of ['fr', 'ar']) {

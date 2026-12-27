@@ -47,3 +47,30 @@ export function pagination(lang: Language, page: number, more: boolean, href: (p
     (page > 1 ? link(page - 1, t(lang, ['Précédent', 'السابق']), 'prev') : '') +
     (more ? link(page + 1, t(lang, ['Suivant', 'التالي']), 'next') : '') + '</nav>';
 }
+
+const voids = new Set(['area', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+// A long screen written as headings and blocks becomes one card per heading, with links to reach each of them.
+// `body` is trusted, balanced markup. Only headings at the top level open a card: one inside a notice stays there.
+export function sections(lang: Language, body: string) {
+  let depth = 0;
+  const starts: number[] = [];
+  for (const tag of body.matchAll(/<(\/?)([a-z][a-z0-9]*)\b(?:"[^"]*"|'[^']*'|[^>"'])*?(\/?)>/gi)) {
+    const [, closing, name, selfClosed] = tag;
+    if (closing) depth -= 1;
+    else {
+      if (depth === 0 && name!.toLowerCase() === 'h2') starts.push(tag.index);
+      if (!selfClosed && !voids.has(name!.toLowerCase())) depth += 1;
+    }
+  }
+  if (!starts.length) return body;
+  const links: string[] = [];
+  const cards = starts.map((start, index) => {
+    const part = body.slice(start, starts[index + 1]);
+    const title = /^<h2[^>]*>([\s\S]*?)<\/h2>/i.exec(part)?.[1] ?? '';
+    links.push(`<li><a href="#part-${index + 1}">${title}</a></li>`);
+    return `<section class="nj-card nj-part" id="part-${index + 1}">${part}</section>`;
+  }).join('');
+  const jump = starts.length > 2
+    ? `<nav aria-label="${t(lang, ['Dans cette page', 'في هذه الصفحة'])}"><ul class="nj-chips">${links.join('')}</ul></nav>` : '';
+  return body.slice(0, starts[0]) + jump + cards;
+}
