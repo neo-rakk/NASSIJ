@@ -98,3 +98,17 @@ Les services différenciés du contrat sont séparés du socle, des obligations 
 NASSIJ est destiné exclusivement à des installations hébergées en Algérie. Cette mention figure dans le catalogue servi par le serveur de licences ; elle devra figurer dans le parcours client et les conditions de vente avant toute commercialisation.
 
 Le 26 décembre 2026 (D-070), le domaine envisagé devient nassij.org, nassij.com étant indisponible ; disponibilité, réservation et qualification au titre de la loi 18-05 restent à vérifier.
+
+## États d'une licence et changements
+
+Décisions du porteur du 27 décembre 2026, [D-110 à D-114](../06-DECISIONS.md). La vente reste fermée en production.
+
+| Situation | Origine | Fonctions de l'installation | Données | Téléchargements | Retour |
+| --- | --- | --- | --- | --- | --- |
+| Expiration | La date est atteinte | Plus de modification à la fin du bail | Consultation, export, sauvegarde | Pro annuel : versions déjà téléchargées ; gratuit : après renouvellement | Renouvellement |
+| Suspension | Décision temporaire de l'éditeur, motivée | Le bail en cours s'achève, aucun nouveau | Consultation, export, sauvegarde | Aucun | Levée par l'éditeur |
+| Révocation | Décision de l'éditeur, motivée | Arrêt des modifications dès réception | Consultation, export, sauvegarde | Aucun ; la gratuité est bloquée pour l'organisation | Décision de l'éditeur seulement |
+| Libération d'un domaine | Demande du client ou de l'éditeur | L'installation libérée ne modifie plus | Consultation, export, sauvegarde | Inchangés | Activer à nouveau, sans nouvel achat |
+
+Les fichiers déjà téléchargés restent chez le client dans les quatre cas. L'achat permanent n'expire pas.
+

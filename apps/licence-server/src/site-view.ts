@@ -2,7 +2,7 @@
 import { card } from '../../../packages/ui/src/kit.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { catalogue } from './register.ts';
-import { button, errors, esc, field, link, natures, offers, price, publicPage, send, t } from './layout.ts';
+import { button, errors, esc, field, link, natures, offers, price, publicPage, send, t, optionalField } from './layout.ts';
 import type { Language, Offer, Text } from './layout.ts';
 import type { Notice } from './web.ts';
 
@@ -115,6 +115,8 @@ export function registrationForm(lang: Language, erreur: string | undefined) {
   return publicPage(lang, '/inscription', ['Inscription', 'التسجيل'], '<div class="panel">' + send(lang, '/inscription',
     field(lang, 'organisation', ['Nom de l’organisation', 'اسم الهيئة'], 'name="organisationName" minlength="2" maxlength="200"') +
     `<label for="nature">${t(lang, ['Statut', 'الصفة'])}</label><select id="nature" name="nature">${choices}</select>` +
+    optionalField(lang, 'registration', ['Numéro d’enregistrement (demandé pour la licence gratuite)', 'رقم التسجيل (مطلوب للرخصة المجانية)'],
+      'name="registrationNumber" maxlength="60" dir="ltr"') +
     field(lang, 'email', ['Courriel', 'البريد الإلكتروني'], 'name="email" type="email" autocomplete="email"') +
     field(lang, 'password', ['Mot de passe (15 caractères au moins)', 'كلمة المرور (15 حرفا على الأقل)'],
       'name="password" type="password" minlength="15" maxlength="128" autocomplete="new-password"') +

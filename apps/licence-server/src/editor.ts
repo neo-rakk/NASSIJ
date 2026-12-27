@@ -9,6 +9,7 @@ import { withdrawDistribution } from './distribution.ts';
 import {
   editorHome, editorLogin, journalView, licencesView, ordersView, organisationsView, supportView, versionsView,
 } from './editor-view.ts';
+import { allowReissue, reinstateTitle, resumeTitle, suspendTitle } from './standing.ts';
 import { activationList, journalList, organisationList, publisherFigures } from './insights.ts';
 import {
   confirmOperator, endOperatorSession, loginOperator, publisherOverview, requireOperator,
@@ -82,6 +83,11 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
     forceRelease(pool, { titleId: id(request), operator, ...checked(evidence, fields) }));
   act('/editeur/titres/:id/revocation', '/editeur/licences', true, (request, operator, fields) =>
     revokeTitle(pool, { titleId: id(request), operator, reason: checked(reason, fields.reason) }));
+  for (const [path, decide] of [['suspension', suspendTitle], ['reprise', resumeTitle], ['reactivation', reinstateTitle],
+    ['nouvelle-delivrance', allowReissue]] as const) {
+    act('/editeur/titres/:id/' + path, '/editeur/licences', true, (request, operator, fields) =>
+      decide(pool, { titleId: id(request), operator, reason: checked(reason, fields.reason) }));
+  }
   act('/editeur/distributions/:id/retrait', '/editeur/distributions', true, (request, operator, fields) =>
     withdrawDistribution(pool, { id: id(request), operator, reason: checked(reason, fields.reason),
       security: fields.security === 'yes', replacedBy: fields.replacedBy || undefined }));

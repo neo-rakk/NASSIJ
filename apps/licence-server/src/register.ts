@@ -10,6 +10,7 @@ import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { checkSecondFactor } from './account.ts';
 import { attempting, confirming } from './attempts.ts';
 import { notify } from './mail.ts';
+import { assertNotBlocked, identityKey } from './standing.ts';
 import type { Source } from './attempts.ts';
 import { acquire, grantOffered, marketedVersion } from './versions.ts';
 
@@ -38,6 +39,7 @@ const registration = z.strictObject({
   nature: z.enum(['association', 'csa-unisport', 'csa-omnisports']),
   email: z.email().max(254).transform((value) => value.toLowerCase()),
   password: z.string().min(15).max(128),
+  registrationNumber: z.string().trim().max(60).optional(),
 });
 
 export async function registerCustomer(pool: Pool, body: unknown) {
@@ -48,8 +50,8 @@ export async function registerCustomer(pool: Pool, body: unknown) {
   const hash = await hashPassword(data.password);
   await transaction(pool, async (db) => {
     const [result] = await db.execute<ResultSetHeader>(
-      'INSERT IGNORE INTO customer (id,organisation_name,nature,email,password_hash) VALUES (?,?,?,?,?)',
-      [id, data.organisationName, data.nature, data.email, hash]);
+      'INSERT IGNORE INTO customer (id,organisation_name,nature,email,password_hash,registration_number) VALUES (?,?,?,?,?,?)',
+      [id, data.organisationName, data.nature, data.email, hash, data.registrationNumber || null]);
     if (!result.affectedRows) throw new RequestError(409, 'CUSTOMER_EXISTS');
     await record(db, id, 'customer.registered', id);
   });
@@ -99,12 +101,12 @@ export async function endSession(pool: Pool, token: string | undefined) {
 }
 
 export async function customerAccount(pool: Pool, customer: string) {
-  const [rows] = await pool.execute<(RowDataPacket & { organisationName: string; nature: Nature; email: string })[]>(
-    'SELECT organisation_name AS organisationName,nature,email FROM customer WHERE id=?', [customer]);
+  const [rows] = await pool.execute<(RowDataPacket & { organisationName: string; nature: Nature; email: string; registrationNumber: string | null })[]>(
+    'SELECT organisation_name AS organisationName,nature,email,registration_number AS registrationNumber FROM customer WHERE id=?', [customer]);
   return rows[0]!;
 }
 
-type Order = RowDataPacket & { id: string; customer_id: string; offer: keyof typeof catalogue.offers; state: string };
+type Order = RowDataPacket & { id: string; customer_id: string; offer: keyof typeof catalogue.offers; state: string; renews_title_id?: string | null };
 
 // Delivers the title of a settled order, exactly once.
 async function fulfil(db: PoolConnection, order: Pick<Order, 'id' | 'customer_id' | 'offer'>, actor: string) {
@@ -123,21 +125,27 @@ async function fulfil(db: PoolConnection, order: Pick<Order, 'id' | 'customer_id
 }
 
 const ordering = z.strictObject({ offer: z.enum(['essentiel', 'pro-annual', 'pro-perpetual']),
-  acceptedTerms: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/) });
+  acceptedTerms: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/), registrationNumber: z.string().trim().max(60).optional() });
 export type Sale = { termsVersion: string; offerUnqualified: boolean };
 
 export async function orderOffer(pool: Pool, customer: string, body: unknown, sale: Sale) {
   const parsed = ordering.safeParse(body);
   if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
-  const { offer: code, acceptedTerms } = parsed.data;
+  const { offer: code, acceptedTerms, registrationNumber } = parsed.data;
   const offer = catalogue.offers[code];
   if (acceptedTerms !== sale.termsVersion) throw new RequestError(409, 'TERMS_NOT_ACCEPTED');
   if (!offer.onSale && !sale.offerUnqualified) throw new RequestError(409, 'OFFER_NOT_AVAILABLE');
   return transaction(pool, async (db) => {
-    const [owners] = await db.execute<(RowDataPacket & { nature: Nature })[]>(
-      'SELECT nature FROM customer WHERE id=? FOR UPDATE', [customer]);
+    const [owners] = await db.execute<(RowDataPacket & { nature: Nature; registration_number: string | null })[]>(
+      'SELECT nature,registration_number FROM customer WHERE id=? FOR UPDATE', [customer]);
     if (!editionServes(offer.edition, owners[0]!.nature)) throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
     if (offer.priceDzd === 0) {
+      // The number names the organisation itself; it is recorded once.
+      if (!identityKey(owners[0]!.registration_number)) {
+        if (!identityKey(registrationNumber)) throw new RequestError(422, 'REGISTRATION_NUMBER_REQUIRED');
+        await db.execute('UPDATE customer SET registration_number=? WHERE id=?', [registrationNumber!, customer]);
+      }
+      await assertNotBlocked(db, customer);
       // Asking again returns the title already held: free issue is idempotent.
       const [held] = await db.execute<(RowDataPacket & { id: string })[]>(
         `SELECT id FROM title WHERE customer_id=? AND edition='essentiel' AND revoked_at IS NULL
@@ -145,7 +153,7 @@ export async function orderOffer(pool: Pool, customer: string, body: unknown, sa
       if (held[0]) return { titleId: held[0].id, state: 'fulfilled' as const };
     } else {
       const [waiting] = await db.execute<Order[]>(
-        "SELECT id FROM purchase_order WHERE customer_id=? AND offer=? AND state='pending-payment' LIMIT 1", [customer, code]);
+        "SELECT id FROM purchase_order WHERE customer_id=? AND offer=? AND state='pending-payment' AND renews_title_id IS NULL LIMIT 1", [customer, code]);
       if (waiting[0]) return { orderId: waiting[0].id, state: 'pending-payment' as const };
     }
     const id = randomUUID();
@@ -161,8 +169,8 @@ export async function orderOffer(pool: Pool, customer: string, body: unknown, sa
 // Manual reconciliation by the publisher: the only payment adapter today. No online provider is simulated.
 export async function confirmPayment(pool: Pool, input: { orderId: string; reference: string; operator: string }) {
   return transaction(pool, async (db) => {
-    const [rows] = await db.execute<Order[]>('SELECT id,customer_id,offer,state FROM purchase_order WHERE id=? FOR UPDATE',
-      [input.orderId]);
+    const [rows] = await db.execute<Order[]>(
+      'SELECT id,customer_id,offer,state,renews_title_id FROM purchase_order WHERE id=? FOR UPDATE', [input.orderId]);
     const order = rows[0];
     if (!order) throw new RequestError(404, 'NOT_FOUND');
     if (order.state !== 'pending-payment') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
@@ -172,22 +180,47 @@ export async function confirmPayment(pool: Pool, input: { orderId: string; refer
     await db.execute("UPDATE purchase_order SET payment_method='manual',payment_reference=?,confirmed_by=? WHERE id=?",
       [input.reference, input.operator, order.id]);
     await record(db, order.id, 'order.payment-confirmed', input.operator, { reference: input.reference });
-    return { titleId: await fulfil(db, order, input.operator) };
+    return { titleId: order.renews_title_id
+      ? await extend(db, order, input.operator) : await fulfil(db, order, input.operator) };
   });
 }
 
 type Title = RowDataPacket & {
   id: string; edition: 'essentiel' | 'pro'; term: 'annual' | 'perpetual'; valid_until: string | null;
-  revoked_at: string | null; nature: Nature;
+  revoked_at: string | null; suspended_at: string | null; nature: Nature;
 };
 
 async function ownTitle(db: PoolConnection, customer: string, id: string) {
   const [rows] = await db.execute<Title[]>(
-    `SELECT t.id,t.edition,t.term,t.valid_until,t.revoked_at,c.nature FROM title t JOIN customer c ON c.id=t.customer_id
-     WHERE t.id=? AND t.customer_id=? FOR UPDATE`, [id, customer]);
+    `SELECT t.id,t.edition,t.term,t.valid_until,t.revoked_at,t.suspended_at,c.nature FROM title t
+     JOIN customer c ON c.id=t.customer_id WHERE t.id=? AND t.customer_id=? FOR UPDATE`, [id, customer]);
   if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
-  if (rows[0].revoked_at) throw new RequestError(409, 'TITLE_REVOKED');
+  assertStanding(rows[0]);
   return rows[0];
+}
+
+function assertStanding(title: { revoked_at: string | null; suspended_at: string | null }) {
+  if (title.revoked_at) throw new RequestError(409, 'TITLE_REVOKED');
+  if (title.suspended_at) throw new RequestError(409, 'TITLE_SUSPENDED');
+}
+
+const endOf = (title: Title) => new Date(title.valid_until!.replace(' ', 'T') + 'Z').getTime();
+
+// One more year after the current end, or from today when it has passed.
+async function prolong(db: PoolConnection, title: Title, actor: string, detail: object) {
+  const next = new Date(Math.max(endOf(title), Date.now()) + year);
+  await db.execute('UPDATE title SET valid_until=? WHERE id=?', [next, title.id]);
+  await grantOffered(db, title.id);
+  await record(db, title.id, 'title.renewed', actor, detail);
+  return next;
+}
+
+async function extend(db: PoolConnection, order: Order, actor: string) {
+  const title = await ownTitle(db, order.customer_id, order.renews_title_id!);
+  await db.execute("UPDATE purchase_order SET state='fulfilled',fulfilled_at=UTC_TIMESTAMP(3) WHERE id=?", [order.id]);
+  await prolong(db, title, actor, { order: order.id });
+  await notify(db, order.customer_id, 'title-issued');
+  return title.id;
 }
 
 // The key is shown once and stored as a digest; asking again replaces it.
@@ -201,22 +234,33 @@ export async function issueKey(pool: Pool, customer: string, titleId: string) {
   });
 }
 
-// Essentiel renews free of charge, near its end, after the terms in force are accepted again.
-export async function renewFree(pool: Pool, customer: string, titleId: string, body: unknown, sale: Sale) {
+// An annual title renews near its end or after it, once the terms in force are accepted again. Essentiel renews free
+// of charge; Pro waits for the publisher to reconcile the payment.
+export async function renewTitle(pool: Pool, customer: string, titleId: string, body: unknown, sale: Sale) {
   const parsed = z.strictObject({ acceptedTerms: z.string() }).safeParse(body);
   if (!parsed.success || parsed.data.acceptedTerms !== sale.termsVersion) throw new RequestError(409, 'TERMS_NOT_ACCEPTED');
   return transaction(pool, async (db) => {
     const title = await ownTitle(db, customer, titleId);
-    if (title.edition !== 'essentiel' || !editionServes('essentiel', title.nature)) {
+    if (title.term !== 'annual' || !editionServes(title.edition, title.nature)) {
       throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
     }
-    const end = new Date(title.valid_until!.replace(' ', 'T') + 'Z').getTime();
-    if (end - Date.now() > renewalWindow) throw new RequestError(409, 'RENEWAL_TOO_EARLY');
-    const next = new Date(Math.max(end, Date.now()) + year);
-    await db.execute('UPDATE title SET valid_until=? WHERE id=?', [next, titleId]);
-    await grantOffered(db, titleId);
-    await record(db, titleId, 'title.renewed', customer, { terms: parsed.data.acceptedTerms });
-    return { validUntil: next.toISOString() };
+    if (endOf(title) - Date.now() > renewalWindow) throw new RequestError(409, 'RENEWAL_TOO_EARLY');
+    if (title.edition === 'essentiel') {
+      await assertNotBlocked(db, customer);
+      const next = await prolong(db, title, customer, { terms: parsed.data.acceptedTerms });
+      return { validUntil: next.toISOString() };
+    }
+    const [waiting] = await db.execute<Order[]>(
+      "SELECT id FROM purchase_order WHERE renews_title_id=? AND state='pending-payment' LIMIT 1", [titleId]);
+    if (waiting[0]) return { orderId: waiting[0].id, state: 'pending-payment' as const };
+    const id = randomUUID();
+    const price = catalogue.offers['pro-annual'].priceDzd;
+    await db.execute(
+      `INSERT INTO purchase_order (id,customer_id,offer,catalogue_version,price_dzd,terms_version,state,renews_title_id)
+       VALUES (?,?,'pro-annual',?,?,?,'pending-payment',?)`,
+      [id, customer, catalogue.version, price, parsed.data.acceptedTerms, titleId]);
+    await record(db, id, 'order.created', customer, { offer: 'pro-annual', priceDzd: price, renews: titleId });
+    return { orderId: id, state: 'pending-payment' as const };
   });
 }
 
@@ -224,7 +268,7 @@ export async function customerHistory(pool: Pool, customer: string) {
   const [orders] = await pool.execute<RowDataPacket[]>(
     'SELECT id,offer,price_dzd,state,created_at,fulfilled_at FROM purchase_order WHERE customer_id=? ORDER BY created_at', [customer]);
   const [titles] = await pool.execute<RowDataPacket[]>(
-    `SELECT t.id,t.edition,t.term,t.software_version,t.valid_until,t.revoked_at,a.id AS activation_id,a.domain,
+    `SELECT t.id,t.edition,t.term,t.software_version,t.valid_until,t.revoked_at,t.suspended_at,a.id AS activation_id,a.domain,
        a.installation_id,a.state AS activation_state,a.lease_until,a.released_at,a.release_confirmed_at FROM title t
      LEFT JOIN activation a ON a.title_id=t.id AND a.state<>'pending' WHERE t.customer_id=? ORDER BY t.issued_at,a.activated_at`,
     [customer]);

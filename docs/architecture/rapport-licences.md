@@ -73,7 +73,7 @@ Passe P0/P1 du 26 décembre 2026 (relecture du serveur de licences et du raccord
 
 | Gravité | Point |
 | --- | --- |
-| P2 | La révocation d'un titre gratuit n'empêche pas le compte d'en commander un nouveau ; après expiration, l'ancien titre et le nouveau peuvent tous deux rester actifs. Règle à fixer par le porteur. |
+| P3 | La dénomination et le numéro d'enregistrement qui bloquent une gratuité après révocation sont déclarés, non vérifiés (D-112). |
 | P2 | Une adresse non vérifiée permet à un tiers de créer le compte et d'y enrôler son second facteur ; le titulaire réel doit passer par un opérateur. |
 | P3 | L'inscription révèle qu'une adresse a déjà un compte et n'est limitée que par adresse réseau. |
 | P3 | Un Pro annuel échu ne reçoit pas le remplacement d'une version retirée qu'il avait obtenue. |

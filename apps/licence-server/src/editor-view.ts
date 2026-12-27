@@ -59,6 +59,7 @@ export function editorHome(lang: Language, operator: string, figures: Figures, n
     { label: t(lang, ['Licences actives', 'رخص سارية']), value: figures.active, href: go('/editeur/licences') },
     { label: t(lang, ['Licences expirées', 'رخص منتهية']), value: figures.expired, href: go('/editeur/licences') },
     { label: t(lang, ['Licences révoquées', 'رخص ملغاة']), value: figures.revoked, href: go('/editeur/licences') },
+    { label: t(lang, ['Licences suspendues', 'رخص معلقة']), value: figures.suspended, href: go('/editeur/licences') },
     { label: t(lang, ['Activations', 'التفعيلات']), value: figures.activations, href: go('/editeur/licences') },
     { label: t(lang, ['Échéances sous 60 jours', 'تنتهي خلال 60 يوما']), value: figures.renewals, href: go('/editeur/licences'), tone: figures.renewals ? 'warn' : 'neutral' },
     { label: t(lang, ['Commandes à rapprocher', 'طلبات في انتظار المطابقة']), value: figures.pending, href: go('/editeur/commandes'), tone: figures.pending ? 'warn' : 'neutral' },
@@ -95,10 +96,24 @@ export function ordersView(lang: Language, operator: string, orders: Overview['o
 function titleCard(lang: Language, title: Overview['titles'][number]) {
   const id = esc(String(title.id));
   const name = `${t(lang, title.edition === 'essentiel' ? offers.essentiel : title.term === 'annual' ? offers['pro-annual'] : offers['pro-perpetual'])}`;
-  const heading = `<h2>${name} ${title.revoked_at ? badge(t(lang, ['Licence révoquée', 'رخصة ملغاة']), 'danger') : ''}</h2>`;
+  const heading = `<h2>${name} ${title.revoked_at ? badge(t(lang, ['Licence révoquée', 'رخصة ملغاة']), 'danger')
+    : title.suspended_at ? badge(t(lang, ['Licence suspendue', 'رخصة معلقة']), 'warn') : ''}</h2>`;
+  // Every decision carries a motive and the password, and is journalled under the publisher's address.
+  const decision = (path: string, key: string, summary: Text, label: Text, question?: Text) => fold(lang, summary,
+    sensitive(lang, `/editeur/titres/${id}/${path}`, key + id, motive(lang, key + 'motive-' + id, ['Motif de la décision', 'سبب القرار']),
+      ['Votre mot de passe pour décider', 'كلمة المرور للقرار'], label, question));
   const installation = title.domain ? `<p><bdi>${esc(String(title.domain))}</bdi> · <bdi>${esc(String(title.activation_state))}</bdi> · ` +
     `${t(lang, ['bail jusqu’au', 'العقد إلى'])} ${day(title.lease_until)}</p>` : '';
-  if (title.revoked_at) return `<article class="nj-card">${heading}${owner(title)}</article>`;
+  if (title.revoked_at) {
+    const allow = title.reissue_allowed_at ? `<p>${t(lang, ['Nouvelle délivrance autorisée.', 'الإصدار الجديد مرخص.'])}</p>`
+      : decision('nouvelle-delivrance', 'a-', ['Autoriser une nouvelle délivrance', 'الترخيص بإصدار جديد'],
+        ['Autoriser', 'ترخيص']);
+    return `<article class="nj-card">${heading}${owner(title)}` + decision('reactivation', 'b-',
+      ['Réactiver la licence', 'إعادة تفعيل الرخصة'], ['Réactiver', 'إعادة التفعيل']) + allow + '</article>';
+  }
+  const suspension = title.suspended_at
+    ? decision('reprise', 'h-', ['Lever la suspension', 'رفع التعليق'], ['Rétablir', 'استئناف'])
+    : decision('suspension', 's-', ['Suspendre', 'تعليق'], ['Suspendre la licence', 'تعليق الرخصة']);
   const release = title.activation_state === 'active' ? fold(lang, ['Libérer', 'تحرير'],
     sensitive(lang, `/editeur/titres/${id}/liberation`, 'r-' + id, motive(lang, 'release-' + id, ['Motif de la libération', 'سبب التحرير']),
       ['Votre mot de passe pour libérer', 'كلمة المرور للتحرير'], ['Libérer le domaine', 'تحرير النطاق'])) : '';
@@ -114,7 +129,7 @@ function titleCard(lang: Language, title: Overview['titles'][number]) {
     motive(lang, 'revoke-' + id, ['Motif de la révocation', 'سبب الإلغاء']),
     ['Votre mot de passe pour révoquer', 'كلمة المرور للإلغاء'], ['Révoquer la licence', 'إلغاء الرخصة'],
     ['Révoquer définitivement cette licence ?', 'إلغاء هذه الرخصة نهائيا؟']));
-  return `<article class="nj-card">${heading}${owner(title)}${installation}${release}${forced}${revoke}</article>`;
+  return `<article class="nj-card">${heading}${owner(title)}${installation}${release}${forced}${suspension}${revoke}</article>`;
 }
 
 export function licencesView(lang: Language, operator: string, titles: Overview['titles'],

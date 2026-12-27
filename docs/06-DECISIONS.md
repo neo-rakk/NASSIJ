@@ -312,7 +312,7 @@ Est obligatoire : la cotisation d’un CSA ; les frais d’une offre payante ; h
 
 **Double authentification.** Obligatoire pour tout compte client du serveur central, gratuit ou payant. Sans elle, le compte n'atteint que sa propre sécurité (activation, mot de passe, adresse, déconnexion) : ni commande, ni clé, ni renouvellement, ni libération, ni téléchargement, ni assistance, ni historique. La génération d'une clé, la libération d'un domaine, le changement de mot de passe et le retrait du facteur redemandent le mot de passe et un code neuf. Le code qui active le facteur ne peut pas être rejoué. Retirer le facteur ferme les autres sessions ; l'usage d'un code de secours est signalé. La récupération reste celle de D-076 ; l'authentification des adhérents sur les installations locales ne change pas. Sans la clé qui chiffre les facteurs, le serveur ferme ces fonctions. Remplace le caractère facultatif de D-076.
 
-**Téléchargements.** Titre utilisable : les versions du registre. Gratuit échu : rien avant renouvellement. Pro annuel échu : aucune nouvelle distribution ; les versions déjà téléchargées pendant la période restent disponibles. Ce dernier point est la lecture retenue de « aucune nouvelle distribution » et reste à confirmer par le porteur. Achat définitif : retéléchargement permanent. Titre révoqué : rien. Une version retirée n'est jamais servie. La consultation et l'export des données sur l'installation n'exigent aucune réactivation. Précise D-074.
+**Téléchargements.** Titre utilisable : les versions du registre. Gratuit échu : rien avant renouvellement. Pro annuel échu : aucune nouvelle distribution ; les versions déjà téléchargées pendant la période restent disponibles. Confirmé par le porteur le 27 décembre 2026 (D-110). Achat définitif : retéléchargement permanent. Titre révoqué : rien. Une version retirée n'est jamais servie. La consultation et l'export des données sur l'installation n'exigent aucune réactivation. Précise D-074.
 
 **Continuité.** Clé distincte des clés d'exploitation, hors ligne chez l'éditeur, sauvegardée chiffrée ; l'outil de signature refuse en production une clé privée en clair. La déclaration n'est publiée qu'en cas de cessation définitive ; elle ne convertit aucun titre gratuit ou annuel en permanent, ne réactive aucun titre révoqué et préserve les droits acquis. À formaliser avant commercialisation : succession, conditions de déclenchement, migration des installations en mode continuité et choix de la levée du domaine. Précise D-073.
 
@@ -399,3 +399,32 @@ représentant nommé dans un fichier ne reçoit aucun droit. Détail : [reprise-
 27 décembre 2026, modalités proposées par le développement, à auditer au jalon. En reprise, la clôture d'un exercice attend
 que les soldes d'ouverture et les créances soient clos, et une créance reprise n'est pas relancée avant sa vérification par
 une autre personne. Le reste du travail courant n'est pas suspendu. Détail : [reprise-imports](architecture/reprise-imports.md).
+
+## D-110 — Pro annuel échu, renouvellement et achat permanent
+
+27 décembre 2026, décision du porteur (message cmsg_01TFQqZnJp7oA2cNRNnwarpW5pzm8e8KKwfmaLdeV7KRfa). Une licence Pro annuelle échue laisse au client les fichiers déjà téléchargés et ne donne plus le droit d'exploiter les fonctions Pro. La consultation, l'export et la sauvegarde des données existantes restent accessibles. Le renouvellement rétablit les droits. L'achat permanent conserve le droit d'exploiter la copie acquise.
+
+Modalités proposées par le développement : le renouvellement est une commande payante rapprochée par l'éditeur, qui prolonge la même licence d'un an à partir de l'échéance, ou du jour du rapprochement si elle est passée. Il s'ouvre 60 jours avant l'échéance et reste possible après. Voir [COM-LICENCE-001](cdc/COM-LICENCE-001.md#états-dune-licence-et-changements).
+
+## D-111 — Passage à l'édition gratuite
+
+27 décembre 2026, décision du porteur (message cmsg_01TFQqZnJp7oA2cNRNnwarpW5pzm8e8KKwfmaLdeV7KRfa). Une association éligible peut demander le passage à l'édition gratuite sans perte de données. Les CSA restent réservés à l'édition Pro.
+
+Modalités : le client demande la licence gratuite, libère le domaine depuis son installation ou son compte, puis active la nouvelle clé. L'installation accepte une autre licence du même titulaire avec une édition inférieure ; une même licence ne perd jamais son édition. Aucun repli automatique.
+
+## D-112 — Révocation et gratuité
+
+27 décembre 2026, décision du porteur (message cmsg_01TFQqZnJp7oA2cNRNnwarpW5pzm8e8KKwfmaLdeV7KRfa). Une licence gratuite révoquée bloque toute nouvelle délivrance automatique visant à contourner la révocation. Le contrôle porte sur l'identité de l'organisation, pas seulement sur son adresse ou son domaine.
+
+Modalités proposées par le développement, à confirmer : la licence gratuite demande le numéro d'enregistrement déclaré par l'organisation. Le blocage vise le même compte, le même numéro ou la même dénomination, sans tenir compte des accents, de la casse, des espaces ni des variantes de lettres arabes. Une révocation Pro bloque aussi la gratuité, conformément à la règle existante « aucun repli automatique ». Limite : ces déclarations ne sont pas vérifiées auprès d'un registre ; une organisation qui change à la fois de dénomination et de numéro n'est pas reconnue.
+
+## D-113 — Réactivation et nouvelle délivrance
+
+27 décembre 2026, décision du porteur (message cmsg_01TFQqZnJp7oA2cNRNnwarpW5pzm8e8KKwfmaLdeV7KRfa). Une réactivation ou une nouvelle délivrance après révocation reste possible sur décision autorisée et journalisée de l'éditeur. Deux actes distincts, avec motif : réactiver la licence, ou autoriser l'organisation à en demander une nouvelle. Une installation qui a reçu la révocation doit être activée à nouveau.
+
+## D-114 — Expiration, suspension, révocation, libération
+
+27 décembre 2026, décision du porteur (message cmsg_01TFQqZnJp7oA2cNRNnwarpW5pzm8e8KKwfmaLdeV7KRfa). Les quatre situations sont distinctes ; le tableau de [COM-LICENCE-001](cdc/COM-LICENCE-001.md#états-dune-licence-et-changements) fait référence.
+
+Modalité de suspension proposée par le développement, à confirmer : elle est temporaire et n'émet plus aucune preuve, mais n'interrompt pas le bail déjà signé, qui s'achève au plus tard à son échéance (sept jours par défaut). La révocation, elle, est appliquée dès sa réception.
+

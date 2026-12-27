@@ -7,7 +7,8 @@ const number = (value: unknown) => Number(value ?? 0);
 
 async function figures(pool: Pool) {
   const [licences] = await pool.query<Count[]>(
-    `SELECT COALESCE(SUM(revoked_at IS NULL AND (valid_until IS NULL OR valid_until>UTC_TIMESTAMP(3))),0) AS active,
+    `SELECT COALESCE(SUM(revoked_at IS NULL AND suspended_at IS NOT NULL),0) AS suspended,
+       COALESCE(SUM(revoked_at IS NULL AND suspended_at IS NULL AND (valid_until IS NULL OR valid_until>UTC_TIMESTAMP(3))),0) AS active,
        COALESCE(SUM(revoked_at IS NULL AND valid_until<=UTC_TIMESTAMP(3)),0) AS expired,
        COALESCE(SUM(revoked_at IS NOT NULL),0) AS revoked,
        COALESCE(SUM(revoked_at IS NULL AND valid_until>UTC_TIMESTAMP(3)
@@ -27,7 +28,7 @@ async function figures(pool: Pool) {
   return {
     organisations: number(total.organisations), activations: number(total.activations), pending: number(total.pending),
     support: number(total.support), active: number(licence.active), expired: number(licence.expired),
-    revoked: number(licence.revoked), renewals: number(licence.renewals),
+    revoked: number(licence.revoked), suspended: number(licence.suspended), renewals: number(licence.renewals),
     sales: sales.map((row) => ({ month: String(row.month), orders: number(row.orders), amount: number(row.amount) })),
   };
 }

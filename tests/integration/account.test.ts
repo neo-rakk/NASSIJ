@@ -128,6 +128,7 @@ test('comptes clients : adresse vérifiée, double authentification, récupérat
   await t.test('double authentification obligatoire, puis adresse vérifiée, avant toute commande', async () => {
     await page.goto(origin + '/inscription');
     await page.getByLabel('Nom de l’organisation').fill('Association fictive des comptes');
+    await page.getByLabel(/Numéro d’enregistrement/).fill('FICTIF-RECEPISSE-1');
     await page.getByLabel('Courriel').fill(email);
     await page.getByLabel('Mot de passe').fill(password);
     await page.getByRole('button', { name: 'Créer le compte' }).click();

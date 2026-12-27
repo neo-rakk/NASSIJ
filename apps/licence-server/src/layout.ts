@@ -33,6 +33,11 @@ export const errors: Record<string, Text> = {
   OFFER_NOT_ELIGIBLE: ['Cette offre ne correspond pas au statut de votre organisation.', 'هذا العرض لا يوافق صفة هيئتكم.'],
   RENEWAL_TOO_EARLY: ['Le renouvellement ouvre 60 jours avant l’échéance.', 'يفتح التجديد قبل 60 يوما من الانتهاء.'],
   TITLE_REVOKED: ['Cette licence est révoquée.', 'هذه الرخصة ملغاة.'],
+  TITLE_SUSPENDED: ['Cette licence est suspendue : écrivez à l’assistance.', 'هذه الرخصة معلقة: راسلوا المساعدة.'],
+  REISSUE_BLOCKED: ['Une licence de cette organisation est suspendue ou révoquée : seule une décision de l’éditeur permet une nouvelle licence gratuite.',
+    'توجد رخصة معلقة أو ملغاة لهذه الهيئة: لا تمنح رخصة مجانية جديدة إلا بقرار من الناشر.'],
+  REGISTRATION_NUMBER_REQUIRED: ['Indiquez le numéro d’enregistrement de l’organisation, demandé pour la licence gratuite.',
+    'أدخلوا رقم تسجيل الهيئة، المطلوب للرخصة المجانية.'],
   ACTIVATION_RELEASED: ['Aucune installation active à libérer.', 'لا يوجد تثبيت نشط لتحريره.'],
   NOT_FOUND: ['Élément introuvable.', 'العنصر غير موجود.'],
   OPERATOR_DENIED: ['Connexion refusée : courriel, mot de passe ou code.', 'رُفض الدخول: البريد أو كلمة المرور أو الرمز.'],
@@ -71,6 +76,8 @@ export const price = (lang: Language, value: number) =>
 
 export const field = (lang: Language, id: string, label: Text, attributes: string) =>
   `<label for="${id}">${t(lang, label)}</label><input id="${id}" ${attributes} required>`;
+export const optionalField = (lang: Language, id: string, label: Text, attributes: string) =>
+  `<label for="${id}">${t(lang, label)}</label><input id="${id}" ${attributes}>`;
 export const button = (lang: Language, label: Text, kind = '', question?: Text) =>
   `<button type="submit"${kind ? ` class="nj-btn ${kind}"` : ''}${question ? ` data-confirm="${esc(t(lang, question))}"` : ''}>${t(lang, label)}</button>`;
 export const send = (lang: Language, action: string, content: string) =>

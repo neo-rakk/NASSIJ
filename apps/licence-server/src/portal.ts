@@ -11,7 +11,7 @@ import { availableDistributions, customerDistribution, obtainDistribution } from
 import { openSupport, replySupport, supportThreads } from './support.ts';
 import {
   customerAccount, customerHistory, endSession, issueKey, loginCustomer, orderOffer,
-  registerCustomer, renewFree, requireCustomer,
+  registerCustomer, renewTitle, requireCustomer,
 } from './register.ts';
 import type { Sale } from './register.ts';
 import { registerUiAssets } from '../../../packages/ui/src/assets.ts';
@@ -123,8 +123,8 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     securityPage(language(request), owner, shield, notice(request)));
   app.post('/compte/commandes', submit, async (request, reply) => attempt(request, reply, '/compte/commandes', async () => {
     const customer = await commercialCustomer(pool, accounts, await signedIn(request));
-    const { offer, acceptedTerms } = form(request);
-    await orderOffer(pool, customer, { offer, acceptedTerms: acceptedTerms ?? 'none' }, sale);
+    const { offer, acceptedTerms, registrationNumber } = form(request);
+    await orderOffer(pool, customer, { offer, acceptedTerms: acceptedTerms ?? 'none', registrationNumber }, sale);
     return to(reply, request, '/compte/commandes', { info: 'commande' });
   }));
   app.post('/compte/titres/:titleId/cle', submit, async (request, reply) => attempt(request, reply, '/compte/licences', async () => {
@@ -134,9 +134,11 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   }));
   app.post('/compte/titres/:titleId/renouvellement', submit, async (request, reply) =>
     attempt(request, reply, '/compte/licences', async () => {
-      await renewFree(pool, await protectedCustomer(request), titleId(request),
+      const renewed = await renewTitle(pool, await protectedCustomer(request), titleId(request),
         { acceptedTerms: form(request).acceptedTerms ?? 'none' }, sale);
-      return to(reply, request, '/compte/licences', { info: 'renouvellement' });
+      // A paid renewal is an order until the publisher has reconciled the payment.
+      return 'orderId' in renewed ? to(reply, request, '/compte/commandes', { info: 'commande' })
+        : to(reply, request, '/compte/licences', { info: 'renouvellement' });
     }));
   app.post('/compte/titres/:titleId/liberation', submit, async (request, reply) =>
     attempt(request, reply, '/compte/licences', async () => {

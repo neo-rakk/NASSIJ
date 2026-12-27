@@ -32,6 +32,14 @@ const notices = {
   revoked: [['Votre licence est révoquée', 'تم إلغاء رخصتكم'],
     ['Les données restent chez vous, consultables et exportables. Écrivez à l’assistance.',
       'تبقى البيانات لديكم قابلة للاطلاع والتصدير. راسلوا المساعدة.']],
+  suspended: [['Votre licence est suspendue', 'تم تعليق رخصتكم'],
+    ['Aucune clé, renouvellement ni téléchargement jusqu’à la levée. Les données restent chez vous. Écrivez à l’assistance.',
+      'لا مفتاح ولا تجديد ولا تنزيل إلى أن يرفع التعليق. تبقى البيانات لديكم. راسلوا المساعدة.']],
+  resumed: [['Votre licence est rétablie', 'أعيد العمل برخصتكم'],
+    ['Si votre installation avait cessé de modifier, activez-la de nouveau.',
+      'إن كان تثبيتكم قد توقف عن التعديل فأعيدوا تفعيله.']],
+  'reissue-allowed': [['Une nouvelle licence peut être demandée', 'يمكن طلب رخصة جديدة'],
+    ['L’éditeur a levé le blocage lié à la révocation.', 'رفع الناشر المنع المرتبط بالإلغاء.']],
   renewal: [['Votre licence arrive à échéance', 'رخصتكم تقترب من الانتهاء'],
     ['Renouvelez-la depuis votre compte.', 'جددوها من حسابكم.']],
 } satisfies Record<string, readonly [Text, Text]>;
@@ -48,7 +56,7 @@ export async function notify(db: Pool | PoolConnection, customer: string, kind: 
 // One reminder per title and end date, sixty days ahead.
 export async function queueReminders(pool: Pool) {
   const [rows] = await pool.query<(RowDataPacket & { id: string; customer_id: string; until: string })[]>(
-    `SELECT id,customer_id,DATE_FORMAT(valid_until,'%Y-%m-%d') AS until FROM title WHERE revoked_at IS NULL
+    `SELECT id,customer_id,DATE_FORMAT(valid_until,'%Y-%m-%d') AS until FROM title WHERE revoked_at IS NULL AND suspended_at IS NULL
      AND valid_until>UTC_TIMESTAMP(3) AND valid_until<=UTC_TIMESTAMP(3)+INTERVAL 60 DAY LIMIT 1000`);
   for (const title of rows) {
     await notify(pool, title.customer_id, 'renewal', { dedupe: 'renewal:' + title.id + ':' + title.until });

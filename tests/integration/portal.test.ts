@@ -75,6 +75,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.goto(site + '/inscription');
     await page.getByLabel('Nom de l’organisation').fill(organisation);
     await page.getByLabel('Statut').selectOption(nature);
+    await page.getByLabel(/Numéro d’enregistrement/).fill('FICTIF-' + email);
     await page.getByLabel('Courriel').fill(email);
     await page.getByLabel('Mot de passe').fill(password);
     await page.getByRole('button', { name: 'Créer le compte' }).click();
@@ -140,7 +141,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await card('Nouvelle commande').getByLabel(/Gratuit/).check();
     await page.getByLabel(/J’accepte les conditions/).check();
     await page.getByRole('button', { name: 'Commander' }).click();
-    assert.match(await text(), /Gratuit/);
+    assert.match(await text(), /Commande enregistrée/);
     await card('Nouvelle commande').getByLabel(/Pro annuel/).check();
     await page.getByLabel(/J’accepte les conditions/).check();
     await page.getByRole('button', { name: 'Commander' }).click();
@@ -323,6 +324,19 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
 
     await page.goto(site + '/editeur/licences');
     const title = page.locator('article', { hasText: 'Organisation sans titre' });
+    const decide = async (summary: string, label: string) => {
+      const fold = title.locator('details', { has: page.locator('summary', { hasText: summary }) });
+      await fold.locator('summary').click();
+      await fold.getByLabel('Motif de la décision').fill('Essai fictif : ' + summary);
+      await fold.getByLabel('Votre mot de passe pour décider').fill(operatorPassword);
+      await fold.getByRole('button', { name: label, exact: true }).click();
+      await page.getByText('Opération enregistrée').waitFor();
+    };
+    await decide('Suspendre', 'Suspendre la licence');
+    assert.match(await title.innerText(), /Licence suspendue/);
+    await accessible();
+    await decide('Lever la suspension', 'Rétablir');
+    assert.doesNotMatch(await title.innerText(), /Licence suspendue/);
     await title.locator('summary', { hasText: 'Révoquer' }).click();
     await title.getByLabel('Motif de la révocation').fill('Essai fictif de révocation');
     await title.getByLabel('Votre mot de passe pour révoquer').fill(operatorPassword);
@@ -332,6 +346,10 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     const [events] = await pool.query<(RowDataPacket & { actor: string })[]>(
       "SELECT actor FROM commerce_event WHERE action IN ('order.payment-confirmed','title.revoked') ORDER BY id DESC LIMIT 2");
     assert.deepEqual(events.map((event) => event.actor), ['editeur@example.invalid', 'editeur@example.invalid']);
+    await decide('Autoriser une nouvelle délivrance', 'Autoriser');
+    assert.match(await title.innerText(), /Nouvelle délivrance autorisée/);
+    await decide('Réactiver la licence', 'Réactiver');
+    assert.doesNotMatch(await title.innerText(), /Licence révoquée/);
     for (const path of ['', '/commandes', '/licences', '/organisations', '/distributions', '/assistance', '/journal']) {
       await page.goto(site + '/editeur' + path);
       await accessible();
