@@ -153,7 +153,7 @@ export async function registerActivities(
   app.get('/activities', async (request, reply) =>
     show(reply, homePage(language(request.query), recette, await activityHome(pool, session(request)), err(request))));
   app.get('/activities/groups/:id', async (request, reply) => show(reply,
-    groupPage(language(request.query), recette, await groupDetail(pool, session(request), param(request)), err(request))));
+    groupPage(language(request.query), recette, await groupDetail(pool, session(request), param(request), config), err(request))));
   app.get('/activities/offers', async (request, reply) => {
     const lang = language(request.query);
     const data = await offerAdmin(pool, config, session(request));

@@ -60,3 +60,7 @@ Affectation directe, transfert et confirmation d'un dossier appliquent les même
 | Inscription confirmée obligatoire | Dossier confirmé de cette personne pour une campagne du groupe ; aucune dérogation |
 | Encadrant | Pas les conditions d'entrée du groupe ; identification sans litige ouvert |
 | Activité déjà autorisée | Conservée quand une règle est ajoutée ; un transfert est un nouvel acte contrôlé |
+
+## Planification avancée — ED-026, tranche F1b
+
+Le planning hebdomadaire simple (ED-021) reste commun. Le formulaire Pro propose une série à intervalle configurable ; le même moteur vérifie avant toute insertion les chevauchements du groupe, du lieu (comparaison du libellé enregistré) ou d'un encadrant affecté entre des séances non annulées. Les intervalles contigus ne sont pas des chevauchements. La série entière est refusée en cas de conflit ; aucun remplacement ou déplacement automatique. Ce contrôle porte sur les données connues au moment de la planification avancée, ne garantit pas la disponibilité physique ni ne bloque rétroactivement les modifications du planning simple et des affectations. Le catalogue d'équipements/locaux, les disponibilités particulières, les substitutions et les récurrences complexes restent à réaliser sous ED-026.

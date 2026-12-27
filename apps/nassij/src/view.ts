@@ -226,6 +226,7 @@ const errors: Record<string, Text> = {
   REQUEST_NOT_EFFECTIVE: ['La date d’effet est encore à venir.', 'تاريخ السريان لم يحن بعد.'],
   DECISION_REVIEW_REQUIRED: ['La décision doit être réexaminée.', 'القرار يحتاج إلى إعادة دراسة.'],
   RECOVERY_ACCOUNT_UNAVAILABLE: ['Ce compte ne peut pas être réenrôlé par récupération.', 'لا يمكن إعادة تسجيل هذا الحساب عن طريق الاسترداد.'],
+  SCHEDULE_CONFLICT: ['Conflit de planning : aucune séance de la série n’a été créée.', 'تعارض في الجدول: لم يتم إنشاء أي حصة من السلسلة.'],
   REQUEST_STATE_CONFLICT: ['La demande a changé. Rechargez la liste.', 'تغير الطلب. أعد تحميل القائمة.'],
   SITE_CONTRAST: ['Cette couleur est trop claire pour rester lisible : choisissez une teinte plus foncée.',
     'هذا اللون فاتح جداً ولا يضمن القراءة: اختاروا لوناً أغمق.'],

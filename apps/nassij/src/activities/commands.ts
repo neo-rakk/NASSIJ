@@ -52,6 +52,9 @@ const commands = z.discriminatedUnion('action', [
     derogationReference: reference.optional(), reference }),
   z.strictObject({ action: z.literal('session.plan'), groupId: id, startsAt: z.iso.datetime(), endsAt: z.iso.datetime(),
     place: z.string().trim().min(1).max(160), weeks: z.number().int().min(1).max(52).default(1), reference }),
+  z.strictObject({ action: z.literal('session.plan-advanced'), groupId: id, startsAt: z.iso.datetime(), endsAt: z.iso.datetime(),
+    place: z.string().trim().min(1).max(160), occurrences: z.number().int().min(1).max(52),
+    intervalDays: z.number().int().min(1).max(90), reference }),
   z.strictObject({ action: z.literal('session.cancel'), sessionId: id, reference }),
   z.strictObject({ action: z.literal('attendance.scan'), sessionId: id, code: z.string().trim().max(100) }),
   z.strictObject({ action: z.literal('attendance.record'), sessionId: id,
@@ -235,21 +238,49 @@ async function endAssignment(operation: Operation, assignment: string, proof: st
 }
 
 const week = 7 * 86_400_000;
-async function planSessions(operation: Operation, command: Of<'session.plan'>) {
+async function planSessions(operation: Operation, command: Of<'session.plan'> | Of<'session.plan-advanced'>) {
   const group = await requireGroup(operation, command.groupId);
-  if (group.archived_at) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  if (group.archived_at || group.section_archived) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  const advanced = command.action === 'session.plan-advanced';
+  if (advanced) requireFeature(operation.context, 'ED-026');
   const starts = Date.parse(command.startsAt);
   const length = Date.parse(command.endsAt) - starts;
-  if (length <= 0 || length > 86_400_000) throw new RequestError(422, 'INVALID_DATE_RANGE');
+  const count = advanced ? command.occurrences : command.weeks;
+  const interval = advanced ? command.intervalDays * 86_400_000 : week;
+  if (length <= 0 || length > 86_400_000 || advanced && (count - 1) * interval > 730 * 86_400_000) {
+    throw new RequestError(422, 'INVALID_DATE_RANGE');
+  }
+  const occurrences = Array.from({ length: count }, (_, index) => {
+    const from = starts + index * interval;
+    return { from: sqlTime(new Date(from).toISOString()), to: sqlTime(new Date(from + length).toISOString()) };
+  });
+  // The mutation context already serialises writers via installation_guard.
+  // Check all occurrences before inserting any; the shared writer remains the source of truth.
+  if (advanced) {
+    for (const occurrence of occurrences) {
+      const [conflicts] = await operation.db.execute<RowDataPacket[]>(
+        `SELECT x.id FROM activity_session x JOIN activity_group g ON g.id=x.group_id
+         JOIN activity_section s ON s.id=g.section_id
+         WHERE s.organisation_id=? AND x.cancelled_at IS NULL AND x.starts_at<? AND x.ends_at>?
+         AND (x.group_id=? OR x.place=? OR EXISTS (
+           SELECT 1 FROM activity_assignment own_assignment
+           JOIN activity_assignment other_assignment ON other_assignment.person_id=own_assignment.person_id
+           WHERE own_assignment.group_id=? AND own_assignment.role='coach'
+             AND own_assignment.starts_at<? AND (own_assignment.ended_at IS NULL OR own_assignment.ended_at>?)
+             AND other_assignment.group_id=x.group_id AND other_assignment.role='coach'
+             AND other_assignment.starts_at<x.ends_at AND (other_assignment.ended_at IS NULL OR other_assignment.ended_at>x.starts_at)
+         )) LIMIT 1`, [operation.context.organisationId, occurrence.to, occurrence.from,
+          group.id, command.place, group.id, occurrence.to, occurrence.from]);
+      if (conflicts.length) throw new RequestError(409, 'SCHEDULE_CONFLICT');
+    }
+  }
   let first: string | undefined;
-  for (let index = 0; index < command.weeks; index++) {
+  for (const occurrence of occurrences) {
     const session = randomUUID();
     first ??= session;
-    const from = new Date(starts + index * week);
     await operation.db.execute(
       'INSERT INTO activity_session (id,group_id,starts_at,ends_at,place,reference) VALUES (?,?,?,?,?,?)',
-      [session, group.id, sqlTime(from.toISOString()), sqlTime(new Date(from.getTime() + length).toISOString()),
-        command.place, command.reference]);
+      [session, group.id, occurrence.from, occurrence.to, command.place, command.reference]);
   }
   await operation.log(group.id, command.reference);
   return { id: first! };
@@ -667,7 +698,8 @@ async function run(operation: Operation, command: ActivityCommand, config: Assoc
       return { id: await assign(operation, await requireGroup(operation, command.groupId), previous.person_id, previous.role,
         command.reference, { derogation: command.derogationReference }) };
     }
-    case 'session.plan': return planSessions(operation, command);
+    case 'session.plan':
+    case 'session.plan-advanced': return planSessions(operation, command);
     case 'session.cancel': {
       const [result] = await db.execute<ResultSetHeader>(
         `UPDATE activity_session x JOIN activity_group g ON g.id=x.group_id JOIN activity_section s ON s.id=g.section_id
