@@ -8,6 +8,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { chromium } from 'playwright-core';
+import { sectionAggregates } from '../../apps/nassij/src/dashboard/aggregates.ts';
 import { contestedIdentities, membershipIndicators, pendingFamilyRequests, sectionIndicators }
   from '../../apps/nassij/src/dashboard/indicators.ts';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
@@ -675,6 +676,17 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     const [current] = await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS total FROM identity_membership WHERE ended_at IS NULL');
     assert.equal(members.active, Number(current[0]!.total));
     assert.ok(await pendingFamilyRequests(db, org) >= 0 && await contestedIdentities(db, org) >= 0);
+    // D-085: the aggregated view of the same sections withholds any headcount under five.
+    for (const [index, line] of (await sectionAggregates(db, org)).entries()) {
+      const full = sectionFigures[index]!;
+      assert.equal(line.members, full.members > 0 && full.members < 5 ? null : full.members, line.label);
+      const [marked] = await pool.query<RowDataPacket[]>(
+        `SELECT COUNT(DISTINCT t.person_id) AS total FROM activity_attendance t JOIN activity_session x ON x.id=t.session_id
+         JOIN activity_group g ON g.id=x.group_id WHERE g.section_id=? AND x.cancelled_at IS NULL
+         AND x.starts_at>UTC_TIMESTAMP(3)-INTERVAL 30 DAY`, [line.id]);
+      const few = Number(marked[0]!.total) > 0 && Number(marked[0]!.total) < 5;
+      assert.equal(line.attendance, few ? null : full.attendance, line.label);
+    }
   } finally {
     db.release();
   }

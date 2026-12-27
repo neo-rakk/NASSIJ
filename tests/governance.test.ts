@@ -40,6 +40,22 @@ test('T03 — terme calendaire et saisies en heure d’Alger', () => {
     '2027-01-10T13:00:00.000Z');
 });
 
+test('D-085 — les indicateurs agrégés ne se donnent que pour toute l’organisation', () => {
+  const granting = (permission: string, scope: string) => {
+    const rules = JSON.parse(JSON.stringify(recetteFramework('association')));
+    rules.organs.find((organ: { functions: unknown[] }) => organ.functions.length).functions[0].permissions = [{ permission, scope }];
+    return frameworkRules.safeParse(rules).success;
+  };
+  for (const permission of ['members.stats', 'finance.stats', 'activities.stats']) {
+    assert.equal(granting(permission, 'organisation'), true, permission);
+    assert.equal(granting(permission, 'organ'), false, permission);
+  }
+  // Records and management stay out of what a statutory function can open.
+  for (const permission of ['finance.read', 'membership.manage', 'activities.manage']) {
+    assert.equal(granting(permission, 'organisation'), false, permission);
+  }
+});
+
 test('T16 — un référentiel incomplet, non sourcé ou incohérent est refusé', () => {
   for (const nature of ['association', 'csa-unisport'] as const) {
     assert.equal(frameworkRules.safeParse(recetteFramework(nature)).success, true);

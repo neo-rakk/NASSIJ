@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { chromium } from 'playwright-core';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { financeAggregates } from '../../apps/nassij/src/dashboard/aggregates.ts';
 import { financeIndicators } from '../../apps/nassij/src/dashboard/indicators.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { harness } from './identity-consolidation.ts';
@@ -403,6 +404,90 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   } finally {
     db.release();
   }
+
+  // D-085: the bank balance is shown beside the funds, so one small fund withholds them all. Rolled back.
+  const books = await pool.getConnection();
+  try {
+    await books.beginTransaction();
+    const org = String(organisation!.id);
+    const small = randomUUID();
+    await books.execute('INSERT INTO finance_fund SELECT ?,organisation_id,?,restriction_text,reference FROM finance_fund WHERE id=?',
+      [small, 'Fonds à deux payeurs', fund]);
+    const pays = async (label: string, target: string | null, count: number) => {
+      for (let index = 0; index < count; index += 1) {
+        await books.execute(`INSERT INTO finance_payment (id,organisation_id,payer,method,external_reference,amount,
+          received_on,bank_id,revenue_id,fund_id,state,declared_account,reconciled_account,entry_id,reference)
+          SELECT UUID(),organisation_id,?,method,?,100,?,bank_id,revenue_id,?,'reconciled',declared_account,
+          reconciled_account,entry_id,reference FROM finance_payment WHERE entry_id IS NOT NULL LIMIT 1`,
+          [label + index, label + index, today, target]);
+      }
+    };
+    await pays('general', null, 5);
+    await pays('large', fund, 5);
+    await pays('small', small, 2);
+    for (let index = 0; index < 5; index += 1) {
+      await books.execute(`INSERT INTO finance_expense (id,organisation_id,label,payee,amount,expense_id,proof_reference,
+        state,requested_account,reference) SELECT UUID(),organisation_id,label,?,1,expense_id,proof_reference,'paid',
+        requested_account,reference FROM finance_expense LIMIT 1`, ['Fournisseur ' + index]);
+    }
+    const withheldFunds = await financeAggregates(books, org);
+    assert.notEqual(withheldFunds.cash, null);
+    assert.deepEqual(withheldFunds.funds.map((item) => item.balance), [null, null]);
+    await pays('more', small, 3);
+    const shown = await financeAggregates(books, org);
+    assert.equal(shown.funds.every((item) => item.balance !== null), true);
+  } finally {
+    await books.rollback();
+    books.release();
+  }
+
+  // D-085: statistics rights give figures, never a record, a document, a statement or an operation.
+  const observer = await user('observateur', 'members.stats', 'finance.stats', 'activities.stats');
+  for (const route of ['/finance', '/finance/receipt/' + paidStage, statementsUrl, statementsUrl + '/ledger.csv',
+    '/finance/documents/' + attached, '/identity/management', '/identity/review', '/activities/applications']) {
+    const response = await h.call(route, 'GET', undefined, observer.cookie);
+    assert.ok([403, 404].includes(response.statusCode), route + ' ' + response.statusCode);
+  }
+  await refused(observer, debt(child, '10'), 'IDENTITY_ACCESS_DENIED');
+  await refused(observer, { action: 'account.create', code: '6998', label: 'x', kind: 'other' }, 'IDENTITY_ACCESS_DENIED');
+  const [persons] = await pool.query<RowDataPacket[]>('SELECT name FROM identity_person');
+  const synthesis = async () => {
+    const response = await h.call('/api/v1/dashboard', 'GET', undefined, observer.cookie);
+    assert.equal(response.statusCode, 200, response.body);
+    // No name, payer or payee travels with the figures.
+    for (const name of [...persons.map((row) => String(row.name)), 'Fournisseur fictif']) {
+      if (name !== 'observateur') assert.equal(response.body.includes(name), false, name);
+    }
+    return response.json();
+  };
+  const few = await synthesis();
+  assert.deepEqual(few.detail, { books: false, members: false, sections: false });
+  assert.equal(few.finance || few.people || few.activities, false);
+  assert.equal(few.registry.familyRequests, undefined);
+  // Only a handful of people owe or were paid: every figure that rests on them is withheld.
+  assert.deepEqual(few.books.receivables,
+    { due: null, paid: null, outstanding: null, overdue: null, overdueCount: null });
+  assert.equal(few.books.cash, null);
+  const admit = async (count: number, from: number) => {
+    for (let index = from; index < from + count; index += 1) {
+      const personId = await h.create('person.create', 'Membre Statistique ' + index);
+      // Written directly: a club profile only admits against a settled fee, which is not what is measured here.
+      await pool.execute(`INSERT INTO identity_membership (id,person_id,effective_from,reference)
+        VALUES (UUID(),?,UTC_TIMESTAMP(3),?)`, [personId, reference]);
+    }
+  };
+  const before5 = Number((await rows(`SELECT COUNT(*) AS total FROM identity_membership WHERE ended_at IS NULL
+    AND effective_from<=UTC_TIMESTAMP(3)`))[0]!.total);
+  assert.equal(before5, 0);
+  await admit(4, 0);
+  assert.equal((await synthesis()).registry.members.active, null);
+  await admit(1, 4);
+  assert.equal((await synthesis()).registry.members.active, 5);
+  const screen = await h.call('/dashboard', 'GET', undefined, observer.cookie);
+  assert.equal(screen.statusCode, 200, screen.body);
+  assert.match(screen.body, /valeur masquée/);
+  // Personal pages aside, nothing leads to a management screen.
+  assert.doesNotMatch(screen.body, /href="\/(finance\?|activities\?|identity\/management)/);
 
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {
