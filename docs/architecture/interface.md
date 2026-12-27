@@ -50,7 +50,8 @@ exclusivement des moteurs existants.
 ## Logos
 
 Voir [`packages/ui/assets/brand/LISEZMOI.md`](../../packages/ui/assets/brand/LISEZMOI.md). Aucun logo n'est dessiné
-par le développement.
+par le développement. Les originaux sont dans [`docs/identite/`](../identite/). Le logo
+français ou arabe suit la langue de l'écran ; le site public d'une association garde le logo de l'association.
 
 ## Captures et données fictives
 

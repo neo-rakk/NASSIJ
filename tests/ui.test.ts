@@ -48,6 +48,10 @@ test('gabarit : rubrique active, valeurs échappées et préfixe de sous-répert
   const document = htmlDocument('ar', { title: 'T', body: html, base: '/nassij' });
   assert.match(document, /<html lang="ar" dir="rtl">/);
   assert.match(document, /href="\/nassij\/ui\/ui\.css\?v=[0-9a-f]{12}"/);
+  // The official logo of the language, and the emblem for the collapsed column.
+  assert.match(html, /src="\/nassij\/ui\/brand\/logo-ar\.webp" alt="نسيج"/);
+  assert.match(html, /class="nj-emblem" src="\/nassij\/ui\/brand\/emblem\.png" alt=""/);
+  assert.match(document, /rel="apple-touch-icon" href="\/nassij\/ui\/brand\/icon-touch\.png"/);
   // The sheet only points beside itself.
   assert.doesNotMatch(stylesheet('fonts/'), /url\("?(\/|https?:)/);
 });

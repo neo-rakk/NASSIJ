@@ -12,10 +12,14 @@ export type Frame = {
   notifications?: string; logout: string;
 };
 
-export function wordmark(lang: Language, base = '', inverse = false) {
+// The official logo, never redrawn nor recoloured. With `compact`, the emblem alone is offered for a collapsed column.
+export function wordmark(lang: Language, base = '', compact = false) {
   const name = t(lang, ['NASSIJ', 'نسيج']);
-  const file = brandFile('logo-' + lang + (inverse ? '-inverse' : ''));
-  return file ? `<img src="${base}/${file}" alt="${name}">` : `<span>${name}</span>`;
+  const logo = brandFile('logo-' + lang);
+  if (!logo) return `<span>${name}</span>`;
+  const emblem = compact ? brandFile('emblem') : undefined;
+  return `<img class="nj-logo" src="${base}/${logo}" alt="${name}" width="120" height="40">` +
+    (emblem ? `<img class="nj-emblem" src="${base}/${emblem}" alt="" width="40" height="40">` : '');
 }
 
 const languages = (lang: Language, route: string) =>
@@ -58,7 +62,9 @@ export function htmlDocument(lang: Language, options: {
   const sheets = [base + '/' + uiAddresses.css, ...options.stylesheets ?? []]
     .map((sheet) => `<link rel="stylesheet" href="${esc(sheet)}">`).join('');
   const emblem = brandFile('emblem');
-  const favicon = emblem ? `<link rel="icon" href="${esc(base + '/' + emblem)}">` : '';
+  const touch = brandFile('icon-touch');
+  const favicon = (emblem ? `<link rel="icon" href="${esc(base + '/' + emblem)}">` : '') +
+    (touch ? `<link rel="apple-touch-icon" href="${esc(base + '/' + touch)}">` : '');
   return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#073633">
 <title>${esc(options.title)}</title>${favicon}${sheets}<script defer src="${esc(base + '/' + uiAddresses.script)}"></script></head>

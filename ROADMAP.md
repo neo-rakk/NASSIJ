@@ -328,8 +328,8 @@ Instance : `001` à `019` et `021` à `024` (`020` inutilisée) ; prochaine `025
 ## 14. Lot UI/UX V1
 
 - Fil A (27 décembre 2026) : système de design partagé, gabarit connecté (menu selon les droits, en-tête, mobile,
-  français et arabe), tableau de bord en blocs. Voir [interface](docs/architecture/interface.md). Restent : les logos
-  officiels (non fournis), la refonte écran par écran (fils B, C, D) et le dossier de validation graphique.
+  français et arabe), tableau de bord en blocs. Voir [interface](docs/architecture/interface.md). Logos officiels français et
+  arabe intégrés. Restent : la refonte écran par écran (fils B, C, D) et le dossier de validation graphique.
 - Fil D (27 décembre 2026) : serveur de licences servi depuis un sous-répertoire ; site commercial (présentation,
   fonctionnalités, tarifs, documentation, aide, inscription) et espaces client et éditeur par rubriques, sur le
   système de design. Assistant
