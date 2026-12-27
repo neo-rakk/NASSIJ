@@ -323,6 +323,19 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
     input(lang, 'place', ['Lieu', 'المكان'], 'required maxlength="160"') +
     input(lang, 'weeks', ['Nombre de semaines (répétition)', 'عدد الأسابيع'], 'type="number" min="1" max="52" value="1" required') +
     reference(lang, 'plan'), ['Planifier', 'برمجة']) : '';
+  const advancedPlan = manage && data.advancedPlanning ? `<details><summary>${t(lang, ['Planification avancée · Pro','الجدولة المتقدمة · المحترف'])}</summary>` +
+    `<p>${t(lang, ['Toute la série est refusée en cas de chevauchement du groupe, du lieu (nom exact) ou d’un encadrant affecté.',
+      'ترفض السلسلة كاملة عند تداخل الفوج أو المكان (الاسم المطابق) أو أحد المؤطرين المعينين.'])}</p>` +
+    command(lang, 'session.plan-advanced', back, hidden('groupId', String(data.group.id)) +
+      input(lang, 'startsAt', ['Début de la première séance', 'بداية الحصة الأولى'], 'type="datetime-local" required id="advanced-start"') +
+      input(lang, 'endsAt', ['Fin de la première séance', 'نهاية الحصة الأولى'], 'type="datetime-local" required id="advanced-end"') +
+      input(lang, 'place', ['Lieu', 'المكان'], 'required maxlength="160" id="advanced-place"') +
+      input(lang, 'occurrences', ['Nombre de séances', 'عدد الحصص'], 'type="number" min="1" max="52" value="1" required id="advanced-count"') +
+      input(lang, 'intervalDays', ['Intervalle en jours', 'الفاصل بالأيام'], 'type="number" min="1" max="90" value="7" required id="advanced-interval"') +
+      reference(lang, 'advanced-plan'), ['Planifier et contrôler les conflits', 'البرمجة والتحقق من التعارض']) + '</details>' :
+    manage && data.edition === 'essentiel' ? `<details><summary>🔒 Pro · ${t(lang,['Planification avancée','الجدولة المتقدمة'])}</summary>
+      <p>${t(lang,['Vérifiez les chevauchements des séances avant de créer une série. La répétition hebdomadaire reste disponible gratuitement.',
+        'تحققوا من تداخل الحصص قبل إنشاء سلسلة. يظل التكرار الأسبوعي متاحاً مجاناً.'])}</p></details>` : '';
   const archive = manage ? `<details><summary>${t(lang, ['Archiver le groupe', 'أرشفة الفوج'])}</summary>` +
     command(lang, 'group.archive', back, hidden('groupId', String(data.group.id)) + reference(lang, 'archive'),
       ['Confirmer l’archivage', 'تأكيد الأرشفة']) + '</details>' : '';
@@ -331,7 +344,7 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
     '<p>' + esc(`${data.group.section} · ${data.group.season}`) + ' · ' + t(lang, ['effectif', 'العدد']) + ' ' +
     active.filter((item) => item.role === 'member').length + (data.group.capacity === null ? '' : '/' + data.group.capacity) + '</p>' +
     heading(lang, ['Affectations et historique', 'التعيينات والسجل']) + roster + assignForm + criteria + qualifications +
-    heading(lang, ['Planning et présences', 'البرنامج والحضور']) + sessions + plan + archive), recette, back);
+    heading(lang, ['Planning et présences', 'البرنامج والحضور']) + sessions + plan + advancedPlan + archive), recette, back);
 }
 
 const pieceCategories: Record<string, [string, string]> = {

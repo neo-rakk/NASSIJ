@@ -182,7 +182,10 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.equal((await app.inject({ url: '/inscriptions/' + membership })).statusCode, 200);
     assert.equal((await app.inject({ url: '/inscriptions/' + children })).statusCode, 404);
     assert.equal((await submit('/inscriptions/' + children, answer('Enfant Un'), piece)).statusCode, 409);
-    await ok(manager, { action: 'group.create', sectionId: section, label: 'Groupe commun', season: '2026-2027', reference });
+    const commonGroup = (await ok(manager, { action: 'group.create', sectionId: section, label: 'Groupe commun', season: '2026-2027', reference })).id;
+    const freePlanning = { groupId: commonGroup, startsAt: at(100*day), endsAt: at(100*day+3_600_000), place:'Salle commune', reference };
+    await refused(manager, { ...freePlanning, action:'session.plan-advanced', occurrences:2, intervalDays:2 }, 'PRO_FEATURE_REQUIRED');
+    await ok(manager, { ...freePlanning, action:'session.plan', weeks:1 });
     await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [String(installation!.licence_token)]);
     assert.equal((await app.inject({ url: '/inscriptions/' + children })).statusCode, 200);
   }
@@ -322,6 +325,24 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const planned = (await ok(manager, { action: 'session.plan', groupId: juniors, startsAt: at(day), endsAt: at(day + 3_600_000),
     place: 'Salle fictive', weeks: 3, reference })).id;
   assert.equal((await rows('SELECT id FROM activity_session WHERE group_id=?', juniors)).length, 3);
+  const advanced = { action: 'session.plan-advanced', groupId: juniors, startsAt: at(7*day), endsAt: at(7*day+3_600_000),
+    place: 'Autre salle', occurrences: 2, intervalDays: 1, reference };
+  await refused(stranger, advanced, 'IDENTITY_ACCESS_DENIED');
+  {
+    // Both the association and the CSA start with a Pro lease; the Gratuit case is exercised above.
+    // Second occurrence overlaps the second common session; rollback the entire series.
+    await refused(manager, advanced, 'SCHEDULE_CONFLICT');
+    assert.equal((await rows('SELECT id FROM activity_session WHERE group_id=?', juniors)).length,3);
+    const later = { ...advanced, groupId: seniors, startsAt: at(day), endsAt: at(day+3_600_000), place:'Salle fictive', occurrences:1 };
+    await refused(manager, later, 'SCHEDULE_CONFLICT');
+    const temporaryCoach = (await ok(manager, { action:'assignment.start', groupId:seniors, personId:coach.personId, role:'coach', reference })).id;
+    await refused(manager, { ...later, place:'Autre salle' }, 'SCHEDULE_CONFLICT');
+    await ok(manager, { action:'assignment.end', assignmentId:temporaryCoach, reference });
+    await ok(manager, { ...advanced, groupId: seniors, startsAt: at(30*day), endsAt: at(30*day+3_600_000), occurrences:2, intervalDays:3 });
+    const page = await h.call('/activities/groups/'+juniors+'?lang=ar','GET',undefined,manager.cookie);
+    assert.equal(page.statusCode,200,page.body);
+    assert.match(page.body,/الجدولة المتقدمة/);
+  }
   const attendance = { action: 'attendance.record', sessionId: planned, entries: [{ personId: child, status: 'present' }] };
   await refused(coach, attendance, 'REQUEST_STATE_CONFLICT');
   await pool.execute('UPDATE activity_session SET starts_at=UTC_TIMESTAMP(3),ends_at=UTC_TIMESTAMP(3)+INTERVAL 1 HOUR WHERE id=?', [planned]);

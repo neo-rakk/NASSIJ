@@ -85,7 +85,7 @@ export async function activityHome(pool: Pool, session: string | undefined) {
   });
 }
 
-export async function groupDetail(pool: Pool, session: string | undefined, group: string) {
+export async function groupDetail(pool: Pool, session: string | undefined, group: string, config: AssociationConfig) {
   return transaction(pool, async (db) => {
     const actor = await staff(db, session);
     const org = await organisation(db);
@@ -120,7 +120,8 @@ export async function groupDetail(pool: Pool, session: string | undefined, group
     const qualifications = actor.manage ? await rows(db,
       `SELECT q.id,q.kind,q.label,q.valid_until,p.name FROM activity_qualification q JOIN identity_person p ON p.id=q.person_id
        WHERE p.organisation_id=? AND q.withdrawn_at IS NULL ORDER BY p.name,q.kind,q.label LIMIT 500`, [org.id]) : [];
-    return { actor, coach, club, group: detail, conditions: conditionList(detail.required_conditions), unmet, qualifications,
+    const { rights, edition } = await installedEdition(db, config);
+    return { actor, coach, club, edition, advancedPlanning: hasFeature(rights, 'ED-026'), group: detail, conditions: conditionList(detail.required_conditions), unmet, qualifications,
       assignments, sessions, attendance: actor.manage || coach ? attendance : [], persons: persons as unknown as Named[], groups };
   });
 }

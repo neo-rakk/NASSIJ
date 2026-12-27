@@ -1,6 +1,6 @@
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 
-const numbers = ['minAge', 'maxAge', 'capacity', 'weeks', 'days'];
+const numbers = ['minAge', 'maxAge', 'capacity', 'weeks', 'days', 'occurrences', 'intervalDays'];
 const booleans = ['membersOnly', 'renewal', 'feeRequired', 'membersRequired', 'enrolmentRequired'];
 const lines = (value: string) => value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
