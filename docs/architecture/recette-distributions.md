@@ -10,7 +10,7 @@
 
 Chaque paquet contient `VERSION.txt` avec le commit d’origine et, pour une RC GitHub, le tag de recette. Vérifier les archives depuis leur dossier avec `sha256sum -c SHA256SUMS.txt`.
 
-Le [workflow Distributions de recette](../../.github/workflows/distributions-recette.yml) s’exécute sur les tags de forme `vX.Y.Z-rc.N`. Il rejoue la CI complète sur le commit du tag puis produit les trois paquets et leurs empreintes. Le compte GitHub de publication récupère l’artefact `nassij-distributions-<tag>` depuis cette exécution et joint ses quatre fichiers à une préversion GitHub du même tag. Le tag de recette identifie la distribution publiée. La version interne déclarée par le serveur de licences reste celle du catalogue de recette.
+Le [workflow Distributions de recette](../../.github/workflows/distributions-recette.yml) s’exécute sur les tags de forme `vX.Y.Z-rc.N`. Il rejoue la CI complète sur le commit du tag puis produit les trois paquets et leurs empreintes. Le compte GitHub de publication récupère l’artefact `nassij-distributions-<tag>` depuis cette exécution et joint ses quatre fichiers à une préversion GitHub du même tag. Le tag de recette identifie la distribution publiée. Pour la consolidation v1.1.0, le [workflow dédié](../../.github/workflows/release-v1.1.0.yml) reconstruit les trois paquets depuis main, après la CI complète, et publie la préversion de qualification avec les empreintes. La version interne des paquets est 1.1.0. Le serveur de licences délivre les titres selon le catalogue publié : publier le paquet de l’instance en version 1.1.0 avant de délivrer les nouveaux titres de cette recette. Les anciennes versions et droits acquis restent inchangés.
 
 Ordre à suivre : le serveur de licences, puis les instances.
 
@@ -52,7 +52,7 @@ echo '{"action":"operator.create","email":"vous@exemple.dz","password":"…"}' |
 Le secret affiché ne l'est qu'une fois : l'enregistrer dans une application d'authentification. L'espace éditeur est à `https://connect-gm.com/nassij/editeur`. Pour publier le paquet des instances (après l'avoir déposé sur le serveur) :
 
 ```sh
-echo '{"action":"distribution.publish","file":"/chemin/absolu/NASSIJ-VPS.tar.gz","version":"0.1.0","offered":true,"operator":"recette"}' | node --env-file=$E apps/licence-server/src/operate.js
+echo '{"action":"distribution.publish","file":"/chemin/absolu/NASSIJ-VPS.tar.gz","version":"1.1.0","offered":true,"operator":"recette"}' | node --env-file=$E apps/licence-server/src/operate.js
 ```
 
 Publier le `.tar.gz` : le portail nomme toujours le téléchargement en `.tar.gz`. Un numéro de version ne se publie qu'une fois.
