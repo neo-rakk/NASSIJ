@@ -27,9 +27,9 @@ import {
 import type { AccountSettings } from './account.ts';
 
 export function registerPortal(app: FastifyInstance, pool: Pool,
-  site: { origin?: string; distributionDirectory?: string }, sale: Sale, accounts: AccountSettings) {
+  site: { origin?: string; basePath?: string; distributionDirectory?: string }, sale: Sale, accounts: AccountSettings) {
   const { cookie, session, to, html, submit, attempt: refusal, form, id: itemId, language, notice, source, remember } =
-    web(site, 'nassij_portal', '/');
+    web(site, 'nassij_portal', '');
   // An ended session sends back to the login page.
   const attempt = (request: FastifyRequest, reply: FastifyReply, back: string, work: () => Promise<unknown>) =>
     refusal(request, reply, back, async () => {

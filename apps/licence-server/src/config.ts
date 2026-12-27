@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import { importPKCS8 } from 'jose';
 import { z } from 'zod';
 import { databaseConfig } from '../../../packages/shared/src/database.ts';
-import { readMode, readOrigin } from '../../../packages/shared/src/runtime.ts';
+import { readMode, readPublicUrl } from '../../../packages/shared/src/runtime.ts';
 
 export function licenceDatabase() {
   const e = process.env;
@@ -24,8 +24,9 @@ export async function licenceConfig(e: NodeJS.ProcessEnv = process.env) {
   const issueSecret = z.string().min(32).max(256).parse(e.LICENCE_RECETTE_ISSUE_SECRET);
   // Set on the publisher server only. It is the longest an installation that lost contact keeps working.
   const leaseSeconds = z.coerce.number().int().min(1).max(30).parse(e.LICENCE_LEASE_DAYS ?? 7) * 86400;
-  // Public address of the portal pages (no domain is written in the code). Without it only the API is served.
-  const origin = e.LICENCE_ORIGIN ? readOrigin(e.LICENCE_ORIGIN, mode) : undefined;
+  // Public address of the portal pages, with its folder if any (no domain is written in the code). Without it only
+  // the API is served.
+  const { origin, basePath = '' } = e.LICENCE_ORIGIN ? readPublicUrl(e.LICENCE_ORIGIN, mode) : {};
   // Private folder of the published packages, outside the application.
   const distributionDirectory = e.LICENCE_DISTRIBUTION_DIR || undefined;
   // 32 bytes, base64url: encrypts the second factor of publisher accounts. Without it there is no publisher web area.
@@ -38,6 +39,6 @@ export async function licenceConfig(e: NodeJS.ProcessEnv = process.env) {
   // Immediate reverse proxies whose forwarded client address is believed; without them limits see the proxy.
   const proxyPeers = new Set((e.LICENCE_TRUSTED_PROXY_IPS ?? '').split(',').map((ip) => ip.trim()).filter(Boolean)
     .map((ip) => z.string().refine((candidate) => isIP(candidate) !== 0).parse(ip)));
-  return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin, distributionDirectory, operatorKey, mail,
+  return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin, basePath, distributionDirectory, operatorKey, mail,
     proxyPeers } as const;
 }

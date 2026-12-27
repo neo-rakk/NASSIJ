@@ -17,7 +17,7 @@ import { web } from './web.ts';
 const reason = z.string().trim().min(3).max(120);
 const evidence = z.object({ reason: z.string().trim().min(10).max(300), evidence: z.string().trim().min(3).max(120) });
 
-export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?: string; operatorKey: Buffer }) {
+export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?: string; basePath?: string; operatorKey: Buffer }) {
   const { cookie, session, to, html, submit, attempt, form, id, language, notice, source, remember } = web(site, 'nassij_editor', '/editeur');
   const home = '/editeur';
   const login = '/editeur/connexion';

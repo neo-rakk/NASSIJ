@@ -28,6 +28,29 @@ export function readOrigin(value: string | undefined, mode: Mode) {
   return url.origin;
 }
 
+// A site may be served from a sub-directory (https://host/folder): the origin is what browsers send, the folder
+// prefixes every address the application gives out.
+export function readPublicUrl(value: string | undefined, mode: Mode) {
+  if (!value) throw new Error('PUBLIC_ORIGIN_REQUIRED');
+  const url = new URL(value);
+  const basePath = url.pathname.replace(/\/$/, '');
+  if (!/^(\/[A-Za-z0-9_-]+)*$/.test(basePath) || (value !== url.origin + basePath && value !== url.origin + basePath + '/')) {
+    throw new Error('INVALID_PUBLIC_ORIGIN');
+  }
+  return { origin: readOrigin(url.origin, mode), basePath };
+}
+
+// Accepts requests with or without the folder, since some front servers strip it and others forward it.
+function withoutBasePath(url: string, basePath: string) {
+  if (!basePath || !url.startsWith(basePath)) return url;
+  const rest = url.slice(basePath.length);
+  return rest === '' || rest.startsWith('?') ? '/' + rest : rest.startsWith('/') ? rest : url;
+}
+
+// Root addresses written by the pages and redirects get the folder. User text cannot match: its quotes are escaped.
+const withBasePath = (html: string, basePath: string) =>
+  html.replace(/(\s(?:href|action|src)=")\/(?!\/)/g, '$1' + basePath + '/');
+
 export async function verifyPrivateStorage(location: string, appRoot: string) {
   const directory = await realpath(location);
   const root = await realpath(appRoot);
@@ -64,8 +87,9 @@ export class RequestError extends Error {
   }
 }
 
-export async function createHttpApp(proxyPeers?: ReadonlySet<string>) {
+export async function createHttpApp(proxyPeers?: ReadonlySet<string>, basePath = '') {
   const app = Fastify({
+    rewriteUrl: (request) => withoutBasePath(request.url ?? '/', basePath),
     bodyLimit: 24 * 1024, requestTimeout: 15_000,
     trustProxy: (address, hop) => hop === 0 && Boolean(proxyPeers?.has(address) || proxyPeers?.has(address.replace(/^::ffff:/, ''))),
   });
@@ -79,6 +103,12 @@ export async function createHttpApp(proxyPeers?: ReadonlySet<string>) {
       'x-content-type-options': 'nosniff',
       'x-frame-options': 'DENY',
     });
+  });
+  if (basePath) app.addHook('onSend', async (_request, reply, payload) => {
+    const location = reply.getHeader('location');
+    if (typeof location === 'string' && /^\/(?!\/)/.test(location)) reply.header('location', basePath + location);
+    return typeof payload === 'string' && String(reply.getHeader('content-type')).startsWith('text/html')
+      ? withBasePath(payload, basePath) : payload;
   });
   app.setErrorHandler((error, request, reply) => {
     const statusCode = (error as { statusCode?: unknown } | null)?.statusCode;
