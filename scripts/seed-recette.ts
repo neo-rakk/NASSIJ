@@ -1,7 +1,7 @@
 import { associationDatabase } from '../apps/nassij/src/config.ts';
 import { openDatabase } from '../packages/shared/src/database.ts';
 import { readMode } from '../packages/shared/src/runtime.ts';
-import { seedRecetteProfiles } from './recette-profiles.ts';
+import { seedRecetteProfiles } from '../apps/nassij/src/recette-profiles.ts';
 
 const pool = openDatabase(associationDatabase());
 try {

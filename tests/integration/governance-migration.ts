@@ -5,7 +5,7 @@ import { copyFile, mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
-import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
+import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
 import { migrate } from '../../packages/shared/src/database.ts';
 
 const migrations = new URL('../../apps/nassij/migrations/', import.meta.url);

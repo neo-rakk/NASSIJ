@@ -15,7 +15,7 @@ import { ensureInstanceKey } from '../../apps/nassij/src/instance.ts';
 import { signLicenceV2 } from '../../packages/contracts/src/licence-v2.ts';
 import { signLease } from '../../packages/contracts/src/licence-v3.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
-import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
+import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
 import { baseInstallation, scenarios } from '../scenarios.ts';
 import { communicationScenarios } from './communication-scenarios.ts';
 import { siteScenarios } from './site-scenarios.ts';

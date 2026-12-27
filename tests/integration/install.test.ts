@@ -16,7 +16,7 @@ import { createConnection } from 'mysql2/promise';
 const run = promisify(execFile);
 const project = fileURLToPath(new URL('../../', import.meta.url));
 
-test('paquet livré : contrôle préalable, migrations et démarrage par le fichier d’entrée', { timeout: 180_000 }, async (t) => {
+test('paquet livré : contrôle préalable, migrations et démarrage par le fichier d’entrée', { timeout: 240_000 }, async (t) => {
   const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
   const port = Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306);
   const rootPassword = process.env.NASSIJ_TEST_DB_PASSWORD;
@@ -31,6 +31,7 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
   const folder = await mkdtemp(join(tmpdir(), 'nassij-package-test-'));
   t.after(async () => {
     await admin.query('DROP DATABASE IF EXISTS `' + name + '`');
+    await admin.query('DROP DATABASE IF EXISTS `' + name + '_l`');
     await admin.query(`DROP USER IF EXISTS '${user}'@'%'`);
     await admin.end();
     await rm(folder, { recursive: true, force: true });
@@ -94,6 +95,65 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
   assert.match((await backup('save')).stdout, /Sauvegarde écrite/);
   assert.match((await backup('restore')).stdout, /Restauration terminée/);
   assert.equal((await check()).status, 0);
+
+  // The three recette distributions carry the notice and the commit, and are as reproducible as the archives.
+  const named = async (into: string) => (await readFile(join(into, 'distributions', 'SHA256SUMS.txt'), 'utf8'));
+  const sums = await named(join(folder, 'a'));
+  assert.equal(await named(join(folder, 'b')), sums);
+  assert.deepEqual(sums.trim().split('\n').map((line) => line.split('  ')[1]),
+    ['NASSIJ-License-Server.zip', 'NASSIJ-VPS.tar.gz', 'NASSIJ-cPanel.zip']);
+  const licences = join(folder, 'licences');
+  await run('unzip', ['-q', join(folder, 'a', 'distributions', 'NASSIJ-License-Server.zip'), '-d', licences]);
+  const delivered = await readdir(licences);
+  for (const expected of ['app.cjs', 'apps', 'NOTICE-RECETTE.md', 'VERSION.txt']) assert.ok(delivered.includes(expected), expected);
+
+  // The recette licence server generates its own keys, under a sub-directory; an instance trusts only the public half.
+  await symlink(join(project, 'dist/releases/licence-server/node_modules'), join(licences, 'node_modules'));
+  const licenceEnv = join(folder, 'licence-config', 'licences.env');
+  const licenceName = name + '_l';
+  await admin.query('CREATE DATABASE `' + licenceName + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+  await admin.query('GRANT ALL ON `' + licenceName + "`.* TO '" + user + "'@'%'");
+  const licenceRun = (args: string[]) => run(process.execPath, args, { cwd: licences, env: { PATH: process.env.PATH } });
+  const prepare = ['apps/licence-server/src/install.js', 'prepare', licenceEnv, join(folder, 'licence-private'),
+    'https://editeur.example.dz/nassij'];
+  await licenceRun(prepare);
+  await assert.rejects(licenceRun(prepare), /ALREADY_PREPARED/);
+  const licencePort = appPort === 65535 ? appPort - 1 : appPort + 1;
+  await appendFile(licenceEnv, ['LICENCE_DB_HOST=' + host, 'LICENCE_DB_PORT=' + port, 'LICENCE_DB_NAME=' + licenceName,
+    'LICENCE_DB_USER=' + user, 'LICENCE_DB_PASSWORD=' + password, 'LICENCE_PORT=' + licencePort, ''].join('\n'));
+  await licenceRun(['--env-file=' + licenceEnv, 'apps/licence-server/src/migrate.js']);
+  const licenceServer = spawn(process.execPath, ['-e', "require('./app.cjs')"],
+    { cwd: licences, env: { PATH: process.env.PATH, NASSIJ_ENV_FILE: licenceEnv } });
+  t.after(async () => {
+    if (licenceServer.exitCode !== null) return;
+    const closed = once(licenceServer, 'close');
+    licenceServer.kill();
+    await closed;
+  });
+  const answers = async (url: string) => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const status = await fetch(url).then((response) => response.status, () => 0);
+      if (status) return status;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return 0;
+  };
+  assert.equal(await answers('http://127.0.0.1:' + licencePort + '/nassij/health'), 200);
+
+  const instanceEnv = join(folder, 'recette.env');
+  await run(process.execPath, ['apps/nassij/src/install.js', 'prepare', instanceEnv, join(folder, 'recette-private'),
+    'https://club.example.dz', join(folder, 'licence-config', 'licence-recette-publique.json'),
+    'https://editeur.example.dz/nassij'], { cwd: app, env: { PATH: process.env.PATH } });
+  const written = await readFile(instanceEnv, 'utf8');
+  assert.match(written, /^NASSIJ_MODE=recette$/m);
+  assert.match(written, /^NASSIJ_LICENCE_PUBLIC_KEYS='\{"recette-/m);
+  assert.doesNotMatch(written, /PRIVATE KEY/);
+
+  // Without the fictive profiles a recette instance cannot be set up; they are refused outside recette.
+  const profiles = () => run(process.execPath, ['apps/nassij/src/install.js', 'recette-profiles'], { cwd: app, env: environment });
+  await profiles();
+  await assert.rejects(run(process.execPath, ['apps/nassij/src/install.js', 'recette-profiles'],
+    { cwd: app, env: { PATH: process.env.PATH, NASSIJ_MODE: 'production' } }), /RECETTE_REQUIRED/);
 
   // Passenger loads the entry file with require(); it must start from that.
   const server = spawn(process.execPath, ['-e', "require('./app.cjs')"], { cwd: app, env: environment });

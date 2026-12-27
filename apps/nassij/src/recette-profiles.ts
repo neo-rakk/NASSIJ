@@ -1,7 +1,7 @@
 import type { Pool } from 'mysql2/promise';
-import { requireRealm, transaction } from '../packages/shared/src/database.ts';
-import { bindInstallationMode } from '../apps/nassij/src/setup.ts';
-import { capabilitySchema } from '../packages/contracts/src/licence-v1.ts';
+import { requireRealm, transaction } from '../../../packages/shared/src/database.ts';
+import { bindInstallationMode } from './setup.ts';
+import { capabilitySchema } from '../../../packages/contracts/src/licence-v1.ts';
 
 export async function seedRecetteProfiles(pool: Pool, mode: string) {
   if (mode !== 'recette' || process.env.NODE_ENV === 'production') throw new Error('RECETTE_REQUIRED');

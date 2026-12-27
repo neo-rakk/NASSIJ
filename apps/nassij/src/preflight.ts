@@ -1,8 +1,9 @@
 // Installation from the server: writes the secrets of a new instance, then says what is missing before it starts.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import type { RowDataPacket } from 'mysql2/promise';
+import { z } from 'zod';
 import { openDatabase, requireMigrations } from '../../../packages/shared/src/database.ts';
 import { readOrigin, verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
 import { associationConfig, associationDatabase } from './config.ts';
@@ -10,7 +11,16 @@ import type { AssociationConfig } from './config.ts';
 
 const inside = (path: string, root: string) => (resolve(path) + sep).startsWith(resolve(root) + sep);
 
-export async function prepareInstallation(input: { envFile: string; storage: string; origin: string; appRoot: string }) {
+// The public keys written by the recette licence server: recette instances trust these and nothing else.
+async function recetteKeys(file: string) {
+  const keys = z.record(z.string().regex(/^recette-[A-Za-z0-9_-]{1,45}$/), z.string())
+    .safeParse(JSON.parse(await readFile(file, 'utf8')));
+  if (!keys.success || !Object.keys(keys.data).length) throw new Error('NO_VALID_LICENCE_KEYS');
+  return keys.data;
+}
+
+export async function prepareInstallation(input: { envFile: string; storage: string; origin: string; appRoot: string;
+  recette?: { keysFile: string; licenceServer: string } }) {
   const origin = readOrigin(input.origin, 'production');
   const envFile = resolve(input.envFile);
   const storage = resolve(input.storage);
@@ -19,10 +29,13 @@ export async function prepareInstallation(input: { envFile: string; storage: str
   await verifyPrivateStorage(storage, input.appRoot);
   await mkdir(dirname(envFile), { recursive: true, mode: 0o700 });
   const key = () => randomBytes(32).toString('base64url');
+  const keys = input.recette && await recetteKeys(input.recette.keysFile);
+  if (input.recette && !input.recette.licenceServer.startsWith('https://')) throw new Error('LICENCE_SERVER_MUST_USE_HTTPS');
   const content = [
     '# Configuration de cette installation NASSIJ. Elle contient des secrets : à conserver hors du site web',
     '# et à sauvegarder séparément de la base. Sans NASSIJ_IDENTITY_KEY, les seconds facteurs sont perdus.',
-    'NASSIJ_MODE=production',
+    ...(input.recette ? ['# RECETTE : clés de test, données fictives seulement. Ne jamais mettre en production.',
+      'NASSIJ_MODE=recette'] : ['NASSIJ_MODE=production']),
     'NASSIJ_PUBLIC_ORIGIN=' + origin,
     'NASSIJ_PRIVATE_STORAGE=' + storage,
     'NASSIJ_INSTALLATION_ID=' + randomUUID(),
@@ -40,10 +53,13 @@ export async function prepareInstallation(input: { envFile: string; storage: str
     'NASSIJ_PORT=3000',
     '# Adresse du mandataire immédiat (nginx, Passenger), après vérification : voir la documentation.',
     '#NASSIJ_TRUSTED_PROXY_IPS=127.0.0.1',
-    '# Fichiers signés par l’éditeur, obligatoires en production.',
-    '#NASSIJ_TRUST_FILE=',
-    '#NASSIJ_REGULATORY_FILE=',
-    '#NASSIJ_LICENCE_SERVER=',
+    ...(input.recette ? ['# Serveur de licences de recette et sa clé publique.',
+      "NASSIJ_LICENCE_PUBLIC_KEYS='" + JSON.stringify(keys) + "'",
+      'NASSIJ_LICENCE_SERVER=' + input.recette.licenceServer] : [
+      '# Fichiers signés par l’éditeur, obligatoires en production.',
+      '#NASSIJ_TRUST_FILE=',
+      '#NASSIJ_REGULATORY_FILE=',
+      '#NASSIJ_LICENCE_SERVER=']),
     '# Commande d’envoi du serveur (compatible sendmail) et adresse d’expédition. Sans elles, aucun courriel.',
     '#NASSIJ_MAIL_COMMAND=/usr/sbin/sendmail',
     '#NASSIJ_MAIL_FROM=',
