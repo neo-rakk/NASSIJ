@@ -11,6 +11,7 @@ import { organRule, findFramework } from '../governance/framework.ts';
 import { permission, reference } from '../identity/access.ts';
 import { operatePeople } from '../identity/people.ts';
 import { civilToday } from '../profile.ts';
+import { detailsOf, mandateDetails, sameName } from './records.ts';
 
 const input = z.strictObject({
   recordId: z.uuid(), permissions: z.array(permission).max(12).default([]), reference,
@@ -18,8 +19,6 @@ const input = z.strictObject({
   personId: z.uuid().optional(), organId: z.uuid().optional(), organLabel: z.string().trim().min(1).max(120).optional(),
   category: z.string().max(40).optional(),
 });
-const mandate = z.object({ person: z.string(), organ: z.string(), function: z.string(), startsOn: z.iso.date(),
-  endsOn: z.iso.date() });
 
 export async function applyMandate(pool: Pool, config: AssociationConfig, body: unknown, evidence: string) {
   const parsed = input.safeParse(body);
@@ -36,7 +35,13 @@ export async function applyMandate(pool: Pool, config: AssociationConfig, body: 
     const record = records[0];
     if (!record) throw new RequestError(404, 'NOT_FOUND');
     if (record.status !== 'verified') throw new RequestError(409, 'TAKEOVER_VERIFICATION_REQUIRED');
-    const details = mandate.parse(typeof record.details === 'string' ? JSON.parse(record.details) : record.details);
+    const details = mandateDetails.parse(detailsOf(record.details));
+    if (command.personId) {
+      const [persons] = await db.execute<(RowDataPacket & { name: string })[]>(
+        'SELECT name FROM identity_person WHERE id=? AND organisation_id=?', [command.personId, record.organisation_id],
+      );
+      if (!persons[0] || !sameName(details.person, persons[0].name)) throw new RequestError(409, 'TAKEOVER_MISMATCH');
+    }
     const framework = await findFramework(db, record.organisation_id, civilToday());
     if (!framework) throw new RequestError(409, 'GOVERNANCE_FRAMEWORK_REQUIRED');
     const [organs] = await db.execute<(RowDataPacket & { id: string })[]>(

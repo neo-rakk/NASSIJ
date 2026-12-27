@@ -13,6 +13,8 @@ export const permission = z.enum([
   'members.stats', 'finance.stats', 'activities.stats',
 ]);
 export const statsPermissions = ['members.stats', 'finance.stats', 'activities.stats'] as const;
+// The only records and figures a right held over one section's bureau can reach, within that section.
+export const sectionPermissions = ['activities.read', 'activities.stats'] as const;
 export const organPermissions = ['governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify'] as const;
 export type Permission = z.infer<typeof permission>;
 export type Actor = { accountId: string; personId: string };

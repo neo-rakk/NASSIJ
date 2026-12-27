@@ -1,6 +1,6 @@
 // Declaring and verifying what exists. The technical account may only prepare the governance part while it is open:
 // it declares, never verifies, and receives no right. Everything else needs the nominal right of the domain.
-import type { Pool } from 'mysql2/promise';
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
@@ -12,12 +12,13 @@ import { civilToday } from '../profile.ts';
 import { requireSession, requireTechnicalAdmin } from '../session.ts';
 import { domainCodes, takeoverDomains } from './domains.ts';
 import { organInstances } from '../governance/context.ts';
+import { suspendOfficeAccess } from '../governance/eligibility.ts';
 import { functionRule, requireFramework } from '../governance/framework.ts';
 import { addObligation } from '../governance/obligations.ts';
 import type { TakeoverDomain } from './domains.ts';
-import { domainReady, domainStates, originInput, provenances, recordOrigin, requireRecord, setDomainState, takeoverState,
+import { detailsOf, domainReady, domainStates, obligationDetails, originInput, provenances, recordOrigin, requireRecord, setDomainState, takeoverState,
   verifyRecord } from './records.ts';
-import type { Author } from './records.ts';
+import type { Author, TakeoverRecord } from './records.ts';
 
 const code = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
 const provenance = z.enum(provenances);
@@ -99,6 +100,8 @@ export async function operateTakeover(pool: Pool, config: AssociationConfig, inp
       }
       case 'takeover.record': {
         await require(command.domain, takeoverDomains[command.domain].record, true);
+        // A mandate is declared with everything the later rights are checked against (takeover.mandate).
+        if (command.subjectType === 'mandate') throw new RequestError(422, 'INVALID_INPUT');
         const id = await recordOrigin(db, organisation, command, author);
         await log(id, command.evidence);
         return { id };
@@ -120,21 +123,13 @@ export async function operateTakeover(pool: Pool, config: AssociationConfig, inp
       case 'takeover.obligation': {
         await require('obligations', takeoverDomains.obligations.record, false);
         const framework = await requireFramework(db, organisation, civilToday());
-        const holder = functionRule(framework.rules, command.organ, command.function);
+        functionRule(framework.rules, command.organ, command.function);
+        // It enters the obligations of the governance once verified, with this due date.
         const id = await recordOrigin(db, organisation, {
           domain: 'obligations', subjectType: 'obligation', label: command.title, originDate: command.originDate,
           provenance: command.provenance, evidence: command.evidence,
           details: { organ: command.organ, function: command.function, dueOn: command.dueOn },
         }, author);
-        const instances = await organInstances(db, organisation, command.organ);
-        await addObligation(db, {
-          organisationId: organisation, code: 'takeover', trigger: 'takeover', triggerId: id,
-          title: { fr: command.title, ar: command.title },
-          source: { code: 'takeover', article: command.evidence, kind: 'internal' },
-          responsible: { organ: command.organ, function: holder.code,
-            organId: instances.length === 1 ? instances[0]!.id : null },
-          frameworkVersion: framework.version, dueAt: new Date(command.dueOn + 'T12:00:00Z'), evidence: command.title.slice(0, 200),
-        });
         await log(id, command.evidence);
         return { id };
       }
@@ -143,6 +138,13 @@ export async function operateTakeover(pool: Pool, config: AssociationConfig, inp
         await require(record.domain, takeoverDomains[record.domain].verify, false);
         await verifyRecord(db, organisation, record.id, command.verdict, command.reference, author);
         await log(record.id, command.reference);
+        if (command.verdict === 'verified' && record.subject_type === 'obligation') {
+          await enterObligation(db, organisation, record);
+        }
+        // A mandate no longer held as verified keeps none of the rights issued on it.
+        if (command.verdict !== 'verified' && record.subject_type === 'mandate' && record.subject_id) {
+          await suspendMandateRights(db, organisation, record.subject_id, command.reference, account?.id);
+        }
         return { done: true };
       }
       case 'takeover.domain': {
@@ -153,4 +155,36 @@ export async function operateTakeover(pool: Pool, config: AssociationConfig, inp
       }
     }
   });
+}
+
+async function enterObligation(db: PoolConnection, organisation: string, record: TakeoverRecord) {
+  const parsed = obligationDetails.safeParse(detailsOf(record.details));
+  if (!parsed.success) return;
+  const { organ, function: role, dueOn } = parsed.data;
+  const framework = await requireFramework(db, organisation, civilToday());
+  const holder = functionRule(framework.rules, organ, role);
+  const instances = await organInstances(db, organisation, organ);
+  await addObligation(db, {
+    organisationId: organisation, code: 'takeover', trigger: 'takeover', triggerId: record.id,
+    title: { fr: record.label, ar: record.label },
+    source: { code: 'takeover', article: record.evidence, kind: 'internal' },
+    responsible: { organ, function: holder.code, organId: instances.length === 1 ? instances[0]!.id : null },
+    frameworkVersion: framework.version, dueAt: new Date(dueOn + 'T12:00:00Z'), evidence: record.label.slice(0, 200),
+  });
+}
+
+async function suspendMandateRights(db: PoolConnection, organisation: string, officeId: string, proof: string,
+  account: string | undefined) {
+  const [offices] = await db.execute<(RowDataPacket & { id: string; person_id: string })[]>(
+    `SELECT o.id,o.person_id FROM governance_office o JOIN governance_organ g ON g.id=o.organ_id
+     WHERE o.id=? AND g.organisation_id=? AND o.ended_at IS NULL AND o.access_suspended_at IS NULL FOR UPDATE`,
+    [officeId, organisation],
+  );
+  if (!offices[0]) return;
+  const revoked = await suspendOfficeAccess(db, offices[0], proof);
+  await db.execute(
+    `INSERT INTO governance_evidence (organisation_id,subject_id,action,account_id,basis,reference) VALUES (?,?,?,?,?,?)`,
+    [organisation, officeId, 'governance.office-access-suspended', account ?? null,
+      JSON.stringify({ version: 1, cause: ['takeover-contested'], revoked }), proof],
+  );
 }

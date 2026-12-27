@@ -43,6 +43,9 @@ npm run identity:operate  # JSON sur l'entrée standard
 {"mode":"takeover-apply","operatorEvidence":"…","command":{"recordId":"…","permissions":["governance.manage"],"reference":"…"}}
 ```
 
+- Une obligation reprise reste au registre de reprise tant qu'elle n'est pas vérifiée ; la vérification la fait entrer dans les obligations. Contestée ensuite, elle y reste visible et le domaine est rouvert.
+- Un mandat contesté ou écarté après habilitation suspend les droits émis ; ils ne sont rétablis (`office.review`) qu'après une nouvelle vérification.
+- Le titulaire, la fonction et les dates appliqués doivent être ceux du mandat vérifié (`TAKEOVER_MISMATCH`). Un mandat ne se déclare que par `takeover.mandate`.
 - En reprise, `office.record` d'un mandat antérieur n'accepte plus d'habilitation directe : `office.habilitate` exige la vérification.
 - Une vacance antérieure garde sa date réelle (`office.end` avec `endedOn`), ce qui permet le remplacement.
 - La convocation d'une réunion attend que la gouvernance soit vérifiée et close.

@@ -180,6 +180,8 @@ const errors: Record<string, Text> = {
     'يجب أولا التحقق من استلام هذا المجال وإقفاله.'],
   TAKEOVER_VERIFICATION_REQUIRED: ['Le mandat repris doit d’abord être vérifié par une autre personne avant toute habilitation.',
     'يجب أولا أن يتحقق شخص آخر من العهدة المستلمة قبل منح أي صلاحية.'],
+  TAKEOVER_MISMATCH: ['Le titulaire, la fonction ou les dates ne correspondent pas au mandat vérifié.',
+    'صاحب المهمة أو الوظيفة أو التواريخ لا تطابق العهدة المتحقق منها.'],
   TAKEOVER_SELF_VERIFICATION: ['Une autre personne doit vérifier ce qui a été déclaré.', 'يجب أن يتحقق شخص آخر مما تم التصريح به.'],
   SELF_APPROVAL: ['Une autre personne habilitée doit approuver le procès-verbal.', 'يجب أن يصادق على المحضر شخص مؤهل آخر.'],
   IMPORT_FILE_REFUSED: ['Ce fichier ne peut pas être lu : enregistrez-le en CSV ou en .xlsx.', 'تعذرت قراءة الملف: احفظوه بصيغة CSV أو xlsx.'],

@@ -45,7 +45,8 @@ const groups: { label: NavGroup['label']; items: Entry[] }[] = [
   ] },
   { label: ['Activités', 'النشاطات'], items: [
     { href: '/activities', label: ['Sections et groupes', 'الفروع والأفواج'], icon: 'activity',
-      when: (rights) => rights.coach || broad('activities.manage', 'registration.decide', 'activities.read')(rights) },
+      when: (rights) => rights.coach || rights.any.has('activities.read') ||
+        broad('activities.manage', 'registration.decide')(rights) },
     { href: '/activities/offers', label: ['Campagnes d’inscription', 'حملات التسجيل'], icon: 'file', when: broad('activities.manage') },
     { href: '/activities/applications', label: ['Dossiers d’inscription', 'ملفات التسجيل'], icon: 'folder', when: broad('registration.decide') },
     { href: '/activities/grades', label: ['Grades', 'الدرجات'], icon: 'grade',

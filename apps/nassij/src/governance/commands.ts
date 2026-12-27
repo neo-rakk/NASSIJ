@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import type { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
@@ -25,7 +25,7 @@ import type { Parameter } from './parameters.ts';
 import { personRecords } from './persons.ts';
 import { adoptedResolution, assertCountStands, suspension } from './recount.ts';
 import { canonical, civilDate, fromSql } from './rules.ts';
-import { takeoverState } from '../takeover/records.ts';
+import { takeoverState, detailsOf, mandateDetails, sameName } from '../takeover/records.ts';
 
 const id = z.uuid();
 const code = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
@@ -46,6 +46,7 @@ const commands = z.discriminatedUnion('action', [
     subjectType: z.enum(['office', 'resolution', 'act', 'family-transition']), subjectId: z.string().min(1).max(40),
     finding: z.enum(['confirmed', 'contested']), reference }),
   z.strictObject({ action: z.literal('organ.create'), code, label: z.string().trim().min(1).max(120), reference }),
+  z.strictObject({ action: z.literal('organ.link-section'), organId: id, sectionId: id, reference }),
   z.strictObject({ action: z.literal('member.add'), organId: id, personId: id, category: code, reference }),
   z.strictObject({ action: z.literal('member.end'), memberId: id, reference }),
   z.strictObject({ action: z.literal('office.record'), organId: id, personId: id, functionCode: code,
@@ -74,6 +75,7 @@ type Of<A extends Command['action']> = Extract<Command, { action: A }>;
 function localOnly(command: Command) {
   return command.action === 'framework.record' || command.action === 'rule.apply' ||
     command.action === 'resolution.invalidate' || command.action === 'office.habilitate' ||
+    command.action === 'organ.link-section' ||
     command.action === 'office.end' && command.endedOn !== undefined ||
     command.action === 'resolution.review' || command.action === 'resolution.recount' ||
     command.action === 'office.review' && command.outcome === 'access-restored' ||
@@ -410,6 +412,14 @@ async function recordOffice(operation: Operation, command: Of<'office.record'>) 
   return { id: office, effectPending: pending };
 }
 
+async function mandateRecords(db: PoolConnection, organisation: string, officeId: string) {
+  const [rows] = await db.execute<(RowDataPacket & { status: string; details: unknown })[]>(
+    `SELECT status,details FROM takeover_record WHERE organisation_id=? AND domain='governance'
+     AND subject_type='mandate' AND subject_id=?`, [organisation, officeId],
+  );
+  return rows;
+}
+
 function requestedRights(rule: FunctionRule, permissions: readonly string[] | undefined) {
   return [...new Set(permissions)].map((permission) => {
     const allowed = rule.permissions.find((item) => item.permission === permission);
@@ -427,11 +437,19 @@ async function habilitate(operation: Operation, command: Of<'office.habilitate'>
   if (office.basis !== 'existing' || office.effect_pending || office.access_suspended_at) {
     throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   }
-  const [verified] = await db.execute<RowDataPacket[]>(
-    `SELECT id FROM takeover_record WHERE organisation_id=? AND domain='governance' AND subject_type='mandate'
-     AND subject_id=? AND status='verified'`, [context.organisationId, office.id],
+  const mandate = (await mandateRecords(db, context.organisationId, office.id))
+    .find((record) => record.status === 'verified');
+  if (!mandate) throw new RequestError(409, 'TAKEOVER_VERIFICATION_REQUIRED');
+  const declared = mandateDetails.safeParse(detailsOf(mandate.details));
+  const [persons] = await db.execute<(RowDataPacket & { name: string })[]>(
+    'SELECT name FROM identity_person WHERE id=?', [office.person_id],
   );
-  if (!verified.length) throw new RequestError(409, 'TAKEOVER_VERIFICATION_REQUIRED');
+  const day = (value: string) => fromSql(value).toISOString().slice(0, 10);
+  if (!declared.success || !sameName(declared.data.person, persons[0]?.name ?? '') ||
+    declared.data.organ !== office.organ_code || declared.data.function !== office.function_code ||
+    declared.data.startsOn !== day(office.starts_at) || declared.data.endsOn !== day(office.ends_at)) {
+    throw new RequestError(409, 'TAKEOVER_MISMATCH');
+  }
   const [held] = await db.execute<RowDataPacket[]>(
     'SELECT grant_id FROM governance_office_grant WHERE office_id=?', [office.id],
   );
@@ -564,6 +582,10 @@ async function reviewOffice(operation: Operation, command: Of<'office.review'>) 
     details = { cause: ['decision'], revoked: await suspendOfficeAccess(db, office, command.reference) };
   } else if (command.outcome === 'access-restored') {
     if (!office.access_suspended_at) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    const mandates = await mandateRecords(db, context.organisationId, office.id);
+    if (mandates.length && !mandates.some((record) => record.status === 'verified')) {
+      throw new RequestError(409, 'TAKEOVER_VERIFICATION_REQUIRED');
+    }
     if (fromSql(office.ends_at) <= new Date()) throw new RequestError(409, 'OFFICE_ENDED');
     const framework = await requireFramework(db, context.organisationId, today);
     assertCompliant(operation, framework.rules, 'GOVERNANCE_REVIEW_REQUIRED');
@@ -762,6 +784,24 @@ async function createOrgan(operation: Operation, command: Of<'organ.create'>) {
   return { id: organ };
 }
 
+// Sets what the rights held over a section bureau reach. Set once, from a proof: moving it would move those rights.
+async function linkSection(operation: Operation, command: Of<'organ.link-section'>) {
+  const { db, context, today } = operation;
+  await operation.require('governance.manage');
+  const organ = await requireOrganRecord(db, context.organisationId, command.organId);
+  const framework = await requireFramework(db, context.organisationId, today);
+  if (organRule(framework.rules, organ.code).kind !== 'section-bureau') throw new RequestError(422, 'INVALID_INPUT');
+  const [section] = await db.execute<RowDataPacket[]>(
+    'SELECT id FROM activity_section WHERE id=? AND organisation_id=? AND archived_at IS NULL',
+    [command.sectionId, context.organisationId]);
+  if (!section.length) throw new RequestError(404, 'NOT_FOUND');
+  const [linked] = await db.execute<ResultSetHeader>(
+    'UPDATE governance_organ SET section_id=? WHERE id=? AND section_id IS NULL', [command.sectionId, organ.id]);
+  if (!linked.affectedRows) throw new RequestError(409, 'ORGAN_EXISTS');
+  await operation.log('governance.organ-section-linked', organ.id, command.reference, { section: command.sectionId });
+  return { done: true };
+}
+
 // A documented re-examination keeps a suspended decision only when one person counted once leads to the same result.
 // Otherwise the decision is invalidated and taken again in a new meeting.
 async function recountDecision(operation: Operation, command: Of<'resolution.recount'>) {
@@ -815,6 +855,7 @@ export async function operateGovernance(pool: Pool, config: AssociationConfig, i
       case 'rule.take-effect': return takeRuleEffect(operation, command);
       case 'rule.cancel': return cancelRule(operation, command);
       case 'organ.create': return createOrgan(operation, command);
+      case 'organ.link-section': return linkSection(operation, command);
       case 'member.add': return addMember(operation, command);
       case 'member.end': return endMember(operation, command);
       case 'office.record': return recordOffice(operation, command);

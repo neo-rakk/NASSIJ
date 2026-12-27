@@ -24,6 +24,16 @@ export const originInput = z.strictObject({
 });
 export type Origin = z.infer<typeof originInput>;
 
+// What a declared mandate states: rights and governance records must match it.
+export const mandateDetails = z.object({ person: z.string(), organ: z.string(), function: z.string(),
+  startsOn: z.iso.date(), endsOn: z.iso.date() });
+export const obligationDetails = z.object({ organ: z.string(), function: z.string(), dueOn: z.iso.date() });
+export const detailsOf = (value: unknown): unknown => typeof value === 'string' ? JSON.parse(value) : value;
+export const sameName = (left: string, right: string) => {
+  const plain = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+  return plain(left) === plain(right);
+};
+
 // Who acted: a signed-in account, or the operator of the server with its proof.
 export type Author = { account: string } | { operator: string };
 const authorKey = (author: Author) => 'account' in author ? author.account : 'operator:' + author.operator;
