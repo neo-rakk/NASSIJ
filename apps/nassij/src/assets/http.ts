@@ -6,6 +6,8 @@ import type { AssociationConfig } from '../config.ts';
 import { language } from '../view.ts';
 import { assetRegister, operateAssets } from './commands.ts';
 import { assetsPage } from './view.ts';
+import { assetUseDesk, operateAssetUse } from './operations.ts';
+import { assetOperationsPage } from './operations-view.ts';
 
 const form = z.record(z.string(), z.string());
 
@@ -15,6 +17,30 @@ export function registerAssets(
 ) {
   const submit = { preHandler: origin, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
 
+  const idOf = (request: FastifyRequest) => {
+    const parsed = z.object({ id:z.uuid() }).safeParse(request.params);
+    if (!parsed.success) throw new RequestError(404,'NOT_FOUND');
+    return parsed.data.id;
+  };
+  app.get('/assets/operations/:id', async (request,reply) => {
+    const error=z.object({error:z.string().max(50).optional()}).safeParse(request.query).data?.error;
+    const data=await assetUseDesk(pool,config,session(request),idOf(request),request.query);
+    return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(assetOperationsPage(language(request.query),config.mode==='recette',data,error));
+  });
+  app.get('/api/v1/assets/:id/operations',async (request,reply)=> {
+    const data=await assetUseDesk(pool,config,session(request),idOf(request),request.query);
+    return reply.header('Cache-Control','no-store').send(data);
+  });
+  app.post('/assets/operations/:id',submit,async(request,reply)=> {
+    const id=idOf(request);
+    const parsed=form.safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422,'INVALID_INPUT');
+    let suffix='';
+    try {await operateAssetUse(pool,config,session(request),{...Object.fromEntries(Object.entries(parsed.data).filter(([,v])=>v!=='')),assetId:id});}
+    catch(error) {if (!(error instanceof RequestError)) throw error; suffix='&error='+error.code;}
+    return reply.redirect('/assets/operations/'+id+'?lang='+language(request.query)+suffix,303);
+  });
+  app.post('/api/v1/assets/operations',submit,async(request)=>operateAssetUse(pool,config,session(request),request.body));
   app.get('/assets', async (request, reply) => {
     const query = z.object({ error: z.string().max(50).optional() }).safeParse(request.query);
     return reply.type('text/html; charset=utf-8').send(assetsPage(language(request.query), config.mode === 'recette',
