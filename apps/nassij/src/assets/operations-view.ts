@@ -31,13 +31,13 @@ export function assetOperationsPage(lang:Language,recette:boolean,data:Data,erro
     ${form('use.open',hidden('kind','maintenance')+amount('maintenance-quantity',data.available)+due('maintenance-due')+
       purpose('maintenance-purpose')+proof('maintenance-reference'),['Enregistrer l’entretien','تسجيل الصيانة'])}</section>`:'';
   const details=data.uses.map(use=>{
-    const title=use.kind==='loan'?t(lang,['Prêt','إعارة']):t(lang,['Entretien','صيانة']);
+    const title=use.kind==='loan'?t(lang,['Prêt','إعارة']):use.kind==='maintenance'?t(lang,['Entretien','صيانة']):t(lang,['Matériel à contrôler','معدات قيد الفحص']);
     const returns=data.returns.filter(item=>item.use_id===use.id);
     const action=data.canReturn&&use.remaining>0?form('use.return',hidden('useId',use.id)+amount('return-'+use.id,use.remaining)+
       `<label for="condition-${esc(use.id)}">${t(lang,['État constaté','الحالة المعاينة'])}</label>
-      <select id="condition-${esc(use.id)}" name="state">${Object.entries(stateNames).map(([key,label])=>`<option value="${key}"${key==='unknown'?' selected':''}>${t(lang,label)}</option>`).join('')}</select>`+
+      <select id="condition-${esc(use.id)}" name="state">${Object.entries(stateNames).filter(([key])=>use.kind!=='unusable'||key==='good'||key==='worn').map(([key,label])=>`<option value="${key}"${key==='unknown'?' selected':''}>${t(lang,label)}</option>`).join('')}</select>`+
       field(lang,'note',['Observation','ملاحظة'],`maxlength="500" id="note-${use.id}"`)+proof('return-proof-'+use.id),
-      use.kind==='loan'?['Enregistrer le retour','تسجيل الإرجاع']:['Fin d’immobilisation','إنهاء التخصيص']):'';
+      use.kind==='loan'?['Enregistrer le retour','تسجيل الإرجاع']:use.kind==='maintenance'?['Fin d’immobilisation','إنهاء التخصيص']:['Constater la remise en état','تأكيد صلاحية المعدات']):'';
     return `<li><strong>${title}</strong> · <bdi>${esc(use.purpose)}</bdi> · ${use.quantity}
       ${use.borrower?` · <bdi>${esc(use.borrower)}</bdi>`:''}
       · ${t(lang,['Restant','المتبقي'])}: ${use.remaining}
@@ -51,9 +51,9 @@ export function assetOperationsPage(lang:Language,recette:boolean,data:Data,erro
   const body=notice(lang,error)+`<p><a href="/assets?lang=${lang}">${t(lang,['Retour à l’inventaire','العودة إلى الجرد'])}</a></p>
     <h2><bdi>${esc(data.asset.label)}</bdi></h2>
     <p>${t(lang,['Quantité inscrite','الكمية المسجلة'])}: ${data.asset.quantity} ·
-      ${t(lang,['Non affectée à un prêt ou entretien','غير مخصصة لإعارة أو صيانة'])}: ${data.available}</p>
-    <p>${t(lang,['L’état physique reste à vérifier. Les opérations n’engendrent aucune écriture comptable.',
-      'تبقى الحالة الفعلية قيد التحقق. لا تنتج العمليات أي قيد محاسبي.'])}</p>
+      ${t(lang,['Disponible','متاح'])}: ${data.available} · ${t(lang,['Prêté','معار'])}: ${data.stock.loaned} · ${t(lang,['En entretien','قيد الصيانة'])}: ${data.stock.maintenance} · ${t(lang,['Inutilisable ou non vérifié','غير صالح أو غير معاين'])}: ${data.stock.unusable}</p>
+    <p>${t(lang,['Un retour dégradé ou non constaté reste bloqué jusqu’à une vérification documentée. Aucune écriture comptable automatique.',
+      'يبقى المرتجع المتضرر أو غير المعاين محجوزا حتى التحقق الموثق. لا يوجد قيد محاسبي تلقائي.'])}</p>
     ${!data.canOpen&&data.edition==='essentiel'?`<p>🔒 Pro · ${t(lang,['Les nouveaux prêts et immobilisations sont réservés à Pro. Les opérations existantes restent consultables.',
       'الإعارات والتخصيصات الجديدة للنسخة المحترفة. تبقى العمليات السابقة قابلة للاطلاع.'])}</p>`:''}
     ${loan}<section><h2>${t(lang,['Historique des allocations','سجل التخصيصات'])}</h2>

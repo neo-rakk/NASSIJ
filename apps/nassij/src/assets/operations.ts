@@ -17,14 +17,14 @@ const schema = z.discriminatedUnion('action', [
     note:z.string().trim().min(1).max(500).optional(), reference }),
 ]);
 const filters = z.object({ page:z.coerce.number().int().min(1).max(10000).default(1), q:z.string().trim().max(120).default('') });
-type Asset = RowDataPacket & { id:string; label:string; quantity:number; withdrawn_on:string | null };
-type Use = RowDataPacket & { id:string; kind:'loan'|'maintenance'; borrower:string|null; quantity:number; remaining:number;
+type Asset = RowDataPacket & { id:string; label:string; quantity:number; state:z.infer<typeof state>; withdrawn_on:string | null };
+type Use = RowDataPacket & { id:string; kind:'loan'|'maintenance'|'unusable'; borrower:string|null; quantity:number; remaining:number;
   due_on:string|null; opened_at:string; purpose:string; reference:string };
 type Return = RowDataPacket & { use_id:string; quantity:number; state:z.infer<typeof state>; reference:string; note:string|null; recorded_at:string };
 
 async function assetOf(db: PoolConnection, organisation: string, assetId: string) {
   const [assets] = await db.execute<Asset[]>(
-    'SELECT id,label,quantity,withdrawn_on FROM asset WHERE id=? AND organisation_id=? FOR UPDATE', [assetId,organisation]);
+    'SELECT id,label,quantity,state,withdrawn_on FROM asset WHERE id=? AND organisation_id=? FOR UPDATE', [assetId,organisation]);
   if (!assets[0]) throw new RequestError(404,'NOT_FOUND');
   return assets[0];
 }
@@ -32,8 +32,20 @@ async function assetOf(db: PoolConnection, organisation: string, assetId: string
 // Used by the common withdrawal, including after voluntary downgrade.
 export async function outstandingAssetUses(db: PoolConnection, assetId: string) {
   const [[row]] = await db.execute<(RowDataPacket & { allocated:string|number })[]>(
-    'SELECT COALESCE(SUM(remaining),0) AS allocated FROM asset_use WHERE asset_id=? AND remaining>0',[assetId]);
+    "SELECT COALESCE(SUM(remaining),0) AS allocated FROM asset_use WHERE asset_id=? AND remaining>0 AND kind<>'unusable'",[assetId]);
   return Number(row?.allocated ?? 0);
+}
+
+// Each active allocation occupies stock exactly once; uncertain condition is not lendable.
+async function stockOf(db: PoolConnection, asset: Asset) {
+  const [rows] = await db.execute<(RowDataPacket & { kind:Use['kind']; allocated:string|number })[]>(
+    'SELECT kind,SUM(remaining) AS allocated FROM asset_use WHERE asset_id=? AND remaining>0 GROUP BY kind',[asset.id]);
+  const byKind = (kind:Use['kind']) => Number(rows.find(row=>row.kind===kind)?.allocated ?? 0);
+  const loaned=byKind('loan'), maintenance=byKind('maintenance'), unusable=byKind('unusable');
+  const unallocated=asset.quantity-loaned-maintenance-unusable;
+  const unchecked=asset.state==='damaged'||asset.state==='unknown';
+  return {total:asset.quantity,available:asset.withdrawn_on||unchecked?0:unallocated,loaned,maintenance,
+    unusable:unusable+(unchecked?unallocated:0),withdrawn:Boolean(asset.withdrawn_on)};
 }
 
 export async function operateAssetUse(pool: Pool, config: AssociationConfig, session: string|undefined, input:unknown) {
@@ -57,7 +69,7 @@ export async function operateAssetUse(pool: Pool, config: AssociationConfig, ses
         throw new RequestError(422,'INVALID_INPUT');
       }
       if (command.borrowerId) await requirePerson(db,context.organisationId,command.borrowerId);
-      if (command.quantity>asset.quantity-await outstandingAssetUses(db,asset.id)) {
+      if (command.quantity>(await stockOf(db,asset)).available) {
         throw new RequestError(409,'ASSET_QUANTITY_UNAVAILABLE');
       }
       await db.execute(`INSERT INTO asset_use
@@ -65,13 +77,25 @@ export async function operateAssetUse(pool: Pool, config: AssociationConfig, ses
         VALUES (?,?,?,?,?,?,?,?,?,?)`,[command.operationId,asset.id,command.kind,command.borrowerId??null,command.quantity,
         command.quantity,command.dueOn??null,command.purpose,command.reference,actor.accountId]);
     } else {
-      const [uses] = await db.execute<(RowDataPacket & {remaining:number})[]>(
-        'SELECT remaining FROM asset_use WHERE id=? AND asset_id=? FOR UPDATE',[command.useId,asset.id]);
+      const [uses] = await db.execute<(RowDataPacket & {remaining:number;kind:Use['kind']})[]>(
+        'SELECT remaining,kind FROM asset_use WHERE id=? AND asset_id=? FOR UPDATE',[command.useId,asset.id]);
       if (!uses[0]) throw new RequestError(404,'NOT_FOUND');
-      if (command.quantity>uses[0].remaining) throw new RequestError(409,'ASSET_RETURN_EXCEEDS');
+      const use=uses[0];
+      const unsafe=command.state==='damaged'||command.state==='unknown';
+      if (use.kind==='unusable' && unsafe) throw new RequestError(422,'INVALID_INPUT');
+      if (command.quantity>use.remaining) throw new RequestError(409,'ASSET_RETURN_EXCEEDS');
       await db.execute(`INSERT INTO asset_use_return (id,use_id,quantity,state,reference,note,account_id)
         VALUES (?,?,?,?,?,?,?)`,[command.operationId,command.useId,command.quantity,command.state,command.reference,command.note??null,actor.accountId]);
       await db.execute('UPDATE asset_use SET remaining=remaining-? WHERE id=?',[command.quantity,command.useId]);
+      if (unsafe) {
+        // The return ID also identifies the quarantine, linking the proof without changing it.
+        const [collision] = await db.execute<RowDataPacket[]>('SELECT id FROM asset_use WHERE id=?',[command.operationId]);
+        if (collision.length) throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+        await db.execute(`INSERT INTO asset_use
+          (id,asset_id,kind,quantity,remaining,purpose,reference,opened_by)
+          VALUES (?,?,'unusable',?,?,?,?,?)`,[command.operationId,asset.id,command.quantity,command.quantity,
+          'Contrôle / فحص',command.reference,actor.accountId]);
+      }
     }
     await journalIdentity(db,context,{actor:actor.accountId,action:'asset.'+command.action,subject:command.operationId,reference:command.reference});
     return {id:command.operationId};
@@ -103,8 +127,8 @@ export async function assetUseDesk(pool:Pool,config:AssociationConfig,session:st
     const people=canOpen ? (await db.execute<(RowDataPacket & {id:string;name:string})[]>(
       `SELECT id,name FROM identity_person WHERE organisation_id=? AND (?='' OR LOCATE(?,name)>0) ORDER BY name,id LIMIT 101`,
       [context.organisationId,q,q]))[0] : [];
-    const available=asset.withdrawn_on ? 0 : asset.quantity-await outstandingAssetUses(db,asset.id);
-    return {asset,available,uses:shown,more:uses.length>50,page,q,returns:returns.slice(0,200),moreReturns:returns.length>200,
+    const stock=await stockOf(db,asset);
+    return {asset,available:stock.available,stock,uses:shown,more:uses.length>50,page,q,returns:returns.slice(0,200),moreReturns:returns.length>200,
       people:people.slice(0,100),morePeople:people.length>100,canOpen,canReturn,edition};
   });
 }

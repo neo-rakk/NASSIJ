@@ -403,3 +403,17 @@ Les lots ne reportent aucune ligne obligatoire ; la matrice EDITIONS-001 conserv
 **Écart d'audit ED-030 (T→P).** Le registre de grades, le classement et les campagnes de passage existent. Le test `activities.ts` crée une campagne et attribue/retrait séparément un grade ; aucune preuve de résultat d'examen rattaché au dossier, ni de moteur de prérequis propres au passage. Corriger la matrice, préserver l'autorité attributive indépendante et compléter avec ED-028/029/031. Ni règle d'une discipline réelle ni compétence fédérale codée en dur. Les autres états documentaires ne sont pas requalifiés sans revue verticale.
 
 **F1c — ED-041 (état initial N).** Base main `b860cc37`. Migration additive 036 sur l'inventaire ED-040 : allocations de quantités pour prêt ou immobilisation d'entretien, référence et échéance facultative, retours partiels tracés, anti-répétition de l'identifiant d'opération, contrôle serveur et transaction sérialisée sur l'article. Une sortie d'inventaire est refusée tant qu'une allocation reste ouverte. L'historique reste consultable aux mêmes habilitations en Gratuit ou licence expirée ; restituer une allocation existante en Gratuit actif est une correction d'inventaire, pas un nouveau prêt. Aucun mouvement comptable. Scénario `import.ts` : inventaire repris, permission négative, licence Gratuit, concurrence, capacité, double envoi, retour excédentaire, restitution et interface arabe. D-125. CI à constater. ED-041 reste P : réservations futures complexes, alertes, statistiques, export exhaustif des retours et qualification des procédures restent à réaliser. La quantité non affectée ne certifie pas l'état physique.
+
+
+### Pilotage parallèle D-122 — reprise du 27 décembre 2026
+
+Base commune : `b860cc37ccf84d541703d2036572aff45bb4f026`. PR #60 et #61 fusionnées ; #62 CI initiale verte (52167180652), retenue pour correction métier. Les réservations de migrations sont provisoires ; seule la coordination peut affecter un numéro définitif. Aucune migration de production.
+
+| Responsable | ED | Branche / PR | Migration | État, dépendances et reste |
+| --- | --- | --- | --- | --- |
+| A — sport | 019, 026–031 | feat/multi-a-ed026-integrite | 037 réservée si besoin | Correction des voies de planification et affectation ; tests de conflit, puis ressources/disponibilités et sport spécialisé. |
+| B — finances | 032–039, 042 | feat/multi-b-finance-01 | 038 réservée si besoin | Recouvrement, pilotage ; automatisations à coordonner avec D, convention paiement externe non qualifiée. |
+| Coordinateur — exploitation | 011,012,015–018,025,040,041,047,048 | feat/finalisation-ed041-materiel / #62 | 036 (non fusionnée) | Quarantaine quantitative des retours, régularisation Gratuit ; CI de correction requise. Réservations, alertes, rapports et autres extensions restent ouverts. |
+| D — communication | 043–046,050,053,054 | feat/multi-d-communication-01 | 039 réservée si besoin | Modèles CMS bilingues puis connecteurs/API ; preuve réelle de transmission requise. |
+
+Les autres ED communs restent sous revue explicite du coordinateur. Aucun lot n'est réputé terminé à partir du seul état CI.
