@@ -415,7 +415,7 @@ l'organisation conserve et où, avec leur date si elle est établie et l'histori
 droit de gestion de la gouvernance, ces intitulés pouvant nommer des personnes. Il ne stocke aucun fichier et ne fixe
 aucune durée de conservation, aucune n'étant établie au référentiel. Détail : [reprise-imports](architecture/reprise-imports.md).
 
-## D-115 — Dettes envers des tiers : une liste, pas une écriture
+## D-116 — Dettes envers des tiers : une liste, pas une écriture
 
 27 décembre 2026, modalités proposées par le développement, à auditer au jalon. Le registre liste ce que l'organisation
 doit, avec l'échéance d'origine même dépassée. Seule une dette née avant la mise en exploitation, ou dont la date est inconnue, relève
