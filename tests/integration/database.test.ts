@@ -256,7 +256,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       '012-activities.sql', '013-rule-proposals.sql', '014-finance.sql', '015-activities-controls.sql', '016-configuration.sql',
       '017-finance-controls.sql', '018-editions.sql', '019-identity-nin.sql', '021-mandatory-fees.sql',
       '022-tariffs.sql', '023-site.sql', '024-communication.sql',
-      '025-site-events.sql']) {
+      '025-site-events.sql', '026-takeover.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -720,7 +720,10 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       ['Référence des statuts', baseInstallation.statutes], ['Date d’effet des statuts', baseInstallation.statutesDate],
     ] as const) {
       // The identity fields are on the step after the profile.
-      if (label === 'Objet statutaire') await next.click();
+      if (label === 'Objet statutaire') {
+        await next.click();
+        await page.getByLabel('Situation de l’organisation').selectOption('new');
+      }
       await page.getByLabel(label, { exact: true }).fill(value);
     }
     await next.click();

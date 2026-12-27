@@ -27,6 +27,8 @@ Chaque règle réglementaire a une référence, un champ, une version/date d'eff
 12. Cartographie des moteurs communs SOCLE-001 validée comme architecture fonctionnelle cible (D-020) ; conception dès le départ, réalisation progressive et proportionnée.
 13. Serveur de licences et logiciel NASSIJ réunis dans le même dépôt pour cohérence de développement, avec déploiements indépendants et compatibilité testée ; cible cPanel mutualisé ; portail transactionnel conforme au cadre algérien (D-021/D-023). Aucun accès implicite aux données métiers locales et aucune confusion avec NASSIJ Connect.
 
+14. Installer NASSIJ ne crée ni l'organisation ni ses mandats. La reprise d'une association ou d'un CSA en activité, en cours de mandat et d'exercice, est un parcours principal : vraies dates, preuves, statut de vérification, aucun historique, validation ni élection fabriqués, retards conservés (D-100). Voir [REPRISE-001](cdc/REPRISE-001.md).
+
 ## Standards de conception retenus (D-022)
 
 - Généricité : pas de règle d'un club particulier codée en dur. Préférer des modules activables et des paramètres adaptés aux différents profils.

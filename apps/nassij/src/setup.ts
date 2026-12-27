@@ -54,6 +54,9 @@ export async function setup(pool: Pool, config: Config, secret: string | undefin
     const profile = (await listProfiles(db, today, config.mode, config.publication)).find((row) => row.code === data.profile);
     if (!profile) throw new RequestError(422, 'PROFILE_UNQUALIFIED');
     validatePolicy(profile, data, today);
+    const takeover = data.takeover;
+    if (takeover && (takeover.operatingFrom > today || takeover.foundedOn > takeover.operatingFrom ||
+      (takeover.approvedOn ?? today) > today)) throw new RequestError(422, 'INVALID_DATE_RANGE');
     if (!editionServes(editionOf(currentLicence.claims), profile.nature)) {
       throw new RequestError(422, 'LICENCE_EDITION_INCOMPATIBLE');
     }
@@ -66,6 +69,9 @@ export async function setup(pool: Pool, config: Config, secret: string | undefin
     );
     await db.execute('INSERT INTO administrative_identity VALUES (?,?,?,?,?)',
       [organisationId, data.legalName, data.seat, data.registration, data.approval ?? null]);
+    await db.execute('INSERT INTO takeover (organisation_id,mode,founded_on,approved_on,operating_from) VALUES (?,?,?,?,?)',
+      [organisationId, takeover ? 'existing' : 'new', takeover?.foundedOn ?? null, takeover?.approvedOn ?? null,
+        takeover?.operatingFrom ?? today]);
     await db.execute('INSERT INTO statutes_version VALUES (?,1,?,?)', [organisationId, data.statutes, data.statutesDate]);
     await db.execute('INSERT INTO organisation_configuration VALUES (?,?,?)',
       [organisationId, data.accent, JSON.stringify(data.disciplines)]);

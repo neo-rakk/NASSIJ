@@ -24,7 +24,8 @@ import { parameters, readParameter, withParameter } from './parameters.ts';
 import type { Parameter } from './parameters.ts';
 import { personRecords } from './persons.ts';
 import { adoptedResolution, assertCountStands, suspension } from './recount.ts';
-import { canonical, fromSql } from './rules.ts';
+import { canonical, civilDate, fromSql } from './rules.ts';
+import { takeoverState } from '../takeover/records.ts';
 
 const id = z.uuid();
 const code = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/);
@@ -53,7 +54,9 @@ const commands = z.discriminatedUnion('action', [
     decidedByOfficeId: id.optional(), eligibilityReference: reference.optional(), reviewReference: reference.optional(),
     permissions: z.array(permission).max(12).optional(), reference }),
   z.strictObject({ action: z.literal('office.end'), officeId: id,
-    reason: z.enum(['term', 'resignation', 'revocation', 'vacancy', 'error']), reference }),
+    reason: z.enum(['term', 'resignation', 'revocation', 'vacancy', 'error']), endedOn: z.iso.date().optional(), reference }),
+  z.strictObject({ action: z.literal('office.habilitate'), officeId: id, permissions: z.array(permission).min(1).max(12),
+    reference }),
   z.strictObject({ action: z.literal('office.review'), officeId: id,
     outcome: z.enum(['maintained', 'access-suspended', 'access-restored']), reference }),
   z.strictObject({ action: z.literal('resolution.recount'), resolutionId: id, reference,
@@ -70,7 +73,8 @@ type Of<A extends Command['action']> = Extract<Command, { action: A }>;
 // Rules and permission grants rest on documents checked outside the application, as lot 1 mandates do.
 function localOnly(command: Command) {
   return command.action === 'framework.record' || command.action === 'rule.apply' ||
-    command.action === 'resolution.invalidate' ||
+    command.action === 'resolution.invalidate' || command.action === 'office.habilitate' ||
+    command.action === 'office.end' && command.endedOn !== undefined ||
     command.action === 'resolution.review' || command.action === 'resolution.recount' ||
     command.action === 'office.review' && command.outcome === 'access-restored' ||
     command.action === 'office.record' && (Boolean(command.permissions?.length) || command.basis === 'existing');
@@ -384,11 +388,12 @@ async function recordOffice(operation: Operation, command: Of<'office.record'>) 
       command.eligibilityReference ?? null, command.reviewReference ?? null, command.reference],
   );
   // A function title grants nothing: only explicitly requested permissions that the framework allows.
-  const requested = [...new Set(command.permissions)].map((permission) => {
-    const allowed = rule.permissions.find((item) => item.permission === permission);
-    if (!allowed) throw new RequestError(422, 'PERMISSION_NOT_ALLOWED');
-    return { permission, organ: allowed.scope === 'organ' };
-  });
+  const requested = requestedRights(rule, command.permissions);
+  // In a taken-over organisation, rights on a prior mandate only follow its verification (office.habilitate).
+  if (requested.length && command.basis === 'existing' &&
+    (await takeoverState(db, context.organisationId)).mode === 'existing') {
+    throw new RequestError(409, 'TAKEOVER_VERIFICATION_REQUIRED');
+  }
   // Ahead of its date, nothing is issued: proofs, conditions and rights are verified when it takes effect.
   const pending = starts > new Date();
   if (pending) {
@@ -403,6 +408,44 @@ async function recordOffice(operation: Operation, command: Of<'office.record'>) 
   await operation.log('governance.office-recorded', office, command.reference,
     evidence ? { decisionEvidence: evidence } : undefined);
   return { id: office, effectPending: pending };
+}
+
+function requestedRights(rule: FunctionRule, permissions: readonly string[] | undefined) {
+  return [...new Set(permissions)].map((permission) => {
+    const allowed = rule.permissions.find((item) => item.permission === permission);
+    if (!allowed) throw new RequestError(422, 'PERMISSION_NOT_ALLOWED');
+    return { permission, organ: allowed.scope === 'organ' };
+  });
+}
+
+// Initial rights of a mandate that predates the application: verified against its proof by someone else first, limited
+// to what the framework allows the function, to its organ, and ending with the mandate.
+async function habilitate(operation: Operation, command: Of<'office.habilitate'>) {
+  const { db, context, today } = operation;
+  const office = await requireOffice(db, context.organisationId, command.officeId);
+  if (office.ended_at || fromSql(office.ends_at) <= new Date()) throw new RequestError(409, 'OFFICE_ENDED');
+  if (office.basis !== 'existing' || office.effect_pending || office.access_suspended_at) {
+    throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  }
+  const [verified] = await db.execute<RowDataPacket[]>(
+    `SELECT id FROM takeover_record WHERE organisation_id=? AND domain='governance' AND subject_type='mandate'
+     AND subject_id=? AND status='verified'`, [context.organisationId, office.id],
+  );
+  if (!verified.length) throw new RequestError(409, 'TAKEOVER_VERIFICATION_REQUIRED');
+  const [held] = await db.execute<RowDataPacket[]>(
+    'SELECT grant_id FROM governance_office_grant WHERE office_id=?', [office.id],
+  );
+  if (held.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  const framework = await requireFramework(db, context.organisationId, today);
+  assertCompliant(operation, framework.rules, 'GOVERNANCE_REVIEW_REQUIRED');
+  const rule = functionRule(framework.rules, office.organ_code, office.function_code);
+  // As when a prior mandate is recorded, eligibility is not judged again from registers that may not be taken over yet.
+  const requested = requestedRights(rule, command.permissions);
+  await issueGrants(db, office.id, office.person_id, office.organ_id, rule, requested,
+    fromSql(office.starts_at).toISOString(), fromSql(office.ends_at).toISOString(), command.reference);
+  await operation.log('governance.office-habilitated', office.id, command.reference,
+    { frameworkVersion: framework.version, issued: requested.map((entry) => entry.permission) });
+  return { done: true };
 }
 
 async function issueGrants(
@@ -474,9 +517,18 @@ async function endOffice(operation: Operation, command: Of<'office.end'>) {
   const office = await requireOffice(db, context.organisationId, command.officeId);
   await operation.require('governance.manage', office.organ_id);
   if (office.ended_at) throw new RequestError(409, 'OFFICE_ENDED');
+  let endedAt: string | null = null;
+  // A vacancy that predates the application keeps its real date instead of the day it is typed in.
+  if (command.endedOn) {
+    if (office.basis !== 'existing' || (await takeoverState(db, context.organisationId)).mode !== 'existing' ||
+      command.endedOn > today || command.endedOn < civilDate(fromSql(office.starts_at))) {
+      throw new RequestError(422, 'INVALID_DATE_RANGE');
+    }
+    endedAt = sqlTime(command.endedOn + 'T12:00:00Z');
+  }
   await db.execute(
-    'UPDATE governance_office SET ended_at=UTC_TIMESTAMP(3),end_reason=?,end_reference=? WHERE id=?',
-    [command.reason, command.reference, office.id],
+    'UPDATE governance_office SET ended_at=COALESCE(?,UTC_TIMESTAMP(3)),end_reason=?,end_reference=? WHERE id=?',
+    [endedAt, command.reason, command.reference, office.id],
   );
   const [delegates] = await db.execute<(RowDataPacket & { person_id: string })[]>(
     `SELECT g.person_id FROM identity_grant g JOIN governance_office_grant l ON g.parent_id=l.grant_id
@@ -769,6 +821,7 @@ export async function operateGovernance(pool: Pool, config: AssociationConfig, i
       case 'office.end': return endOffice(operation, command);
       case 'office.review': return reviewOffice(operation, command);
       case 'office.take-effect': return takeEffect(operation, command);
+      case 'office.habilitate': return habilitate(operation, command);
       case 'resolution.invalidate': return invalidate(operation, command);
       case 'dependency.review': return reviewDependency(operation, command);
       case 'resolution.review': return reviewDecision(operation, command);

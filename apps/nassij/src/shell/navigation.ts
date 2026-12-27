@@ -10,6 +10,8 @@ export type Rights = {
   coach: boolean;
   club: boolean;
   settings: boolean;
+  // The organisation existed before NASSIJ.
+  takeover?: boolean;
 };
 
 type Entry = NavItem & { when: (rights: Rights) => boolean };
@@ -29,6 +31,9 @@ const groups: { label: NavGroup['label']; items: Entry[] }[] = [
     { href: '/finance/mine', label: ['Mes cotisations', 'اشتراكاتي'], icon: 'money', when: person },
   ] },
   { label: ['Association', 'الجمعية'], items: [
+    { href: '/takeover', label: ['Reprise de l’existant', 'استلام الوضع القائم'], icon: 'folder', when: (rights) =>
+      Boolean(rights.takeover) && (rights.technical || broad('governance.manage', 'people.manage', 'membership.manage',
+        'family.manage', 'activities.manage', 'finance.record', 'finance.approve')(rights)) },
     { href: '/identity/management', label: ['Dossiers', 'الملفات'], icon: 'folder',
       when: broad('people.manage', 'membership.manage', 'family.manage', 'members.read') },
     { href: '/takeover/import', label: ['Importer l’existant', 'استيراد الموجود'], icon: 'file',
