@@ -289,7 +289,8 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     data.tariffs.map((item) => [about(item) + (rates[String(item.participant_rate)]
       ? ' · ' + t(lang, rates[String(item.participant_rate)]!) : ''), money(item.amount), word(lang, item.state) +
       (approve && item.state === 'proposed' ? details(t(lang, ['Décider', 'البت']) + ' · ' + about(item),
-        command(lang, 'tariff.approve', '', ['Approuver', 'مصادقة'], hidden('tariffId', String(item.id))) +
+        (activityRegistration || item.participant_rate === 'standard'
+          ? command(lang, 'tariff.approve', '', ['Approuver', 'مصادقة'], hidden('tariffId', String(item.id))) : '') +
         command(lang, 'tariff.reject', '', ['Refuser', 'رفض'], hidden('tariffId', String(item.id)))) : '')]));
   const tariffForm = record ? details(t(lang, ['Proposer un tarif', 'اقتراح تعريفة']), command(lang, 'tariff.propose',
     select(lang, 'kind', ['Nature', 'الطبيعة'], ['membership', 'activity', 'training', 'stage', 'grade-exam', 'contribution',

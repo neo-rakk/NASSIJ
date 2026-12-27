@@ -8,7 +8,7 @@ import { authorisedFamilyMembers } from '../identity/representation.ts';
 import { civilToday } from '../profile.ts';
 import { openOffers, publicOfferColumns } from './public.ts';
 import type { PublicOfferRow } from './public.ts';
-import { conditionList, documentList, fieldList, isSportsClub, json, seatsTaken, unmetCriteria } from './rules.ts';
+import { conditionList, documentList, fieldList, isSportsClub, json, registrationFeature, seatsTaken, unmetCriteria } from './rules.ts';
 import type { GroupCriteria } from './rules.ts';
 import { holderOf } from '../identity/nin.ts';
 import { mask, open } from '../identity/nin-vault.ts';
@@ -218,11 +218,14 @@ export async function applicationDetail(pool: Pool, config: AssociationConfig, s
       [application]);
     const events = await rows(db,
       'SELECT state,message,occurred_at FROM registration_event WHERE application_id=? ORDER BY id', [application]);
-    const persons = await rows(db, file.person_id
+    const { rights } = await installedEdition(db, config);
+    const canProcess = hasFeature(rights, registrationFeature(String(file.kind))) &&
+      (file.kind !== 'grade-exam' || hasFeature(rights, 'ED-030'));
+    const persons = canProcess ? await rows(db, file.person_id
       ? 'SELECT id,name AS label FROM identity_person WHERE organisation_id=? AND id=?'
       : 'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000',
-    file.person_id ? [org.id, String(file.person_id)] : [org.id]);
-    return { club: org.club, file, identifiers, documents, events, persons: persons as unknown as Named[],
+    file.person_id ? [org.id, String(file.person_id)] : [org.id]) : [];
+    return { club: org.club, file, canProcess, identifiers, documents, events, persons: persons as unknown as Named[],
       answers: json(file.answers) as Record<string, string>, fields: fieldList.parse(json(file.fields)),
       pieces: documentList.parse(json(file.documents)) };
   });

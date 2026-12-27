@@ -440,7 +440,8 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
   const message = (suffix: string) => area(lang, 'message', ['Message au demandeur', 'رسالة إلى صاحب الطلب'],
     `required maxlength="1000" id="message-${suffix}"`);
   const persons = file.person_id ? data.persons : [{ id: 'new', label: t(lang, ['Créer une nouvelle fiche', 'إنشاء بطاقة جديدة']) }, ...data.persons];
-  const decisions = ['submitted', 'needs-info', 'waitlisted'].includes(String(file.state))
+  const awaitingDecision = ['submitted', 'needs-info', 'waitlisted'].includes(String(file.state));
+  const decisions = data.canProcess && awaitingDecision
     ? heading(lang, ['Accepter', 'قبول']) + command(lang, 'application.accept', back, hiddenId +
       select(lang, 'personId', ['Rattacher à la fiche', 'ربط بالبطاقة'], persons) +
       input(lang, 'distinctReference', ['Vérification d’homonymie (si une fiche semblable existe)',
@@ -448,9 +449,12 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
     ['Accepter le dossier', 'قبول الملف']) +
     heading(lang, ['Demander un complément', 'طلب استكمال']) +
     command(lang, 'application.request-info', back, hiddenId + message('info'), ['Envoyer la demande', 'إرسال الطلب']) +
-    heading(lang, ['Liste d’attente ou refus', 'قائمة الانتظار أو الرفض']) +
-    command(lang, 'application.waitlist', back, hiddenId + reference(lang, 'wait'), ['Placer en liste d’attente', 'وضع في قائمة الانتظار']) +
-    command(lang, 'application.reject', back, hiddenId + message('reject') + reference(lang, 'reject'), ['Refuser le dossier', 'رفض الملف'])
+    heading(lang, ['Liste d’attente', 'قائمة الانتظار']) +
+    command(lang, 'application.waitlist', back, hiddenId + reference(lang, 'wait'), ['Placer en liste d’attente', 'وضع في قائمة الانتظار'])
+    : '';
+  const reject = awaitingDecision
+    ? heading(lang, ['Refuser', 'رفض']) +
+      command(lang, 'application.reject', back, hiddenId + message('reject') + reference(lang, 'reject'), ['Refuser le dossier', 'رفض الملف'])
     : '';
   const release = file.state === 'accepted'
     ? heading(lang, ['Annuler l’acceptation', 'إلغاء القبول']) +
@@ -476,7 +480,7 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
       : ['Représentant', 'الممثل']) + ' · <bdi>' + (item.masked || '•') + '</bdi>' + (item.holder ? ' · ' +
       t(lang, ['Déjà porté par la fiche : ', 'مسجل في بطاقة: ']) + esc(item.holder) : '')), empty(lang));
   const proof = Boolean(file.fee_required) || file.kind === 'membership' && data.club;
-  const confirm = file.state === 'accepted'
+  const confirm = data.canProcess && file.state === 'accepted'
     ? heading(lang, ['Confirmer', 'تأكيد']) +
       (file.kind === 'membership' ? '<p>' + t(lang, ['La confirmation crée l’adhésion : indiquez la décision de l’organe compétent.',
         'التأكيد ينشئ الانخراط: اذكر قرار الجهاز المختص.']) + '</p>' : '') +
@@ -489,7 +493,7 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
     '<p>' + link(lang, '/activities/applications', t(lang, ['Retour aux dossiers', 'العودة إلى الملفات'])) + '</p>' +
     `<p>${title(lang, file)} · <strong>${label(lang, states, file.state)}</strong></p>` + facts +
     numbers + heading(lang, ['Pièces', 'الوثائق']) + documents + purge + heading(lang, ['Historique', 'السجل']) + history + verification +
-    decisions + confirm + release),
+    decisions + reject + confirm + release),
   recette, back);
 }
 
