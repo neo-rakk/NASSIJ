@@ -399,3 +399,11 @@ représentant nommé dans un fichier ne reçoit aucun droit. Détail : [reprise-
 27 décembre 2026, modalités proposées par le développement, à auditer au jalon. En reprise, la clôture d'un exercice attend
 que les soldes d'ouverture et les créances soient clos, et une créance reprise n'est pas relancée avant sa vérification par
 une autre personne. Le reste du travail courant n'est pas suspendu. Détail : [reprise-imports](architecture/reprise-imports.md).
+
+## D-108 — Registre du patrimoine
+
+27 décembre 2026, modalités proposées par le développement, à auditer au jalon. L'inventaire (ED-040) décrit les biens, leur
+état, leur emplacement et leur détenteur ; il conserve chaque changement et n'efface rien. Il n'écrit rien en comptabilité
+et ne calcule ni amortissement ni valeur. La tenue suit le droit d'enregistrement des finances, la sortie celui
+d'approbation ; un bien repris ne sort pas avant sa vérification. La compétence statutaire pour céder un bien n'est pas
+codée : la référence de la décision est exigée. Détail : [reprise-imports](architecture/reprise-imports.md).

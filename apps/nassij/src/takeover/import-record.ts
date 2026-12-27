@@ -6,6 +6,7 @@ import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { insertAsset } from '../assets/commands.ts';
 import { insertGrade, insertGroup, insertQualification, insertSection } from '../activities/commands.ts';
 import type { AssociationConfig } from '../config.ts';
 import { requestManualEntry } from '../finance/entries.ts';
@@ -19,7 +20,7 @@ import { identityIndex, nameKey } from '../identity/civil.ts';
 import { journalIdentity, requireFeature } from '../identity/context.ts';
 import type { Context, Rights } from '../identity/context.ts';
 import type { Row } from './import-check.ts';
-import { qualificationKinds } from './import-domains.ts';
+import { assetStateWords, qualificationKinds } from './import-domains.ts';
 import type { DomainCode } from './import-domains.ts';
 import { inspect } from './import-preview.ts';
 import { readSheet } from './import-sheet.ts';
@@ -116,6 +117,19 @@ const writers: Record<DomainCode, Writer> = {
         reference: reference! }, recording.accountId);
       await recording.trace({ domain: 'grades', subjectType: 'qualification', subjectId: created,
         label: name + ' · ' + label, evidence: reference! });
+    }
+  },
+  async assets(recording, rows) {
+    requireFeature(recording.context, 'ED-040');
+    for (const row of rows) {
+      const { label, category, quantity, state, location, holder, acquiredOn, value, reference } =
+        row.values as Record<string, string>;
+      const created = await insertAsset(recording.db, recording.context.organisationId, {
+        label: label!, category: category!, quantity: Number(quantity), state: assetStateWords.get((state ?? '').toLowerCase())!,
+        location: location || undefined, holder: holder || undefined, acquiredOn: acquiredOn || undefined,
+        value: value || undefined, reference: reference! }, recording.accountId);
+      await recording.trace({ domain: 'assets', subjectType: 'asset', subjectId: created, label: label!,
+        originDate: acquiredOn || undefined, evidence: reference! });
     }
   },
   // An opening debt is neither income nor money received: its counterpart is an opening account.
