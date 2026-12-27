@@ -3,6 +3,7 @@
 // To add one: compute its data in queries.ts under its right, then add an entry here.
 import type { Stat } from '../../../../packages/ui/src/kit.ts';
 import { local } from '../activities/view.ts';
+import { dinars } from '../finance/money.ts';
 import { agendaLine } from '../governance/agenda-view.ts';
 import { dateLine } from '../identity/view.ts';
 import { esc, t } from '../view.ts';
@@ -12,8 +13,8 @@ import type { dashboard } from './queries.ts';
 export type Data = Awaited<ReturnType<typeof dashboard>>;
 export type Widget = {
   title: Text; rows: string[]; total?: number; empty: Text; more?: { href: string; label: Text };
-  // The figure shown at the top of the page, when this block calls for an action or a follow-up.
-  stat?: Omit<Stat, 'label'> & { label: Text };
+  // The figures shown at the top of the page, when this block calls for an action or a follow-up.
+  stats?: (Omit<Stat, 'label'> & { label: Text })[];
 };
 type Block = { id: string; widget: (lang: Language, data: Data) => Widget | undefined };
 
@@ -26,10 +27,60 @@ type Session = NonNullable<Data['activity']>['upcoming']['rows'][number];
 const sessionLine = (lang: Language) => (row: Session) =>
   `<a href="/activities/groups/${esc(String(row.group_id))}?lang=${lang}"><bdi>${esc(String(row.label))}</bdi></a> · ` +
   `<bdi>${local(row.starts_at)}</bdi> · <bdi>${esc(String(row.place))}</bdi>`;
+// Money keeps its exact amount; the colour is raised only when there is something to do.
+const money = (amount: number, label: Text, tone: 'neutral' | 'warn' | 'danger' = 'neutral') =>
+  ({ value: dinars(amount), label, href: '/finance', tone: amount ? tone : 'neutral' as const });
+const line = (lang: Language, label: Text, value: string | number) =>
+  `${t(lang, label)} : <strong><bdi>${value}</bdi></strong>`;
 const figure = (value: number, label: Text, href: string, tone: 'neutral' | 'warn' = 'neutral') =>
   ({ value, label, href, tone: value ? tone : 'neutral' as const });
 
 export const blocks: Block[] = [
+  { id: 'treasury', widget: (lang, data) => {
+    const books = data.books;
+    if (!books) return undefined;
+    const rows = [
+      ...books.exercise ? [line(lang, ['Recettes de l’exercice', 'إيرادات السنة المالية'], dinars(books.exercise.revenue)),
+        line(lang, ['Dépenses de l’exercice', 'مصاريف السنة المالية'], dinars(books.exercise.expense))]
+        : [t(lang, ['Aucun exercice ne couvre la date du jour.', 'لا توجد سنة مالية تغطي تاريخ اليوم.'])],
+      line(lang, ['Créances réglées', 'الديون المسددة'], dinars(books.receivables.paid) + ' / ' + dinars(books.receivables.due)),
+      line(lang, ['Demandes de dépense à décider', 'طلبات صرف للبت فيها'], books.toApprove.count),
+      line(lang, ['Dépenses approuvées à payer', 'مصاريف معتمدة للدفع'], books.toPay.count),
+      ...books.funds.map((fund) => `<bdi>${esc(fund.label)}</bdi> : <strong><bdi>${dinars(fund.balance)}</bdi></strong>` +
+        (fund.balance < 0 ? ' · ' + t(lang, ['fonds en déficit', 'صندوق في حالة عجز']) : '')),
+    ];
+    return { title: ['Trésorerie', 'الخزينة'], rows, empty: none,
+      more: { href: '/finance', label: ['Ouvrir les finances', 'فتح المالية'] },
+      stats: [money(books.cash, ['Solde des comptes bancaires', 'رصيد الحسابات البنكية']),
+        money(books.receivables.outstanding, ['Reste à recouvrer', 'المبلغ المتبقي للتحصيل']),
+        money(books.receivables.overdue, ['Dont échu', 'منه مستحق متأخر'], 'danger'),
+        figure(books.toReconcile.count, ['Règlements à rapprocher', 'تسديدات للمطابقة'], '/finance', 'warn')] };
+  } },
+  { id: 'registry', widget: (lang, data) => {
+    const { members, familyRequests, contested } = data.registry;
+    if (!members && familyRequests === undefined && contested === undefined) return undefined;
+    const rows = members ? [line(lang, ['Adhésions des 30 derniers jours', 'انخراطات آخر 30 يوما'], members.joined),
+      line(lang, ['Adhésions terminées sur 30 jours', 'انخراطات منتهية خلال 30 يوما'], members.ended)] : [];
+    return { title: ['Adhésions et identités', 'الانخراط والهويات'], rows, empty: none,
+      stats: [
+        ...members ? [figure(members.active, ['Adhérents actifs', 'المنخرطون النشطون'], '/identity/management')] : [],
+        ...familyRequests === undefined ? [] : [figure(familyRequests, ['Demandes familiales en cours', 'طلبات أسرية جارية'],
+          '/identity/review', 'warn')],
+        ...contested === undefined ? [] : [figure(contested, ['Identités en litige', 'هويات متنازع عليها'],
+          '/identity/identifiers', 'warn')],
+      ] };
+  } },
+  { id: 'sections', widget: (lang, data) => data.sections && {
+    title: ['Sections', 'الفروع'], empty: ['Aucune section.', 'لا توجد فروع.'],
+    rows: data.sections.map((section) => `<bdi>${esc(section.label)}</bdi> · ` + [
+      line(lang, ['pratiquants', 'ممارسون'], section.members),
+      line(lang, ['groupes', 'أفواج'], section.groups),
+      ...section.capacity === undefined ? [] : [line(lang, ['places', 'مقاعد'], section.capacity)],
+      ...section.attendance === undefined ? [] : [line(lang, ['présence sur 30 jours', 'الحضور خلال 30 يوما'],
+        section.attendance + ' %')],
+    ].join(' · ')),
+    more: { href: '/activities', label: ['Sections et groupes', 'الفروع والأفواج'] },
+  } },
   { id: 'applications', widget: (lang, data) => {
     if (!data.applications) return undefined;
     const rows = data.applications.states.map((row) => `${t(lang, states[String(row.state)]!)} : <strong>${row.total}</strong>`);
@@ -38,24 +89,24 @@ export const blocks: Block[] = [
     const waiting = Number(data.applications.states.find((row) => row.state === 'submitted')?.total ?? 0);
     return { title: ['Dossiers d’inscription', 'ملفات التسجيل'], rows, empty: none,
       more: { href: '/activities/applications', label: ['Ouvrir les dossiers', 'فتح الملفات'] },
-      stat: figure(waiting, ['Dossiers à examiner', 'ملفات للدراسة'], '/activities/applications', 'warn') };
+      stats: [figure(waiting, ['Dossiers à examiner', 'ملفات للدراسة'], '/activities/applications', 'warn')] };
   } },
   { id: 'attendance', widget: (lang, data) => data.activity && {
     title: ['Présences à saisir', 'حضور يجب تسجيله'], rows: data.activity.unrecorded.rows.map(sessionLine(lang)),
     total: data.activity.unrecorded.total, empty: none,
-    stat: figure(data.activity.unrecorded.total, ['Présences à saisir', 'حضور يجب تسجيله'], '/activities', 'warn'),
+    stats: [figure(data.activity.unrecorded.total, ['Présences à saisir', 'حضور يجب تسجيله'], '/activities', 'warn')],
   } },
   { id: 'sessions', widget: (lang, data) => data.activity && {
     title: ['Séances des 7 prochains jours', 'حصص الأيام السبعة القادمة'], rows: data.activity.upcoming.rows.map(sessionLine(lang)),
     total: data.activity.upcoming.total, empty: ['Aucune séance prévue.', 'لا توجد حصص مبرمجة.'],
-    stat: figure(data.activity.upcoming.total, ['Séances à venir (7 jours)', 'حصص قادمة (7 أيام)'], '/activities'),
+    stats: [figure(data.activity.upcoming.total, ['Séances à venir (7 jours)', 'حصص قادمة (7 أيام)'], '/activities')],
   } },
   { id: 'governance', widget: (lang, data) => ({
     title: ['Gouvernance', 'الحوكمة'], rows: data.governance.rows.map((item) => agendaLine(lang, item)),
     total: data.governance.total, empty: none,
     more: { href: '/governance/agenda', label: ['Toutes les échéances', 'كل الآجال'] },
-    ...data.governance.total ? { stat: figure(data.governance.total, ['Échéances à traiter', 'آجال يجب معالجتها'],
-      '/governance/agenda', 'warn') } : {},
+    ...data.governance.total ? { stats: [figure(data.governance.total, ['Échéances à traiter', 'آجال يجب معالجتها'],
+      '/governance/agenda', 'warn')] } : {},
   }) },
   { id: 'qualifications', widget: (lang, data) => data.management && {
     title: ['Qualifications à renouveler', 'مؤهلات يجب تجديدها'], rows: data.management.renewals.rows.map((row) =>

@@ -7,6 +7,8 @@ import { readSetting } from '../configuration/settings.ts';
 import { governanceAgenda } from '../governance/agenda.ts';
 import { individualActor, liveGrants } from '../identity/access.ts';
 import { civilToday } from '../profile.ts';
+import { contestedIdentities, financeIndicators, membershipIndicators, pendingFamilyRequests, sectionIndicators }
+  from './indicators.ts';
 
 type Row = RowDataPacket & Record<string, string | number | null>;
 // Lists are short; the total of what matches is kept so that nothing looks complete when it is cut.
@@ -68,8 +70,18 @@ async function followUp(pool: Pool, config: AssociationConfig, session: string |
       retention: (await retentionDue(db, organisation)).length,
     } : undefined;
 
+    // Figures of the business engines, each under the right that already opens the matching screen.
+    const books = holds('finance.read') || holds('finance.record') || holds('finance.approve')
+      ? await financeIndicators(db, organisation) : undefined;
+    const registry = {
+      members: holds('membership.manage') || holds('people.manage') ? await membershipIndicators(db, organisation) : undefined,
+      familyRequests: holds('family.decide') ? await pendingFamilyRequests(db, organisation) : undefined,
+      contested: holds('people.manage') ? await contestedIdentities(db, organisation) : undefined,
+    };
+    const sections = manage ? await sectionIndicators(db, organisation) : undefined;
+
     return {
-      today, lead, activity, management, applications,
+      today, lead, activity, management, applications, books, registry, sections,
       finance: holds('finance.read') || holds('finance.record') || holds('finance.approve'),
       people: holds('people.manage') || holds('membership.manage') || holds('family.manage'),
       activities: manage || holds('registration.decide') || coached.length > 0,
