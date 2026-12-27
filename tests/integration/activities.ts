@@ -816,4 +816,34 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   } finally {
     await browser.close();
   }
+  if (freeLicence) {
+    const enrolled = await user('membre-renouvellement');
+    const prior = randomUUID();
+    await pool.execute(`INSERT INTO identity_membership (id,person_id,effective_from,reference)
+      VALUES (?,?,UTC_TIMESTAMP(3)-INTERVAL 30 DAY,?)`, [prior,enrolled.personId,reference]);
+    await pool.execute('INSERT INTO person_civil (person_id,birth_date,reference) VALUES (?,?,?)',
+      [enrolled.personId,born(35),reference]);
+    await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[freeLicence]);
+    const renewal = await offer({ kind:'membership', renewal:true, titleFr:'Renouvellement de recette' });
+    await ok(manager,{action:'offer.publish',offerId:renewal,reference});
+    const fields = multipart({ personId:enrolled.personId,consent:'yes' });
+    const sent = await app.inject({ method:'POST',url:'/family/register/'+renewal,payload:fields.payload,
+      headers: { origin:config.origin,cookie:enrolled.cookie,'content-type':fields.contentType } });
+    assert.equal(sent.statusCode,303,sent.body);
+    const [file] = await rows('SELECT id FROM registration_application WHERE offer_id=? AND person_id=?',renewal,enrolled.personId);
+    assert.ok(file,JSON.stringify(sent.headers));
+    await ok(secretary,{action:'application.accept',applicationId:file.id,personId:enrolled.personId,reference});
+    const [before] = await rows('SELECT id FROM identity_membership WHERE active_person=?',enrolled.personId);
+    assert.equal(before?.id,prior);
+    const command = {action:'application.confirm',applicationId:file.id,reference};
+    await ok(secretary,command);
+    await refused(secretary,command,'REQUEST_STATE_CONFLICT');
+    const periods = await rows('SELECT id,effective_from,ended_at FROM identity_membership WHERE person_id=? ORDER BY effective_from',
+      enrolled.personId);
+    assert.equal(periods.length,2);
+    assert.equal(periods[0]?.id,prior);
+    assert.equal(periods[0]?.ended_at,periods[1]?.effective_from);
+    assert.equal(periods[1]?.ended_at,null);
+    await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[String(installation!.licence_token)]);
+  }
 }
