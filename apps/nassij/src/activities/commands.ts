@@ -12,6 +12,7 @@ import { journalIdentity, requireFeature, requireMutationContext, requireSecurit
 import type { Context, Rights } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
 import { assertApplicationSettled, assertGroupFee } from '../finance/fees.ts';
+import { requireScannedCard } from '../cards/service.ts';
 import { civilToday } from '../profile.ts';
 import { campaignAudience, checkCampaignPerson, storedAudience } from './audience.ts';
 import type { AudienceRow } from './audience.ts';
@@ -52,6 +53,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('session.plan'), groupId: id, startsAt: z.iso.datetime(), endsAt: z.iso.datetime(),
     place: z.string().trim().min(1).max(160), weeks: z.number().int().min(1).max(52).default(1), reference }),
   z.strictObject({ action: z.literal('session.cancel'), sessionId: id, reference }),
+  z.strictObject({ action: z.literal('attendance.scan'), sessionId: id, code: z.string().trim().max(100) }),
   z.strictObject({ action: z.literal('attendance.record'), sessionId: id,
     entries: z.array(z.strictObject({ personId: id, status: z.enum(['present', 'absent', 'excused']) })).min(1).max(500) }),
   z.strictObject({ action: z.literal('offer.create'), kind: offerKind, titleFr: z.string().trim().min(1).max(160),
@@ -254,7 +256,7 @@ async function planSessions(operation: Operation, command: Of<'session.plan'>) {
 }
 
 // A coach of the group records its attendance; activity managers can record any.
-async function recordAttendance(operation: Operation, command: Of<'attendance.record'>) {
+async function recordAttendance(operation: Operation, command: Of<'attendance.record'>, fromCard = false) {
   const { db, context } = operation;
   const session = await one<RowDataPacket & { group_id: string; starts_at: string; cancelled_at: string | null }>(db,
     `SELECT x.group_id,x.starts_at,x.cancelled_at FROM activity_session x JOIN activity_group g ON g.id=x.group_id
@@ -275,6 +277,11 @@ async function recordAttendance(operation: Operation, command: Of<'attendance.re
       `SELECT id FROM activity_assignment WHERE group_id=? AND person_id=? AND role='member' AND starts_at<=?
        AND (ended_at IS NULL OR ended_at>=?)`, [session.group_id, entry.personId, session.starts_at, session.starts_at]);
     if (!member.length) throw new RequestError(409, 'NOT_IN_GROUP');
+    if (fromCard) {
+      const [existing] = await db.execute<RowDataPacket[]>(
+        'SELECT status FROM activity_attendance WHERE session_id=? AND person_id=?', [command.sessionId, entry.personId]);
+      if (existing.length) return { done: true, alreadyRecorded: true };
+    }
     await db.execute(
       `INSERT INTO activity_attendance (session_id,person_id,status,account_id) VALUES (?,?,?,?)
        ON DUPLICATE KEY UPDATE status=VALUES(status),account_id=VALUES(account_id),recorded_at=UTC_TIMESTAMP(3)`,
@@ -564,7 +571,7 @@ async function decide(
   return transition(operation, application, 'waitlisted', undefined, command.reference);
 }
 
-async function run(operation: Operation, command: ActivityCommand) {
+async function run(operation: Operation, command: ActivityCommand, config: AssociationConfig) {
   const { db, context } = operation;
   switch (command.action) {
     case 'section.create': {
@@ -662,6 +669,12 @@ async function run(operation: Operation, command: ActivityCommand) {
       return { done: true };
     }
     case 'attendance.record': return recordAttendance(operation, command);
+    case 'attendance.scan': {
+      requireFeature(context, 'ED-025');
+      const card = await requireScannedCard(db, config, context.organisationId, command.code);
+      return recordAttendance(operation, { action: 'attendance.record', sessionId: command.sessionId,
+        entries: [{ personId: card.person_id, status: 'present' }] }, true);
+    }
     case 'offer.create': return createOffer(operation, command);
     case 'offer.publish':
     case 'offer.close': {
@@ -744,10 +757,10 @@ export async function operateActivities(pool: Pool, config: AssociationConfig, i
       if (!await holds(permission)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     };
     if (/^(application)\./.test(command.action)) await demand('registration.decide');
-    else if (command.action !== 'attendance.record') await demand('activities.manage');
+    else if (command.action !== 'attendance.record' && command.action !== 'attendance.scan') await demand('activities.manage');
     return run({ db, context, personId: actor.personId, accountId: actor.accountId, ninKeys: config.ninKeys, holds, demand,
       log: (subject, proof) => journalIdentity(db, context,
         { actor: actor.accountId, action: command.action, subject, reference: proof }),
-    }, command);
+    }, command, config);
   });
 }

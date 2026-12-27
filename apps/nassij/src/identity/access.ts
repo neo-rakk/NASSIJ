@@ -4,7 +4,7 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { requireSession } from '../session.ts';
 
 export const permission = z.enum([
-  'people.manage', 'membership.manage', 'family.manage', 'family.request', 'family.decide',
+  'people.manage', 'membership.manage', 'cards.verify', 'cards.access.manage', 'cards.access.check', 'family.manage', 'family.request', 'family.decide',
   'access.delegate', 'archives.read', 'activities.manage', 'registration.decide', 'finance.read', 'finance.record', 'finance.approve', 'governance.read', 'governance.manage', 'meeting.manage', 'meeting.record', 'meeting.certify',
   'site.edit', 'site.publish', 'communication.send',
   // Reading records without managing them (D-085).

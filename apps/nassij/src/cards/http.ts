@@ -1,0 +1,195 @@
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
+import multipart from '@fastify/multipart';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
+import QRCode from 'qrcode';
+import { z } from 'zod';
+import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import type { AssociationConfig } from '../config.ts';
+import { currentSettings } from '../site/queries.ts';
+import { esc, language, page } from '../view.ts';
+import { cameraScript } from './camera.ts';
+import { operateProCard, proCardDesk, readerAccess } from './pro.ts';
+import { photoBytes } from './photo.ts';
+import { cardDesk, cardPeople, cardPerson, cardState, manageCard, memberId, readCard, readPhoto, submitPhoto, verifyCard } from './service.ts';
+import { encodeCard } from './token.ts';
+import { deskPage, memberCardPage, printCards, proPage, style, title } from './view.ts';
+
+const json = z.record(z.string(), z.string());
+const require = createRequire(import.meta.url);
+const params = z.object({ id: memberId });
+const idOf = (request: FastifyRequest) => {
+  const parsed = params.safeParse(request.params);
+  if (!parsed.success) throw new RequestError(404, 'NOT_FOUND');
+  return parsed.data.id;
+};
+const coordinates = z.object({ x: z.coerce.number().int().min(0).max(100).default(50),
+  y: z.coerce.number().int().min(0).max(100).default(50) });
+
+export async function registerCards(app: FastifyInstance, pool: Pool, config: AssociationConfig,
+  session: (request: FastifyRequest) => string | undefined, origin: (request: FastifyRequest) => Promise<void>) {
+  const recette = config.mode === 'recette';
+  const photosEnabled = recette || Boolean(config.cardPhotoPolicy);
+  const html = 'text/html; charset=utf-8';
+  const simple = { preHandler: origin, config: { rateLimit: { max: 45, timeWindow: '1 minute' } } };
+  const photoLimit = { preHandler: origin, config: { rateLimit: { max: 6, timeWindow: '1 minute' } } };
+  const layout = (request: FastifyRequest, heading: typeof title, main: string, route: string) => {
+    const rendered = page(language(request.query), heading, main, recette, route);
+    return rendered.replace('</head>', '<link rel="stylesheet" href="/cards/cards.css"></head>')
+      .replace('</body>', '<script src="/cards/qr-reader.js" defer></script><script src="/cards/camera.js" defer></script></body>');
+  };
+  app.get('/cards/cards.css', async (request, reply) => reply.type('text/css; charset=utf-8')
+    .send(style(z.object({ paper: z.literal('a4') }).safeParse(request.query).success)));
+  app.get('/cards/camera.js', async (_request, reply) => reply.type('application/javascript').send(cameraScript));
+  let qrReader: Promise<string> | undefined;
+  app.get('/cards/qr-reader.js', async (_request, reply) => reply.type('application/javascript')
+    .send(await (qrReader ??= readFile(require.resolve('jsqr'), 'utf8'))));
+  app.get('/cards/pro', async (request, reply) => {
+    const data = await proCardDesk(pool, config, session(request));
+    return reply.type(html).send(layout(request, ['Pointage et accès', 'الحضور والدخول'],
+      proPage(language(request.query), data), '/cards/pro'));
+  });
+  app.post('/cards/pro', simple, async (request, reply) => {
+    await proCardDesk(pool, config, session(request));
+    const parsed = json.safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
+    const form = Object.fromEntries(Object.entries(parsed.data).filter(([, value]) => value !== ''));
+    const targetField = typeof form.scope === 'string' ? form.scope : '';
+    if (form.action === 'point.add') {
+      form.target = form['scope_' + targetField] ?? '';
+      if (!form.target) delete form.target;
+      for (const field of ['scope_person','scope_group','scope_offer']) delete form[field];
+    }
+    let result: Awaited<ReturnType<typeof operateProCard>> | undefined;
+    let error: string | undefined;
+    try { result = await operateProCard(pool, config, session(request), form); }
+    catch (failure) {
+      if (!(failure instanceof RequestError)) throw failure;
+      error = failure.code;
+    }
+    return reply.type(html).send(layout(request, ['Pointage et accès', 'الحضور والدخول'],
+      proPage(language(request.query), await proCardDesk(pool, config, session(request)), result, error), '/cards/pro'));
+  });
+  app.post('/api/v1/cards/pro', simple, async (request) => operateProCard(pool, config, session(request), request.body));
+  app.post('/api/v1/cards/reader', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request) =>
+    readerAccess(pool, config, request.headers.authorization, request.body));
+  app.get('/cards', async (request, reply) => {
+    const desk = await cardDesk(pool, session(request));
+    const lang = language(request.query);
+    const advanced = await proCardDesk(pool, config, session(request)).then(() => true, (error: unknown) => {
+      if (error instanceof RequestError && [403,409].includes(error.status)) return false;
+      throw error;
+    });
+    return reply.type(html).send(layout(request, title,
+      deskPage(lang, desk, await cardPeople(pool, desk.actor, desk.manage), undefined, advanced), '/cards'));
+  });
+  app.post('/cards/verify', simple, async (request, reply) => {
+    const code = z.object({ code: z.string().trim().max(100) }).safeParse(request.body);
+    if (!code.success) throw new RequestError(422, 'INVALID_INPUT');
+    const desk = await cardDesk(pool, session(request));
+    const result = await verifyCard(pool, config, session(request), code.data.code);
+    return reply.type(html).send(layout(request, title, deskPage(language(request.query), desk,
+      await cardPeople(pool, desk.actor, desk.manage), result), '/cards'));
+  });
+  app.post('/api/v1/cards/verify', simple, async (request) => {
+    const code = z.object({ code: z.string().trim().max(100) }).safeParse(request.body);
+    if (!code.success) throw new RequestError(422, 'INVALID_INPUT');
+    return verifyCard(pool, config, session(request), code.data.code);
+  });
+  app.get('/cards/member/:id', async (request, reply) => {
+    const id = idOf(request);
+    const desk = await cardDesk(pool, session(request));
+    const data = await cardPerson(pool, desk.actor, id);
+    const error = z.object({ error: z.string().max(50) }).safeParse(request.query).data?.error;
+    return reply.type(html).send(layout(request, [esc(data.name), esc(data.name)],
+      memberCardPage(language(request.query), id, data, desk.manage, photosEnabled, error), '/cards/member/' + id));
+  });
+  app.post('/cards/command', simple, async (request, reply) => {
+    const form = json.safeParse(request.body);
+    if (!form.success) throw new RequestError(422, 'INVALID_INPUT');
+    const person = memberId.safeParse(form.data.person);
+    if (!person.success) throw new RequestError(422, 'INVALID_INPUT');
+    let error = '';
+    try {
+      await manageCard(pool, config, session(request), form.data);
+    } catch (failure) {
+      if (!(failure instanceof RequestError)) throw failure;
+      error = '&error=' + failure.code;
+    }
+    return reply.redirect('/cards/member/' + person.data + '?lang=' + language(request.query) + error, 303);
+  });
+  app.post('/api/v1/cards/commands', simple, async (request) => ({ person: await manageCard(pool, config, session(request), request.body) }));
+  app.get('/cards/show/:id', async (request, reply) => {
+    const desk = await cardDesk(pool, session(request));
+    const card = await readCard(pool, desk.actor, idOf(request));
+    const site = await currentSettings(pool);
+    const a4 = z.object({ paper: z.literal('a4') }).safeParse(request.query).success;
+    return reply.type(html).send(printCards(language(request.query), [card], site?.name ?? 'NASSIJ',
+      Boolean(site?.settings.logoId || site?.settings.logoArId), a4));
+  });
+  app.get('/cards/show/:id/qr.png', async (request, reply) => {
+    const desk = await cardDesk(pool, session(request));
+    const card = await readCard(pool, desk.actor, idOf(request));
+    if (cardState(card) !== 'active') throw new RequestError(404,'NOT_FOUND');
+    return reply.type('image/png').send(await QRCode.toBuffer(encodeCard(config.identityKey, config.installationId, card.id),
+      { errorCorrectionLevel: 'M', margin: 4, width: 400 }));
+  });
+  app.post('/cards/print', simple, async (request, reply) => {
+    const desk = await cardDesk(pool, session(request));
+    if (!desk.manage) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const result = z.object({ ids: z.string().max(900) }).safeParse(request.body);
+    if (!result.success) throw new RequestError(422, 'INVALID_INPUT');
+    const requested = z.array(memberId).min(1).max(24).safeParse(result.data.ids.split(/[\s,]+/).filter(Boolean));
+    if (!requested.success) throw new RequestError(422, 'INVALID_INPUT');
+    const rows = [];
+    for (const id of new Set(requested.data)) rows.push(await readCard(pool, desk.actor, id));
+    const site = await currentSettings(pool);
+    return reply.type(html).send(printCards(language(request.query), rows, site?.name ?? 'NASSIJ',
+      Boolean(site?.settings.logoId || site?.settings.logoArId), true));
+  });
+  app.get('/cards/logo', async (request, reply) => {
+    await cardDesk(pool, session(request));
+    const site = await currentSettings(pool);
+    const logo = (language(request.query) === 'ar' ? site?.settings.logoArId : undefined) ?? site?.settings.logoId;
+    if (!logo || !site) throw new RequestError(404, 'NOT_FOUND');
+    const [rows] = await pool.execute<(RowDataPacket & { mime: string; content: Buffer })[]>(
+      'SELECT mime,content FROM site_media WHERE id=? AND organisation_id=? AND removed_at IS NULL', [logo, site.organisationId]);
+    if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+    return reply.type(rows[0].mime).send(rows[0].content);
+  });
+  app.get('/cards/photo/:id', async (request, reply) => {
+    const desk = await cardDesk(pool, session(request));
+    return reply.type('image/webp').send(await readPhoto(pool, desk.actor, idOf(request), false, desk.manage));
+  });
+  app.get('/cards/photo/:id/pending', async (request, reply) => {
+    const desk = await cardDesk(pool, session(request));
+    return reply.type('image/webp').send(await readPhoto(pool, desk.actor, idOf(request), true, desk.manage));
+  });
+  await app.register(async (scope) => {
+    await scope.register(multipart, { limits: { files: 1, fields: 2, parts: 3, fieldSize: 20, fileSize: photoBytes } });
+    scope.post('/cards/member/:id/photo', photoLimit, async (request, reply) => {
+      const id = idOf(request);
+      await cardDesk(pool, session(request));
+      const fields: Record<string, string> = {};
+      let picture: Buffer | undefined;
+      let error = '';
+      try {
+        for await (const part of request.parts()) {
+          if (part.type === 'file') {
+            if (part.fieldname !== 'photo') throw new RequestError(422, 'INVALID_INPUT');
+            picture = await part.toBuffer();
+          } else if (typeof part.value === 'string') fields[part.fieldname] = part.value;
+        }
+        const crop = coordinates.safeParse(fields);
+        if (!picture || !crop.success) throw new RequestError(422, 'INVALID_INPUT');
+        await submitPhoto(pool, config, session(request), id, picture, crop.data.x, crop.data.y);
+      } catch (failure) {
+        if (failure instanceof RequestError && failure.status < 500) error = '&error=' + failure.code;
+        else if ((failure as { statusCode?: number }).statusCode === 413) error = '&error=DOCUMENT_TOO_LARGE';
+        else throw failure;
+      }
+      return reply.redirect('/cards/member/' + id + '?lang=' + language(request.query) + error, 303);
+    });
+  });
+}

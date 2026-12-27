@@ -362,3 +362,7 @@ Prochaine décision libre : D-120 (D-118 et D-119 réservées aux imports).
 Chantier [#53](https://github.com/neo-rakk/NASSIJ/issues/53), décision D-120. Voir la [correspondance des fonctions](docs/cdc/EDITIONS-001.md). La migration 032 étend les campagnes et tarifs, en conservant les dossiers et le tarif standard des installations précédentes. Prochaine migration de l’instance : 033.
 
 Livrables du chantier : frontière ED-022/ED-053, signature ED-054, publics des campagnes et tarifs par public, page d’édition et découverte repliée, comparaison commerciale. Les extensions avancées listées dans EDITIONS-001 §6 et l’issue #47 (V1.1) suivent leurs jalons propres. La qualification de production et des hébergements réels reste ouverte.
+
+## 17. Préparation technique V1.1
+
+[Issue #47](https://github.com/neo-rakk/NASSIJ/issues/47) et [CARTES-001](docs/cdc/CARTES-001.md). Migrations 033 et 034 pour les cartes et contrôles. Préparer et recetter sur des organisations fictives. L’ouverture V1.1 suit la qualification V1. Les essais d’imprimante, webcam et lecteurs physiques, l’hébergement réel, la qualification des politiques de traitement et les preuves G3/G4 sont suivis séparément.

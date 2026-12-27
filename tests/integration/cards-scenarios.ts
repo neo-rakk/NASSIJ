@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
+import sharp from 'sharp';
+import { createRequire } from 'node:module';
+import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { civilToday } from '../../apps/nassij/src/profile.ts';
+import { harness } from './identity-consolidation.ts';
+
+export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, expired: string, pro: boolean) {
+  const jsQR = createRequire(import.meta.url)('jsqr') as
+    (pixels: Uint8ClampedArray, width: number, height: number) => { data: string } | null;
+  const h = harness(app,pool,config);
+  const user = async (name: string, ...permissions: string[]) => {
+    const account = await h.actor(name);
+    for (const permission of permissions) await h.mandate(account.personId,permission);
+    return { ...account, cookie: await h.fixtureSession(account.accountId) };
+  };
+  const member = await user('carte-membre');
+  const unknown = await user('carte-tiers');
+  const clerk = await user('carte-agent','membership.manage','activities.manage','registration.decide',
+    'cards.access.manage','cards.access.check');
+  const verifier = await user('carte-controle','cards.verify');
+  const [memberships] = await pool.execute('INSERT INTO identity_membership (id,person_id,effective_from,reference) VALUES (?, ?, UTC_TIMESTAMP(3), ?)',
+    [randomUUID(),member.personId,'RECETTE-CARTES']);
+  assert.ok(memberships);
+  await pool.execute('INSERT INTO person_civil (person_id,birth_date,reference) VALUES (?,?,?)',[member.personId,'1990-01-01','RECETTE-CARTES']);
+  const post = (url: string, cookie: string, payload: Record<string,unknown>) => h.call(url,'POST',payload,cookie);
+  const get = (url: string, cookie?: string) => h.call(url,'GET',undefined,cookie);
+  const issue = { action: 'issue', person: member.personId, end: civilToday(new Date(Date.now()+86400000)) };
+  const [route, verify, advanced] = ['/api/v1/cards/commands','/api/v1/cards/verify','/api/v1/cards/pro'] as const;
+  assert.equal((await post(route,unknown.cookie,issue)).statusCode,403);
+  assert.equal((await post(route,clerk.cookie,issue)).statusCode,200);
+  const list = async () => (await pool.execute<(RowDataPacket & {id:string})[]>(
+    "SELECT id FROM member_card WHERE person_id=? AND state='issued'",[member.personId]))[0][0]!.id;
+  const original = await list();
+  assert.equal((await get('/cards/show/'+ original,unknown.cookie)).statusCode,404);
+  const view = await get('/cards/show/'+ original +'?lang=ar',member.cookie);
+  assert.equal(view.statusCode,200);
+  assert.match(view.body,/dir="rtl"/);
+  const originalPng = await get('/cards/show/'+ original +'/qr.png',member.cookie);
+  assert.equal(originalPng.statusCode,200);
+  const codeOf = async (raw: Buffer) => {
+    const {data,info} = await sharp(raw).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+    const decoded = jsQR(new Uint8ClampedArray(data),info.width,info.height);
+    assert.ok(decoded?.data);
+    return decoded.data;
+  };
+  const code = await codeOf(originalPng.rawPayload);
+  assert.equal((await post(verify,unknown.cookie,{code})).statusCode,403);
+  assert.equal((await post(verify,verifier.cookie,{code})).json().state,'active');
+  assert.doesNotMatch((await post(verify,verifier.cookie,{code:'pas un code'})).body,/carte-membre/);
+
+  const upload = async (buffer: Buffer,cookie: string) => {
+    const boundary = 'recette-card';
+    const payload=Buffer.concat([Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="photo"; filename="photo.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'),
+      buffer,Buffer.from('\r\n--'+boundary+'--\r\n')]);
+    return app.inject({method:'POST',url:'/cards/member/'+member.personId+'/photo',payload,
+      headers:{origin:config.origin,cookie,'content-type':'multipart/form-data; boundary='+boundary}});
+  };
+  const fake = await sharp({create:{width:400,height:320,channels:3,background:'#48734d'}})
+    .withMetadata({orientation:6}).jpeg().toBuffer();
+  assert.match(String((await upload(Buffer.from('<svg/>'),member.cookie)).headers.location),/DOCUMENT_TYPE_REFUSED/);
+  assert.match(String((await upload(fake,unknown.cookie)).headers.location),/IDENTITY_ACCESS_DENIED/);
+  assert.equal((await upload(fake,member.cookie)).statusCode,303);
+  const [[pending]] = await pool.execute<(RowDataPacket & {version_id:string;pending:Buffer})[]>(
+    'SELECT version_id,pending FROM member_card_photo WHERE person_id=?',[member.personId]);
+  const meta = await sharp(pending!.pending).metadata();
+  assert.equal(meta.format,'webp');
+  assert.equal(meta.width,320);
+  assert.equal(meta.height,320);
+  assert.equal(meta.exif,undefined);
+  assert.equal((await get('/cards/photo/'+member.personId+'/pending',member.cookie)).statusCode,404);
+  assert.equal((await post(route,clerk.cookie,{action:'photo-decision',person:member.personId,version:pending!.version_id,
+    decision:'approved'})).statusCode,200);
+  const portrait = await get('/cards/photo/'+member.personId,member.cookie);
+  assert.equal(portrait.headers['content-type'],'image/webp');
+  assert.deepEqual(portrait.rawPayload,pending!.pending);
+  assert.equal((await get('/cards/photo/'+member.personId,unknown.cookie)).statusCode,404);
+
+  const command = {action:'point.add',label:'Entrée fictive',zone:'Gymnase',starts:'00:00',ends:'23:59',scope:'members'};
+  const point = await post(advanced,clerk.cookie,command);
+  assert.equal(point.statusCode,pro ? 200 : 409,point.body);
+  if (pro) {
+    const pointId = point.json().id;
+    const terminal = await post(advanced,clerk.cookie,{action:'terminal.add',point:pointId,label:'Tablette fictive'});
+    assert.equal(terminal.statusCode,200,terminal.body);
+    const {id,secret} = terminal.json();
+    const requestId = randomUUID();
+    const reader = (token: string, presented: string, request = requestId) => app.inject({method:'POST',
+      url:'/api/v1/cards/reader',headers:{authorization:'Bearer '+token},payload:{requestId:request,at:new Date().toISOString(),code:presented}});
+    assert.equal((await reader('A'.repeat(43),code)).statusCode,403);
+    // Adapt the fixture window to the clock so the minute before midnight also tests authorization deterministically.
+    const [[serverTime]] = await pool.execute<RowDataPacket[]>("SELECT TIME(UTC_TIMESTAMP()+INTERVAL 1 HOUR) AS local_time");
+    if (String(serverTime!.local_time).startsWith('23:59')) {
+      await pool.execute("UPDATE card_access_point SET ends_at='24:00:00' WHERE id=?",[pointId]);
+    }
+    const admitted = await reader(secret,code);
+    assert.equal(admitted.statusCode,200,admitted.body);
+    assert.equal(admitted.json().allowed,true,admitted.body);
+    const repeated = await reader(secret,code);
+    assert.equal(repeated.json().allowed,false);
+    assert.equal(repeated.json().replayed,true);
+    assert.equal((await reader(secret,'different')).statusCode,409);
+    assert.equal((await post(advanced,clerk.cookie,{action:'terminal.revoke',terminal:id})).statusCode,200);
+    assert.equal((await reader(secret,code,randomUUID())).statusCode,403);
+  }
+  assert.equal((await post(route,clerk.cookie,issue)).statusCode,200);
+  const replacement = await list();
+  assert.notEqual(replacement,original);
+  assert.equal((await post(verify,verifier.cookie,{code})).json().state,'replaced');
+  assert.equal((await get('/cards/show/'+original+'/qr.png',member.cookie)).statusCode,404);
+  const latest = await codeOf((await get('/cards/show/'+replacement+'/qr.png',member.cookie)).rawPayload);
+  await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[expired]);
+  assert.equal((await post(verify,verifier.cookie,{code:latest})).statusCode,409);
+  assert.equal((await get('/cards/show/'+replacement,member.cookie)).statusCode,200);
+}

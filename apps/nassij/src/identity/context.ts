@@ -67,7 +67,7 @@ export function hasFeature(rights: Rights | undefined, feature: FeatureId) {
 
 // Fail closed: a context obtained without the licence carries no right to any optional function.
 export function requireFeature({ edition, nature }: Partial<Rights>, feature: FeatureId) {
-  if (!edition || !nature || !featureAvailable(feature, edition, nature)) throw new RequestError(409, feature === 'ED-053' || feature === 'ED-054' ? 'PRO_FEATURE_REQUIRED' : 'PROFILE_ACTIVITY_FORBIDDEN');
+  if (!edition || !nature || !featureAvailable(feature, edition, nature)) throw new RequestError(409, feature === 'ED-025' || feature === 'ED-053' || feature === 'ED-054' ? 'PRO_FEATURE_REQUIRED' : 'PROFILE_ACTIVITY_FORBIDDEN');
 }
 
 export async function requireMutationContext(db: PoolConnection, config: AssociationConfig): Promise<Context & Rights> {
