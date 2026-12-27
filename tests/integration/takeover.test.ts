@@ -16,7 +16,7 @@ import { signLicenceV2 } from '../../packages/contracts/src/licence-v2.ts';
 import { signLease } from '../../packages/contracts/src/licence-v3.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
-import { seedRecetteProfiles } from '../../scripts/recette-profiles.ts';
+import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
 import { baseInstallation, scenarios } from '../scenarios.ts';
 import { takeoverScenarios } from './takeover-scenarios.ts';
 
