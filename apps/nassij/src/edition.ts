@@ -58,6 +58,14 @@ export function registerEdition(
       [t(lang, ['Signature du site public', 'توقيع الموقع العمومي']), t(lang, ['Obligatoire', 'إلزامي']),
         t(lang, ['Facultative', 'اختياري'])],
     ];
+    const effective: string[] = [];
+    if (hasFeature(rights, 'ED-022')) effective.push(t(lang, ['Adhésion en ligne','الانخراط عبر الإنترنت']));
+    if (hasFeature(rights, 'ED-053') && broad.has('activities.manage')) effective.push(t(lang,signup));
+    if (hasFeature(rights, 'ED-054') && broad.has('site.publish')) effective.push(t(lang,['Signature personnalisable','توقيع قابل للتخصيص']));
+    if (hasFeature(rights, 'ED-030') && broad.has('activities.manage')) effective.push(t(lang,['Grades et ceintures','الرتب والأحزمة']));
+    const active = effective.length ? '<ul>' + effective.map((item) => '<li>' + item + '</li>').join('') + '</ul>'
+      : '<p>' + t(lang,['Aucune fonction de modification ouverte ici avec les droits actuels.',
+        'لا تتاح هنا أي وظيفة تعديل بالصلاحيات الحالية.']) + '</p>';
     const comparison = nature === 'association' ? table(t(lang, ['Comparaison des éditions', 'مقارنة النسخ']),
       [t(lang, ['Fonction', 'الوظيفة']), t(lang, ['Gratuit', 'المجاني']), 'Pro'], rows)
       : '<p>' + t(lang, ['Les clubs sportifs amateurs sont servis par Pro.', 'النسخة المحترفة مخصصة أيضاً للنوادي الرياضية الهاوية.']) + '</p>';
@@ -65,6 +73,7 @@ export function registerEdition(
       `<p><a class="nj-btn" rel="noreferrer" href="${esc(config.clientPortal)}">${t(lang, ['Ouvrir le portail client', 'فتح فضاء الزبون'])}</a></p>` : '';
     const content = `<p><strong>${t(lang, name)}</strong> · ${t(lang, statuses[state]!)}</p>
 ${expiry ? `<p>${t(lang, ['Échéance du bail d’exploitation', 'انتهاء إذن الاستغلال'])} · <bdi>${esc(expiry)}</bdi></p>` : ''}
+<section><h2>${t(lang,['Disponible avec le bail et vos habilitations','المتاح بالإذن والصلاحيات الحالية'])}</h2>${active}</section>
 ${comparison}
 <section id="inscriptions"><h2>${edition === 'essentiel' && nature === 'association' ? lock() + ' ' : ''}${t(lang, signup)}</h2>
 <p>${t(lang, ['Publiez une campagne, recevez les dossiers et suivez leurs décisions. L’adhésion à l’association reste accessible en Gratuit.',
@@ -73,8 +82,8 @@ ${hasFeature(rights, 'ED-053') && broad.has('activities.manage') ? `<p><a href="
 </section>
 <p>${t(lang, ['Pro annuel et Pro achat définitif donnent les mêmes droits fonctionnels pour la version concernée.',
     'للنسخة المحترفة السنوية والشراء النهائي الحقوق الوظيفية نفسها للإصدار المعني.'])}</p>
-<p>${t(lang, ['Prévu en V1.1 : cartes, QR Code, présence automatisée et contrôle d’accès.',
-    'مبرمج للإصدار 1.1: البطاقات ورمز الاستجابة السريعة والحضور الآلي ومراقبة الدخول.'])}</p>${portal}`;
+<p>${t(lang, ['Les cartes et la vérification simple sont incluses. Le pointage par scan, le contrôle événementiel et le contrôle d’accès sont réservés à Pro.',
+    'البطاقات والتحقق البسيط متاحان. المسح لتسجيل الحضور ومراقبة الفعاليات والدخول خاصة بالنسخة المحترفة.'])}</p>${portal}`;
     return reply.type('text/html; charset=utf-8').send(page(lang, title, content, config.mode === 'recette', '/edition'));
   });
 }

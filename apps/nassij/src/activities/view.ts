@@ -98,7 +98,8 @@ export function offerPage(lang: Language, recette: boolean, offer: PublicOffer, 
     offer.audience_kind === 'invited' ? t(lang, ['Sur invitation.', 'بدعوة.']) : '',
     offer.fee_required ? t(lang, ['Une cotisation ou des frais s’appliquent. Aucun paiement n’est demandé sur ce site.',
       'تطبق رسوم أو اشتراك. لا يطلب أي دفع عبر هذا الموقع.']) : '',
-    offer.kind === 'membership' ? t(lang, ['Le dépôt est une demande : il ne vaut pas adhésion.', 'الإيداع طلب فقط ولا يعد انخراطاً.']) : '',
+    offer.renewal ? t(lang, ['Demande de renouvellement d’une adhésion existante.', 'طلب تجديد انخراط سابق.']) :
+      offer.kind === 'membership' ? t(lang, ['Le dépôt est une demande : il ne vaut pas adhésion.', 'الإيداع طلب فقط ولا يعد انخراطاً.']) : '',
     offer.full ? t(lang, ['L’offre est complète : le dossier sera placé en liste d’attente.', 'العرض مكتمل: سيوضع الملف في قائمة الانتظار.']) : '',
   ].filter(Boolean).map((note) => '<p>' + note + '</p>').join('');
   if (offer.audience_kind === 'section' || offer.audience_kind === 'group' || offer.audience_kind === 'category') {
@@ -363,6 +364,7 @@ export function offersAdminPage(lang: Language, recette: boolean, data: Data<typ
       ['Aucun', 'بدون']) +
     number(lang, 'capacity', ['Nombre de places', 'عدد الأماكن']) +
     number(lang, 'minAge', ['Âge minimal', 'السن الأدنى']) + number(lang, 'maxAge', ['Âge maximal', 'السن الأقصى']) +
+    check(lang, 'renewal', ['Renouvellement (campagne d’adhésion uniquement)', 'التجديد (لحملات الانخراط فقط)']) +
     check(lang, 'membersOnly', ['Réservé aux adhérents', 'خاص بالمنخرطين']) +
     (data.activityRegistration ? `<details><summary>${t(lang, ['Public de la campagne d’activité', 'جمهور حملة النشاط'])}</summary>` +
       select(lang, 'audienceKind', ['Restriction', 'القيد'], [
@@ -439,7 +441,7 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
   const hiddenId = hidden('applicationId', id);
   const message = (suffix: string) => area(lang, 'message', ['Message au demandeur', 'رسالة إلى صاحب الطلب'],
     `required maxlength="1000" id="message-${suffix}"`);
-  const persons = file.person_id ? data.persons : [{ id: 'new', label: t(lang, ['Créer une nouvelle fiche', 'إنشاء بطاقة جديدة']) }, ...data.persons];
+  const persons = file.person_id || file.renewal ? data.persons : [{ id: 'new', label: t(lang, ['Créer une nouvelle fiche', 'إنشاء بطاقة جديدة']) }, ...data.persons];
   const awaitingDecision = ['submitted', 'needs-info', 'waitlisted'].includes(String(file.state));
   const decisions = data.canProcess && awaitingDecision
     ? heading(lang, ['Accepter', 'قبول']) + command(lang, 'application.accept', back, hiddenId +

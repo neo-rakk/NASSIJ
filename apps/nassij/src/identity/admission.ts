@@ -23,7 +23,15 @@ export type Admission = {
   since?: string | undefined;
   // True once the representation of a minor was verified on the file being confirmed.
   representationVerified?: boolean;
+  // The period reviewed by the deciding officer. A concurrent change requires re-examination.
+  renewFrom?: string | undefined;
 };
+
+export async function latestMembership(db: PoolConnection, person: string) {
+  const [rows] = await db.execute<(RowDataPacket & { id: string; ended_at: string | null })[]>(
+    'SELECT id,ended_at FROM identity_membership WHERE person_id=? ORDER BY effective_from DESC,id DESC LIMIT 1', [person]);
+  return rows[0];
+}
 
 async function membershipsOf(db: PoolConnection, person: string) {
   const [rows] = await db.execute<(RowDataPacket & { ended_at: string | null })[]>(
@@ -76,17 +84,31 @@ export async function admitMember(db: PoolConnection, context: Context, admissio
   const blocked = await admissionBlock(db, organisation, person);
   if (blocked) throw new RequestError(409, blocked);
   const own = await membershipsOf(db, person);
-  if (own.running) return undefined;
+  const previous = admission.renewFrom ? await latestMembership(db, person) : undefined;
+  if (admission.renewFrom && previous?.id !== admission.renewFrom) {
+    throw new RequestError(409, 'MEMBERSHIP_RENEWAL_CHANGED');
+  }
+  if (own.running && !previous) return undefined;
   await assertSingleHistory(db, organisation, person, own.any);
   await assertRepresented(db, admission);
   if (admission.since) await assertPredates(db, organisation, admission);
   // Every new admission reads the books: a typed reference never stands for the money.
   const receivable = admission.since ? undefined : await membershipFee(db, context, admission);
   const id = randomUUID();
+  const [[clock]] = await db.query<(RowDataPacket & { instant: string })[]>('SELECT UTC_TIMESTAMP(3) AS instant');
+  const start = admission.since ?? clock!.instant;
+  if (previous && !previous.ended_at) {
+    await db.execute('UPDATE identity_membership SET ended_at=? WHERE id=? AND ended_at IS NULL',
+      [start, previous.id]);
+  }
   await db.execute(
     `INSERT INTO identity_membership (id,person_id,effective_from,reference,receivable_id)
-     VALUES (?,?,COALESCE(?,UTC_TIMESTAMP(3)),?,?)`,
-    [id, person, admission.since ?? null, admission.reference, receivable ?? null]);
+     VALUES (?,?,?,?,?)`,
+    [id, person, start, admission.reference, receivable ?? null]);
+  if (previous) {
+    await journalIdentity(db, context, { actor: decider?.account, action: 'membership.renewed', subject: id,
+      authority: previous.id, reference: admission.reference });
+  }
   if (receivable) {
     await journalIdentity(db, context, {
       actor: decider?.account, action: 'membership.payment-proof', subject: person, reference: receivable,

@@ -10,6 +10,7 @@ import { quotaBytes } from '../configuration/settings.ts';
 import { maxFileBytes, maxFiles, maxPerHousehold, maxPerOffer } from './limits.ts';
 import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context } from '../identity/context.ts';
+import { latestMembership } from '../identity/admission.ts';
 import { individualActor } from '../identity/access.ts';
 import { ageOn, civilMajority } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
@@ -71,12 +72,12 @@ const tokenFormat = /^[A-Za-z0-9_-]{22}$/;
 
 export type PublicOfferRow = RowDataPacket & Pick<AudienceRow, 'audience_kind'> & {
   id: string; kind: string; title_fr: string; title_ar: string; opens_on: string; closes_on: string;
-  capacity: number | null; min_age: number | null; max_age: number | null; members_only: number; fee_required: number;
+  capacity: number | null; min_age: number | null; max_age: number | null; members_only: number; fee_required: number; renewal: number;
   fields: unknown; documents: unknown; state: string;
 };
 type OfferRow = PublicOfferRow & AudienceRow;
 export const publicOfferColumns = `id,kind,title_fr,title_ar,opens_on,closes_on,capacity,min_age,max_age,members_only,
-  fee_required,fields,documents,state,audience_kind`;
+  fee_required,renewal,fields,documents,state,audience_kind`;
 export const openOffers = " FROM activity_offer WHERE state='published' AND opens_on<=? AND closes_on>=?";
 
 async function requireOpenOffer(db: PoolConnection, context: Context, offer: string) {
@@ -193,6 +194,9 @@ export async function submitApplication(
     requireRegistration(context, offer.kind);
     const own = account ? await accountApplicant(db, account.session, personId!, form) : undefined;
     checkInvitation(offer, form.invitation ?? '');
+    if (own && offer.renewal && !await latestMembership(db, personId!)) {
+      throw new RequestError(409, 'MEMBERSHIP_HISTORY_REQUIRED');
+    }
     if (own && offer.members_only) {
       const [members] = await db.execute<RowDataPacket[]>('SELECT id FROM identity_membership WHERE active_person=?', [personId!]);
       if (!members.length) throw new RequestError(409, 'MEMBERSHIP_REQUIRED');

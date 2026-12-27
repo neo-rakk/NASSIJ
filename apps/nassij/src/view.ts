@@ -115,6 +115,8 @@ const errors: Record<string, Text> = {
   ALREADY_REGISTERED: ['Un dossier existe déjà pour cette personne.', 'يوجد ملف لهذا الشخص.'],
   ALREADY_EXISTS: ['Cet élément existe déjà.', 'هذا العنصر موجود.'],
   NOT_IN_GROUP: ['La personne ne faisait pas partie du groupe à cette séance.', 'لم يكن الشخص ضمن الفوج في هذه الحصة.'],
+  MEMBERSHIP_HISTORY_REQUIRED: ['Ce renouvellement exige une adhésion antérieure.', 'يتطلب هذا التجديد انخراطاً سابقاً.'],
+  MEMBERSHIP_RENEWAL_CHANGED: ['L’adhésion a changé depuis l’acceptation. Réexaminez le dossier.', 'تغير الانخراط بعد قبول الطلب. أعيدوا دراسة الملف.'],
   CAMPAIGN_AUDIENCE_MISMATCH: ['Cette personne ne remplit pas les conditions de la campagne.', 'هذا الشخص لا يستوفي شروط الحملة.'],
   CARD_ACCESS_POLICY_REQUIRED: ['Renseignez la durée autorisée de conservation des décisions d’accès.', 'حدد مدة الاحتفاظ المسموح بها بقرارات الدخول.'],
   CARD_NOT_ACTIVE: ['Cette carte ne permet pas cette opération.', 'هذه البطاقة لا تسمح بهذا الإجراء.'],

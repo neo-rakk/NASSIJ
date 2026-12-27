@@ -7,7 +7,7 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { individualActor, liveGrants, reference, requirePerson, sqlTime } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
-import { admitMember } from '../identity/admission.ts';
+import { admitMember, latestMembership } from '../identity/admission.ts';
 import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context, Rights } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
@@ -59,7 +59,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('offer.create'), kind: offerKind, titleFr: z.string().trim().min(1).max(160),
     titleAr: z.string().trim().min(1).max(160), opensOn: z.iso.date(), closesOn: z.iso.date(), groupId: id.optional(),
     capacity: capacity.optional(), minAge: age.optional(), maxAge: age.optional(), membersOnly: z.boolean().default(false),
-    feeRequired: z.boolean().default(false), audience: campaignAudience.optional(), fields: fieldList.default([]), documents: documentList.default([]), reference }),
+    feeRequired: z.boolean().default(false), renewal: z.boolean().default(false), audience: campaignAudience.optional(), fields: fieldList.default([]), documents: documentList.default([]), reference }),
   z.strictObject({ action: z.literal('offer.publish'), offerId: id, reference }),
   z.strictObject({ action: z.literal('offer.close'), offerId: id, reference }),
   z.strictObject({ action: z.literal('application.request-info'), applicationId: id, message: z.string().trim().min(1).max(1000) }),
@@ -299,6 +299,9 @@ async function createOffer(operation: Operation, command: Of<'offer.create'>) {
     if (command.kind === 'membership') throw new RequestError(422, 'INVALID_INPUT');
     await requireGroup(operation, command.groupId);
   }
+  if (command.renewal && (command.kind !== 'membership' || command.membersOnly)) {
+    throw new RequestError(422, 'INVALID_INPUT');
+  }
   if (command.audience && (command.kind === 'membership' || command.membersOnly)) {
     throw new RequestError(422, 'INVALID_INPUT');
   }
@@ -306,12 +309,12 @@ async function createOffer(operation: Operation, command: Of<'offer.create'>) {
   const offer = randomUUID();
   await operation.db.execute(
     `INSERT INTO activity_offer (id,organisation_id,group_id,kind,title_fr,title_ar,opens_on,closes_on,capacity,
-       min_age,max_age,members_only,fee_required,fields,documents,reference,audience_kind,audience_value)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       min_age,max_age,members_only,fee_required,fields,documents,reference,audience_kind,audience_value,renewal)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [offer, operation.context.organisationId, command.groupId ?? null, command.kind, command.titleFr, command.titleAr,
       command.opensOn, command.closesOn, command.capacity ?? null, command.minAge ?? null, command.maxAge ?? null,
       command.membersOnly, command.feeRequired, JSON.stringify(command.fields), JSON.stringify(command.documents),
-      command.reference, command.audience?.kind ?? null, audienceValue]);
+      command.reference, command.audience?.kind ?? null, audienceValue, command.renewal]);
   await operation.log(offer, command.reference);
   return { id: offer };
 }
@@ -320,12 +323,12 @@ type Application = RowDataPacket & AudienceRow & {
   id: string; offer_id: string; state: ApplicationState; applicant_name: string; birth_date: string;
   person_id: string | null; decision_reference: string | null; kind: string; capacity: number | null;
   group_id: string | null; members_only: number; fee_required: number; documents: unknown;
-  representation_verified_at: string | null;
+  representation_verified_at: string | null; renewal: number; renewal_membership_id: string | null;
 };
 const requireApplication = (operation: Operation, application: string) => one<Application>(operation.db,
   `SELECT a.id,a.offer_id,a.state,a.applicant_name,a.birth_date,a.person_id,a.decision_reference,o.kind,o.capacity,
      o.group_id,o.members_only,o.fee_required,o.documents,o.audience_kind,o.audience_value
-   ,a.representation_verified_at FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
+   ,a.representation_verified_at,a.renewal_membership_id,o.renewal FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
    WHERE a.id=? AND o.organisation_id=? FOR UPDATE`, [application, operation.context.organisationId]);
 
 const undecided: ApplicationState[] = ['submitted', 'needs-info', 'waitlisted'];
@@ -459,6 +462,7 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
     : candidates.some((candidate) => candidate !== person);
   if (suspected && !command.distinctReference) throw new RequestError(409, 'DUPLICATE_SUSPECTED');
   if (person === 'new') {
+    if (application.renewal) throw new RequestError(409, 'MEMBERSHIP_HISTORY_REQUIRED');
     if (application.members_only) throw new RequestError(409, 'MEMBERSHIP_REQUIRED');
     person = randomUUID();
     await db.execute('INSERT INTO identity_person VALUES (?,?,?)', [person, context.organisationId, application.applicant_name]);
@@ -470,6 +474,8 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
     'SELECT id FROM identity_membership WHERE active_person=?', [person]);
   if (application.members_only && !membership.length) throw new RequestError(409, 'MEMBERSHIP_REQUIRED');
   await checkCampaignPerson(db, application, person);
+  const previous = application.renewal ? await latestMembership(db, person) : undefined;
+  if (application.renewal && !previous) throw new RequestError(409, 'MEMBERSHIP_HISTORY_REQUIRED');
   const [civil] = await db.execute<(RowDataPacket & { birth_date: string })[]>(
     'SELECT birth_date FROM person_civil WHERE person_id=?', [person]);
   if (civil[0] && civil[0].birth_date !== application.birth_date) throw new RequestError(409, 'BIRTH_DATE_MISMATCH');
@@ -481,9 +487,10 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
     "SELECT id FROM registration_application WHERE offer_id=? AND person_id=? AND id<>? AND state IN ('accepted','confirmed')",
     [application.offer_id, person, application.id]);
   if (twin.length) throw new RequestError(409, 'ALREADY_REGISTERED');
-  await db.execute('UPDATE registration_application SET person_id=?,decision_reference=?,distinct_reference=?,member_at_acceptance=? WHERE id=?',
+  await db.execute(`UPDATE registration_application SET person_id=?,decision_reference=?,distinct_reference=?,
+      member_at_acceptance=?,renewal_membership_id=? WHERE id=?`,
     [person, command.reference, command.distinctReference ?? null,
-      application.kind === 'membership' ? null : Boolean(membership.length), application.id]);
+      application.kind === 'membership' ? null : Boolean(membership.length), previous?.id ?? null, application.id]);
   return { ...await transition(operation, application, 'accepted', undefined, command.reference), personId: person };
 }
 
@@ -533,10 +540,12 @@ async function confirm(operation: Operation, command: Of<'application.confirm'>)
   // N3-04: a paying offer, or joining a club, needs money reconciled by the finance controls.
   if (application.fee_required || application.kind === 'membership' && club) await assertApplicationSettled(db, application.id);
   if (application.kind === 'membership') {
+    if (application.renewal && !application.renewal_membership_id) throw new RequestError(409, 'MEMBERSHIP_HISTORY_REQUIRED');
     await admitMember(db, context, {
       person: application.person_id, reference: command.reference, application: application.id,
       decider: { person: operation.personId, account: operation.accountId },
       representationVerified: Boolean(application.representation_verified_at),
+      renewFrom: application.renewal_membership_id ?? undefined,
     });
   }
   // The membership that opened this offer at acceptance may have ended since.
