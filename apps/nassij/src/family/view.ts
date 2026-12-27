@@ -121,12 +121,15 @@ function memberBlock(lang: Language, data: Space, person: Member) {
     `<span class="sr-only"> · ${esc(person.name)}</span></a>` +
     (receipt.state === 'reversed' ? ' · ' + t(lang, ['Contrepassé', 'ملغى بقيد عكسي']) : '')));
   const part = (title: Text, content: string) => content ? card(t(lang, title), content) : '';
-  return `<p>${rightsOf(lang, person)}` + (person.family ? ' · ' + t(lang, ['Famille ', 'أسرة ']) + esc(person.family) : '') + '</p>' +
+  const parts =
     part(['Adhésions', 'العضويات'], memberships) +
     part(['Dossiers', 'الملفات'], person.files.map((file) => fileBlock(lang, person, file)).join('')) +
     part(['Calendrier', 'الرزنامة'], sessions) +
     part(['Parcours', 'المسار'], groups + grades + attendance) +
     part(['Paiements et reçus', 'المدفوعات والوصولات'], money + receipts);
+  return `<p>${rightsOf(lang, person)}` + (person.family ? ' · ' + t(lang, ['Famille ', 'أسرة ']) + esc(person.family) : '') + '</p>' +
+    (parts ? '<div class="nj-grid">' + parts + '</div>'
+      : emptyState(t(lang, ['Aucun élément pour ce membre pour le moment.', 'لا توجد عناصر لهذا الفرد حالياً.'])));
 }
 
 export function memberPage(lang: Language, recette: boolean, data: Space, person: Member, error?: string) {
@@ -144,7 +147,7 @@ export function familyPage(lang: Language, recette: boolean, data: Space, offers
   return page(lang, ['Espace famille', 'فضاء الأسرة'], notice(lang, error) +
     `<p><a href="/identity?lang=${lang}">${t(lang, ['Mon dossier et changement de famille', 'ملفي وتغيير الأسرة'])}</a> · ` +
     `<a href="/identity/identifiers?lang=${lang}">${t(lang, ['Numéro d’identification national', 'رقم التعريف الوطني'])}</a></p>` +
-    pending(lang, data) +
+    '<div class="nj-grid">' + pending(lang, data) + '</div>' +
     '<div class="nj-grid">' + data.people.map((person) => summary(lang, data, person)).join('') + '</div>' +
     paying.map((account) => `<section class="panel"><h2>${esc(account.name)}</h2><p>${t(lang, ['Paiement pour cette personne',
       'الدفع عن هذا الشخص'])}</p><p><a href="/finance/mine?lang=${lang}">${t(lang, ['Créances et reçus', 'الديون والوصولات'])}</a></p></section>`)

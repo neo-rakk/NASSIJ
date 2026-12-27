@@ -171,8 +171,7 @@ export async function publicFrame(pool: Pool, config: AssociationConfig, token: 
     csp: withImages,
     // The title arrives escaped for the heading; the tab names the section.
     render: (title: Text, content: string, route: string) => layout(shell, route,
-      t(shell.lang, ['Inscriptions', 'التسجيلات']), `<h1>${t(shell.lang, title)}</h1>` + (shell.recette ? '<p class="notice">' +
-        t(shell.lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : '') + content),
+      t(shell.lang, ['Inscriptions', 'التسجيلات']), `<h1>${t(shell.lang, title)}</h1>` + content),
   };
 }
 

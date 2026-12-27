@@ -1,4 +1,5 @@
 import { esc, field, notice, page, t } from '../view.ts';
+import { card } from '../../../../packages/ui/src/kit.ts';
 import type { Language, Text } from '../view.ts';
 import type { Suspicion } from './civil.ts';
 import type { identifierRegister, Identified, myIdentifiers, Policy } from './nin.ts';
@@ -78,15 +79,17 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
       select(lang, 'targetFamilyId', ['Famille demandée', 'الأسرة المطلوبة'], data.eligible,
         linked ? ['Quitter la famille actuelle', 'مغادرة الأسرة الحالية'] : undefined) +
       ref(lang) + button(lang, ['Demander le changement', 'طلب التغيير'])) : '';
+  const block = (title: Text, content: string) => content ? card(t(lang, title), content) : '';
+  const family = data.family ? '<p>' + t(lang, ['Famille', 'الأسرة']) + ' · ' + esc(data.family.label) + '</p>' : '';
+  const consulted = data.members.filter((person) => person.canConsult);
   return page(lang, ['Mon dossier', 'ملفي'], notice(lang, error) +
-    (data.person ? '<p>' + esc(data.person.name) + '</p>' : '') + (links ? '<ul>' + links + '</ul>' : '') +
-    (enrolments ? '<h2>' + t(lang, ['Adhésions', 'العضويات']) + '</h2><ul>' + enrolments + '</ul>' : '') +
-    (data.family ? '<p>' + t(lang, ['Famille', 'الأسرة']) + ' · ' + esc(data.family.label) + '</p>' : '') +
-    (represented.length ? '<h2>' + t(lang, ['Dossiers représentés', 'الملفات الممثلة']) +
-      '</h2><ul>' + household(represented) + '</ul>' : '') +
-    (data.members.some((person) => person.canConsult) ? '<h2>' + t(lang, ['Consultation autorisée', 'الاطلاع المصرح به']) +
-      '</h2><ul>' + household(data.members.filter((person) => person.canConsult)) + '</ul>' : '') +
-    (requests ? '<h2>' + t(lang, ['Suivi des demandes', 'متابعة الطلبات']) + '</h2><ol>' + requests + '</ol>' : '') + form +
+    (data.person ? '<p><bdi>' + esc(data.person.name) + '</bdi></p>' : '') + '<div class="nj-grid">' +
+    block(['Accès', 'الوصول'], links ? '<ul>' + links + '</ul>' : '') +
+    block(['Adhésions', 'العضويات'], enrolments ? '<ul>' + enrolments + '</ul>' : '') +
+    block(['Famille', 'الأسرة'], family + (represented.length ? '<h3>' + t(lang, ['Dossiers représentés', 'الملفات الممثلة']) +
+      '</h3><ul>' + household(represented) + '</ul>' : '')) +
+    block(['Consultation autorisée', 'الاطلاع المصرح به'], consulted.length ? '<ul>' + household(consulted) + '</ul>' : '') +
+    block(['Suivi des demandes', 'متابعة الطلبات'], requests ? '<ol>' + requests + '</ol>' : '') + '</div>' + form +
     (permissions.archive ? action(lang, '/api/v1/identity/archive', button(lang, ['Exporter les archives', 'تصدير الأرشيف'])) : '') +
     action(lang, '/logout', button(lang, ['Se déconnecter', 'تسجيل الخروج'])), recette, '/identity');
 }
