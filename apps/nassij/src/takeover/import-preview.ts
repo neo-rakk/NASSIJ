@@ -1,0 +1,147 @@
+// The dry run of an import: what the file says, compared with what is already recorded. It writes nothing.
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import { transaction } from '../../../../packages/shared/src/database.ts';
+import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import type { AssociationConfig } from '../config.ts';
+import { individualActor, liveGrants } from '../identity/access.ts';
+import { ageOn, civilMajority, identityIndex, nameKey } from '../identity/civil.ts';
+import { requireFeature, requireMutationContext } from '../identity/context.ts';
+import { centimes } from '../finance/money.ts';
+import { civilToday } from '../profile.ts';
+import { readRows } from './import-check.ts';
+import type { Issue, IssueCode, Row } from './import-check.ts';
+import { domains } from './import-domains.ts';
+import type { Domain, DomainCode } from './import-domains.ts';
+import { readSheet } from './import-sheet.ts';
+
+type Index = Awaited<ReturnType<typeof identityIndex>>;
+type Found = (code: IssueCode, severity?: Issue['severity']) => void;
+type Check = (row: Row, found: Found) => void;
+
+export async function importableDomains(db: Pool | PoolConnection, person: string) {
+  const held = new Set((await liveGrants(db, person))
+    .filter((grant) => grant.family_id === null && grant.organ_id === null).map((grant) => grant.permission));
+  return domains.filter((domain) => held.has(domain.permission));
+}
+
+async function query(db: PoolConnection, sql: string, organisation: string) {
+  const [rows] = await db.execute<(RowDataPacket & Record<string, string | null>)[]>(sql, [organisation]);
+  return rows;
+}
+const key = (...values: (string | null | undefined)[]) => values.map((value) => nameKey(value ?? '')).join('|');
+
+// Exactly one record must answer to the name, and to the date of birth when the file gives it.
+function personOf(index: Index, row: Row, found: Found) {
+  const records = index.resembling(row.values.name!, row.values.birthDate || undefined);
+  if (records.length === 1) return records[0];
+  found(records.length ? 'AMBIGUOUS_PERSON' : 'UNKNOWN_PERSON');
+  return undefined;
+}
+
+async function accounts(db: PoolConnection, organisation: string) {
+  const rows = await query(db, 'SELECT code,kind FROM finance_account WHERE organisation_id=?', organisation);
+  return new Map(rows.map((row) => [row.code!, row.kind!]));
+}
+
+const checks: Record<DomainCode, (db: PoolConnection, organisation: string) => Promise<Check>> = {
+  async memberships(db, organisation) {
+    const index = await identityIndex(db, organisation);
+    const members = new Set((await query(db, `SELECT m.person_id FROM identity_membership m JOIN identity_person p
+      ON p.id=m.person_id WHERE p.organisation_id=? AND m.ended_at IS NULL`, organisation)).map((row) => row.person_id));
+    return (row, found) => {
+      const records = index.resembling(row.values.name!, row.values.birthDate || undefined);
+      if (records.some((id) => members.has(id))) found('ALREADY_PRESENT');
+      else if (records.length) found('SIMILAR_PERSON', 'warning');
+      const born = row.values.birthDate;
+      if (born && !row.values.representative && ageOn(born, civilToday()) < civilMajority) {
+        found('REPRESENTATIVE_REQUIRED', 'warning');
+      }
+    };
+  },
+  async sections(db, organisation) {
+    const present = new Set((await query(db, `SELECT s.label AS section,g.label AS name,g.season FROM activity_section s
+      LEFT JOIN activity_group g ON g.section_id=s.id WHERE s.organisation_id=?`, organisation))
+      .flatMap((row) => [key(row.section, '', ''), key(row.section, row.season, row.name)]));
+    return (row, found) => {
+      const { section, group, season } = row.values;
+      if (Boolean(group) !== Boolean(season)) found('GROUP_SEASON');
+      if (present.has(key(section, season, group))) found('ALREADY_PRESENT', group ? 'error' : 'warning');
+    };
+  },
+  async grades(db, organisation) {
+    const index = await identityIndex(db, organisation);
+    const present = new Set((await query(db, `SELECT g.person_id,g.discipline,g.grade FROM activity_grade g
+      JOIN identity_person p ON p.id=g.person_id WHERE p.organisation_id=? AND g.withdrawn_at IS NULL`, organisation))
+      .map((row) => key(row.person_id, row.discipline, row.grade)));
+    return (row, found) => {
+      const person = personOf(index, row, found);
+      if (person && present.has(key(person, row.values.discipline, row.values.grade))) found('ALREADY_PRESENT');
+    };
+  },
+  async receivables(db, organisation) {
+    const index = await identityIndex(db, organisation);
+    const present = new Set((await query(db, `SELECT r.person_id,r.label,r.due_on FROM finance_receivable r
+      JOIN identity_person p ON p.id=r.person_id WHERE p.organisation_id=? AND r.cancelled_at IS NULL`, organisation))
+      .map((row) => key(row.person_id, row.label, row.due_on)));
+    return (row, found) => {
+      const person = personOf(index, row, found);
+      if (person && present.has(key(person, row.values.label, row.values.dueOn))) found('ALREADY_PRESENT');
+    };
+  },
+  async 'opening-balances'(db, organisation) {
+    const chart = await accounts(db, organisation);
+    return (row, found) => {
+      const kind = chart.get(row.values.account!);
+      if (!kind) found('UNKNOWN_ACCOUNT');
+      // A debt is taken over one by one, and income or expense never open an exercise.
+      else if (kind !== 'bank' && kind !== 'other') found('ACCOUNT_KIND');
+      if (Boolean(row.values.debit) === Boolean(row.values.credit)) found('ONE_SIDE');
+    };
+  },
+  async budgets(db, organisation) {
+    const chart = await accounts(db, organisation);
+    const sections = new Set((await query(db, 'SELECT label FROM activity_section WHERE organisation_id=?', organisation))
+      .map((row) => key(row.label)));
+    return (row, found) => {
+      const kind = chart.get(row.values.account!);
+      if (!kind) found('UNKNOWN_ACCOUNT');
+      else if (kind !== 'expense') found('ACCOUNT_KIND');
+      if (row.values.section && !sections.has(key(row.values.section))) found('UNKNOWN_SECTION');
+    };
+  },
+};
+
+// Total debits and credits of the balances that can be read: an opening must balance.
+function totals(domain: Domain, rows: Row[]) {
+  if (domain.code !== 'opening-balances') return undefined;
+  const sum = (side: 'debit' | 'credit') => rows.reduce(
+    (total, row) => total + (/^\d+\.\d\d$/.test(row.values[side]!) ? centimes(row.values[side]!) : 0), 0);
+  return { debit: sum('debit'), credit: sum('credit') };
+}
+
+export async function previewImport(
+  pool: Pool, config: AssociationConfig, session: string | undefined, code: string, file: Buffer,
+) {
+  const cells = readSheet(file);
+  return transaction(pool, async (db) => {
+    const context = await requireMutationContext(db, config);
+    requireFeature(context, 'ED-011');
+    const actor = await individualActor(db, session);
+    const domain = (await importableDomains(db, actor.personId)).find((entry) => entry.code === code);
+    if (!domain) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const parsed = readRows(domain, cells, civilToday());
+    if (!parsed.missing.length && !parsed.rows.length) throw new RequestError(422, 'IMPORT_EMPTY');
+    const check = await checks[domain.code](db, context.organisationId);
+    const unreadable = new Set(parsed.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.line));
+    for (const row of parsed.rows) {
+      // A row with a bad value is corrected first: comparing it would only add noise.
+      if (unreadable.has(row.line)) continue;
+      check(row, (issue, severity = 'error') => parsed.issues.push({ line: row.line, code: issue, severity }));
+    }
+    const refused = new Set(parsed.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.line));
+    parsed.issues.sort((first, second) => first.line - second.line);
+    return { domain, ...parsed, ready: parsed.rows.length - refused.size, refused: refused.size,
+      totals: totals(domain, parsed.rows) };
+  });
+}
+export type Preview = Awaited<ReturnType<typeof previewImport>>;
