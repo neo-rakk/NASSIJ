@@ -10,6 +10,9 @@ const link = z.url({ protocol: /^https$/ }).max(200);
 
 export const fonts = ['system', 'serif', 'rounded'] as const;
 export const socialNetworks = ['facebook', 'instagram', 'youtube', 'website'] as const;
+// A few fixed presentations of the same content, and the home page blocks that can be ordered or left out.
+export const templates = ['classic', 'banner', 'columns'] as const;
+export const homeBlocks = ['about', 'news', 'events', 'offers', 'sections', 'contact'] as const;
 
 // White text is drawn on this colour: WCAG 2.2 AA asks for a contrast of at least 4.5.
 export function contrastWithWhite(hex: string) {
@@ -24,7 +27,10 @@ export const siteSettings = z.strictObject({
   aboutFr: optional(4000), aboutAr: optional(4000),
   newsLabelFr: optional(40), newsLabelAr: optional(40),
   accent: colour.optional(), font: z.enum(fonts).default('system'),
-  logoId: id.optional(), heroId: id.optional(),
+  logoId: id.optional(), logoArId: id.optional(), heroId: id.optional(),
+  secondary: colour.optional(), headingFont: z.enum(fonts).optional(), template: z.enum(templates).default('classic'),
+  home: z.array(z.enum(homeBlocks)).max(homeBlocks.length).refine((list) => new Set(list).size === list.length).optional(),
+  hideNewsMenu: z.boolean().default(false), hideEventsMenu: z.boolean().default(false), hideOffersMenu: z.boolean().default(false),
   address: optional(240), email: z.email().max(254).optional(), phone: optional(30),
   facebook: link.optional(), instagram: link.optional(), youtube: link.optional(), website: link.optional(),
   footerFr: optional(300), footerAr: optional(300),
@@ -42,7 +48,9 @@ export const siteCommands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('post.save'), postId: id.optional(), titleFr: line(160), titleAr: optional(160),
     summaryFr: optional(300), summaryAr: optional(300), bodyFr: body, bodyAr: body.optional(), category: optional(60),
     audience: z.enum(['public', 'members']).default('public'), mediaId: id.optional(), pinned: z.boolean().default(false),
-    publishAt: z.iso.datetime().optional() }),
+    publishAt: z.iso.datetime().optional(),
+    eventStart: z.iso.datetime().optional(), eventEnd: z.iso.datetime().optional(),
+    placeFr: optional(160), placeAr: optional(160) }),
   z.strictObject({ action: z.literal('post.state'), postId: id, state }),
   z.strictObject({ action: z.literal('section.present'), sectionId: id, summaryFr: line(600), summaryAr: optional(600),
     visible: z.boolean().default(false) }),

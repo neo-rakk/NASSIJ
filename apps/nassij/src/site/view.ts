@@ -1,12 +1,25 @@
 // The public face of the association: no NASSIJ branding competes with its own name and charter.
 import type { PublicOffer } from '../activities/queries.ts';
-import { dateLine } from '../identity/view.ts';
 import { esc, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
+import { homeBlocks } from './content.ts';
 import type { PageRow, PostRow, SectionRow, Site, Viewer } from './queries.ts';
 import { richText } from './text.ts';
 
-export type Shell = { lang: Language; recette: boolean; site: Site; reader: Viewer; pages: PageRow[] };
+export type Shell = {
+  lang: Language; recette: boolean; site: Site; reader: Viewer; pages: PageRow[];
+  // Set while an editor previews settings that are not saved.
+  preview?: { theme: string };
+};
+
+// Stored instants are UTC; readers see the Algerian civil day, written out in their language.
+function day(lang: Language, value: string | null | undefined) {
+  if (!value) return '';
+  const instant = new Date(value.length === 10 ? value + 'T12:00:00Z' : value.replace(' ', 'T') + 'Z');
+  const text = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-DZ' : 'fr-DZ',
+    { dateStyle: 'long', timeZone: 'Africa/Algiers' }).format(instant);
+  return `<time datetime="${esc(value.slice(0, 10))}">${esc(text)}</time>`;
+}
 
 // An Arabic reader sees the French text, marked as such, where no Arabic version was written.
 export function localised(lang: Language, fr: string | null | undefined, ar: string | null | undefined) {
@@ -28,64 +41,131 @@ const newsLabel = (lang: Language, site: Site) => {
 const image = (id: string | undefined | null, alt: string, more = '') =>
   id ? `<img src="/site/media/${esc(id)}" alt="${esc(alt)}"${more}>` : '';
 
-export function layout(shell: Shell, route: string, title: string, content: string) {
+export function layout(shell: Shell, route: string, title: string, content: string, hero = '') {
   const { lang, site, reader } = shell;
-  const link = (href: string, text: string) => `<a href="${href}?lang=${lang}">${text}</a>`;
+  const settings = site.settings;
+  const current = (href: string) => href === route ? ' aria-current="page"' : '';
+  const link = (href: string, text: string, more = '') => `<a href="${href}?lang=${lang}"${current(href)}${more}>${text}</a>`;
   const nav = [
     link('/', t(lang, ['Accueil', 'الرئيسية'])),
-    link('/site/news', esc(newsLabel(lang, site))),
+    settings.hideNewsMenu ? '' : link('/site/news', esc(newsLabel(lang, site))),
+    settings.hideEventsMenu ? '' : link('/site/events', t(lang, ['Événements', 'الأحداث'])),
     ...shell.pages.map((page) => link('/site/pages/' + esc(page.slug), esc(localised(lang, page.title_fr, page.title_ar).text))),
-    link('/inscriptions', t(lang, ['Inscriptions', 'التسجيلات'])),
-    reader.signedIn ? link('/private', t(lang, ['Mon espace', 'فضائي'])) : link('/login', t(lang, ['Se connecter', 'تسجيل الدخول'])),
+    settings.hideOffersMenu ? '' : link('/inscriptions', t(lang, ['Inscriptions', 'التسجيلات'])),
+    link('/site/contact', t(lang, ['Contact', 'اتصل بنا'])),
   ].join('');
+  const account = reader.signedIn ? link('/private', t(lang, ['Mon espace', 'فضائي']), ' class="cta"')
+    : link('/login', t(lang, ['Se connecter', 'تسجيل الدخول']), ' class="cta"');
   const social = (['facebook', 'instagram', 'youtube', 'website'] as const).flatMap((network) => {
-    const url = site.settings[network];
+    const url = settings[network];
     const names: Record<typeof network, Text> = { facebook: ['Facebook', 'فيسبوك'], instagram: ['Instagram', 'إنستغرام'],
       youtube: ['YouTube', 'يوتيوب'], website: ['Autre site', 'موقع آخر'] };
     return url ? [`<li><a href="${esc(url)}" rel="noopener noreferrer">${t(lang, names[network])}</a></li>`] : [];
   }).join('');
+  const logo = lang === 'ar' && settings.logoArId ? settings.logoArId : settings.logoId;
+  const switcher = (code: Language, name: string) =>
+    `<a href="${route}?lang=${code}" lang="${code}"${code === lang ? ' aria-current="true"' : ''}>${name}</a>`;
+  return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)} · ${esc(site.name)}</title><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/site/site.css">
+<link rel="stylesheet" href="${shell.preview?.theme ?? '/site/theme.css'}"></head><body class="site tpl-${settings.template}">
+<a class="skip" href="#main">${t(lang, ['Aller au contenu', 'انتقل إلى المحتوى'])}</a>
+<header class="masthead"><div class="wrap"><a class="brand" href="/?lang=${lang}">${image(logo, '', ' class="logo"')}<span>${esc(site.name)}</span></a>
+<nav class="languages" aria-label="${t(lang, ['Langue', 'اللغة'])}">${switcher('fr', 'Français')}${switcher('ar', 'العربية')}</nav>
+${account}<nav class="menu" aria-label="${t(lang, ['Menu principal', 'القائمة الرئيسية'])}">${nav}</nav></div></header>
+${shell.preview ? '<p class="preview" role="status">' + t(lang, ['Aperçu : rien n’est publié tant que vous n’avez pas enregistré.',
+    'معاينة: لا شيء يُنشر قبل الحفظ.']) + '</p>' : ''}
+<main id="main">${shell.recette ? '<p class="notice wrap">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${hero}<div class="wrap body">${content}</div></main>
+<footer><div class="wrap"><section><h2>${t(lang, ['Nous contacter', 'اتصلوا بنا'])}</h2>${contactList(site)}<p>${link('/site/contact', t(lang, ['Nous écrire', 'راسلونا']))}</p></section>
+${social ? `<section><h2>${t(lang, ['Nous suivre', 'تابعونا'])}</h2><ul>${social}</ul></section>` : ''}
+<section>${tag(lang, 'p', settings.footerFr, settings.footerAr)}<p>${esc(site.name)} · NASSIJ</p></section></div></footer></body></html>`;
+}
+
+function contactList(site: Site) {
   const { address, email, phone } = site.settings;
-  const contact = [
+  const items = [
     address ? `<li>${esc(address)}</li>` : '',
     email ? `<li><a href="mailto:${esc(email)}"><bdi>${esc(email)}</bdi></a></li>` : '',
     phone ? `<li><a href="tel:${esc(phone.replaceAll(' ', ''))}"><bdi dir="ltr">${esc(phone)}</bdi></a></li>` : '',
   ].join('');
-  return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} · ${esc(site.name)}</title><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/site/site.css">
-<link rel="stylesheet" href="/site/theme.css"></head><body class="site">
-<header class="bar"><a class="brand" href="/?lang=${lang}">${image(site.settings.logoId, '', ' class="logo"')}<span>${esc(site.name)}</span></a>
-<nav aria-label="${t(lang, ['Menu principal', 'القائمة الرئيسية'])}">${nav}</nav>
-<nav aria-label="${t(lang, ['Langue', 'اللغة'])}"><a href="${route}?lang=fr" lang="fr">Français</a><a href="${route}?lang=ar" lang="ar">العربية</a></nav></header>
-<main id="main">${shell.recette ? '<p class="notice">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${content}</main>
-<footer><h2>${t(lang, ['Nous contacter', 'اتصلوا بنا'])}</h2><ul>${contact}<li>${link('/site/contact', t(lang, ['Nous écrire', 'راسلونا']))}</li></ul>${social ? `<ul>${social}</ul>` : ''}
-${tag(lang, 'p', site.settings.footerFr, site.settings.footerAr)}<p>${esc(site.name)} · NASSIJ</p></footer></body></html>`;
+  return items ? `<ul>${items}</ul>` : '';
 }
 
 function postCards(lang: Language, posts: PostRow[], level: 'h2' | 'h3') {
-  if (!posts.length) return '<p>' + t(lang, ['Aucune publication pour le moment.', 'لا توجد منشورات حالياً.']) + '</p>';
+  if (!posts.length) return '<p class="empty">' + t(lang, ['Aucune publication pour le moment.', 'لا توجد منشورات حالياً.']) + '</p>';
   return '<ul class="cards">' + posts.map((post) => {
     const title = localised(lang, post.title_fr, post.title_ar);
-    return `<li class="card"><${level}><a href="/site/news/${esc(post.id)}?lang=${lang}"${title.attrs}>${esc(title.text)}</a></${level}>
-<p>${dateLine(post.publish_at ?? '')}${post.category ? ' · <bdi>' + esc(post.category) + '</bdi>' : ''}${post.audience === 'members' ? ' · ' + t(lang, ['Réservé aux adhérents', 'خاص بالمنخرطين']) : ''}</p>
+    return `<li class="card">${image(post.media_id, '', ' loading="lazy"')}<p class="meta">${day(lang, post.publish_at)}${post.category ? ' · <bdi>' + esc(post.category) + '</bdi>' : ''}${post.audience === 'members' ? ' · ' + t(lang, ['Réservé aux adhérents', 'خاص بالمنخرطين']) : ''}</p>
+<${level}><a href="/site/news/${esc(post.id)}?lang=${lang}"${title.attrs}>${esc(title.text)}</a></${level}>
 ${tag(lang, 'p', post.summary_fr, post.summary_ar)}</li>`;
   }).join('') + '</ul>';
 }
 
-export function landingPage(shell: Shell, data: { posts: PostRow[]; sections: SectionRow[]; offers: PublicOffer[] }) {
+// The public calendar: announced events grouped by month, each with its day, time and place.
+function eventList(lang: Language, events: PostRow[], level: 'h2' | 'h3', heading: 'h3' | 'h4') {
+  const locale = lang === 'ar' ? 'ar-DZ' : 'fr-DZ';
+  const zone = 'Africa/Algiers';
+  const month = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: zone });
+  const hour = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone });
+  const months = new Map<string, string[]>();
+  for (const event of events) {
+    const starts = new Date(event.event_starts_at!.replace(' ', 'T') + 'Z');
+    const title = localised(lang, event.title_fr, event.title_ar);
+    const place = localised(lang, event.place_fr, event.place_ar);
+    const item = `<li class="card event"><p class="meta">${day(lang, event.event_starts_at)} · <bdi>${esc(hour.format(starts))}</bdi></p>
+<${heading}><a href="/site/news/${esc(event.id)}?lang=${lang}"${title.attrs}>${esc(title.text)}</a></${heading}>
+${place.text ? `<p class="meta"${place.attrs}>${esc(place.text)}</p>` : ''}</li>`;
+    const key = month.format(starts);
+    months.set(key, [...months.get(key) ?? [], item]);
+  }
+  return [...months].map(([name, items]) => `<${level} class="month">${esc(name)}</${level}><ul class="cards">${items.join('')}</ul>`).join('');
+}
+
+export function eventsPage(shell: Shell, events: PostRow[]) {
+  const { lang } = shell;
+  const title = t(lang, ['Événements', 'الأحداث']);
+  return layout(shell, '/site/events', title, `<h1>${title}</h1>` + (eventList(lang, events, 'h2', 'h3') ||
+    '<p class="empty">' + t(lang, ['Aucun événement annoncé pour le moment.', 'لا توجد أحداث معلنة حالياً.']) + '</p>'));
+}
+
+type Landing = { events: PostRow[]; posts: PostRow[]; sections: SectionRow[]; offers: PublicOffer[] };
+const block = (id: string, title: string, content: string) =>
+  content ? `<section class="block block-${id}" aria-labelledby="h-${id}"><h2 id="h-${id}">${title}</h2>${content}</section>` : '';
+
+const homeContent: Record<typeof homeBlocks[number], (shell: Shell, data: Landing) => string> = {
+  about: ({ lang, site }) => block('about', t(lang, ['Qui sommes-nous', 'من نحن']),
+    prose(lang, site.settings.aboutFr, site.settings.aboutAr)),
+  news: ({ lang, site }, data) => block('news', esc(newsLabel(lang, site)), postCards(lang, data.posts, 'h3')),
+  events: ({ lang }, data) => block('events', t(lang, ['Calendrier', 'الرزنامة']), data.events.length
+    ? eventList(lang, data.events, 'h3', 'h4') + `<p><a href="/site/events?lang=${lang}">${t(lang, ['Tout le calendrier', 'كل الرزنامة'])}</a></p>` : ''),
+  offers: ({ lang }, data) => {
+    const offers = data.offers.slice(0, 6).map((offer) => `<li class="card"><h3><a href="/inscriptions/${esc(offer.id)}?lang=${lang}">
+${esc(lang === 'ar' ? offer.title_ar : offer.title_fr)}</a></h3><p class="meta">${t(lang, ['Jusqu’au', 'إلى غاية'])} ${day(lang, offer.closes_on)}</p>
+${offer.full ? '<p class="meta">' + t(lang, ['Complet : liste d’attente', 'مكتمل: قائمة الانتظار']) + '</p>' : ''}</li>`).join('');
+    return block('offers', t(lang, ['Inscriptions ouvertes', 'التسجيلات المفتوحة']), offers ? `<ul class="cards">${offers}</ul>` : '');
+  },
+  sections: ({ lang }, data) => {
+    const sections = data.sections.map((section) => `<li class="card"><h3><bdi>${esc(section.label)}</bdi></h3>
+${section.discipline ? '<p class="meta"><bdi>' + esc(section.discipline) + '</bdi></p>' : ''}${prose(lang, section.summary_fr, section.summary_ar)}</li>`).join('');
+    return block('sections', t(lang, ['Sections et activités', 'الفروع والنشاطات']), sections ? `<ul class="cards">${sections}</ul>` : '');
+  },
+  contact: ({ lang, site }) => {
+    const list = contactList(site);
+    return block('contact', t(lang, ['Contact', 'اتصل بنا']), list &&
+      `${list}<p><a class="cta" href="/site/contact?lang=${lang}">${t(lang, ['Nous écrire', 'راسلونا'])}</a></p>`);
+  },
+};
+
+export function landingPage(shell: Shell, data: Landing) {
   const { lang, site } = shell;
-  const sections = data.sections.map((section) => `<li class="card"><h3><bdi>${esc(section.label)}</bdi></h3>
-${section.discipline ? '<p><bdi>' + esc(section.discipline) + '</bdi></p>' : ''}${prose(lang, section.summary_fr, section.summary_ar)}</li>`).join('');
-  const offers = data.offers.slice(0, 6).map((offer) => `<li class="card"><h3><a href="/inscriptions/${esc(offer.id)}?lang=${lang}">
-${esc(lang === 'ar' ? offer.title_ar : offer.title_fr)}</a></h3><p>${t(lang, ['Jusqu’au', 'إلى غاية'])} ${dateLine(offer.closes_on)}
-${offer.full ? ' · ' + t(lang, ['Complet : liste d’attente', 'مكتمل: قائمة الانتظار']) : ''}</p></li>`).join('');
-  const hero = site.settings.heroId ? image(site.settings.heroId, '') : '';
-  return layout(shell, '/', t(lang, ['Accueil', 'الرئيسية']), `<section class="hero"><h1>${esc(site.name)}</h1>
-${tag(lang, 'p', site.settings.taglineFr, site.settings.taglineAr, ' class="tagline"')}${hero}
-${prose(lang, site.settings.aboutFr, site.settings.aboutAr)}</section>
-<h2>${esc(newsLabel(lang, site))}</h2>${postCards(lang, data.posts, 'h3')}
-${offers ? `<h2>${t(lang, ['Inscriptions ouvertes', 'التسجيلات المفتوحة'])}</h2><ul class="cards">${offers}</ul>` : ''}
-${sections ? `<h2>${t(lang, ['Sections et activités', 'الفروع والنشاطات'])}</h2><ul class="cards">${sections}</ul>` : ''}`);
+  const order = site.settings.home ?? homeBlocks;
+  const picture = site.settings.heroId ? image(site.settings.heroId, '') : '';
+  const join = data.offers.length
+    ? `<p><a class="cta" href="/inscriptions?lang=${lang}">${t(lang, ['S’inscrire', 'سجّل الآن'])}</a></p>` : '';
+  const hero = `<div class="hero"><div class="wrap"><div><h1>${esc(site.name)}</h1>
+${tag(lang, 'p', site.settings.taglineFr, site.settings.taglineAr, ' class="tagline"')}${join}</div>${picture}</div></div>`;
+  return layout(shell, '/', t(lang, ['Accueil', 'الرئيسية']),
+    order.map((id) => homeContent[id](shell, data)).join(''), hero);
 }
 
 export function newsPage(shell: Shell, posts: PostRow[], page: number, more: boolean) {
@@ -99,7 +179,8 @@ export function postPage(shell: Shell, post: PostRow, alt: string) {
   const { lang } = shell;
   const title = localised(lang, post.title_fr, post.title_ar);
   return layout(shell, '/site/news/' + post.id, title.text, `<article><h1${title.attrs}>${esc(title.text)}</h1>
-<p>${dateLine(post.publish_at ?? '')}${post.category ? ' · <bdi>' + esc(post.category) + '</bdi>' : ''}</p>${image(post.media_id, alt)}
+<p class="meta">${day(lang, post.publish_at)}${post.category ? ' · <bdi>' + esc(post.category) + '</bdi>' : ''}</p>
+${post.event_starts_at ? eventList(lang, [post], 'h2', 'h3') : ''}${image(post.media_id, alt)}
 ${prose(lang, post.body_fr, post.body_ar)}</article>`);
 }
 

@@ -2,7 +2,7 @@
 import { action, button, hidden } from '../identity/view.ts';
 import { esc, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
-import { fonts, socialNetworks } from './content.ts';
+import { fonts, homeBlocks, socialNetworks, templates } from './content.ts';
 import type { PageRow, PostRow, Register } from './queries.ts';
 
 const states: Record<string, Text> = {
@@ -10,6 +10,15 @@ const states: Record<string, Text> = {
 };
 const fontNames: Record<typeof fonts[number], Text> = {
   system: ['Moderne', 'عصري'], serif: ['Classique', 'كلاسيكي'], rounded: ['Arrondi', 'دائري'],
+};
+const templateNames: Record<typeof templates[number], Text> = {
+  classic: ['Classique : titre et image côte à côte', 'كلاسيكي: العنوان والصورة جنباً إلى جنب'],
+  banner: ['Bannière : grande image au-dessus', 'لافتة: صورة كبيرة في الأعلى'],
+  columns: ['Colonnes : blocs sur deux colonnes', 'أعمدة: الأقسام في عمودين'],
+};
+const blockNames: Record<typeof homeBlocks[number], Text> = {
+  about: ['Présentation', 'التعريف'], news: ['Actualités', 'الأخبار'], events: ['Calendrier', 'الرزنامة'], offers: ['Inscriptions ouvertes', 'التسجيلات المفتوحة'],
+  sections: ['Sections', 'الفروع'], contact: ['Contact', 'الاتصال'],
 };
 const value = (text: unknown) => text === null || text === undefined ? '' : esc(String(text));
 const input = (lang: Language, name: string, label: Text, current: unknown, attrs = '') =>
@@ -51,17 +60,35 @@ function settingsForm(lang: Language, register: Register) {
     area(lang, 'aboutAr', ['Présentation (arabe)', 'التعريف (بالعربية)'], s.aboutAr, `maxlength="4000" ${arabic}`) +
     input(lang, 'newsLabelFr', ['Nom de la rubrique d’actualités (français)', 'اسم ركن الأخبار (بالفرنسية)'], s.newsLabelFr, 'maxlength="40"') +
     input(lang, 'newsLabelAr', ['Nom de la rubrique d’actualités (arabe)', 'اسم ركن الأخبار (بالعربية)'], s.newsLabelAr, `maxlength="40" ${arabic}`) +
-    input(lang, 'accent', ['Couleur de la charte', 'لون الهوية'], register.site.accent || '#14645c', 'type="color"') +
-    choose(lang, 'font', ['Police', 'الخط'], fonts.map((font) => [font, t(lang, fontNames[font])]), s.font) +
-    choose(lang, 'logoId', ['Logo', 'الشعار'], media, s.logoId, ['Aucun', 'بدون']) +
+    input(lang, 'accent', ['Couleur principale', 'اللون الرئيسي'], register.site.accent || '#14645c', 'type="color"') +
+    input(lang, 'secondary', ['Couleur secondaire (pied de page)', 'اللون الثانوي (أسفل الصفحة)'], s.secondary ?? register.site.accent ?? '#14645c', 'type="color"') +
+    choose(lang, 'font', ['Police du texte', 'خط النص'], fonts.map((font) => [font, t(lang, fontNames[font])]), s.font) +
+    choose(lang, 'headingFont', ['Police des titres', 'خط العناوين'], fonts.map((font) => [font, t(lang, fontNames[font])]), s.headingFont ?? s.font) +
+    choose(lang, 'template', ['Modèle de présentation', 'نموذج العرض'], templates.map((name) => [name, t(lang, templateNames[name])]), s.template) +
+    homeFields(lang, s.home ?? [...homeBlocks]) +
+    check(lang, 'hideNewsMenu', ['Retirer les actualités du menu', 'إزالة الأخبار من القائمة'], s.hideNewsMenu) +
+    check(lang, 'hideEventsMenu', ['Retirer les événements du menu', 'إزالة الأحداث من القائمة'], s.hideEventsMenu) +
+    check(lang, 'hideOffersMenu', ['Retirer les inscriptions du menu', 'إزالة التسجيلات من القائمة'], s.hideOffersMenu) +
+    choose(lang, 'logoId', ['Logo (français)', 'الشعار (بالفرنسية)'], media, s.logoId, ['Aucun', 'بدون']) +
+    choose(lang, 'logoArId', ['Logo arabe (sinon le même)', 'الشعار بالعربية (وإلا نفسه)'], media, s.logoArId, ['Aucun', 'بدون']) +
     choose(lang, 'heroId', ['Image d’accueil', 'صورة الواجهة'], media, s.heroId, ['Aucune', 'بدون']) +
     input(lang, 'address', ['Adresse', 'العنوان'], s.address, 'maxlength="240"') +
     input(lang, 'email', ['Courriel de contact', 'بريد الاتصال'], s.email, 'type="email" maxlength="254"') +
     input(lang, 'phone', ['Téléphone', 'الهاتف'], s.phone, 'type="tel" maxlength="30" dir="ltr"') +
     socialNetworks.map((network) => input(lang, network, networks[network], s[network], 'type="url" maxlength="200" dir="ltr"')).join('') +
     input(lang, 'footerFr', ['Pied de page (français)', 'أسفل الصفحة (بالفرنسية)'], s.footerFr, 'maxlength="300"') +
-    input(lang, 'footerAr', ['Pied de page (arabe)', 'أسفل الصفحة (بالعربية)'], s.footerAr, `maxlength="300" ${arabic}`),
+    input(lang, 'footerAr', ['Pied de page (arabe)', 'أسفل الصفحة (بالعربية)'], s.footerAr, `maxlength="300" ${arabic}`)
+    + `<button class="secondary" formaction="/communication/preview?lang=${lang}" formtarget="_blank">${t(lang,
+      ['Aperçu avant publication', 'معاينة قبل النشر'])}</button>`,
     ['Enregistrer la présentation', 'حفظ الواجهة']);
+}
+
+// Order and visibility of the home page blocks, with plain fields: no script needed.
+function homeFields(lang: Language, shown: readonly string[]) {
+  const rows = [...homeBlocks].sort((a, b) => (shown.indexOf(a) + 1 || 99) - (shown.indexOf(b) + 1 || 99))
+    .map((block, index) => check(lang, 'show_' + block, blockNames[block], shown.includes(block)) +
+      input(lang, 'order_' + block, ['Position', 'الترتيب'], index + 1, 'type="number" min="1" max="9"'));
+  return `<fieldset><legend>${t(lang, ['Page d’accueil : blocs affichés et ordre', 'الصفحة الرئيسية: الأقسام المعروضة وترتيبها'])}</legend>${rows.join('')}</fieldset>`;
 }
 
 function postForm(lang: Language, register: Register, post?: PostRow) {
@@ -79,6 +106,11 @@ function postForm(lang: Language, register: Register, post?: PostRow) {
     choose(lang, 'mediaId', ['Image', 'الصورة'], media, post?.media_id, ['Aucune', 'بدون']) +
     input(lang, 'publishAt', ['Publier à partir du (heure d’Alger)', 'النشر ابتداء من (بتوقيت الجزائر)'],
       localInput(post?.publish_at), 'type="datetime-local"') +
+    `<fieldset><legend>${t(lang, ['Événement (facultatif)', 'حدث (اختياري)'])}</legend>` +
+    input(lang, 'eventStart', ['Début (heure d’Alger)', 'البداية (بتوقيت الجزائر)'], localInput(post?.event_starts_at), 'type="datetime-local"') +
+    input(lang, 'eventEnd', ['Fin', 'النهاية'], localInput(post?.event_ends_at), 'type="datetime-local"') +
+    input(lang, 'placeFr', ['Lieu (français)', 'المكان (بالفرنسية)'], post?.place_fr, 'maxlength="160"') +
+    input(lang, 'placeAr', ['Lieu (arabe)', 'المكان (بالعربية)'], post?.place_ar, `maxlength="160" ${arabic}`) + '</fieldset>' +
     check(lang, 'pinned', ['Mettre en avant', 'تثبيت في الأعلى'], post?.pinned),
     ['Enregistrer l’article', 'حفظ المقال']);
 }

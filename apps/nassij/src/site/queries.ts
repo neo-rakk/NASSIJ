@@ -10,6 +10,7 @@ export type PostRow = RowDataPacket & {
   id: string; title_fr: string; title_ar: string | null; summary_fr: string | null; summary_ar: string | null;
   body_fr: string; body_ar: string | null; category: string | null; audience: 'public' | 'members';
   media_id: string | null; pinned: number; state: string; publish_at: string | null;
+  event_starts_at: string | null; event_ends_at: string | null; place_fr: string | null; place_ar: string | null;
 };
 export type PageRow = RowDataPacket & {
   id: string; slug: string; title_fr: string; title_ar: string | null; body_fr: string; body_ar: string | null;
@@ -68,6 +69,14 @@ export async function visiblePosts(pool: Pool, reader: Viewer, limit: number, of
   return rows;
 }
 
+// Events that have not ended, soonest first.
+export async function upcomingEvents(pool: Pool, reader: Viewer, limit: number) {
+  const [rows] = await pool.query<PostRow[]>(
+    `SELECT * FROM site_post WHERE ${visiblePost} AND COALESCE(event_ends_at,event_starts_at)>=UTC_TIMESTAMP(3)
+     ORDER BY event_starts_at,id LIMIT ?`, [reader.member, limit]);
+  return rows;
+}
+
 export async function readPost(pool: Pool, reader: Viewer, id: string) {
   const [rows] = await pool.query<PostRow[]>(`SELECT * FROM site_post WHERE id=? AND ${visiblePost}`, [id, reader.member]);
   if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
@@ -90,7 +99,7 @@ export async function landing(pool: Pool, reader: Viewer) {
   const [sections] = await pool.query<SectionRow[]>(
     `SELECT a.id,a.label,a.discipline,s.summary_fr,s.summary_ar FROM activity_section a JOIN site_section s ON s.section_id=a.id
      WHERE s.visible AND a.archived_at IS NULL ORDER BY a.label LIMIT 50`);
-  return { posts: await visiblePosts(pool, reader, 4), sections, offers: await publicOffers(pool) };
+  return { posts: await visiblePosts(pool, reader, 4), events: await upcomingEvents(pool, reader, 4), sections, offers: await publicOffers(pool) };
 }
 
 // An image is served only where the reader may see the content that shows it.
@@ -101,7 +110,7 @@ export async function mediaFile(pool: Pool, reader: Viewer, token: string | unde
   const file = rows[0];
   if (!site || !file) throw new RequestError(404, 'NOT_FOUND');
   if (site.settings.enabled) {
-    if (site.settings.logoId === id || site.settings.heroId === id) return file;
+    if ([site.settings.logoId, site.settings.logoArId, site.settings.heroId].includes(id)) return file;
     const [posts] = await pool.query<RowDataPacket[]>(
       `SELECT id FROM site_post WHERE media_id=? AND ${visiblePost} LIMIT 1`, [id, reader.member]);
     if (posts.length) return file;
