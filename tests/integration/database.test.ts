@@ -255,7 +255,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       '012-activities.sql', '013-rule-proposals.sql', '014-finance.sql', '015-activities-controls.sql', '016-configuration.sql',
       '017-finance-controls.sql', '018-editions.sql', '019-identity-nin.sql', '021-mandatory-fees.sql',
       '022-tariffs.sql', '023-site.sql', '024-communication.sql',
-      '025-site-events.sql', '026-takeover.sql']) {
+      '025-site-events.sql', '026-takeover.sql', '028-section-perimeter.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');

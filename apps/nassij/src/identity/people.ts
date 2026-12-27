@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import type { AssociationConfig } from '../config.ts';
-import { dateRange, individualActor, liveGrants, organPermissions, permission, reference, requireFamily, requireGrant,
+import { dateRange, individualActor, liveGrants, organPermissions, sectionPermissions, permission, reference, requireFamily, requireGrant,
   requirePerson, revokePersonSessions, sqlTime } from './access.ts';
 import { applyEligibility } from '../governance/eligibility.ts';
 import { admitMember } from './admission.ts';
@@ -61,10 +61,11 @@ export async function insertGrant(db: PoolConnection, grant: {
 }
 
 async function requireOrgan(db: PoolConnection, organisation: string, organ: string) {
-  const [rows] = await db.execute<RowDataPacket[]>(
-    'SELECT id FROM governance_organ WHERE id=? AND organisation_id=?', [organ, organisation],
+  const [rows] = await db.execute<(RowDataPacket & { section_id: string | null })[]>(
+    'SELECT section_id FROM governance_organ WHERE id=? AND organisation_id=?', [organ, organisation],
   );
-  if (!rows.length) throw new RequestError(404, 'NOT_FOUND');
+  if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+  return rows[0];
 }
 
 async function affectedPerson(db: PoolConnection, account: string) {
@@ -253,10 +254,15 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
         if (blocked) throw new RequestError(409, blocked);
         let parent: string | null = null;
         let organ = command.organId ?? null;
-        if (organ && (!(organPermissions as readonly string[]).includes(command.permission) || command.familyId)) {
+        const ofSection = (sectionPermissions as readonly string[]).includes(command.permission);
+        if (organ && (!ofSection && !(organPermissions as readonly string[]).includes(command.permission) || command.familyId)) {
           throw new RequestError(422, 'INVALID_INPUT');
         }
-        if (organ) await requireOrgan(db, context.organisationId, organ);
+        if (organ) {
+          const found = await requireOrgan(db, context.organisationId, organ);
+          // A section right over an organ that follows no section would reach nothing.
+          if (ofSection && !found.section_id) throw new RequestError(422, 'INVALID_INPUT');
+        }
         if (command.action === 'delegation.record') {
           if (!actor || (await recordsOf(db, context.organisationId, actor.personId)).has(command.personId) || ['access.delegate', 'archives.read'].includes(command.permission)) {
             throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');

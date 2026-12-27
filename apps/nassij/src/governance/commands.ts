@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import type { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
@@ -46,6 +46,7 @@ const commands = z.discriminatedUnion('action', [
     subjectType: z.enum(['office', 'resolution', 'act', 'family-transition']), subjectId: z.string().min(1).max(40),
     finding: z.enum(['confirmed', 'contested']), reference }),
   z.strictObject({ action: z.literal('organ.create'), code, label: z.string().trim().min(1).max(120), reference }),
+  z.strictObject({ action: z.literal('organ.link-section'), organId: id, sectionId: id, reference }),
   z.strictObject({ action: z.literal('member.add'), organId: id, personId: id, category: code, reference }),
   z.strictObject({ action: z.literal('member.end'), memberId: id, reference }),
   z.strictObject({ action: z.literal('office.record'), organId: id, personId: id, functionCode: code,
@@ -74,6 +75,7 @@ type Of<A extends Command['action']> = Extract<Command, { action: A }>;
 function localOnly(command: Command) {
   return command.action === 'framework.record' || command.action === 'rule.apply' ||
     command.action === 'resolution.invalidate' || command.action === 'office.habilitate' ||
+    command.action === 'organ.link-section' ||
     command.action === 'office.end' && command.endedOn !== undefined ||
     command.action === 'resolution.review' || command.action === 'resolution.recount' ||
     command.action === 'office.review' && command.outcome === 'access-restored' ||
@@ -762,6 +764,24 @@ async function createOrgan(operation: Operation, command: Of<'organ.create'>) {
   return { id: organ };
 }
 
+// Sets what the rights held over a section bureau reach. Set once, from a proof: moving it would move those rights.
+async function linkSection(operation: Operation, command: Of<'organ.link-section'>) {
+  const { db, context, today } = operation;
+  await operation.require('governance.manage');
+  const organ = await requireOrganRecord(db, context.organisationId, command.organId);
+  const framework = await requireFramework(db, context.organisationId, today);
+  if (organRule(framework.rules, organ.code).kind !== 'section-bureau') throw new RequestError(422, 'INVALID_INPUT');
+  const [section] = await db.execute<RowDataPacket[]>(
+    'SELECT id FROM activity_section WHERE id=? AND organisation_id=? AND archived_at IS NULL',
+    [command.sectionId, context.organisationId]);
+  if (!section.length) throw new RequestError(404, 'NOT_FOUND');
+  const [linked] = await db.execute<ResultSetHeader>(
+    'UPDATE governance_organ SET section_id=? WHERE id=? AND section_id IS NULL', [command.sectionId, organ.id]);
+  if (!linked.affectedRows) throw new RequestError(409, 'ORGAN_EXISTS');
+  await operation.log('governance.organ-section-linked', organ.id, command.reference, { section: command.sectionId });
+  return { done: true };
+}
+
 // A documented re-examination keeps a suspended decision only when one person counted once leads to the same result.
 // Otherwise the decision is invalidated and taken again in a new meeting.
 async function recountDecision(operation: Operation, command: Of<'resolution.recount'>) {
@@ -815,6 +835,7 @@ export async function operateGovernance(pool: Pool, config: AssociationConfig, i
       case 'rule.take-effect': return takeRuleEffect(operation, command);
       case 'rule.cancel': return cancelRule(operation, command);
       case 'organ.create': return createOrgan(operation, command);
+      case 'organ.link-section': return linkSection(operation, command);
       case 'member.add': return addMember(operation, command);
       case 'member.end': return endMember(operation, command);
       case 'office.record': return recordOffice(operation, command);

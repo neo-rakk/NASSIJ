@@ -1,7 +1,7 @@
 // What a person in charge has to follow. Read only: every list is computed from the records and limited to their rights.
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { transaction } from '../../../../packages/shared/src/database.ts';
-import { retentionDue } from '../activities/queries.ts';
+import { retentionDue, sectionScope } from '../activities/queries.ts';
 import type { AssociationConfig } from '../config.ts';
 import { readSetting } from '../configuration/settings.ts';
 import { governanceAgenda } from '../governance/agenda.ts';
@@ -78,6 +78,9 @@ async function followUp(pool: Pool, config: AssociationConfig, session: string |
       members: holds('members.read') || holds('membership.manage') || holds('people.manage'),
       sections: manage || holds('activities.read'),
     };
+    // Held over a section bureau only, the same rights give that section alone.
+    const readable = detail.sections ? [] : await sectionScope(db, grants, 'activities.read');
+    const counted = holds('activities.stats') ? [] : await sectionScope(db, grants, 'activities.stats');
     const books = detail.books ? await financeIndicators(db, organisation)
       : holds('finance.stats') ? await financeAggregates(db, organisation) : undefined;
     const registry = {
@@ -86,14 +89,22 @@ async function followUp(pool: Pool, config: AssociationConfig, session: string |
       familyRequests: holds('family.decide') ? await pendingFamilyRequests(db, organisation) : undefined,
       contested: holds('people.manage') ? await contestedIdentities(db, organisation) : undefined,
     };
-    const sections = detail.sections ? await sectionIndicators(db, organisation)
+    let sections = detail.sections ? await sectionIndicators(db, organisation)
       : holds('activities.stats') ? await sectionAggregates(db, organisation) : undefined;
+    if (!detail.sections && (readable.length || counted.length)) {
+      const full = readable.length ? (await sectionIndicators(db, organisation)).filter((line) => readable.includes(line.id)) : [];
+      const masked = sections?.filter((line) => !readable.includes(line.id)) ??
+        (counted.length ? (await sectionAggregates(db, organisation)).filter((line) => counted.includes(line.id) &&
+          !readable.includes(line.id)) : []);
+      sections = [...full, ...masked];
+      detail.sections = !masked.length;
+    }
 
     return {
       today, lead, activity, management, applications, books, registry, sections, detail,
       finance: detail.books,
       people: holds('people.manage') || holds('membership.manage') || holds('family.manage') || holds('members.read'),
-      activities: manage || holds('registration.decide') || holds('activities.read') || coached.length > 0,
+      activities: manage || holds('registration.decide') || holds('activities.read') || readable.length > 0 || coached.length > 0,
     };
   });
 }

@@ -1194,5 +1194,54 @@ export async function governanceAudit(
     await browser.close();
   }
   await ok(manager, { ...takeEffect, officeId: waiting });
+
+  // D-085 — a right held over a section bureau reaches that section and nothing else.
+  const [org] = await rows('SELECT id FROM organisation');
+  const follows = async (label: string) => {
+    const section = randomUUID();
+    await pool.execute('INSERT INTO activity_section (id,organisation_id,label,reference) VALUES (?,?,?,?)',
+      [section, String(org!.id), label, reference]);
+    const group = randomUUID();
+    await pool.execute('INSERT INTO activity_group (id,section_id,label,season,reference) VALUES (?,?,?,?,?)',
+      [group, section, 'Groupe ' + label, 'Saison fictive', reference]);
+    return { section, group };
+  };
+  const areaOne = await follows('Périmètre un');
+  const areaTwo = await follows('Périmètre deux');
+  const reader = await user('lecteur-section');
+  const counter = await user('compteur-section');
+  const over = (personId: string, permission: string, organId: string) => h.local({ action: 'mandate.record', personId,
+    permission, organId, functionLabel: 'Désignation de recette', reference,
+    startsAt: new Date(Date.now() - 3_600_000).toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString() });
+  // An organ that follows no section cannot be given a section right; the link is an operator act, set once.
+  await assert.rejects(over(reader.personId, 'activities.read', sectionA), /INVALID_INPUT/);
+  const link = { action: 'organ.link-section', organId: sectionA, sectionId: areaOne.section, reference };
+  await refused(manager, link, 'IDENTITY_ACCESS_DENIED');
+  await assert.rejects(local({ ...link, organId: commissionA }), /INVALID_INPUT/);
+  await local(link);
+  await assert.rejects(local({ ...link, sectionId: areaTwo.section }), /ORGAN_EXISTS/);
+  await local({ ...link, organId: sectionB, sectionId: areaTwo.section });
+  await assert.rejects(over(reader.personId, 'finance.read', sectionA), /INVALID_INPUT/);
+  await over(reader.personId, 'activities.read', sectionA);
+  await over(counter.personId, 'activities.stats', sectionB);
+  await refresh(reader, counter);
+  const get = (who: User, route: string) => h.call(route, 'GET', undefined, who.cookie);
+  const home = await get(reader, '/activities');
+  assert.equal(home.statusCode, 200, home.body);
+  assert.match(home.body, /Groupe Périmètre un/);
+  assert.doesNotMatch(home.body, /Groupe Périmètre deux/);
+  assert.equal((await get(reader, '/activities/groups/' + areaOne.group)).statusCode, 200);
+  assert.equal((await get(reader, '/activities/groups/' + areaTwo.group)).statusCode, 403);
+  for (const route of ['/activities/offers', '/activities/applications', '/identity/management', '/finance']) {
+    assert.equal((await get(reader, route)).statusCode, 403, route);
+  }
+  const figures = async (who: User) =>
+    ((await get(who, '/api/v1/dashboard')).json() as { sections?: { label: string }[] }).sections?.map((item) => item.label);
+  assert.deepEqual(await figures(reader), ['Périmètre un']);
+  assert.deepEqual(await figures(counter), ['Périmètre deux']);
+  // Figures open no roster.
+  for (const route of ['/activities', '/activities/groups/' + areaTwo.group]) {
+    assert.equal((await get(counter, route)).statusCode, 403, route);
+  }
   delete config.recetteConstraints;
 }

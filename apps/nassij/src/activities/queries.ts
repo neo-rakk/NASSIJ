@@ -38,18 +38,28 @@ export async function publicOffers(pool: Pool) {
 }
 export type PublicOffer = Awaited<ReturnType<typeof publicOffers>>[number];
 
+// The sections a right held over their bureau reaches. An organ that follows no section reaches nothing.
+export async function sectionScope(db: PoolConnection, grants: Awaited<ReturnType<typeof liveGrants>>, permission: string) {
+  const organs = grants.filter((grant) => grant.permission === permission && grant.family_id === null && grant.organ_id)
+    .map((grant) => String(grant.organ_id));
+  if (!organs.length) return [];
+  const found = await rows(db, `SELECT DISTINCT section_id FROM governance_organ WHERE section_id IS NOT NULL
+    AND id IN (${organs.map(() => '?').join(',')})`, organs);
+  return found.map((row) => String(row.section_id));
+}
+
 async function staff(db: PoolConnection, session: string | undefined) {
   const actor = await individualActor(db, session);
   const grants = await liveGrants(db, actor.personId);
   const holds = (permission: string) => grants.some((grant) => grant.permission === permission &&
     grant.family_id === null && grant.organ_id === null);
   return { ...actor, manage: holds('activities.manage'), decide: holds('registration.decide'),
-    read: holds('activities.read') };
+    read: holds('activities.read'), readSections: await sectionScope(db, grants, 'activities.read') };
 }
 
 const groupList = `SELECT g.id,g.label,g.season,g.level,g.min_age,g.max_age,g.capacity,g.archived_at,s.label AS section,
   g.age_rule,g.required_discipline,g.required_grade,g.members_required,g.enrolment_required,g.required_category,g.required_level,
-  g.required_conditions,
+  g.required_conditions,g.section_id,
   (SELECT COUNT(*) FROM activity_assignment a WHERE a.group_id=g.id AND a.role='member' AND a.ended_at IS NULL) AS members
   FROM activity_group g JOIN activity_section s ON s.id=g.section_id`;
 
@@ -57,11 +67,12 @@ export async function activityHome(pool: Pool, session: string | undefined) {
   return transaction(pool, async (db) => {
     const actor = await staff(db, session);
     const org = await organisation(db);
-    // Without a mandate, only the groups one coaches are listed.
-    const own = actor.manage || actor.decide || actor.read ? '' : ` AND g.id IN (SELECT group_id FROM activity_assignment
-      WHERE person_id=? AND role='coach' AND ended_at IS NULL)`;
+    // Without a mandate, only the groups one coaches and those of the sections whose bureau one reads are listed.
+    const inSections = actor.readSections.length ? ` OR g.section_id IN (${actor.readSections.map(() => '?').join(',')})` : '';
+    const own = actor.manage || actor.decide || actor.read ? '' : ` AND (g.id IN (SELECT group_id FROM activity_assignment
+      WHERE person_id=? AND role='coach' AND ended_at IS NULL)${inSections})`;
     const groups = await rows(db, groupList + ' WHERE s.organisation_id=?' + own + ' ORDER BY g.archived_at,s.label,g.season,g.label LIMIT 300',
-      own ? [org.id, actor.personId] : [org.id]);
+      own ? [org.id, actor.personId, ...actor.readSections] : [org.id]);
     if (own && !groups.length) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     const sections = actor.manage ? await rows(db,
       'SELECT id,label,discipline FROM activity_section WHERE organisation_id=? AND archived_at IS NULL ORDER BY label', [org.id]) : [];
@@ -79,7 +90,7 @@ export async function groupDetail(pool: Pool, session: string | undefined, group
       `SELECT a.id,a.person_id,a.role,a.starts_at,a.ended_at,p.name FROM activity_assignment a
        JOIN identity_person p ON p.id=a.person_id WHERE a.group_id=? ORDER BY a.ended_at IS NOT NULL,a.role,p.name LIMIT 500`, [group]);
     const coach = assignments.some((item) => item.person_id === actor.personId && item.role === 'coach' && !item.ended_at);
-    if (!actor.manage && !actor.read && !coach) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    if (!actor.manage && !actor.read && !coach && !actor.readSections.includes(String(detail.section_id))) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     const sessions = await rows(db,
       `SELECT x.id,x.starts_at,x.ends_at,x.place,x.cancelled_at,x.starts_at<=UTC_TIMESTAMP(3) AS started,
          (SELECT COUNT(*) FROM activity_attendance t WHERE t.session_id=x.id AND t.status='present') AS present,
