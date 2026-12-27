@@ -20,7 +20,8 @@ export function themeCss(charter: Charter) {
 }
 
 export const siteCss = `
-.site{background:#f7f8f5;color:#20312f}.site h1,.site h2,.site h3{font-family:var(--site-heading,inherit);line-height:1.25}
+.site{background:#f7f8f5;color:#20312f}.site h1,.site h2,.site h3{font-family:var(--site-heading,inherit);line-height:1.25;color:inherit}
+:where(.site) nav{display:flex;gap:1rem}
 .site main{max-width:none;margin:0;padding:0}.wrap{width:min(70rem,100% - 2rem);margin-inline:auto}
 .skip{position:absolute;inset-inline-start:-200vw}.skip:focus{inset-inline-start:1rem;inset-block-start:1rem;background:#fff;padding:.5rem 1rem;z-index:2}
 .masthead{background:#fff;border-block-end:1px solid #dfe5e1}.masthead .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.25rem;padding-block:.75rem}
