@@ -134,6 +134,15 @@ const writers: Record<DomainCode, Writer> = {
         originDate: acquiredOn || undefined, evidence: reference! });
     }
   },
+  // Nothing is attached and no right is opened: the declaration waits for the ordinary request and decision.
+  async families(recording, rows) {
+    for (const row of rows) {
+      const { name, family, reference } = row.values as Record<string, string>;
+      await recording.trace({ domain: 'families', subjectType: 'attachment',
+        subjectId: (await personOf(recording, row))!, label: name + ' · ' + family, evidence: reference!,
+        details: { family: family! } });
+    }
+  },
   async debts(recording, rows) {
     for (const row of rows) {
       const { creditor, label, amount, dueOn, reference } = row.values as Record<string, string>;

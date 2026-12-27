@@ -39,6 +39,7 @@ la transaction qui écrit : **tout le fichier est enregistré, ou rien**. Il fau
 | Patrimoine | bien inventorié, date et valeur si elles sont établies | aucune écriture, aucun amortissement |
 | Documents | pièce inscrite au registre avec son lieu de conservation | aucun fichier stocké, aucune durée de conservation |
 | Dettes envers des tiers | créancier, objet, reste dû et échéance d'origine | aucune écriture, aucun paiement |
+| Rattachements familiaux | déclaration au registre de reprise | aucun rattachement, aucun droit ouvert |
 
 Une adhésion reprise n'est admise que pour une organisation existante et à une date antérieure ou égale à la mise en
 exploitation : elle ne contourne pas la cotisation obligatoire des nouvelles admissions. Une fois le domaine
@@ -58,7 +59,7 @@ domaines « sans objet ».
 | Domaine | Fichier vérifié | Moteur existant pour l'enregistrement | Ce qui manque |
 | --- | --- | --- | --- |
 | Adhérents et adhésions | oui | fiches, moteur d'admission unique | droits de représentation des mineurs à enregistrer séparément |
-| Familles et représentants | non | demandes familiales avec décision | reprise d'un rattachement existant sans fabriquer une décision |
+| Familles et représentants | oui (déclarations) | registre de reprise, puis demandes familiales avec décision | rattachement direct : décision du porteur attendue |
 | Sections et groupes | oui | commandes d'activités | — |
 | Activités et séances | non | commandes d'activités | saisie manuelle seulement |
 | Grades et qualifications | oui | enregistrement avec autorité, date réelle et échéance | |

@@ -17,7 +17,7 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
     for (const permission of permissions) await h.mandate(account.personId, permission);
     return { ...account, cookie: await h.fixtureSession(account.accountId) };
   };
-  const secretary = await user('secretaire', 'people.manage', 'membership.manage', 'activities.manage', 'governance.manage');
+  const secretary = await user('secretaire', 'people.manage', 'membership.manage', 'activities.manage', 'governance.manage', 'family.manage');
   const treasurer = await user('tresorier', 'finance.record');
   const president = await user('president', 'finance.approve');
   const member = await user('adherent');
@@ -102,7 +102,7 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
       await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
       const tab = await context.newPage();
       await tab.goto(config.origin + '/takeover/import?lang=' + lang);
-      assert.equal(await tab.locator('input[type=file]').count(), 5);
+      assert.equal(await tab.locator('input[type=file]').count(), 6);
       const card = tab.locator('section', { has: tab.locator('form[action^="/takeover/import/memberships"]') });
       await card.locator('input[type=file]').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from(members) });
       await card.locator('button:not([name])').click();
@@ -240,6 +240,15 @@ async function recording({ pool, config, club, record, finance, approve, secreta
     { channel: 'local', evidence: 'RECETTE-OPERATEUR' });
   assert.equal((await debts2(approve)).statusCode, 200);
   assert.match((await call('/debts?lang=ar', 'GET', undefined, treasurer)).body, /Fournisseur fictif/);
+
+  // A declared attachment links nobody and opens nothing.
+  await operateTakeover(pool, config, { action: 'takeover.domain', domain: 'families', state: 'todo', reference: 'PV' },
+    { channel: 'local', evidence: 'RECETTE-OPERATEUR' });
+  const households = 'Nom et prénom;Famille;Référence du justificatif\nNadia Reprise;Famille fictive;Fiche 13';
+  await done('families', households, secretary);
+  assert.equal((await rows("SELECT id FROM takeover_record WHERE domain='families' AND subject_type='attachment'")).length, 1);
+  assert.equal((await rows('SELECT id FROM family_link')).length, 0);
+  await refused('families', households + ' bis\nNadia Reprise;Famille fictive;Fiche 13', secretary, 409, /à corriger/);
 
   // Without a licence allowing to write, both registers stay readable.
   const [licence] = await rows('SELECT licence_token FROM installation');

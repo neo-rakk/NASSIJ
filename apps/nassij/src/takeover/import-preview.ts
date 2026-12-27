@@ -98,6 +98,21 @@ const checks: Record<DomainCode, (db: PoolConnection, organisation: string, acto
       if (present.has(key(label, category, location))) found('ALREADY_PRESENT');
     };
   },
+  async families(db, organisation, actor) {
+    const own = await interestSet(db, organisation, actor);
+    const index = await identityIndex(db, organisation);
+    const linked = new Set((await query(db, `SELECT l.person_id FROM family_link l JOIN identity_person p
+      ON p.id=l.person_id WHERE p.organisation_id=? AND l.ended_at IS NULL`, organisation)).map((row) => row.person_id));
+    const declared = new Set((await query(db, `SELECT label FROM takeover_record WHERE organisation_id=?
+      AND domain='families' AND status<>'rejected'`, organisation)).map((row) => key(row.label)));
+    return (row, found) => {
+      const person = personOf(index, row, found);
+      if (person && own.has(person)) found('OWN_RECORD');
+      if (person && linked.has(person) || declared.has(key(row.values.name + ' · ' + row.values.family))) {
+        found('ALREADY_PRESENT');
+      }
+    };
+  },
   async debts(db, organisation) {
     const present = new Set((await query(db,
       'SELECT creditor,label,due_on FROM third_party_debt WHERE organisation_id=? AND closed_on IS NULL', organisation))

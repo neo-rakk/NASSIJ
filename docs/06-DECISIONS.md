@@ -422,3 +422,9 @@ doit, avec l'échéance d'origine même dépassée. Il ne passe aucune écriture
 l'ouverture des comptes et le règlement suit le circuit des dépenses. Il relève du domaine « créances et dettes » de la
 reprise ; une dette reprise n'est pas marquée soldée avant sa vérification, et ce marquage relève du droit d'approbation.
 Détail : [reprise-imports](architecture/reprise-imports.md).
+
+## D-116 — Rattachements familiaux existants : déclarés, jamais appliqués par un fichier
+
+27 décembre 2026, modalités proposées par le développement. Un rattachement ouvre des droits sur une personne, souvent
+mineure : un fichier ne fait que le déclarer au registre de reprise. Le rattachement suit la demande du représentant et la
+décision habilitée déjà prévues. Un rattachement direct par le bureau changerait cette règle et attend le porteur du projet.
