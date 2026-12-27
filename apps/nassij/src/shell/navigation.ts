@@ -17,6 +17,9 @@ export type Rights = {
 type Entry = NavItem & { when: (rights: Rights) => boolean };
 const broad = (...permissions: string[]) => (rights: Rights) => permissions.some((item) => rights.broad.has(item));
 const person = (rights: Rights) => !rights.technical;
+export const canManageEdition = (technical: boolean, permissions: ReadonlySet<string>) =>
+  technical || permissions.has('governance.manage');
+
 const governance = (rights: Rights) => [...rights.any].some((item) => /^(governance|meeting)\./.test(item));
 
 const groups: { label: NavGroup['label']; items: Entry[] }[] = [
@@ -59,6 +62,8 @@ const groups: { label: NavGroup['label']; items: Entry[] }[] = [
     { href: '/assets', label: ['Patrimoine', 'الممتلكات'], icon: 'folder', when: broad('finance.read', 'finance.record', 'finance.approve') },
     { href: '/communication', label: ['Site public', 'الموقع العمومي'], icon: 'site', when: broad('site.edit', 'site.publish') },
     { href: '/communication/messages', label: ['Messages', 'الرسائل'], icon: 'message', when: broad('communication.send') },
+    { href: '/edition', label: ['Mon édition NASSIJ', 'نسختي من نسيج'], icon: 'shield',
+      when: (rights) => canManageEdition(rights.technical, rights.broad) },
     { href: '/configuration', label: ['Configuration', 'الإعدادات'], icon: 'settings', when: (rights) => rights.settings },
   ] },
   { label: ['Exploitation technique', 'التشغيل التقني'], items: [

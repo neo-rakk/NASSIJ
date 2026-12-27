@@ -13,10 +13,13 @@ import type { Context } from '../identity/context.ts';
 import { individualActor } from '../identity/access.ts';
 import { ageOn, civilMajority } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
-import { assertAge, documentList, fieldList, json, seatsTaken } from './rules.ts';
+import { assertAge, documentList, fieldList, json, requireRegistration, seatsTaken } from './rules.ts';
 import { activePolicy, assertSeen, eraseNumber, hasGround, recordGround } from '../identity/nin.ts';
 import { authorisedFamilyMembers, representationChangedSince } from '../identity/representation.ts';
 import { normaliseNin, requireKeys, seal } from '../identity/nin-vault.ts';
+
+import { checkCampaignPerson, checkInvitation } from './audience.ts';
+import type { AudienceRow } from './audience.ts';
 
 export type Upload = { code: string; data: Buffer };
 
@@ -66,17 +69,19 @@ const contact = z.object({ email: z.email().max(254), phone: z.string().trim().m
 const digest = (token: string) => createHash('sha256').update(token).digest();
 const tokenFormat = /^[A-Za-z0-9_-]{22}$/;
 
-export type OfferRow = RowDataPacket & {
+export type PublicOfferRow = RowDataPacket & Pick<AudienceRow, 'audience_kind'> & {
   id: string; kind: string; title_fr: string; title_ar: string; opens_on: string; closes_on: string;
   capacity: number | null; min_age: number | null; max_age: number | null; members_only: number; fee_required: number;
   fields: unknown; documents: unknown; state: string;
 };
-export const openOffers = `SELECT id,kind,title_fr,title_ar,opens_on,closes_on,capacity,min_age,max_age,members_only,
-  fee_required,fields,documents,state FROM activity_offer WHERE state='published' AND opens_on<=? AND closes_on>=?`;
+type OfferRow = PublicOfferRow & AudienceRow;
+export const publicOfferColumns = `id,kind,title_fr,title_ar,opens_on,closes_on,capacity,min_age,max_age,members_only,
+  fee_required,fields,documents,state,audience_kind`;
+export const openOffers = " FROM activity_offer WHERE state='published' AND opens_on<=? AND closes_on>=?";
 
 async function requireOpenOffer(db: PoolConnection, context: Context, offer: string) {
   const today = civilToday();
-  const [rows] = await db.execute<OfferRow[]>(openOffers + ' AND id=? AND organisation_id=? FOR UPDATE',
+  const [rows] = await db.execute<OfferRow[]>('SELECT ' + publicOfferColumns + ',audience_value' + openOffers + ' AND id=? AND organisation_id=? FOR UPDATE',
     [today, today, offer, context.organisationId]);
   if (!rows[0]) throw new RequestError(404, 'OFFER_CLOSED');
   return rows[0];
@@ -185,7 +190,14 @@ export async function submitApplication(
   return transaction(pool, async (db) => {
     const context = await requireMutationContext(db, config);
     const offer = await requireOpenOffer(db, context, offerId);
+    requireRegistration(context, offer.kind);
     const own = account ? await accountApplicant(db, account.session, personId!, form) : undefined;
+    checkInvitation(offer, form.invitation ?? '');
+    if (own && offer.members_only) {
+      const [members] = await db.execute<RowDataPacket[]>('SELECT id FROM identity_membership WHERE active_person=?', [personId!]);
+      if (!members.length) throw new RequestError(409, 'MEMBERSHIP_REQUIRED');
+    }
+    await checkCampaignPerson(db, offer, own ? personId : undefined);
     const person = typed ?? own!.person;
     const { birthDate, name } = person;
     assertAge(birthDate, today, offer.min_age, offer.max_age, 'OFFER_AGE_MISMATCH');
@@ -371,9 +383,9 @@ export async function followHousehold(pool: Pool, token: string): Promise<Follow
 // Whoever acts on a file proves it by the household code, or by a session that represents the person today.
 export type Holder = string | { session: string | undefined };
 async function heldFile(db: PoolConnection, holder: Holder, applicationId: string) {
-  const select = `SELECT a.id,a.state,a.person_id,o.documents FROM registration_application a
+  const select = `SELECT a.id,a.state,a.person_id,o.documents,o.kind FROM registration_application a
     JOIN activity_offer o ON o.id=a.offer_id WHERE a.id=?`;
-  type Held = RowDataPacket & { id: string; state: string; person_id: string | null; documents: unknown };
+  type Held = RowDataPacket & { id: string; state: string; person_id: string | null; documents: unknown; kind: string };
   if (typeof holder === 'string') {
     const household = await requireHousehold(db, holder);
     const [rows] = await db.execute<Held[]>(select + ' AND a.household_id=? FOR UPDATE', [applicationId, household.id]);
@@ -411,6 +423,7 @@ export async function completeApplication(
     const allowed = input.action === 'reply' ? ['needs-info'] : ['submitted', 'needs-info', 'waitlisted', 'accepted'];
     if (!allowed.includes(file.state)) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
     if (input.action === 'reply') {
+      requireRegistration(context, file.kind);
       if (!message && !uploads.length) throw new RequestError(422, 'INVALID_INPUT');
       await addDocuments(db, config, file.id, documentList.parse(json(file.documents)), uploads);
     }

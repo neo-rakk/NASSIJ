@@ -49,3 +49,7 @@ Références : D-008, D-009, D-010 du registre des décisions.
 ## Application de D-022
 
 Les arbitrages fonctionnels de [REGLES-001](REGLES-001.md) complètent cette fiche et priment sur les propositions historiques incompatibles. Distinguer obligation juridique applicable, statut, standard et configuration. Les textes consolidés, cas limites, matrices granulaires et critères de recette restent à établir ; aucune décision de conception ne vaut certification.
+
+## Signature du site
+
+Le pied des pages publiques Gratuit affiche « Propulsé gratuitement par Nassij » en français et « مدعوم مجانًا من نسيج » en arabe. ED-054 autorise l’éditeur du site Pro à afficher ou masquer sa signature. Le lien officiel HTTPS est fourni par l’éditeur via `NASSIJ_OFFICIAL_SITE`. La mention s’affiche aussi sur les installations historiques où cette URL reste à configurer. Aucun chargement externe n’est nécessaire à l’affichage. La présentation des activités et des tarifs reste commune, même lorsque les inscriptions en ligne exigent Pro.

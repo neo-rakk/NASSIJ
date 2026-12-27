@@ -1,5 +1,6 @@
 // What visitors, members and editors read. A visitor only ever reaches published, dated, public content.
 import type { Pool, RowDataPacket } from 'mysql2/promise';
+import type { AssociationConfig } from '../config.ts';
 import { publicOffers } from '../activities/queries.ts';
 import { requireSession } from '../session.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
@@ -95,11 +96,11 @@ export async function publishedPage(pool: Pool, slug: string) {
   return rows[0];
 }
 
-export async function landing(pool: Pool, reader: Viewer) {
+export async function landing(pool: Pool, config: AssociationConfig, reader: Viewer) {
   const [sections] = await pool.query<SectionRow[]>(
     `SELECT a.id,a.label,a.discipline,s.summary_fr,s.summary_ar FROM activity_section a JOIN site_section s ON s.section_id=a.id
      WHERE s.visible AND a.archived_at IS NULL ORDER BY a.label LIMIT 50`);
-  return { posts: await visiblePosts(pool, reader, 4), events: await upcomingEvents(pool, reader, 4), sections, offers: await publicOffers(pool) };
+  return { posts: await visiblePosts(pool, reader, 4), events: await upcomingEvents(pool, reader, 4), sections, offers: await publicOffers(pool, config) };
 }
 
 // An image is served only where the reader may see the content that shows it.

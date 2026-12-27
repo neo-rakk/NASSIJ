@@ -73,3 +73,7 @@ Les conditions propres aux statuts (parrainage, avis d'un organe, âge statutair
 ## Inscription depuis le compte (chantier C)
 
 Le compte inscrit sa propre fiche ou un membre qu'il représente, avec l'offre et les contrôles du formulaire public. Le nom et la date de naissance viennent de la fiche ; la date saisie ne sert que si la fiche n'en porte pas. Le dossier désigne la personne : l'acceptation ne peut ni créer une seconde fiche ni en choisir une autre. Une personne n'a qu'un dossier actif par offre. Les numéros d'identification s'enregistrent depuis l'espace prévu, avec son consentement propre.
+
+## Consolidation V1
+
+L’adhésion à l’association relève d’ED-022 et les campagnes des autres activités d’ED-053. Une personne externe suit le même parcours d’identité qu’un adhérent, sans adhésion implicite. Les restrictions peuvent viser les adhérents, les externes, les invités ou une section, un groupe ou une catégorie vérifiée. Les restrictions liées aux dossiers internes se vérifient sur une personne authentifiée ou valablement représentée, puis à la décision. Les codes d’invitation sont transmis séparément du lien, saisis dans le formulaire et conservés sous forme d’empreinte. Les tarifs par public utilisent le barème approuvé du même moteur financier. Le statut retenu pour le tarif correspond à la situation vérifiée lors de l’acceptation du dossier.

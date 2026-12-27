@@ -1,4 +1,4 @@
-import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig, SecuritySettings } from '../config.ts';
 import { assessLicence, editionOf } from '../licensing.ts';
@@ -40,9 +40,34 @@ export async function requireSecurityContext(db: PoolConnection, config: Securit
 
 // The single server-side gate of EDITIONS-001: an operation of class P or S names its function here.
 export type Rights = { edition: Edition; nature: Nature };
+// Local, read-only summary. The transaction guard remains authoritative for mutations.
+export async function installedEdition(db: Pool | PoolConnection, config: AssociationConfig) {
+  const [rows] = await db.execute<(RowDataPacket & {
+    licence_token: string; released_at: string | null; nature: Nature; profile_code: string; profile_version: number;
+  })[]>(`SELECT i.licence_token,i.released_at,p.nature,o.profile_code,o.profile_version FROM installation i
+    JOIN organisation o ON o.installation_id=i.id JOIN regulatory_profile p ON p.code=o.profile_code
+    WHERE i.id=? AND i.mode=?`, [config.installationId, config.mode]);
+  const installed = rows[0];
+  const licence = await assessLicence(installed?.licence_token, config);
+  const edition = 'claims' in licence && licence.claims ? editionOf(licence.claims) : undefined;
+  const state = installed?.released_at ? 'released' : licence.state;
+  const profile = edition && installed && (state === 'valid' || state === 'expiring')
+    ? (await listProfiles(db, civilToday(), config.mode, config.publication))
+      .find((candidate) => candidate.code === installed.profile_code && candidate.version === installed.profile_version &&
+        candidate.available)
+    : undefined;
+  const rights = edition && profile && editionServes(edition, profile.nature) ? { edition, nature: profile.nature } : undefined;
+  return { edition, state, rights, nature: installed?.nature,
+    expiresAt: 'claims' in licence && licence.claims ? licence.claims.exp : undefined };
+}
+
+export function hasFeature(rights: Rights | undefined, feature: FeatureId) {
+  return Boolean(rights && featureAvailable(feature, rights.edition, rights.nature));
+}
+
 // Fail closed: a context obtained without the licence carries no right to any optional function.
 export function requireFeature({ edition, nature }: Partial<Rights>, feature: FeatureId) {
-  if (!edition || !nature || !featureAvailable(feature, edition, nature)) throw new RequestError(409, 'PROFILE_ACTIVITY_FORBIDDEN');
+  if (!edition || !nature || !featureAvailable(feature, edition, nature)) throw new RequestError(409, feature === 'ED-053' || feature === 'ED-054' ? 'PRO_FEATURE_REQUIRED' : 'PROFILE_ACTIVITY_FORBIDDEN');
 }
 
 export async function requireMutationContext(db: PoolConnection, config: AssociationConfig): Promise<Context & Rights> {

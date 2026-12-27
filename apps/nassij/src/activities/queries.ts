@@ -3,12 +3,12 @@ import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { individualActor, liveGrants } from '../identity/access.ts';
 import type { AssociationConfig } from '../config.ts';
-import { journalIdentity, requireSecurityContext } from '../identity/context.ts';
+import { hasFeature, installedEdition, journalIdentity, requireSecurityContext } from '../identity/context.ts';
 import { authorisedFamilyMembers } from '../identity/representation.ts';
 import { civilToday } from '../profile.ts';
-import { openOffers } from './public.ts';
-import type { OfferRow } from './public.ts';
-import { conditionList, documentList, fieldList, isSportsClub, json, seatsTaken, unmetCriteria } from './rules.ts';
+import { openOffers, publicOfferColumns } from './public.ts';
+import type { PublicOfferRow } from './public.ts';
+import { conditionList, documentList, fieldList, isSportsClub, json, registrationFeature, seatsTaken, unmetCriteria } from './rules.ts';
 import type { GroupCriteria } from './rules.ts';
 import { holderOf } from '../identity/nin.ts';
 import { mask, open } from '../identity/nin-vault.ts';
@@ -24,10 +24,14 @@ async function organisation(db: PoolConnection) {
   return { id: String(current.id), club: isSportsClub(String(current.profile_code)) };
 }
 
-export async function publicOffers(pool: Pool) {
+export async function publicOffers(pool: Pool, config: AssociationConfig, id?: string) {
   return transaction(pool, async (db) => {
     const today = civilToday();
-    const [offers] = await db.execute<OfferRow[]>(openOffers + ' ORDER BY closes_on,title_fr LIMIT 100', [today, today]);
+    const { rights } = await installedEdition(db, config);
+    const [offers] = await db.execute<PublicOfferRow[]>('SELECT ' + publicOfferColumns + openOffers + ` AND (kind='membership' OR ?)
+      AND (kind<>'grade-exam' OR ?) AND ${id ? 'id=?' : "(audience_kind IS NULL OR audience_kind<>'invited')"}
+      ORDER BY closes_on,title_fr LIMIT 100`,
+      [today, today, hasFeature(rights, 'ED-053') ? 1 : 0, hasFeature(rights, 'ED-030') ? 1 : 0, ...(id ? [id] : [])]);
     const list = [];
     for (const offer of offers) {
       const full = offer.capacity !== null && await seatsTaken(db, offer.id) >= offer.capacity;
@@ -120,17 +124,19 @@ export async function groupDetail(pool: Pool, session: string | undefined, group
   });
 }
 
-export async function offerAdmin(pool: Pool, session: string | undefined) {
+export async function offerAdmin(pool: Pool, config: AssociationConfig, session: string | undefined) {
   return transaction(pool, async (db) => {
     const actor = await staff(db, session);
     if (!actor.manage) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     const org = await organisation(db);
     const offers = await rows(db,
-      `SELECT o.id,o.kind,o.title_fr,o.title_ar,o.opens_on,o.closes_on,o.capacity,o.state,
+      `SELECT o.id,o.kind,o.title_fr,o.title_ar,o.opens_on,o.closes_on,o.capacity,o.state,o.audience_kind,
          (SELECT COUNT(*) FROM registration_application a WHERE a.offer_id=o.id) AS applications
        FROM activity_offer o WHERE o.organisation_id=? ORDER BY o.created_at DESC LIMIT 200`, [org.id]);
     const groups = await rows(db, groupList + ' WHERE s.organisation_id=? AND g.archived_at IS NULL ORDER BY s.label,g.label', [org.id]);
-    return { club: org.club, offers, groups };
+    const { rights, edition } = await installedEdition(db, config);
+    const sections = await rows(db, 'SELECT id,label FROM activity_section WHERE organisation_id=? AND archived_at IS NULL ORDER BY label', [org.id]);
+    return { club: org.club, offers, groups, sections, edition, activityRegistration: hasFeature(rights, 'ED-053') };
   });
 }
 
@@ -212,11 +218,14 @@ export async function applicationDetail(pool: Pool, config: AssociationConfig, s
       [application]);
     const events = await rows(db,
       'SELECT state,message,occurred_at FROM registration_event WHERE application_id=? ORDER BY id', [application]);
-    const persons = await rows(db, file.person_id
+    const { rights } = await installedEdition(db, config);
+    const canProcess = hasFeature(rights, registrationFeature(String(file.kind))) &&
+      (file.kind !== 'grade-exam' || hasFeature(rights, 'ED-030'));
+    const persons = canProcess ? await rows(db, file.person_id
       ? 'SELECT id,name AS label FROM identity_person WHERE organisation_id=? AND id=?'
       : 'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000',
-    file.person_id ? [org.id, String(file.person_id)] : [org.id]);
-    return { club: org.club, file, identifiers, documents, events, persons: persons as unknown as Named[],
+    file.person_id ? [org.id, String(file.person_id)] : [org.id]) : [];
+    return { club: org.club, file, canProcess, identifiers, documents, events, persons: persons as unknown as Named[],
       answers: json(file.answers) as Record<string, string>, fields: fieldList.parse(json(file.fields)),
       pieces: documentList.parse(json(file.documents)) };
   });

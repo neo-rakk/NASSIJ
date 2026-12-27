@@ -123,3 +123,6 @@ La suspension et la révocation n'atteignent une installation qu'à son prochain
 
 Aucun réglage de l'installation ne prolonge un bail. Deux limites : un administrateur qui modifie le code ou l'horloge échappe à ce mécanisme ([ADR-006](../architecture/ADR-006-activation-baux.md#limites)) ; en cas de cessation définitive du service, une déclaration de continuité lève la date de fin des licences permanentes, et une révocation postérieure au dernier export des exclusions n'y figurerait pas. Les données, leur consultation et leur export restent accessibles dans tous les cas.
 
+## Découverte des éditions dans l’instance
+
+« Mon édition NASSIJ » indique l’édition et l’état du bail d’exploitation, puis les différences déjà prises en charge. Le portail client est joignable par le lien HTTPS défini via `NASSIJ_CLIENT_PORTAL`. Les deux offres Pro partagent les mêmes fonctions pour leur version. La comparaison est rendue localement et n’interroge pas le serveur de licences. Tarifs des offres, bail et politique de restitution demeurent régis par les règles existantes.

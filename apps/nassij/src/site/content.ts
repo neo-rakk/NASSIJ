@@ -33,7 +33,7 @@ export const siteSettings = z.strictObject({
   hideNewsMenu: z.boolean().default(false), hideEventsMenu: z.boolean().default(false), hideOffersMenu: z.boolean().default(false),
   address: optional(240), email: z.email().max(254).optional(), phone: optional(30),
   facebook: link.optional(), instagram: link.optional(), youtube: link.optional(), website: link.optional(),
-  footerFr: optional(300), footerAr: optional(300),
+  footerFr: optional(300), footerAr: optional(300), hideNassijSignature: z.boolean().optional(),
 });
 
 

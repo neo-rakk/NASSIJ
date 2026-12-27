@@ -10,6 +10,7 @@ export type Shell = {
   lang: Language; recette: boolean; site: Site; reader: Viewer; pages: PageRow[];
   // Set while an editor previews settings that are not saved.
   preview?: { theme: string };
+  branding: { optional: boolean; url?: string };
 };
 
 // Stored instants are UTC; readers see the Algerian civil day, written out in their language.
@@ -44,6 +45,11 @@ const image = (id: string | undefined | null, alt: string, more = '') =>
 export function layout(shell: Shell, route: string, title: string, content: string, hero = '') {
   const { lang, site, reader } = shell;
   const settings = site.settings;
+  const { optional, url } = shell.branding;
+  const signature = optional ? t(lang, ['Propulsé par Nassij', 'مدعوم من نسيج'])
+    : t(lang, ['Propulsé gratuitement par Nassij', 'مدعوم مجانًا من نسيج']);
+  const credit = optional && settings.hideNassijSignature ? '' : '<p>' +
+    (url ? `<a href="${esc(url)}" rel="noreferrer">${signature}</a>` : signature) + '</p>';
   const current = (href: string) => href === route ? ' aria-current="page"' : '';
   const link = (href: string, text: string, more = '') => `<a href="${href}?lang=${lang}"${current(href)}${more}>${text}</a>`;
   const nav = [
@@ -78,7 +84,7 @@ ${shell.preview ? '<p class="preview" role="status">' + t(lang, ['Aperçu : rien
 <main id="main">${shell.recette ? '<p class="notice wrap">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${hero}<div class="wrap body">${content}</div></main>
 <footer><div class="wrap"><section><h2>${t(lang, ['Nous contacter', 'اتصلوا بنا'])}</h2>${contactList(site)}<p>${link('/site/contact', t(lang, ['Nous écrire', 'راسلونا']))}</p></section>
 ${social ? `<section><h2>${t(lang, ['Nous suivre', 'تابعونا'])}</h2><ul>${social}</ul></section>` : ''}
-<section>${tag(lang, 'p', settings.footerFr, settings.footerAr)}<p>${esc(site.name)} · NASSIJ</p></section></div></footer></body></html>`;
+<section>${tag(lang, 'p', settings.footerFr, settings.footerAr)}${credit}</section></div></footer></body></html>`;
 }
 
 function contactList(site: Site) {

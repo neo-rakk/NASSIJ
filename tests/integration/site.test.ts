@@ -76,7 +76,8 @@ test('lot 5 — site public : droits, audiences, images, navigateur', { timeout:
         term: 'annual', titleUntil: expiry, softwareVersion: '0.1.0', domain: '127.0.0.1', instanceKey, generation: 1,
       }, privateKey, keyId) : signLicenceV2({ ...common, version: 2, jti: randomUUID(), exp: expiry, options: [] }, privateKey, keyId);
       const config = { mode: 'recette' as const, origin: 'http://127.0.0.1:' + await freePort(), installationId: id,
-        setupSecret: randomBytes(24).toString('hex'), keys, privateStorage: storage, identityKey: randomBytes(32) };
+        setupSecret: randomBytes(24).toString('hex'), keys, privateStorage: storage, instanceKey, identityKey: randomBytes(32),
+        officialSite: 'https://nassij.example.invalid', clientPortal: 'https://nassij.example.invalid/compte' };
       const app = await createAssociationApp(pool, config, { appRoot: root, migrations });
       sub.after(() => app.close());
       const setup = await app.inject({ method: 'POST', url: '/api/v1/installation',

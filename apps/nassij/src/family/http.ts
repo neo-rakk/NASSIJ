@@ -24,12 +24,12 @@ export async function registerFamily(
   const space = async (request: FastifyRequest, reply: FastifyReply, error?: string, status = 200) => {
     const data = await familySpace(pool, session(request));
     return reply.code(status).type(html)
-      .send(familyPage(language(request.query), recette, data, await publicOffers(pool), error));
+      .send(familyPage(language(request.query), recette, data, await publicOffers(pool, config), error));
   };
   const form = async (request: FastifyRequest, reply: FastifyReply, error?: string, status = 200) => {
     const { people } = await familySpace(pool, session(request));
     const id = z.object({ id: z.uuid() }).safeParse(request.params).data?.id;
-    const offer = (await publicOffers(pool)).find((item) => item.id === id);
+    const offer = id ? (await publicOffers(pool, config, id))[0] : undefined;
     if (!offer) return space(request, reply, 'OFFER_CLOSED', 404);
     return reply.code(status).type(html).send(registerPage(language(request.query), recette, offer,
       people.filter((person) => person.represent), error));

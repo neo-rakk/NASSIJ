@@ -12,6 +12,7 @@ import { ledger, owned, post, reverse } from './ledger.ts';
 import type { Operation } from './ledger.ts';
 import { centimes } from './money.ts';
 import { tariffInForce } from './tariffs.ts';
+import type { ParticipantRate } from './tariffs.ts';
 
 type Receivable = RowDataPacket & {
   id: string; person_id: string; amount: number; credited: number; due_on: string; entry_id: string;
@@ -31,14 +32,14 @@ type Debt = {
   revenueAccountId: string; sectionId?: string; note?: string | undefined; reference: string;
 };
 export async function createReceivable(
-  operation: Operation, command: Debt, application: string | null = null, offer: string | null = null,
+  operation: Operation, command: Debt, application: string | null = null, offer: string | null = null, participant?: ParticipantRate,
 ) {
   await requirePerson(operation.db, operation.context.organisationId, command.personId);
   // Setting one's own debt, or a relative's, is deciding on it.
   await assertDisinterested(operation, [command.personId]);
   const due = centimes(command.amount);
   // An amount that may open a membership or a registration is the configured one, or waits for a second person.
-  const tariff = await tariffInForce(operation.db, operation.context.organisationId, command.kind, offer);
+  const tariff = await tariffInForce(operation.db, operation.context.organisationId, command.kind, offer, participant);
   const deviates = tariff !== undefined && Number(tariff.amount) !== due;
   if (deviates && !command.note) throw new RequestError(422, 'DEVIATION_REASON_REQUIRED');
   const gating = application !== null || command.kind === 'membership';
@@ -59,9 +60,9 @@ export async function createReceivable(
 }
 
 type Application = RowDataPacket & {
-  person_id: string | null; offer_id: string; state: string; kind: string; fee_required: number; title_fr: string;
+  person_id: string | null; offer_id: string; state: string; kind: string; fee_required: number; title_fr: string; member_at_acceptance: number | null;
 };
-const applicationSql = `SELECT a.person_id,a.offer_id,a.state,o.kind,o.fee_required,o.title_fr FROM registration_application a
+const applicationSql = `SELECT a.person_id,a.offer_id,a.state,o.kind,o.fee_required,o.title_fr,a.member_at_acceptance FROM registration_application a
   JOIN activity_offer o ON o.id=a.offer_id WHERE a.id=? AND o.organisation_id=?`;
 // The fee is exigible for a paying offer, and for joining where the contribution is due.
 const payable = (application: Application, owed: boolean) =>
@@ -85,7 +86,8 @@ export async function invoiceApplication(
     membership: 'membership', training: 'training', stage: 'stage', 'grade-exam': 'grade-exam',
   };
   return createReceivable(operation, { ...command, personId: application.person_id,
-    kind: kinds[application.kind] ?? 'activity', label: application.title_fr }, command.applicationId, application.offer_id);
+    kind: kinds[application.kind] ?? 'activity', label: application.title_fr }, command.applicationId, application.offer_id,
+    application.member_at_acceptance === null ? undefined : application.member_at_acceptance ? 'member' : 'external');
 }
 
 // One person owes one fee for one offer. Only records confirmed to be the same person count: a resemblance or a disputed

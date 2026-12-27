@@ -6,6 +6,8 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { publicFrame } from '../site/http.ts';
 import { language } from '../view.ts';
+import { currentFrame } from '../shell/context.ts';
+import { editionSuggestion } from '../edition.ts';
 import { operateActivities } from './commands.ts';
 import { activityCommand } from './form.ts';
 import { maxFileBytes, maxFiles } from './limits.ts';
@@ -67,7 +69,7 @@ export async function registerActivities(
   };
   const show = (reply: FastifyReply, content: string, status = 200) => reply.code(status).type(html).send(content);
   const offer = async (id: string) => {
-    const found = (await publicOffers(pool)).find((item) => item.id === id);
+    const found = (await publicOffers(pool, config, id))[0];
     if (!found) throw new RequestError(404, 'OFFER_CLOSED');
     return found;
   };
@@ -82,7 +84,7 @@ export async function registerActivities(
     return site?.render;
   };
   const offersView = async (request: FastifyRequest, reply: FastifyReply, error?: string) =>
-    offersPage(language(request.query), recette, await publicOffers(pool), error, await framed(request, reply));
+    offersPage(language(request.query), recette, await publicOffers(pool, config), error, await framed(request, reply));
   const offerView = async (request: FastifyRequest, reply: FastifyReply, found: PublicOffer, error?: string) =>
     offerPage(language(request.query), recette, found, error, await collectionPolicy(pool, config), await framed(request, reply));
   const followView = async (request: FastifyRequest, reply: FastifyReply, data?: { token: string; files: Followed[] }, error?: string) =>
@@ -122,7 +124,7 @@ export async function registerActivities(
         return show(reply, submittedPage(language(request.query), recette, result.token, result.state, await framed(request, reply)), 201);
       } catch (error) {
         const failure = refused(error);
-        const found = (await publicOffers(pool)).find((item) => item.id === id);
+        const found = (await publicOffers(pool, config, id))[0];
         return show(reply, found ? await offerView(request, reply, found, failure.code)
           : await offersView(request, reply, failure.code), failure.status);
       }
@@ -152,8 +154,13 @@ export async function registerActivities(
     show(reply, homePage(language(request.query), recette, await activityHome(pool, session(request)), err(request))));
   app.get('/activities/groups/:id', async (request, reply) => show(reply,
     groupPage(language(request.query), recette, await groupDetail(pool, session(request), param(request)), err(request))));
-  app.get('/activities/offers', async (request, reply) =>
-    show(reply, offersAdminPage(language(request.query), recette, await offerAdmin(pool, session(request)), err(request))));
+  app.get('/activities/offers', async (request, reply) => {
+    const lang = language(request.query);
+    const data = await offerAdmin(pool, config, session(request));
+    const showComparison = currentFrame()?.navigation.some((group) => group.items.some((item) => item.href === '/edition'));
+    return show(reply, offersAdminPage(lang, recette, data, err(request),
+      data.edition === 'essentiel' && showComparison ? editionSuggestion(lang) : ''));
+  });
   app.get('/activities/applications', async (request, reply) =>
     show(reply, queuePage(language(request.query), recette, await applicationQueue(pool, session(request)), err(request))));
   app.get('/activities/applications/:id', async (request, reply) => show(reply, applicationPage(language(request.query),

@@ -40,6 +40,15 @@ export function activityCommand(form: Record<string, string>) {
     else if (booleans.includes(key)) command[key] = value === 'yes';
     else command[key] = value;
   }
+  if (command.audienceKind) {
+    const kind = command.audienceKind;
+    const value = kind === 'section' ? command.audienceSection : kind === 'group' ? command.audienceGroup :
+      kind === 'category' ? command.audienceCategory : command.audienceCode;
+    command.audience = { kind, ...kind === 'invited' ? { code: value } :
+      kind === 'category' ? { label: value } : kind === 'external' ? {} : { id: value } };
+  }
+  delete command.audienceKind;
+  for (const field of ['audienceSection', 'audienceGroup', 'audienceCategory', 'audienceCode']) delete command[field];
   if (entries.length) command.entries = entries;
   return command;
 }

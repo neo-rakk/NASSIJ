@@ -327,7 +327,7 @@ Qualification juridique, comptable et données personnelles (E01 à E03), héber
 
 ### Migrations
 
-Instance : `001` à `019`, `021` à `026` et `028` à `031` (`020` et `027` inutilisées, à ne plus prendre) ; prochaine `032`. Serveur de licences : `001` à `008` ; prochaine `009`. Numéros attribués par le coordinateur d'intégration.
+Instance : `001` à `019`, `021` à `026` et `028` à `032` (`020` et `027` inutilisées, à ne plus prendre) ; prochaine `033`. Serveur de licences : `001` à `008` ; prochaine `009`. Numéros attribués par le coordinateur d'intégration.
 
 PR #24 à #31 du lot UI/UX (§14) intégrées ; CI verte sur `main` à `51ff0a8`. Elles n'ont pas eu d'audit indépendant.
 
@@ -356,3 +356,9 @@ Les PR #32 à #54 utiles sont intégrées (#36 et #37 remplacées par #38 et #42
 Licences (D-110 à D-115, PR #46) : expiration, suspension, révocation, renouvellement et examen des demandes gratuites en cas d’anomalie ; la vente reste fermée en production. Trois paquets de recette reproductibles (PR #48, [notice](docs/architecture/recette-distributions.md)) ; aucun essai sur cPanel ou VPS réel.
 
 Prochaine décision libre : D-120 (D-118 et D-119 réservées aux imports).
+
+## 16. Consolidation Gratuit et Pro V1
+
+Chantier [#53](https://github.com/neo-rakk/NASSIJ/issues/53), décision D-120. Voir la [correspondance des fonctions](docs/cdc/EDITIONS-001.md). La migration 032 étend les campagnes et tarifs, en conservant les dossiers et le tarif standard des installations précédentes. Prochaine migration de l’instance : 033.
+
+Livrables du chantier : frontière ED-022/ED-053, signature ED-054, publics des campagnes et tarifs par public, page d’édition et découverte repliée, comparaison commerciale. Les extensions avancées listées dans EDITIONS-001 §6 et l’issue #47 (V1.1) suivent leurs jalons propres. La qualification de production et des hébergements réels reste ouverte.

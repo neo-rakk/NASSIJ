@@ -33,7 +33,7 @@ Concevoir et recetter les lots avec la cible mutualisée algérienne (objectif 1
 
 ## Matrice des éditions — D-OFFRE-003
 
-[EDITIONS-001](EDITIONS-001.md) fixe le catalogue de 52 exigences identifiées C/P/S/H, les limites commerciales et la recette par lot : Essentiel complète pour les associations de droit commun prises en charge ; Pro pour les CSA et associations demandant les extensions facultatives. La licence attribue l'édition, le profil réglementaire et les habilitations restent indépendants. Les extensions sont planifiées, non déclarées déjà livrées. Le contrat actuel de licence nécessite une évolution versionnée et auditée ; aucune limite commerciale ne doit neutraliser le socle ou une obligation applicable.
+[EDITIONS-001](EDITIONS-001.md) fixe le catalogue des exigences identifiées C/P/S/H, les limites commerciales et la recette par lot : Essentiel complète pour les associations de droit commun prises en charge ; Pro pour les CSA et associations demandant les extensions facultatives. La licence attribue l'édition, le profil réglementaire et les habilitations restent indépendants. Les extensions sont planifiées, non déclarées déjà livrées. Le contrat actuel de licence nécessite une évolution versionnée et auditée ; aucune limite commerciale ne doit neutraliser le socle ou une obligation applicable.
 
 ## Activation, domaine et acquisition définitive (D-OFFRE-006, D-ACTIVATION-001)
 

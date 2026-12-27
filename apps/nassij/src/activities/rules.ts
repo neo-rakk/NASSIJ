@@ -2,6 +2,8 @@
 import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { requireFeature } from '../identity/context.ts';
+import type { Rights } from '../identity/context.ts';
 import { ageOn } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
 
@@ -17,6 +19,13 @@ export const documentList = z.array(z.strictObject({ code, fr: label, ar: label,
   .max(5).refine((items) => new Set(items.map((item) => item.code)).size === items.length);
 
 export const offerKind = z.enum(['membership', 'activity', 'workshop', 'stage', 'training', 'grade-exam']);
+export const registrationFeature = (kind: string) => kind === 'membership' ? 'ED-022' : 'ED-053';
+
+export function requireRegistration(rights: Partial<Rights>, kind: string) {
+  requireFeature(rights, registrationFeature(kind));
+  if (kind === 'grade-exam') requireFeature(rights, 'ED-030');
+}
+
 export type ApplicationState =
   'submitted' | 'needs-info' | 'waitlisted' | 'accepted' | 'confirmed' | 'rejected' | 'withdrawn';
 // States that hold a place when an offer has a capacity.

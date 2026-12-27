@@ -44,7 +44,7 @@ function multipart(fields: Record<string, string>, files: Record<string, Buffer>
 }
 
 export async function activityScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, sport: boolean,
-  expired: string) {
+  expired: string, freeLicence?: string) {
   const h = harness(app, pool, config);
   const user = async (name: string) => {
     const account = await h.actor(name);
@@ -172,6 +172,20 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal((await rows('SELECT COUNT(*) AS n FROM registration_household'))[0]!.n, 0);
 
   // Family registration: one code, two children; another family cannot read them.
+  if (freeLicence) {
+    const [installation] = await rows('SELECT licence_token FROM installation');
+    await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [freeLicence]);
+    await refused(manager, { action: 'offer.create', kind: 'training', titleFr: 'Formation', titleAr: 'تكوين',
+      opensOn: dayOf(0), closesOn: dayOf(day), reference }, 'PRO_FEATURE_REQUIRED');
+    const membership = await offer({ kind: 'membership', titleFr: 'Adhésion commune' });
+    await ok(manager, { action: 'offer.publish', offerId: membership, reference });
+    assert.equal((await app.inject({ url: '/inscriptions/' + membership })).statusCode, 200);
+    assert.equal((await app.inject({ url: '/inscriptions/' + children })).statusCode, 404);
+    assert.equal((await submit('/inscriptions/' + children, answer('Enfant Un'), piece)).statusCode, 409);
+    await ok(manager, { action: 'group.create', sectionId: section, label: 'Groupe commun', season: '2026-2027', reference });
+    await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [String(installation!.licence_token)]);
+    assert.equal((await app.inject({ url: '/inscriptions/' + children })).statusCode, 200);
+  }
   const first = await submit('/inscriptions/' + children, answer('Enfant <Un>'), piece);
   assert.equal(first.statusCode, 201, first.body);
   const household = codeIn(first.body);
@@ -669,6 +683,41 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await h.mandate(reader.personId, 'members.read');
   await h.mandate(reader.personId, 'activities.read');
   const read = async (route: string) => h.call(route, 'GET', undefined, reader.cookie);
+  const invitation = 'Recette-invitation-fictive-53';
+  const invited = await offer({ kind: 'training', titleFr: 'Formation sur invitation', audience: { kind: 'invited', code: invitation } });
+  await ok(manager, { action: 'offer.publish', offerId: invited, reference });
+  assert.doesNotMatch((await app.inject({ url: '/inscriptions' })).body, /Formation sur invitation/);
+  const external = { name: 'Participant Externe Fictif', email: 'invitation@example.invalid', birthDate: born(42), consent: 'yes' };
+  assert.equal((await submit('/inscriptions/' + invited, { ...external, invitation: 'invalide' })).statusCode, 404);
+  const invitedSubmission = await submit('/inscriptions/' + invited, { ...external, invitation });
+  assert.equal(invitedSubmission.statusCode, 201, invitedSubmission.body);
+  const [invitedFile] = await rows('SELECT id FROM registration_application WHERE offer_id=?', invited);
+  const invitedPerson = (await ok(secretary, { action: 'application.accept', applicationId: invitedFile!.id,
+    personId: 'new', reference })).personId;
+  await ok(secretary, { action: 'application.confirm', applicationId: invitedFile!.id, reference });
+  assert.equal((await rows('SELECT id FROM identity_membership WHERE person_id=?', invitedPerson)).length, 0);
+  const latestArchive = await identityArchive(pool, archivist.cookie.split('=')[1]);
+  const archivedOffers = latestArchive.activities.activity_offer as { id: string; audience_value: string | null }[];
+  assert.equal(archivedOffers.find((item) => item.id === invited)?.audience_value, null);
+
+  const paidTraining = await offer({ kind: 'training', feeRequired: true, audience: { kind: 'external' } });
+  await ok(manager, { action: 'offer.publish', offerId: paidTraining, reference });
+  const trained = await submit('/inscriptions/' + paidTraining, external);
+  assert.equal(trained.statusCode, 201, trained.body);
+  const [trainingFile] = await rows('SELECT id FROM registration_application WHERE offer_id=?', paidTraining);
+  await ok(secretary, { action: 'application.accept', applicationId: trainingFile!.id, personId: invitedPerson, reference });
+  const { treasurer, controller, money, debtors, revenue, year } = books ??= await openBooks();
+  for (const [participantRate, amount] of [['member', '1000'], ['external', '2000']]) {
+    const tariffId = await money(treasurer, { action: 'tariff.propose', kind: 'training', offerId: paidTraining,
+      participantRate, amount });
+    await money(controller, { action: 'tariff.approve', tariffId });
+  }
+  const trainingDebt = await money(treasurer, { action: 'application.invoice', applicationId: trainingFile!.id, amount: '2000',
+    dueOn: year + '-12-31', receivableAccountId: debtors, revenueAccountId: revenue });
+  const [pricing] = await rows(`SELECT r.amount_state,t.participant_rate FROM finance_receivable r
+    JOIN finance_tariff t ON t.id=r.tariff_id WHERE r.id=?`, trainingDebt);
+  assert.equal(pricing?.amount_state, 'tariff');
+  assert.equal(pricing?.participant_rate, 'external');
   for (const route of ['/activities', '/activities/groups/' + juniors, '/identity/management']) {
     const screen = await read(route);
     assert.equal(screen.statusCode, 200, route + screen.body);

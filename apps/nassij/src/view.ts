@@ -115,6 +115,8 @@ const errors: Record<string, Text> = {
   ALREADY_REGISTERED: ['Un dossier existe déjà pour cette personne.', 'يوجد ملف لهذا الشخص.'],
   ALREADY_EXISTS: ['Cet élément existe déjà.', 'هذا العنصر موجود.'],
   NOT_IN_GROUP: ['La personne ne faisait pas partie du groupe à cette séance.', 'لم يكن الشخص ضمن الفوج في هذه الحصة.'],
+  CAMPAIGN_AUDIENCE_MISMATCH: ['Cette personne ne remplit pas les conditions de la campagne.', 'هذا الشخص لا يستوفي شروط الحملة.'],
+  PRO_FEATURE_REQUIRED: ['Cette action nécessite une licence NASSIJ Pro active.', 'يتطلب هذا الإجراء رخصة نسيج المحترف سارية.'],
   PROFILE_ACTIVITY_FORBIDDEN: ['Cette fonction est réservée aux clubs sportifs.', 'هذه الوظيفة خاصة بالنوادي الرياضية.'],
   MEMBERSHIP_REQUIRED: ['Une adhésion active est nécessaire.', 'يشترط انخراط ساري.'],
   DOCUMENT_MISSING: ['Une pièce obligatoire est absente.', 'توجد وثيقة إلزامية ناقصة.'],

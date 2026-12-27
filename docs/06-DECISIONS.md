@@ -469,3 +469,7 @@ Détail : [reprise-imports](architecture/reprise-imports.md).
 27 décembre 2026, modalités proposées par le développement. Un rattachement ouvre des droits sur une personne, souvent
 mineure : un fichier ne fait que le déclarer au registre de reprise. Le rattachement suit la demande du représentant et la
 décision habilitée déjà prévues. Le 27 décembre 2026, le porteur du projet a retenu cette voie plutôt qu'un rattachement direct par le bureau.
+
+## D-120 — Consolidation Gratuit et Pro en V1
+
+Décision du porteur dans [l’issue #53](https://github.com/neo-rakk/NASSIJ/issues/53). ED-022 conserve l’adhésion à l’association dans le socle. ED-053 couvre les campagnes d’inscription aux activités et ED-054 le retrait de la signature du site, en Pro. Les obligations, la gouvernance, les finances du socle, les dossiers et la restitution historique restent accessibles selon le profil et les habilitations. Les campagnes réutilisent l’identité permanente des personnes, y compris les externes, et la tarification approuvée. La découverte de Pro est informative et réservée aux responsables pertinents. L’issue #47 reste au jalon V1.1.

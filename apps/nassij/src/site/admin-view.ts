@@ -46,7 +46,7 @@ function stateForms(lang: Language, name: string, key: string, id: string, state
   return next.map(([to, label]) => command(lang, name, hidden(key, id) + hidden('state', to), label)).join('');
 }
 
-function settingsForm(lang: Language, register: Register) {
+function settingsForm(lang: Language, register: Register, optionalSignature: boolean) {
   const s = register.site.settings;
   const media = register.media.map((item) => [item.id, item.alt_fr] as [string, string]);
   const networks: Record<typeof socialNetworks[number], Text> = { facebook: ['Facebook (https)', 'فيسبوك (https)'],
@@ -78,6 +78,9 @@ function settingsForm(lang: Language, register: Register) {
     socialNetworks.map((network) => input(lang, network, networks[network], s[network], 'type="url" maxlength="200" dir="ltr"')).join('') +
     input(lang, 'footerFr', ['Pied de page (français)', 'أسفل الصفحة (بالفرنسية)'], s.footerFr, 'maxlength="300"') +
     input(lang, 'footerAr', ['Pied de page (arabe)', 'أسفل الصفحة (بالعربية)'], s.footerAr, `maxlength="300" ${arabic}`)
+    + (optionalSignature ? choose(lang, 'hideNassijSignature', ['Signature de NASSIJ', 'توقيع نسيج'],
+      [['no', t(lang, ['Afficher', 'إظهار'])], ['yes', t(lang, ['Masquer', 'إخفاء'])]],
+      s.hideNassijSignature ? 'yes' : 'no') : '')
     + `<button class="secondary" formaction="/communication/preview?lang=${lang}" formtarget="_blank">${t(lang,
       ['Aperçu avant publication', 'معاينة قبل النشر'])}</button>`,
     ['Enregistrer la présentation', 'حفظ الواجهة']);
@@ -129,7 +132,7 @@ function pageForm(lang: Language, row?: PageRow) {
 }
 
 export function communicationPage(
-  lang: Language, recette: boolean, register: Register, editing: { post?: string; page?: string }, error?: string,
+  lang: Language, recette: boolean, register: Register, editing: { post?: string; page?: string }, error?: string, optionalSignature = false,
 ) {
   const post = register.posts.find((item) => item.id === editing.post);
   const current = register.pages.find((item) => item.id === editing.page);
@@ -161,7 +164,7 @@ ${button(lang, ['Ajouter l’image', 'إضافة الصورة'])}</form>`;
     block(lang, ['Pages du site', 'صفحات الموقع'], '<ul>' + register.pages.map((row) => entry('page', row)).join('') + '</ul>' +
       pageForm(lang, current), Boolean(current)) +
     block(lang, ['Images', 'الصور'], '<ul>' + media + '</ul>' + upload) +
-    (publish ? block(lang, ['Présentation et charte', 'الواجهة والهوية البصرية'], settingsForm(lang, register)) +
+    (publish ? block(lang, ['Présentation et charte', 'الواجهة والهوية البصرية'], settingsForm(lang, register, optionalSignature)) +
       block(lang, ['Sections présentées', 'الفروع المعروضة'], sections ||
         '<p>' + t(lang, ['Aucune section.', 'لا يوجد فرع.']) + '</p>') : ''),
     recette, '/communication');
