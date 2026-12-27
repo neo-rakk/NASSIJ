@@ -8,7 +8,7 @@ import type { AssociationConfig } from '../config.ts';
 import { centimes } from '../finance/money.ts';
 import { coversOrgan, individualActor, liveGrants, reference } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
-import { journalIdentity, requireFeature, requireMutationContext } from '../identity/context.ts';
+import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import { civilToday } from '../profile.ts';
 import { provenances, recordOrigin, takeoverState } from '../takeover/records.ts';
 
@@ -110,8 +110,8 @@ export type Asset = RowDataPacket & {
 
 export async function assetRegister(pool: Pool, config: AssociationConfig, session: string | undefined) {
   return transaction(pool, async (db) => {
-    const context = await requireMutationContext(db, config);
-    requireFeature(context, 'ED-040');
+    // Read with the security context alone: the register stays readable when the licence no longer allows writing.
+    const context = await requireSecurityContext(db, config);
     const actor = await individualActor(db, session);
     const grants = await liveGrants(db, actor.personId);
     const record = coversOrgan(grants, 'finance.record');

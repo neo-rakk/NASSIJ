@@ -17,7 +17,7 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
     for (const permission of permissions) await h.mandate(account.personId, permission);
     return { ...account, cookie: await h.fixtureSession(account.accountId) };
   };
-  const secretary = await user('secretaire', 'people.manage', 'membership.manage', 'activities.manage');
+  const secretary = await user('secretaire', 'people.manage', 'membership.manage', 'activities.manage', 'governance.manage');
   const treasurer = await user('tresorier', 'finance.record');
   const president = await user('president', 'finance.approve');
   const member = await user('adherent');
@@ -102,7 +102,7 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
       await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
       const tab = await context.newPage();
       await tab.goto(config.origin + '/takeover/import?lang=' + lang);
-      assert.equal(await tab.locator('input[type=file]').count(), 4);
+      assert.equal(await tab.locator('input[type=file]').count(), 5);
       const card = tab.locator('section', { has: tab.locator('form[action^="/takeover/import/memberships"]') });
       await card.locator('input[type=file]').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from(members) });
       await card.locator('button:not([name])').click();
@@ -188,7 +188,7 @@ async function recording({ pool, config, club, record, finance, approve, secreta
   if (club) await done('grades', grades, secretary);
   else await refused('grades', grades, secretary, 409, /role="alert"/);
 
-  const skills = 'Nom et prénom;Nature (catégorie, niveau ou condition);Qualification;Valable jusqu’au;Référence du justificatif\n';
+  const skills = 'Nom et prénom;Nature (catégorie/niveau/condition);Qualification;Valable jusqu’au;Référence du justificatif\n';
   await refused('qualifications', skills + 'Nadia Reprise;autre;Arbitre;;Diplôme 9', secretary, 409, /à corriger/);
   await refused('qualifications', skills + 'Nadia Reprise;niveau;Arbitre;01/01/2020;Diplôme 9', secretary, 409, /à corriger/);
   await done('qualifications', skills + 'Nadia Reprise;Niveau;Arbitre fictif;31/12/2099;Diplôme 9', secretary);
@@ -196,7 +196,7 @@ async function recording({ pool, config, club, record, finance, approve, secreta
     [['level', 'Arbitre fictif']]);
   assert.equal((await rows("SELECT id FROM takeover_record WHERE domain='grades' AND subject_type='qualification'")).length, 1);
 
-  const goods = 'Désignation;Catégorie;Quantité;État (bon, usé, dégradé ou non constaté);Référence du justificatif\n';
+  const goods = 'Désignation;Catégorie;Quantité;État (bon/usé/dégradé/non constaté);Référence du justificatif\n';
   await refused('assets', goods + 'Tatami fictif;Sport;zéro;neuf;Inventaire 10', treasurer, 409, /à corriger/);
   await done('assets', goods + 'Tatami fictif;Sport;12;;Inventaire 10', treasurer);
   const [asset] = await rows('SELECT id,state,acquired_on,acquisition_value FROM asset');
@@ -215,6 +215,25 @@ async function recording({ pool, config, club, record, finance, approve, secreta
   assert.equal((await assets(exit, approve)).statusCode, 200);
   assert.equal((await rows('SELECT id FROM asset_event')).length, 3);
   assert.match((await call('/assets?lang=ar', 'GET', undefined, approve)).body, /Tatami fictif/);
+
+  const papers = 'Nature (statuts/agrément/procès-verbal/courrier/convention/comptable/registre/autre);Intitulé;Date du document;Lieu de conservation;Référence du justificatif\n';
+  await refused('documents', papers + 'tract;PV fictif;;Armoire;Bordereau 11', secretary, 409, /à corriger/);
+  await done('documents', papers + 'Procès-verbal;PV fictif;;Armoire fictive;Bordereau 11', secretary);
+  const [paper] = await rows('SELECT id,kind,document_date FROM archive_document');
+  assert.deepEqual([paper!.kind, paper!.document_date], ['minutes', null]);
+  const move = { action: 'archive.move', documentId: paper!.id, location: 'Coffre fictif', reference: 'RECETTE' };
+  assert.equal((await call('/api/v1/archives/commands', 'POST', move, treasurer)).statusCode, 403);
+  assert.equal((await call('/api/v1/archives/commands', 'POST', move, secretary)).statusCode, 200);
+  assert.equal((await rows("SELECT id FROM takeover_record WHERE domain='documents'")).length, 1);
+  assert.match((await call('/archives?lang=ar', 'GET', undefined, secretary)).body, /PV fictif/);
+
+  // Without a licence allowing to write, both registers stay readable.
+  const [licence] = await rows('SELECT licence_token FROM installation');
+  await pool.query("UPDATE installation SET licence_token='illisible'");
+  assert.equal((await call('/assets?lang=fr', 'GET', undefined, treasurer)).statusCode, 200);
+  assert.equal((await call('/archives?lang=fr', 'GET', undefined, secretary)).statusCode, 200);
+  assert.notEqual((await call('/api/v1/archives/commands', 'POST', move, secretary)).statusCode, 200);
+  await pool.query('UPDATE installation SET licence_token=?', [licence!.licence_token]);
 
   await finance({ action: 'account.create', code: '6000', label: 'Charges fictives', kind: 'expense' });
   await finance({ action: 'exercise.open', startsOn: year + '-01-01', endsOn: year + '-12-31' }, approve);

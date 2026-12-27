@@ -31,7 +31,7 @@ export const messages: Record<IssueCode, Text> = {
   UNKNOWN_SECTION: ['Section inconnue : reprenez d’abord les sections.', 'فرع غير معروف: استرجعوا الفروع أولا.'],
   UNKNOWN_STATE: ['Indiquez bon, usé, dégradé ou non constaté.', 'اذكروا: جيدة، مستعمل، متضرر أو غير معاين.'],
   BAD_QUANTITY: ['La quantité est un nombre entier d’au moins 1.', 'الكمية عدد صحيح لا يقل عن 1.'],
-  UNKNOWN_KIND: ['Indiquez catégorie, niveau ou condition.', 'اذكروا صنف أو مستوى أو شرط.'],
+  UNKNOWN_KIND: ['Nature non reconnue : voyez la liste dans le titre de la colonne.', 'طبيعة غير معروفة: انظروا القائمة في عنوان العمود.'],
   EXPIRED: ['Cette qualification n’est plus valable : elle n’est pas reprise.', 'انتهت صلاحية هذا المؤهل: لا يسترجع.'],
 };
 const severity = (lang: Language, issue: Issue) =>

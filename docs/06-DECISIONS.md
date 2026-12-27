@@ -407,3 +407,10 @@ une autre personne. Le reste du travail courant n'est pas suspendu. Détail : [r
 et ne calcule ni amortissement ni valeur. La tenue suit le droit d'enregistrement des finances, la sortie celui
 d'approbation ; un bien repris ne sort pas avant sa vérification. La compétence statutaire pour céder un bien n'est pas
 codée : la référence de la décision est exigée. Détail : [reprise-imports](architecture/reprise-imports.md).
+
+## D-109 — Registre des documents et archives
+
+27 décembre 2026, modalités proposées par le développement, à auditer au jalon. Le registre dit quelles pièces
+l'organisation conserve et où, avec leur date si elle est établie et l'historique de leurs déplacements. Il est tenu par le
+droit de gestion de la gouvernance, ces intitulés pouvant nommer des personnes. Il ne stocke aucun fichier et ne fixe
+aucune durée de conservation, aucune n'étant établie au référentiel. Détail : [reprise-imports](architecture/reprise-imports.md).
