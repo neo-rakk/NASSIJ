@@ -15,6 +15,10 @@ const run = (command, args, options = {}) => {
 };
 
 const { version } = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
+const recipeTag = process.env.NASSIJ_RECIPE_TAG;
+if (recipeTag && !/^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$/.test(recipeTag)) {
+  throw new Error('INVALID_RECIPE_TAG');
+}
 await mkdir(output, { recursive: true });
 const digest = async (file) => createHash('sha256').update(await readFile(file)).digest('hex');
 // Fixed order, dates, owners and modes; dependencies are installed on the server from the lock file.
@@ -56,7 +60,9 @@ for (const [file, name] of [['NASSIJ-License-Server.zip', 'licence-server'], ['N
     await cp(join(project, 'dist/releases', name), staging,
       { recursive: true, filter: (source) => basename(source) !== 'node_modules' });
     await cp(join(project, 'docs/architecture/recette-distributions.md'), join(staging, 'NOTICE-RECETTE.md'));
-    await writeFile(join(staging, 'VERSION.txt'), 'NASSIJ ' + version + ' — recette\nCommit : ' + commit + '\n');
+    const origin = ['NASSIJ ' + version + ' — recette', 'Commit : ' + commit];
+    if (recipeTag) origin.push('Tag de recette : ' + recipeTag);
+    await writeFile(join(staging, 'VERSION.txt'), origin.join('\n') + '\n');
     const archive = join(distributions, file);
     if (file.endsWith('.zip')) await zip(archive, staging);
     else tarball(archive, staging);
