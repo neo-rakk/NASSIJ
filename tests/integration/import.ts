@@ -36,7 +36,9 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
       [`--${boundary}`, `Content-Disposition: form-data; name="${name}"`, '', value]), `--${boundary}`,
     'Content-Disposition: form-data; name="file"; filename="a.csv"', 'Content-Type: text/csv', '', content,
     `--${boundary}--`, ''].join('\r\n');
+    // Uploads are limited per address: each role works from its own.
     return app.inject({ url: '/takeover/import/' + path + '?lang=fr', method: 'POST', payload: body,
+      remoteAddress: cookie === treasurer.cookie ? '127.0.0.2' : '127.0.0.3',
       headers: { origin, 'content-type': 'multipart/form-data; boundary=' + boundary, ...(cookie ? { cookie } : {}) } });
   };
   const upload = (domain: string, content: string, cookie?: string, origin?: string) =>
