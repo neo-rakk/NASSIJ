@@ -376,3 +376,20 @@ Modalités proposées par le développement, à auditer au jalon :
 ## D-102 — Reprise des mandats en cours
 
 27 décembre 2026, modalités proposées par le développement, à auditer au jalon. Un mandat en cours est d'abord déclaré, puis vérifié par une autre personne, puis appliqué par l'opérateur avec les moteurs de gouvernance existants. Les habilitations initiales ne suivent que la vérification et expirent avec le mandat. Les obligations non exécutées gardent leur échéance d'origine. La convocation d'une réunion attend la clôture de la reprise de la gouvernance. Une obligation reprise n'entre dans la gouvernance qu'après vérification ; un mandat contesté ou écarté suspend les droits émis sur lui. Voir [REPRISE-001](cdc/REPRISE-001.md).
+
+## D-105 — Import : vérifier avant d'écrire, sans rien inventer
+
+Un fichier repris est d'abord contrôlé sans écriture ; une valeur absente reste inconnue et une date ou un montant ambigu
+est refusé plutôt que deviné. La lecture CSV et `.xlsx` est écrite dans l'application, sans dépendance nouvelle, avec des
+bornes sur la taille, les lignes et le contenu décompressé. Chaque domaine exige le droit nominatif de sa fonction.
+L'enregistrement passera par les moteurs existants et le socle de reprise. Détail :
+[reprise-imports](architecture/reprise-imports.md).
+
+## D-106 — Enregistrer une reprise sans paiement ni décision inventés
+
+27 décembre 2026, modalités proposées par le développement, à auditer au jalon. Un fichier vérifié est enregistré en une
+seule transaction par les moteurs existants, chaque élément restant « déclaré » au registre de reprise. Une adhésion
+antérieure à la mise en exploitation garde sa date et n'exige aucun règlement tant que le domaine « adhésions » de la
+reprise n'est pas clos (terminé ou sans objet) ; ensuite, seule l'admission ordinaire, avec règlement, reste ouverte ; ce qui reste dû est repris comme créance,
+sans produit ni encaissement. Soldes et budgets restent proposés jusqu'à la validation d'une seconde personne. Un
+représentant nommé dans un fichier ne reçoit aucun droit. Détail : [reprise-imports](architecture/reprise-imports.md).

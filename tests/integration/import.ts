@@ -1,0 +1,203 @@
+// Takeover imports: the dry run reports what a file would meet, is reserved to the role of each domain and writes nothing.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
+import type { FastifyInstance } from 'fastify';
+import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { chromium } from 'playwright-core';
+import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { civilToday } from '../../apps/nassij/src/profile.ts';
+import { operateTakeover } from '../../apps/nassij/src/takeover/commands.ts';
+import { harness } from './identity-consolidation.ts';
+
+export async function importScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, club: boolean) {
+  const h = harness(app, pool, config);
+  const user = async (name: string, ...permissions: string[]) => {
+    const account = await h.actor(name);
+    for (const permission of permissions) await h.mandate(account.personId, permission);
+    return { ...account, cookie: await h.fixtureSession(account.accountId) };
+  };
+  const secretary = await user('secretaire', 'people.manage', 'membership.manage', 'activities.manage');
+  const treasurer = await user('tresorier', 'finance.record');
+  const president = await user('president', 'finance.approve');
+  const member = await user('adherent');
+  await h.local({ action: 'membership.admit', personId: member.personId, reference: 'RECETTE' }).catch(() => undefined);
+  const finance = async (command: object, cookie = treasurer.cookie) => {
+    const response = await h.call('/api/v1/finance/commands', 'POST', { reference: 'RECETTE', ...command }, cookie);
+    assert.equal(response.statusCode, 200, response.body);
+  };
+  await finance({ action: 'account.create', code: '5120', label: 'Banque fictive', kind: 'bank' });
+  await finance({ action: 'account.create', code: '1000', label: 'Report fictif', kind: 'other' });
+  await finance({ action: 'account.create', code: '4110', label: 'Créances fictives', kind: 'receivable' });
+
+  const send = (path: string, fields: Record<string, string>, content: string, cookie?: string, origin = config.origin) => {
+    const boundary = 'recette-import';
+    const body = [...Object.entries(fields).flatMap(([name, value]) =>
+      [`--${boundary}`, `Content-Disposition: form-data; name="${name}"`, '', value]), `--${boundary}`,
+    'Content-Disposition: form-data; name="file"; filename="a.csv"', 'Content-Type: text/csv', '', content,
+    `--${boundary}--`, ''].join('\r\n');
+    return app.inject({ url: '/takeover/import/' + path + '?lang=fr', method: 'POST', payload: body,
+      headers: { origin, 'content-type': 'multipart/form-data; boundary=' + boundary, ...(cookie ? { cookie } : {}) } });
+  };
+  const upload = (domain: string, content: string, cookie?: string, origin?: string) =>
+    send(domain, { output: 'csv' }, content, cookie, origin);
+  const record = (domain: string, content: string, cookie: string, fields: Record<string, string> = {}) =>
+    send(domain + '/record', { digest: createHash('sha256').update(content).digest('hex'), provenance: 'register', ...fields },
+      content, cookie);
+  const report = async (domain: string, content: string, cookie: string) => {
+    const response = await upload(domain, content, cookie);
+    assert.equal(response.statusCode, 200, response.body);
+    return response.body.trim().split('\r\n').slice(1);
+  };
+  const count = async () => {
+    const [rows] = await pool.query<(RowDataPacket & { total: number })[]>(
+      `SELECT (SELECT COUNT(*) FROM identity_person)+(SELECT COUNT(*) FROM identity_membership)
+       +(SELECT COUNT(*) FROM activity_section)+(SELECT COUNT(*) FROM finance_entry)+(SELECT COUNT(*) FROM audit_event) AS total`);
+    return rows[0]!.total;
+  };
+  const before = await count();
+
+  const members = 'Nom et prénom;Date de naissance;Adhérent depuis le;Représentant légal;Référence du justificatif\n' +
+    'adherent;;;;Registre\nsecretaire;;;;Registre\n=Nouvel Exemple;14/03/2015;01/09/2023;;Registre\nAutre;99/99/2000;;;';
+  const lines = await report('memberships', members, secretary.cookie);
+  // An association already admitted this person; in a club the unpaid contribution left the record without membership.
+  assert.match(lines.join('\n'), /"2";"";("À corriger";"Déjà enregistré|"À vérifier";"Une fiche porte)/);
+  assert.ok(lines.some((line) => line.startsWith('"3"') && line.includes('vous concerne')), lines.join('\n'));
+  assert.ok(lines.some((line) => line.startsWith('"4"') && line.includes('mineure')), lines.join('\n'));
+  assert.ok(lines.some((line) => line.startsWith('"5"') && line.includes('Date illisible')), lines.join('\n'));
+
+  const balances = await report('opening-balances',
+    'Numéro de compte;Débit (DZD);Crédit (DZD);Référence du justificatif\n5120;100;;Relevé\n4110;100;;x\n9999;;1;x\n1000;;;x',
+    treasurer.cookie);
+  for (const [line, text] of [['3', 'nature de ce compte'], ['4', 'absent du plan'], ['5', 'un débit ou un crédit']]) {
+    assert.ok(balances.some((entry) => entry.startsWith(`"${line}"`) && entry.includes(text!)), balances.join('\n'));
+  }
+  assert.ok(!balances.some((entry) => entry.startsWith('"2"')), balances.join('\n'));
+  assert.match((await report('receivables',
+    'Nom et prénom;Libellé;Reste dû (DZD);Échéance d’origine;Référence du justificatif\nInconnu;Cotisation;10;01/01/2025;x',
+    treasurer.cookie))[0]!, /Aucune fiche/);
+
+  // Each domain belongs to its role, and nothing is accepted from elsewhere or without a session.
+  assert.equal((await upload('opening-balances', members, secretary.cookie)).statusCode, 403);
+  assert.equal((await upload('memberships', members, treasurer.cookie)).statusCode, 403);
+  assert.equal((await upload('memberships', members, member.cookie)).statusCode, 403);
+  assert.equal((await upload('memberships', members)).statusCode, 401);
+  assert.equal((await upload('memberships', members, secretary.cookie, 'http://ailleurs.invalid')).statusCode, 403);
+  assert.equal((await upload('memberships', 'Colonne\n', secretary.cookie)).statusCode, 200);
+  assert.equal((await upload('memberships', 'Nom et prénom;Référence du justificatif\n', secretary.cookie)).statusCode, 422);
+  assert.equal(await count(), before);
+
+  const template = await h.call('/takeover/import/budgets/template.csv?lang=ar', 'GET', undefined, treasurer.cookie);
+  assert.match(template.body, /مرجع الإثبات/);
+
+  await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
+  await recording({ pool, config, record, finance, approve: president.cookie, secretary: secretary.cookie,
+    treasurer: treasurer.cookie, call: h.call, club });
+
+  const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
+  try {
+    for (const lang of ['fr', 'ar']) {
+      const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+      const [name, value] = secretary.cookie.split('=');
+      await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
+      const tab = await context.newPage();
+      await tab.goto(config.origin + '/takeover/import?lang=' + lang);
+      assert.equal(await tab.locator('input[type=file]').count(), 3);
+      const card = tab.locator('section', { has: tab.locator('form[action^="/takeover/import/memberships"]') });
+      await card.locator('input[type=file]').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from(members) });
+      await card.locator('button:not([name])').click();
+      await tab.locator('table').waitFor();
+      assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      assert.deepEqual((await new AxeBuilder({ page: tab }).analyze()).violations.map((entry) => entry.id), []);
+      if (process.env.NASSIJ_SHOTS) await tab.screenshot({ path: `${process.env.NASSIJ_SHOTS}/import-${lang}.png`, fullPage: true });
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+type Recorded = {
+  pool: Pool; config: AssociationConfig; club: boolean; approve: string; secretary: string; treasurer: string;
+  record(domain: string, content: string, cookie: string, fields?: Record<string, string>): Promise<{ statusCode: number; body: string }>;
+  finance(command: object, cookie?: string): Promise<void>;
+  call(url: string, method: 'GET' | 'POST', payload?: object, cookie?: string): Promise<{ statusCode: number; body: string }>;
+};
+
+// An organisation already at work, installed in the middle of a term and of a financial year.
+async function recording({ pool, config, club, record, finance, approve, secretary, treasurer }: Recorded) {
+  const rows = async (sql: string) => (await pool.query<RowDataPacket[]>(sql))[0];
+  const done = async (domain: string, content: string, cookie: string, fields?: Record<string, string>) => {
+    const response = await record(domain, content, cookie, fields);
+    assert.equal(response.statusCode, 200, response.body);
+  };
+  const refused = async (domain: string, content: string, cookie: string, status: number, text: RegExp,
+    fields?: Record<string, string>) => {
+    const response = await record(domain, content, cookie, fields);
+    assert.equal(response.statusCode, status, response.body);
+    assert.match(response.body, text);
+  };
+  const today = civilToday();
+  const year = today.slice(0, 4);
+  const roster = 'Nom et prénom;Date de naissance;Adhérent depuis le;Représentant légal;Référence du justificatif\n' +
+    'Nadia Reprise;02/02/1990;01/09/2020;;Registre 1\nYanis Reprise;14/03/2015;01/09/2023;Nadia Reprise;Registre 2\n' +
+    'Karim Contact;;;;Registre 3';
+  await refused('memberships', roster, secretary, 409, /organisation existante/);
+  await operateTakeover(pool, config, { action: 'takeover.declare', operatingFrom: today, reference: 'PV-RECETTE' },
+    { channel: 'local', evidence: 'RECETTE-OPERATEUR' });
+  // Once the memberships are closed, nobody is admitted without payment by dating them back.
+  const local = { channel: 'local', evidence: 'RECETTE-OPERATEUR' } as const;
+  const close = (state: string) =>
+    operateTakeover(pool, config, { action: 'takeover.domain', domain: 'memberships', state, reference: 'PV' }, local);
+  const persons = async () => (await rows('SELECT id FROM identity_person')).length;
+  const known = await persons();
+  for (const state of ['not-applicable', 'complete']) {
+    await close(state);
+    await refused('memberships', roster, secretary, 409, /reprise des adhésions est close/);
+  }
+  assert.equal(await persons(), known);
+  await close('in-progress');
+  await done('memberships', roster, secretary);
+  const members = await rows(`SELECT p.name,m.effective_from,m.receivable_id FROM identity_membership m
+    JOIN identity_person p ON p.id=m.person_id WHERE p.name LIKE '% Reprise' ORDER BY p.name`);
+  assert.deepEqual(members.map((row) => [row.name, String(row.effective_from).slice(0, 10), row.receivable_id]),
+    [['Nadia Reprise', '2020-09-01', null], ['Yanis Reprise', '2023-09-01', null]]);
+  assert.equal((await rows('SELECT id FROM finance_entry')).length, 0);
+  // Everything stays declared; the same file is not taken twice.
+  assert.equal((await rows("SELECT id FROM takeover_record WHERE status<>'declared'")).length, 0);
+  assert.equal((await rows("SELECT id FROM takeover_record WHERE domain IN ('members','memberships')")).length, 5);
+  await refused('memberships', roster, secretary, 409, /lignes à corriger/);
+  await refused('memberships', roster + ' modifié', secretary, 409, /pas celui qui a été vérifié/,
+    { digest: createHash('sha256').update(roster).digest('hex') });
+
+  const groups = 'Section;Discipline;Groupe;Saison;Référence du justificatif\n' +
+    'Natation;Natation;Poussins;2026-2027;PV 4\nNatation;;Benjamins;2026-2027;PV 4';
+  await done('sections', groups, secretary);
+  assert.equal((await rows('SELECT id FROM activity_group')).length, 2);
+  const grades = 'Nom et prénom;Discipline;Grade;Obtenu le;Délivré par;Référence du justificatif\n' +
+    'Nadia Reprise;Natation;Niveau 2;20/06/2024;Jury fictif;Diplôme 5';
+  if (club) await done('grades', grades, secretary);
+  else await refused('grades', grades, secretary, 409, /role="alert"/);
+
+  await finance({ action: 'account.create', code: '6000', label: 'Charges fictives', kind: 'expense' });
+  await finance({ action: 'exercise.open', startsOn: year + '-01-01', endsOn: year + '-12-31' }, approve);
+  const account = async (code: string) => (await rows(`SELECT id FROM finance_account WHERE code='${code}'`))[0]!.id as string;
+  const accounts = { receivableAccountId: await account('4110'), openingAccountId: await account('1000') };
+  const debts = 'Nom et prénom;Libellé;Reste dû (DZD);Échéance d’origine;Référence du justificatif\n' +
+    'Nadia Reprise;Cotisation ancienne;1500,00;30/09/2025;Quittancier 6';
+  await done('receivables', debts, treasurer, accounts);
+  const [debt] = await rows('SELECT amount,due_on,kind FROM finance_receivable');
+  // The overdue date is kept and no income is booked.
+  assert.deepEqual([Number(debt!.amount), debt!.due_on, debt!.kind], [150000, '2025-09-30', 'other']);
+  assert.equal((await rows(`SELECT l.entry_id FROM finance_line l JOIN finance_account a ON a.id=l.ledger_id
+    WHERE a.kind IN ('revenue','bank')`)).length, 0);
+
+  const header = 'Numéro de compte;Débit (DZD);Crédit (DZD);Référence du justificatif\n';
+  await refused('opening-balances', header + '5120;100;;Relevé 7\n1000;;90;Relevé 7', treasurer, 409, /équilibr/);
+  await done('opening-balances', header + '5120;100;;Relevé 7\n1000;;100;Relevé 7', treasurer);
+  // Proposed only: a second person validates it in the finances.
+  assert.deepEqual((await rows('SELECT kind,state FROM finance_manual')).map((row) => [row.kind, row.state]),
+    [['opening', 'requested']]);
+  await done('budgets', 'Numéro de compte de charge;Montant approuvé (DZD);Référence du justificatif\n6000;1000;PV 8', treasurer);
+  assert.deepEqual((await rows('SELECT state FROM finance_budget')).map((row) => row.state), ['proposed']);
+}

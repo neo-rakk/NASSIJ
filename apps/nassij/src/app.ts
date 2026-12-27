@@ -14,6 +14,7 @@ import { activationStore, autoRenew } from './activate.ts';
 import { ensureInstanceKey, readChallenge } from './instance.ts';
 import { bindInstallationMode, installed, setup } from './setup.ts';
 import { login, logout, readSession, requireSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
+import { registerImports } from './takeover/import-http.ts';
 import { registerIdentity } from './identity/http.ts';
 import { registerGovernance } from './governance/http.ts';
 import { registerFinance } from './finance/http.ts';
@@ -222,6 +223,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   registerDashboard(app, pool, config, token);
   await registerSite(app, pool, config, token, requireOrigin);
   registerCommunication(app, pool, config, token, requireOrigin);
+  await registerImports(app, pool, config, token, requireOrigin);
   registerTakeover(app, pool, config, token, requireOrigin);
   return app;
 }

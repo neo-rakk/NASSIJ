@@ -5,6 +5,7 @@ import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { membershipFee } from '../finance/fees.ts';
 import { civilToday } from '../profile.ts';
+import { domainReady, takeoverState } from '../takeover/records.ts';
 import { requireGrant } from './access.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet } from './civil.ts';
 import { journalIdentity } from './context.ts';
@@ -17,6 +18,9 @@ export type Admission = {
   application?: string | undefined;
   // Person and account of whoever decides; none for the local operator, who acts on a recorded proof.
   decider?: { person: string; account: string } | undefined;
+  // A membership that predates the application keeps its real date. No payment is demanded or invented for it: what is
+  // still owed is taken over as a debt. Only for an existing organisation, and only before it started on NASSIJ.
+  since?: string | undefined;
   // True once the representation of a minor was verified on the file being confirmed.
   representationVerified?: boolean;
 };
@@ -49,6 +53,15 @@ async function assertRepresented(db: PoolConnection, admission: Admission) {
   if (!authority.length) throw new RequestError(409, 'REPRESENTATION_UNVERIFIED');
 }
 
+async function assertPredates(db: PoolConnection, organisation: string, admission: Admission) {
+  const state = await takeoverState(db, organisation);
+  if (state.mode !== 'existing' || admission.application || admission.since! > state.operatingFrom) {
+    throw new RequestError(409, 'TAKEOVER_NOT_APPLICABLE');
+  }
+  // Once the memberships are taken over, whoever joins is a new admission and pays as one.
+  if (await domainReady(db, organisation, 'memberships')) throw new RequestError(409, 'TAKEOVER_CLOSED');
+}
+
 // Returns the new membership, or nothing when the record is already a member: what is running is left as it is.
 // The caller holds the installation lock, which makes two concurrent admissions decide one after the other.
 export async function admitMember(db: PoolConnection, context: Context, admission: Admission) {
@@ -66,12 +79,14 @@ export async function admitMember(db: PoolConnection, context: Context, admissio
   if (own.running) return undefined;
   await assertSingleHistory(db, organisation, person, own.any);
   await assertRepresented(db, admission);
-  // Every admission reads the books: a typed reference never stands for the money.
-  const receivable = await membershipFee(db, context, admission);
+  if (admission.since) await assertPredates(db, organisation, admission);
+  // Every new admission reads the books: a typed reference never stands for the money.
+  const receivable = admission.since ? undefined : await membershipFee(db, context, admission);
   const id = randomUUID();
   await db.execute(
     `INSERT INTO identity_membership (id,person_id,effective_from,reference,receivable_id)
-     VALUES (?,?,UTC_TIMESTAMP(3),?,?)`, [id, person, admission.reference, receivable ?? null]);
+     VALUES (?,?,COALESCE(?,UTC_TIMESTAMP(3)),?,?)`,
+    [id, person, admission.since ?? null, admission.reference, receivable ?? null]);
   if (receivable) {
     await journalIdentity(db, context, {
       actor: decider?.account, action: 'membership.payment-proof', subject: person, reference: receivable,

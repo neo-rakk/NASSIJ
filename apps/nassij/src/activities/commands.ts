@@ -82,6 +82,48 @@ const commands = z.discriminatedUnion('action', [
 export type ActivityCommand = z.infer<typeof commands>;
 type Of<A extends ActivityCommand['action']> = Extract<ActivityCommand, { action: A }>;
 
+// The writers of sections, groups and grades: commands and takeover imports check rights, then call these.
+export async function insertSection(
+  db: PoolConnection, organisation: string, input: { label: string; discipline?: string | undefined; reference: string },
+) {
+  const [same] = await db.execute<RowDataPacket[]>('SELECT id FROM activity_section WHERE organisation_id=? AND label=?',
+    [organisation, input.label]);
+  if (same.length) throw new RequestError(409, 'ALREADY_EXISTS');
+  const section = randomUUID();
+  await db.execute('INSERT INTO activity_section (id,organisation_id,label,discipline,reference) VALUES (?,?,?,?,?)',
+    [section, organisation, input.label, input.discipline ?? null, input.reference]);
+  return section;
+}
+
+type NewGroup = Pick<Of<'group.create'>, 'sectionId' | 'label' | 'season' | 'reference'> & Partial<Of<'group.create'>>;
+export async function insertGroup(db: PoolConnection, input: NewGroup) {
+  const [same] = await db.execute<RowDataPacket[]>(
+    'SELECT id FROM activity_group WHERE section_id=? AND season=? AND label=?', [input.sectionId, input.season, input.label]);
+  if (same.length) throw new RequestError(409, 'ALREADY_EXISTS');
+  const group = randomUUID();
+  await db.execute(
+    `INSERT INTO activity_group (id,section_id,label,season,level,min_age,max_age,capacity,age_rule,
+       required_discipline,required_grade,members_required,reference,required_category,required_level,required_conditions,
+       enrolment_required)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [group, input.sectionId, input.label, input.season, input.level ?? null, input.minAge ?? null,
+      input.maxAge ?? null, input.capacity ?? null, input.ageRule ?? 'mandatory', input.requiredDiscipline || null,
+      input.requiredGrade || null, input.membersRequired ?? false, input.reference, input.requiredCategory || null,
+      input.requiredLevel || null, JSON.stringify(input.requiredConditions ?? []), input.enrolmentRequired ?? false]);
+  return group;
+}
+
+export async function insertGrade(
+  db: PoolConnection, input: Omit<Of<'grade.record'>, 'action'>, account: string,
+) {
+  const grade = randomUUID();
+  await db.execute(
+    `INSERT INTO activity_grade (id,person_id,discipline,grade,awarded_on,authority,reference,account_id)
+     VALUES (?,?,?,?,?,?,?,?)`,
+    [grade, input.personId, input.discipline, input.grade, input.awardedOn, input.authority, input.reference, account]);
+  return grade;
+}
+
 type Operation = {
   db: PoolConnection; context: Context & Partial<Rights>; personId: string; accountId: string; ninKeys: NinKeys | undefined;
   demand(permission: Permission): Promise<void>;
@@ -499,12 +541,7 @@ async function run(operation: Operation, command: ActivityCommand) {
   const { db, context } = operation;
   switch (command.action) {
     case 'section.create': {
-      const section = randomUUID();
-      const [same] = await db.execute<RowDataPacket[]>('SELECT id FROM activity_section WHERE organisation_id=? AND label=?',
-        [context.organisationId, command.label]);
-      if (same.length) throw new RequestError(409, 'ALREADY_EXISTS');
-      await db.execute('INSERT INTO activity_section (id,organisation_id,label,discipline,reference) VALUES (?,?,?,?,?)',
-        [section, context.organisationId, command.label, command.discipline ?? null, command.reference]);
+      const section = await insertSection(db, context.organisationId, command);
       await operation.log(section, command.reference);
       return { id: section };
     }
@@ -544,20 +581,7 @@ async function run(operation: Operation, command: ActivityCommand) {
       assertCriteria(operation, command);
       await one(db, 'SELECT id FROM activity_section WHERE id=? AND organisation_id=? AND archived_at IS NULL',
         [command.sectionId, context.organisationId]);
-      const [same] = await db.execute<RowDataPacket[]>(
-        'SELECT id FROM activity_group WHERE section_id=? AND season=? AND label=?',
-        [command.sectionId, command.season, command.label]);
-      if (same.length) throw new RequestError(409, 'ALREADY_EXISTS');
-      const group = randomUUID();
-      await db.execute(
-        `INSERT INTO activity_group (id,section_id,label,season,level,min_age,max_age,capacity,age_rule,
-           required_discipline,required_grade,members_required,reference,required_category,required_level,required_conditions,
-           enrolment_required)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [group, command.sectionId, command.label, command.season, command.level ?? null, command.minAge ?? null,
-          command.maxAge ?? null, command.capacity ?? null, command.ageRule, command.requiredDiscipline || null,
-          command.requiredGrade || null, command.membersRequired, command.reference, command.requiredCategory || null,
-          command.requiredLevel || null, JSON.stringify(command.requiredConditions), command.enrolmentRequired]);
+      const group = await insertGroup(db, command);
       await operation.log(group, command.reference);
       return { id: group };
     }
@@ -636,12 +660,7 @@ async function run(operation: Operation, command: ActivityCommand) {
       await requirePerson(db, context.organisationId, command.personId);
       if (command.awardedOn > civilToday()) throw new RequestError(422, 'INVALID_DATE_RANGE');
       await assertNoInterest(operation, command.personId);
-      const grade = randomUUID();
-      await db.execute(
-        `INSERT INTO activity_grade (id,person_id,discipline,grade,awarded_on,authority,reference,account_id)
-         VALUES (?,?,?,?,?,?,?,?)`,
-        [grade, command.personId, command.discipline, command.grade, command.awardedOn, command.authority,
-          command.reference, operation.accountId]);
+      const grade = await insertGrade(db, command, operation.accountId);
       await operation.log(grade, command.reference);
       return { id: grade };
     }
