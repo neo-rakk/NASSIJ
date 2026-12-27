@@ -53,7 +53,7 @@ test('sauvegarde chiffrée et restauration sur une base vide', { timeout: 120_00
   const factorKey = randomBytes(32);
   const email = 'sauvegarde@example.invalid';
   const { id } = await registerCustomer(source,
-    { organisationName: 'Association fictive — جمعية', nature: 'association', email, password });
+    { organisationName: 'Association fictive — جمعية', registrationNumber: 'FICTIF-1', registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature: 'association', email, password });
   const sale = { termsVersion: 'recette-1', offerUnqualified: false };
   await orderOffer(source, id, { offer: 'essentiel', acceptedTerms: 'recette-1' }, sale);
   const session = (await loginCustomer(source, { email, password }, { address: '192.0.2.1' })).token;

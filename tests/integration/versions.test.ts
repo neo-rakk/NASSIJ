@@ -11,7 +11,7 @@ import type { RowDataPacket } from 'mysql2/promise';
 import { archiveDistribution, availableDistributions, customerDistribution, obtainDistribution, publishDistribution,
   withdrawDistribution }
   from '../../apps/licence-server/src/distribution.ts';
-import { confirmPayment, orderOffer, registerCustomer, renewFree } from '../../apps/licence-server/src/register.ts';
+import { confirmPayment, orderOffer, registerCustomer, renewTitle } from '../../apps/licence-server/src/register.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 
 const licenceMigrations = new URL('../../apps/licence-server/migrations/', import.meta.url);
@@ -56,7 +56,7 @@ test('versions : acquises, offertes, retirées, archivées, sans limite aux dern
   const sale = { termsVersion: 'recette-1', offerUnqualified: true };
   let paid = 0;
   const holder = async (label: string, offer: 'essentiel' | 'pro-annual' | 'pro-perpetual') => {
-    const { id } = await registerCustomer(pool, { organisationName: 'Association ' + label, nature: 'association',
+    const { id } = await registerCustomer(pool, { organisationName: 'Association ' + label, registrationNumber: 'FICTIF-' + label, registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature: 'association',
       email: label + '@example.invalid', password: 'mot de passe fictif long' });
     const order = await orderOffer(pool, id, { offer, acceptedTerms: sale.termsVersion }, sale);
     const titleId = 'titleId' in order ? order.titleId!
@@ -88,7 +88,7 @@ test('versions : acquises, offertes, retirées, archivées, sans limite aux dern
     assert.deepEqual(await due(free.id), {});
     await assert.rejects(customerDistribution(pool, free.id, ids.get('1.0.0')!), /TITLE_REQUIRED/);
     assert.equal((await due(perpetual.id))['1.7.0'], 'offered');
-    await renewFree(pool, free.id, free.titleId, { acceptedTerms: sale.termsVersion }, sale);
+    await renewTitle(pool, free.id, free.titleId, { acceptedTerms: sale.termsVersion }, sale);
     assert.equal((await due(free.id))['1.7.0'], 'offered');
   });
 

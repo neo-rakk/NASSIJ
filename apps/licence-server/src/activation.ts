@@ -22,18 +22,22 @@ const seconds = (value: Date) => Math.floor(value.getTime() / 1000);
 
 type Title = RowDataPacket & {
   id: string; customer_id: string; edition: 'essentiel' | 'pro'; term: 'annual' | 'perpetual';
-  valid_until: string | null; revoked_at: string | null; software_version: string; generation: number; nature: Nature;
+  valid_until: string | null; revoked_at: string | null; suspended_at: string | null; software_version: string;
+  generation: number; nature: Nature;
 };
 type Activation = RowDataPacket & {
   id: string; title_id: string; installation_id: string; domain: string; instance_jwk: unknown; thumbprint: string;
   challenge: string; challenge_expires_at: string; state: 'pending' | 'active' | 'released'; generation: number | null;
   lease_until: string | null;
 };
-const titleSelect = `SELECT t.id,t.customer_id,t.edition,t.term,t.valid_until,t.revoked_at,t.software_version,t.generation,
+const titleSelect = `SELECT t.id,t.customer_id,t.edition,t.term,t.valid_until,t.revoked_at,t.suspended_at,t.software_version,
+  t.generation,
   c.nature FROM title t JOIN customer c ON c.id=t.customer_id`;
 
 function assertUsable(title: Title) {
   if (title.revoked_at) throw new RequestError(409, 'TITLE_REVOKED');
+  // No new proof while suspended: the lease in place simply ends.
+  if (title.suspended_at) throw new RequestError(409, 'TITLE_SUSPENDED');
   if (title.valid_until && instant(title.valid_until) <= new Date()) throw new RequestError(409, 'TITLE_EXPIRED');
   if (!editionServes(title.edition, title.nature)) throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
 }
@@ -274,7 +278,7 @@ export async function revokeTitle(pool: Pool, input: { titleId: string; operator
 export async function continuityExport(pool: Pool) {
   const [rows] = await pool.query<(RowDataPacket &
     { id: string; revoked_at: string | null; generation: number; active: number | null })[]>(
-    `SELECT t.id,t.revoked_at,t.generation,a.generation AS active FROM title t
+    `SELECT t.id,COALESCE(t.revoked_at,t.suspended_at) AS revoked_at,t.generation,a.generation AS active FROM title t
      LEFT JOIN activation a ON a.title_id=t.id AND a.state='active' WHERE t.term='perpetual' ORDER BY t.id`);
   return {
     excludedTitles: rows.filter((title) => title.revoked_at).map((title) => title.id),
