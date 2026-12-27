@@ -7,7 +7,7 @@ import { commercialCustomer, greet, requireEnrolled, stepUp } from './account.ts
 import type { AccountSettings } from './account.ts';
 import { confirmActivation, releaseByInstance, releaseTitle, renewLease, startActivation } from './activation.ts';
 import type { Issuer } from './activation.ts';
-import { catalogue, customerHistory, issueKey, loginCustomer, orderOffer, registerCustomer, renewFree, requireCustomer } from './register.ts';
+import { catalogue, customerHistory, issueKey, loginCustomer, orderOffer, registerCustomer, renewTitle, requireCustomer } from './register.ts';
 
 export function registerCommerce(app: FastifyInstance, pool: Pool, issuer: Issuer,
   sale: { termsVersion: string; offerUnqualified: boolean }, accounts: AccountSettings) {
@@ -42,7 +42,7 @@ export function registerCommerce(app: FastifyInstance, pool: Pool, issuer: Issue
     return issueKey(pool, owner, titleId(request));
   });
   app.post('/api/v1/customer/titles/:titleId/renewal', limited, async (request) =>
-    renewFree(pool, await enrolled(request), titleId(request), request.body, sale));
+    renewTitle(pool, await enrolled(request), titleId(request), request.body, sale));
   app.post('/api/v1/customer/titles/:titleId/release', limited, async (request) => {
     const account = await enrolled(request);
     const parsed = z.strictObject({ reason: z.string().trim().min(3).max(300), ...proof }).safeParse(request.body);

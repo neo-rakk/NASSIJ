@@ -15,6 +15,7 @@ import { confirmFactor, disableFactor, startFactor } from '../../apps/licence-se
 import { continuityExport, forceRelease, revokeTitle } from '../../apps/licence-server/src/activation.ts';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
 import { confirmPayment } from '../../apps/licence-server/src/register.ts';
+import { resumeTitle, suspendTitle } from '../../apps/licence-server/src/standing.ts';
 import { activate, autoRenew, release, renew } from '../../apps/nassij/src/activate.ts';
 import type { Store } from '../../apps/nassij/src/activate.ts';
 import { createAssociationApp } from '../../apps/nassij/src/app.ts';
@@ -92,7 +93,8 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
   };
 
   async function customer(nature: string, email: string) {
-    const created = await call('POST', '/api/v1/customers', { organisationName: 'Client fictif ' + email, nature, email, password });
+    const created = await call('POST', '/api/v1/customers', { organisationName: 'Client fictif ' + email,
+      registrationNumber: 'FICTIF-' + email, registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature, email, password });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const session = await call('POST', '/api/v1/customer/session', { email, password });
     assert.equal(session.status, 200);
@@ -303,6 +305,48 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     assert.match(JSON.stringify(events[0]?.detail), /RECETTE-DOSSIER-1/);
     assert.ok('leaseUntil' in await activation());
     await mutate();
+  });
+
+  await t.test('passage de Pro au gratuit par une autre licence : accepté, les données restent', async () => {
+    const holderId = randomUUID();
+    const [current] = await data.query<(RowDataPacket & { licence_token: string; released_at: string | null })[]>(
+      'SELECT licence_token,released_at FROM installation');
+    await data.query('UPDATE installation SET licence_token=?,released_at=NULL WHERE singleton=1', ['']);
+    const [people] = await data.query<(RowDataPacket & { total: number })[]>('SELECT COUNT(*) AS total FROM audit_event');
+    let order = Math.floor(Date.now() / 1000) - 60;
+    const apply = async (titleId: string, edition: 'pro' | 'essentiel') => {
+      const iat = ++order;
+      const token = await signLease({ version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette',
+        aud: 'nassij-installation', sub: main.config.installationId, installationId: main.config.installationId,
+        jti: randomUUID(), iat, nbf: iat, exp: iat + 3600, titleId, holderId, edition, term: 'annual',
+        titleUntil: iat + 3600, softwareVersion: '0.1.0', domain: 'nouveau.example.dz',
+        instanceKey: main.config.instanceKey!, generation: 1 }, privateKey, keyId);
+      const assessed = await assessLicence(token, main.config);
+      assert.ok('claims' in assessed);
+      await transaction(data, async (db) => {
+        const [rows] = await db.query<(RowDataPacket & { licence_id: string; licence_token: string })[]>(
+          'SELECT licence_id,licence_token FROM installation WHERE singleton=1 FOR UPDATE');
+        await applyLicence(db, main.config, token, assessed.claims!, rows[0]!);
+      });
+    };
+    const pro = randomUUID();
+    await apply(pro, 'pro');
+    // The same title never loses its edition; a different title of the same holder, entered on purpose, may.
+    await assert.rejects(apply(pro, 'essentiel'), /LICENCE_RENEWAL_CONFLICT/);
+    await apply(randomUUID(), 'essentiel');
+    await mutate();
+    const [after] = await data.query<(RowDataPacket & { total: number })[]>('SELECT COUNT(*) AS total FROM audit_event');
+    assert.ok(Number(after[0]!.total) >= Number(people[0]!.total));
+    await data.query('UPDATE installation SET licence_token=?,released_at=? WHERE singleton=1',
+      [current[0]!.licence_token, current[0]!.released_at]);
+  });
+
+  await t.test('suspension : plus de bail neuf ni de téléchargement, le bail en cours s’achève', async () => {
+    await suspendTitle(commercial, { titleId: free, operator: 'recette', reason: 'motif fictif' });
+    await assert.rejects(renew(data, main.config, main.store), /TITLE_SUSPENDED/);
+    await mutate();
+    await resumeTitle(commercial, { titleId: free, operator: 'recette', reason: 'motif fictif' });
+    assert.ok('leaseUntil' in await renew(data, main.config, main.store));
   });
 
   await t.test('titre révoqué : appliqué dès la réception, horloge reculée et bail expiré refusés', async () => {

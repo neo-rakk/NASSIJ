@@ -3,7 +3,7 @@ import { badge, card, emptyState, pagination, stats, table } from '../../../pack
 import type { activationList, journalList, organisationList, publisherFigures } from './insights.ts';
 import type { publisherOverview } from './operator.ts';
 import type { supportThreads } from './support.ts';
-import { area, button, day, esc, field, fold, link, natures, offers, price, publicPage, send, spacePage, t } from './layout.ts';
+import { area, button, day, esc, field, fold, link, natures, offers, price, publicPage, send, spacePage, t, scopes } from './layout.ts';
 import type { Language, Offer, Text } from './layout.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import type { Notice } from './web.ts';
@@ -59,9 +59,11 @@ export function editorHome(lang: Language, operator: string, figures: Figures, n
     { label: t(lang, ['Licences actives', 'رخص سارية']), value: figures.active, href: go('/editeur/licences') },
     { label: t(lang, ['Licences expirées', 'رخص منتهية']), value: figures.expired, href: go('/editeur/licences') },
     { label: t(lang, ['Licences révoquées', 'رخص ملغاة']), value: figures.revoked, href: go('/editeur/licences') },
+    { label: t(lang, ['Licences suspendues', 'رخص معلقة']), value: figures.suspended, href: go('/editeur/licences') },
     { label: t(lang, ['Activations', 'التفعيلات']), value: figures.activations, href: go('/editeur/licences') },
     { label: t(lang, ['Échéances sous 60 jours', 'تنتهي خلال 60 يوما']), value: figures.renewals, href: go('/editeur/licences'), tone: figures.renewals ? 'warn' : 'neutral' },
     { label: t(lang, ['Commandes à rapprocher', 'طلبات في انتظار المطابقة']), value: figures.pending, href: go('/editeur/commandes'), tone: figures.pending ? 'warn' : 'neutral' },
+    { label: t(lang, ['Demandes à examiner', 'طلبات للدراسة']), value: figures.reviews, href: go('/editeur/commandes'), tone: figures.reviews ? 'warn' : 'neutral' },
     { label: t(lang, ['Demandes d’assistance', 'طلبات المساعدة']), value: figures.support, href: go('/editeur/assistance') },
   ]) + '<div class="nj-grid">' + card(t(lang, ['Alertes de sécurité', 'تنبيهات الأمن']),
     alerts ? '<ul>' + alerts + '</ul>' : emptyState(t(lang, ['Aucune alerte.', 'لا توجد تنبيهات.']))) + '</div>' + sales, notice);
@@ -82,8 +84,33 @@ const grid = (lang: Language, cards: string[]) => cards.length ? '<div class="nj
 
 type Overview = Awaited<ReturnType<typeof publisherOverview>>;
 
+const reviewReason: Record<string, Text> = {
+  'revoked-before': ['Licence suspendue ou révoquée pour cette organisation', 'رخصة معلقة أو ملغاة لهذه الهيئة'],
+  duplicate: ['Organisation peut-être déjà titulaire d’une licence', 'قد تكون الهيئة حائزة على رخصة'],
+  flagged: ['Organisation signalée par l’éditeur', 'هيئة أبلغ عنها الناشر'],
+};
+
+// A held free request: what was declared, why it is held, and the publisher's decision with its motive.
+function reviewCard(lang: Language, order: Overview['orders'][number]) {
+  const id = esc(String(order.id));
+  const reasons = String(order.review_reasons).split(',').map((reason) => `<li>${t(lang, reviewReason[reason]!)}</li>`).join('');
+  const declared = [order.registration_number, order.registration_authority,
+    t(lang, scopes[String(order.registration_scope)] ?? ['—', '—']),
+    t(lang, ['wilaya ', 'ولاية ']) + String(order.registration_wilaya)]
+    .map((value) => '<bdi>' + esc(String(value)) + '</bdi>').join(' · ');
+  const decide = (path: string, key: string, summary: Text, label: Text) => fold(lang, summary,
+    sensitive(lang, `/editeur/commandes/${id}/${path}`, key + id,
+      motive(lang, key + 'motive-' + id, ['Pièces examinées et motif', 'الوثائق المدروسة والسبب']),
+      ['Votre mot de passe pour décider', 'كلمة المرور للقرار'], label));
+  return `<article class="nj-card"><h2>${t(lang, ['Licence gratuite à examiner', 'رخصة مجانية للدراسة'])}</h2>` + owner(order) +
+    `<p>${t(lang, natures[order.nature as Nature])}</p><p>${t(lang, ['Déclaré, non vérifié :', 'مصرح به وغير متحقق منه:'])} ${declared}</p>` +
+    `<ul>${reasons}</ul>` + decide('accord', 'g-', ['Accorder', 'الموافقة'], ['Délivrer la licence', 'إصدار الرخصة']) +
+    decide('refus', 'x-', ['Refuser', 'الرفض'], ['Refuser la demande', 'رفض الطلب']) + '</article>';
+}
+
 export function ordersView(lang: Language, operator: string, orders: Overview['orders'], notice: Notice) {
   return editorPage(lang, operator, 'orders', grid(lang, orders.map((order) => {
+    if (order.state === 'pending-review') return reviewCard(lang, order);
     const id = esc(String(order.id));
     return `<article class="nj-card"><h2>${t(lang, offers[order.offer as Offer])} · ${price(lang, Number(order.price_dzd))}</h2>` +
       owner(order) + `<p>${day(order.created_at)}</p>` + sensitive(lang, `/editeur/commandes/${id}/paiement`, id,
@@ -95,10 +122,24 @@ export function ordersView(lang: Language, operator: string, orders: Overview['o
 function titleCard(lang: Language, title: Overview['titles'][number]) {
   const id = esc(String(title.id));
   const name = `${t(lang, title.edition === 'essentiel' ? offers.essentiel : title.term === 'annual' ? offers['pro-annual'] : offers['pro-perpetual'])}`;
-  const heading = `<h2>${name} ${title.revoked_at ? badge(t(lang, ['Licence révoquée', 'رخصة ملغاة']), 'danger') : ''}</h2>`;
+  const heading = `<h2>${name} ${title.revoked_at ? badge(t(lang, ['Licence révoquée', 'رخصة ملغاة']), 'danger')
+    : title.suspended_at ? badge(t(lang, ['Licence suspendue', 'رخصة معلقة']), 'warn') : ''}</h2>`;
+  // Every decision carries a motive and the password, and is journalled under the publisher's address.
+  const decision = (path: string, key: string, summary: Text, label: Text, question?: Text) => fold(lang, summary,
+    sensitive(lang, `/editeur/titres/${id}/${path}`, key + id, motive(lang, key + 'motive-' + id, ['Motif de la décision', 'سبب القرار']),
+      ['Votre mot de passe pour décider', 'كلمة المرور للقرار'], label, question));
   const installation = title.domain ? `<p><bdi>${esc(String(title.domain))}</bdi> · <bdi>${esc(String(title.activation_state))}</bdi> · ` +
     `${t(lang, ['bail jusqu’au', 'العقد إلى'])} ${day(title.lease_until)}</p>` : '';
-  if (title.revoked_at) return `<article class="nj-card">${heading}${owner(title)}</article>`;
+  if (title.revoked_at) {
+    const allow = title.reissue_allowed_at ? `<p>${t(lang, ['Nouvelle délivrance autorisée.', 'الإصدار الجديد مرخص.'])}</p>`
+      : decision('nouvelle-delivrance', 'a-', ['Autoriser une nouvelle délivrance', 'الترخيص بإصدار جديد'],
+        ['Autoriser', 'ترخيص']);
+    return `<article class="nj-card">${heading}${owner(title)}` + decision('reactivation', 'b-',
+      ['Réactiver la licence', 'إعادة تفعيل الرخصة'], ['Réactiver', 'إعادة التفعيل']) + allow + '</article>';
+  }
+  const suspension = title.suspended_at
+    ? decision('reprise', 'h-', ['Lever la suspension', 'رفع التعليق'], ['Rétablir', 'استئناف'])
+    : decision('suspension', 's-', ['Suspendre', 'تعليق'], ['Suspendre la licence', 'تعليق الرخصة']);
   const release = title.activation_state === 'active' ? fold(lang, ['Libérer', 'تحرير'],
     sensitive(lang, `/editeur/titres/${id}/liberation`, 'r-' + id, motive(lang, 'release-' + id, ['Motif de la libération', 'سبب التحرير']),
       ['Votre mot de passe pour libérer', 'كلمة المرور للتحرير'], ['Libérer le domaine', 'تحرير النطاق'])) : '';
@@ -114,7 +155,7 @@ function titleCard(lang: Language, title: Overview['titles'][number]) {
     motive(lang, 'revoke-' + id, ['Motif de la révocation', 'سبب الإلغاء']),
     ['Votre mot de passe pour révoquer', 'كلمة المرور للإلغاء'], ['Révoquer la licence', 'إلغاء الرخصة'],
     ['Révoquer définitivement cette licence ?', 'إلغاء هذه الرخصة نهائيا؟']));
-  return `<article class="nj-card">${heading}${owner(title)}${installation}${release}${forced}${revoke}</article>`;
+  return `<article class="nj-card">${heading}${owner(title)}${installation}${release}${forced}${suspension}${revoke}</article>`;
 }
 
 export function licencesView(lang: Language, operator: string, titles: Overview['titles'],
@@ -140,6 +181,15 @@ const actions: Record<string, Text> = {
   'customer.registered': ['Inscription d’une organisation', 'تسجيل هيئة'],
   'order.created': ['Commande créée', 'إنشاء طلب'],
   'order.payment-confirmed': ['Paiement rapproché', 'مطابقة الدفع'],
+  'order.review-requested': ['Demande mise à l’examen', 'إحالة طلب للدراسة'],
+  'order.review-approved': ['Demande accordée après examen', 'قبول الطلب بعد الدراسة'],
+  'order.review-refused': ['Demande refusée après examen', 'رفض الطلب بعد الدراسة'],
+  'customer.review-flagged': ['Organisation signalée', 'الإبلاغ عن هيئة'],
+  'customer.review-unflagged': ['Signalement levé', 'رفع الإبلاغ'],
+  'title.suspended': ['Licence suspendue', 'تعليق رخصة'],
+  'title.resumed': ['Suspension levée', 'رفع التعليق'],
+  'title.reinstated': ['Licence réactivée', 'إعادة تفعيل رخصة'],
+  'title.reissue-allowed': ['Nouvelle délivrance autorisée', 'الترخيص بإصدار جديد'],
   'title.issued': ['Licence délivrée', 'تسليم رخصة'],
   'title.renewed': ['Licence renouvelée', 'تجديد رخصة'],
   'title.revoked': ['Licence révoquée', 'إلغاء رخصة'],

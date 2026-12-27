@@ -87,7 +87,7 @@ const current = '(t.valid_until IS NULL OR t.valid_until>UTC_TIMESTAMP(3))';
 // What the account may fetch today: everything registered to a usable title and, after a paid Pro subscription has
 // ended, only what was downloaded before. A free title past its end is renewed first; a revoked one gives nothing.
 const due = `FROM title t JOIN title_version v ON v.title_id=t.id JOIN distribution d ON d.version=v.version
-  WHERE t.customer_id=? AND t.revoked_at IS NULL
+  WHERE t.customer_id=? AND t.revoked_at IS NULL AND t.suspended_at IS NULL
     AND (${current} OR t.edition='pro' AND t.term='annual' AND v.obtained_at IS NOT NULL)`;
 const columns = `SELECT d.id,d.version,d.bytes,d.sha256,d.manifest,MIN(v.basis) AS basis,d.archived_at IS NULL AS maintained,
     IF(d.withdrawn_at IS NULL,NULL,IF(d.security_withdrawal,'security','other')) AS withdrawal,
@@ -103,7 +103,8 @@ export async function customerDistribution(pool: Pool, customer: string, id: str
     [customer, id]);
   if (rows[0]) return rows[0];
   const [usable] = await pool.execute<RowDataPacket[]>(
-    `SELECT t.id FROM title t WHERE t.customer_id=? AND t.revoked_at IS NULL AND ${current} LIMIT 1`, [customer]);
+    `SELECT t.id FROM title t WHERE t.customer_id=? AND t.revoked_at IS NULL AND t.suspended_at IS NULL
+     AND ${current} LIMIT 1`, [customer]);
   if (!usable.length && !(await availableDistributions(pool, customer)).length) {
     throw new RequestError(403, 'TITLE_REQUIRED');
   }
@@ -115,6 +116,6 @@ export async function obtainDistribution(pool: Pool, customer: string, id: strin
   const found = await customerDistribution(pool, customer, id);
   await pool.execute(
     `UPDATE title_version v JOIN title t ON t.id=v.title_id SET v.obtained_at=COALESCE(v.obtained_at,UTC_TIMESTAMP(3))
-     WHERE t.customer_id=? AND v.version=? AND t.revoked_at IS NULL AND ${current}`, [customer, found.version]);
+     WHERE t.customer_id=? AND v.version=? AND t.revoked_at IS NULL AND t.suspended_at IS NULL AND ${current}`, [customer, found.version]);
   return found;
 }

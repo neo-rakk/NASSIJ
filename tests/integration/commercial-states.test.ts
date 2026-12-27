@@ -1,0 +1,234 @@
+// Expiry, suspension, revocation and reissue of commercial titles (D-110 to D-114). Fictitious data only.
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { copyFile, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { test } from 'node:test';
+import { createConnection } from 'mysql2/promise';
+import type { RowDataPacket } from 'mysql2/promise';
+import { continuityExport, revokeTitle } from '../../apps/licence-server/src/activation.ts';
+import { approveReview, confirmPayment, issueKey, orderOffer, refuseReview, registerCustomer, renewTitle } from '../../apps/licence-server/src/register.ts';
+import { allowReissue, flagCustomer, reinstateTitle, resumeTitle, suspendTitle, unflagCustomer } from '../../apps/licence-server/src/standing.ts';
+import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
+
+const licenceMigrations = new URL('../../apps/licence-server/migrations/', import.meta.url);
+const sale = { termsVersion: 'recette-1', offerUnqualified: true };
+const operator = 'operateur fictif';
+const reason = 'motif fictif de recette';
+
+test('états commerciaux : montée 007 vers 008, révocation, suspension, renouvellement', { timeout: 180_000 }, async (t) => {
+  const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
+  const port = Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306);
+  const rootPassword = process.env.NASSIJ_TEST_DB_PASSWORD;
+  assert.ok(rootPassword, 'NASSIJ_TEST_DB_PASSWORD is required for the dedicated test server');
+  const admin = await createConnection({ host, port, user: process.env.NASSIJ_TEST_DB_USER ?? 'root', password: rootPassword });
+  const cleanup: Array<() => Promise<unknown>> = [() => admin.end()];
+  t.after(async () => {
+    for (const step of cleanup.reverse()) await step();
+  });
+  const name = 'nassij_states_' + randomBytes(5).toString('hex');
+  const user = name.slice(7);
+  const accountPassword = randomBytes(24).toString('hex');
+  await admin.query('CREATE DATABASE `' + name + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+  await admin.query(`CREATE USER '${user}'@'%' IDENTIFIED BY ?`, [accountPassword]);
+  await admin.query('GRANT ALL ON `' + name + "`.* TO '" + user + "'@'%'");
+  const pool = openDatabase({ host, port, database: name, user, password: accountPassword });
+  cleanup.push(async () => {
+    await pool.end();
+    await admin.query('DROP DATABASE IF EXISTS `' + name + '`');
+    await admin.query(`DROP USER IF EXISTS '${user}'@'%'`);
+  });
+
+  // A server already in service at 007, with a title, is brought to the current schema.
+  const earlier = await mkdtemp(join(tmpdir(), 'nassij-licence-007-'));
+  cleanup.push(() => rm(earlier, { recursive: true, force: true }));
+  for (const file of await readdir(licenceMigrations)) {
+    if (file < '008') await copyFile(new URL(file, licenceMigrations), join(earlier, file));
+  }
+  await migrate(pool, 'licence', pathToFileURL(earlier + '/'));
+  const [oldCustomer, oldOrder, oldTitle] = ['1', '2', '3'].map((n) => n.repeat(8) + '-1111-4111-8111-111111111111');
+  await pool.execute(`INSERT INTO customer (id,organisation_name,nature,email,password_hash)
+    VALUES (?,'Association fictive Ancienne','association','ancienne@example.invalid','x')`, [oldCustomer!]);
+  await pool.execute(`INSERT INTO purchase_order (id,customer_id,offer,catalogue_version,price_dzd,terms_version,state)
+    VALUES (?,?,'essentiel',1,0,'recette-1','fulfilled')`, [oldOrder!, oldCustomer!]);
+  await pool.execute(`INSERT INTO title (id,customer_id,order_id,edition,term,software_version,valid_until)
+    VALUES (?,?,?,'essentiel','annual','0.1.0',UTC_TIMESTAMP(3)+INTERVAL 30 DAY)`, [oldTitle!, oldCustomer!, oldOrder!]);
+  await migrate(pool, 'licence', licenceMigrations);
+
+  // A declaration is what the organisation says of itself; nothing here is an official verification.
+  const declared = (registrationNumber: string, registrationWilaya = 16, registrationScope = 'commune') =>
+    ({ registrationNumber, registrationAuthority: 'Autorité fictive', registrationScope, registrationWilaya });
+  const register = async (organisationName: string, registration: ReturnType<typeof declared> | string | undefined,
+    email: string, nature = 'association') => (await registerCustomer(pool, { organisationName,
+    ...(typeof registration === 'string' ? declared(registration) : registration), nature, email,
+    password: 'mot de passe fictif long' })).id;
+  const order = (customer: string, offer: string) => orderOffer(pool, customer, { offer, acceptedTerms: sale.termsVersion }, sale);
+  const free = async (customer: string) => ((await order(customer, 'essentiel')) as { titleId: string }).titleId;
+  // A request held for a person to examine: no title is issued.
+  const held = async (customer: string, ...reasons: string[]) => {
+    const asked = await order(customer, 'essentiel') as { orderId: string; state: string };
+    assert.equal(asked.state, 'pending-review');
+    const [rows] = await pool.execute<(RowDataPacket & { review_reasons: string })[]>(
+      'SELECT review_reasons FROM purchase_order WHERE id=?', [asked.orderId]);
+    assert.deepEqual(rows[0]!.review_reasons.split(','), reasons);
+    return asked.orderId;
+  };
+  const decision = (orderId: string) => ({ orderId, operator, reason: 'pièces fictives examinées' });
+  let paid = 0;
+  const pay = (orderId: string) => confirmPayment(pool, { orderId, reference: 'REF-' + ++paid, operator });
+  const ends = async (title: string) => {
+    const [rows] = await pool.execute<(RowDataPacket & { valid_until: string })[]>('SELECT valid_until FROM title WHERE id=?', [title]);
+    return Date.parse(String(rows[0]!.valid_until).replace(' ', 'T') + 'Z');
+  };
+  const set = (title: string, days: number) =>
+    pool.execute('UPDATE title SET valid_until=UTC_TIMESTAMP(3)+INTERVAL ? DAY WHERE id=?', [days, title]);
+  const events = async (subject: string) => (await pool.execute<(RowDataPacket & { action: string; actor: string })[]>(
+    'SELECT action,actor FROM commerce_event WHERE subject_id=? ORDER BY id', [subject]))[0];
+  const renew = (customer: string, title: string) =>
+    renewTitle(pool, customer, title, { acceptedTerms: sale.termsVersion }, sale);
+
+  await t.test('données antérieures conservées : la licence existante se renouvelle', async () => {
+    await renew(oldCustomer!, oldTitle!);
+    assert.ok(await ends(oldTitle!) > Date.now() + 360 * 86_400_000);
+  });
+
+  const amis = await register('Association fictive Les Amis de l’Étoile', 'W16-000 123', 'amis@example.invalid');
+  const revoked = await free(amis);
+
+  await t.test('révocation : une nouvelle demande est examinée, quel que soit le compte ou l’écriture', async () => {
+    await revokeTitle(pool, { titleId: revoked, operator, reason });
+    const own = await held(amis, 'revoked-before');
+    assert.equal(await held(amis, 'revoked-before'), own);
+    await assert.rejects(pay(own), /REQUEST_STATE_CONFLICT/);
+    await refuseReview(pool, decision(own));
+    assert.deepEqual((await events(own)).map((event) => event.action),
+      ['order.created', 'order.review-requested', 'order.review-refused']);
+    const sameNumber = await register('Autre raison fictive', 'w16/000123', 'autre@example.invalid');
+    await held(sameNumber, 'revoked-before');
+    const sameName = await register('ASSOCIATION FICTIVE  les amis de l etoile', declared('31-999', 31), 'nom@example.invalid');
+    await held(sameName, 'revoked-before');
+    const unrelated = await register('Association fictive Voisine', 'W16-777', 'voisine@example.invalid');
+    assert.ok(await free(unrelated));
+  });
+
+  await t.test('un numéro seul n’identifie pas : l’autorité, la portée et la wilaya comptent', async () => {
+    const first = await register('Association fictive Alpha', declared('77/2020', 16), 'alpha@example.invalid');
+    assert.ok(await free(first));
+    const elsewhere = await register('Association fictive Bêta', declared('77/2020', 31), 'beta@example.invalid');
+    assert.ok(await free(elsewhere));
+    const otherLevel = await register('Association fictive Gamma', declared('77/2020', 16, 'wilaya'), 'gamma@example.invalid');
+    assert.ok(await free(otherLevel));
+    const twin = await register('Association fictive Delta', declared('77-2020', 16), 'delta@example.invalid');
+    await held(twin, 'duplicate');
+    const homonym = await register('association fictive alpha', declared('1/2021', 16), 'alpha2@example.invalid');
+    await held(homonym, 'duplicate');
+    const national = await register('Association fictive Nationale', declared('5/2019', 16, 'national'), 'n1@example.invalid');
+    assert.ok(await free(national));
+    const moved = await register('Association fictive Autre Siège', declared('5/2019', 31, 'national'), 'n2@example.invalid');
+    await held(moved, 'duplicate');
+  });
+
+  await t.test('deux demandes simultanées pour la même organisation : une seule délivrance automatique', async () => {
+    const asked = await Promise.all(['x', 'y'].map(async (n) => {
+      const id = await register('Association fictive Simultanée', declared('8/2022'), n + '@example.invalid');
+      return id;
+    }));
+    const states = await Promise.all(asked.map(async (id) => ((await order(id, 'essentiel')) as { state: string }).state));
+    assert.deepEqual(states.sort(), ['fulfilled', 'pending-review']);
+  });
+
+  await t.test('suspicion de fraude signalée par l’éditeur : la demande est examinée', async () => {
+    const doubtful = await register('Association fictive Douteuse', 'W16-321', 'douteuse@example.invalid');
+    await flagCustomer(pool, { customerId: doubtful, operator, reason });
+    await held(doubtful, 'flagged');
+    await unflagCustomer(pool, { customerId: doubtful, operator, reason });
+    assert.deepEqual((await events(doubtful)).map((event) => event.action).slice(-2),
+      ['customer.review-flagged', 'customer.review-unflagged']);
+  });
+
+  await t.test('la gratuité demande la référence, l’autorité, la portée et la wilaya', async () => {
+    const unnamed = await register('Association fictive Sans Numéro', undefined, 'sans@example.invalid');
+    await assert.rejects(free(unnamed), /REGISTRATION_REQUIRED/);
+    await assert.rejects(orderOffer(pool, unnamed,
+      { offer: 'essentiel', acceptedTerms: sale.termsVersion, registrationNumber: 'W16-555' }, sale), /REGISTRATION_REQUIRED/);
+    const given = await orderOffer(pool, unnamed,
+      { offer: 'essentiel', acceptedTerms: sale.termsVersion, ...declared('W16-555') }, sale);
+    assert.ok('titleId' in given);
+    // Once recorded, the declaration is not replaced by another at a later order.
+    await revokeTitle(pool, { titleId: (given as { titleId: string }).titleId, operator, reason });
+    const later = await orderOffer(pool, unnamed,
+      { offer: 'essentiel', acceptedTerms: sale.termsVersion, ...declared('W16-556') }, sale);
+    assert.equal((later as { state: string }).state, 'pending-review');
+  });
+
+  await t.test('après révocation : délivrance par examen, autorisation ou réactivation, toujours journalisée', async () => {
+    const orderId = await held(amis, 'revoked-before');
+    const approved = (await approveReview(pool, decision(orderId))).titleId;
+    assert.equal((await events(orderId)).at(-1)!.action, 'order.review-approved');
+    assert.equal((await events(orderId)).at(-1)!.actor, operator);
+    // The approved title lives on: the older revocation does not block its renewal.
+    await set(approved, 30);
+    await renew(amis, approved);
+    await assert.rejects(approveReview(pool, decision(orderId)), /REQUEST_STATE_CONFLICT/);
+    await assert.rejects(allowReissue(pool, { titleId: oldTitle!, operator, reason }), /REQUEST_STATE_CONFLICT/);
+    await allowReissue(pool, { titleId: revoked, operator, reason });
+    assert.equal(await free(amis), approved);
+    await revokeTitle(pool, { titleId: approved, operator, reason });
+    await held(amis, 'revoked-before');
+    await reinstateTitle(pool, { titleId: approved, operator, reason });
+    assert.equal(await free(amis), approved);
+    assert.equal((await events(approved)).at(-1)!.action, 'title.reinstated');
+  });
+
+  await t.test('suspension : réversible, sans clé ni renouvellement ni nouvelle gratuité', async () => {
+    const owner = await register('Association fictive Suspendue', 'W16-888', 'suspendue@example.invalid');
+    const title = await free(owner);
+    await set(title, 30);
+    await suspendTitle(pool, { titleId: title, operator, reason });
+    await assert.rejects(issueKey(pool, owner, title), /TITLE_SUSPENDED/);
+    await assert.rejects(renew(owner, title), /TITLE_SUSPENDED/);
+    await set(title, -1);
+    await held(owner, 'revoked-before');
+    await set(title, 30);
+    await assert.rejects(suspendTitle(pool, { titleId: title, operator, reason }), /REQUEST_STATE_CONFLICT/);
+    await resumeTitle(pool, { titleId: title, operator, reason });
+    assert.ok((await issueKey(pool, owner, title)).licenceKey);
+    assert.equal(await free(owner), title);
+  });
+
+  await t.test('Pro annuel : le renouvellement payé prolonge la même licence, même échue', async () => {
+    const owner = await register('Association fictive Abonnée', undefined, 'abonnee@example.invalid');
+    const first = await pay(((await order(owner, 'pro-annual')) as { orderId: string }).orderId);
+    await assert.rejects(renew(owner, first.titleId), /RENEWAL_TOO_EARLY/);
+    await set(first.titleId, -10);
+    const asked = await renew(owner, first.titleId) as { orderId: string; state: string };
+    assert.equal(asked.state, 'pending-payment');
+    assert.equal((await renew(owner, first.titleId) as { orderId: string }).orderId, asked.orderId);
+    // A new purchase is not confused with the renewal waiting for payment.
+    assert.notEqual(((await order(owner, 'pro-annual')) as { orderId: string }).orderId, asked.orderId);
+    assert.ok(await ends(first.titleId) < Date.now());
+    assert.equal((await pay(asked.orderId)).titleId, first.titleId);
+    assert.ok(await ends(first.titleId) > Date.now() + 360 * 86_400_000);
+    await set(first.titleId, 5);
+    const again = await renew(owner, first.titleId) as { orderId: string };
+    await revokeTitle(pool, { titleId: first.titleId, operator, reason });
+    await assert.rejects(pay(again.orderId), /TITLE_REVOKED/);
+  });
+
+  await t.test('passage de Pro à l’édition gratuite : possible pour une association, jamais pour un CSA', async () => {
+    const owner = await register('Association fictive Qui Change', 'W16-999', 'change@example.invalid');
+    await pay(((await order(owner, 'pro-annual')) as { orderId: string }).orderId);
+    assert.ok(await free(owner));
+    const club = await register('CSA fictif du Papier', 'W16-111', 'club@example.invalid', 'csa-unisport');
+    await assert.rejects(free(club), /OFFER_NOT_ELIGIBLE/);
+  });
+
+  await t.test('continuité : une licence suspendue ou révoquée reste exclue', async () => {
+    const owner = await register('Association fictive Permanente', undefined, 'permanente@example.invalid');
+    const bought = await pay(((await order(owner, 'pro-perpetual')) as { orderId: string }).orderId);
+    await suspendTitle(pool, { titleId: bought.titleId, operator, reason });
+    assert.ok((await continuityExport(pool)).excludedTitles.includes(bought.titleId));
+  });
+});
