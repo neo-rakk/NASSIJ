@@ -214,6 +214,7 @@ export function proPage(lang: Language, data: Awaited<ReturnType<typeof import('
     ${data.terminals.some((x) => !x.revoked_at) ? form('terminal.revoke', select('terminal',['Terminal','الجهاز'],
       data.terminals.filter((x) => !x.revoked_at).map((x) => ({ id:x.id,label:x.point+' · '+x.label }))),
       ['Révoquer le terminal','إلغاء ترخيص الجهاز']) : ''}
+    <p>${link(lang, '/cards/equipment', t(lang,['Catalogue et équipements de lecture','دليل وأجهزة القراءة']))}</p>
     <p>${link(lang, '/cards/pro/statistics', t(lang,['Rapport de fréquentation filtrable','تقرير وتيرة الدخول قابل للتصفية']))}</p>
     </section>` : '';
   return notice(lang,error) + outcome + ordinary + manual + administration;

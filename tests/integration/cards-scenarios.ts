@@ -309,6 +309,12 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal((await get(statistics,clerk.cookie)).statusCode,pro ? 200 : 409);
   assert.equal((await get(reportPage,clerk.cookie)).statusCode,pro ? 200 : 409);
   assert.equal(point.statusCode,pro ? 200 : 409,point.body);
+  const equipmentRoute='/api/v1/cards/equipment';
+  const equipmentInput={action:'create',label:'Lecteur fictif',profile:'hid-generic',connection:'usb',suffix:'enter'};
+  assert.equal((await get(equipmentRoute,unknown.cookie)).statusCode,403);
+  assert.equal((await post(equipmentRoute,reactivated.cookie,equipmentInput)).statusCode,pro?403:409);
+  assert.equal((await get(equipmentRoute,clerk.cookie)).statusCode,pro?200:409);
+  if(!pro) assert.equal((await post(equipmentRoute,clerk.cookie,equipmentInput)).statusCode,409);
   if (pro) {
     const activity = '/api/v1/activities/commands';
     const section = (await post(activity,clerk.cookie,{action:'section.create',label:'Section de recette',reference:'RECETTE'})).json().id;
@@ -361,9 +367,52 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     assert.equal((await scope(reactivated.id,'session',session,'scope.remove')).statusCode,200);
     assert.equal((await scanned(reactivated.cookie,'session',session)).statusCode,403);
     const pointId = point.json().id;
+    assert.equal((await post(equipmentRoute,verifier.cookie,equipmentInput)).statusCode,403);
+    assert.equal((await post(equipmentRoute,clerk.cookie,{...equipmentInput,point:randomUUID()})).statusCode,404);
+    assert.equal((await post(equipmentRoute,clerk.cookie,{...equipmentInput,profile:'camera-generic'})).statusCode,422);
+    const registered=await post(equipmentRoute,clerk.cookie,{...equipmentInput,point:pointId});
+    assert.equal(registered.statusCode,200,registered.body);
+    const equipmentId=registered.json().id;
+    const catalogue=(await get(equipmentRoute,clerk.cookie)).json();
+    assert.equal(catalogue.catalogueVersion,1);
+    assert.equal(catalogue.catalogue['mac-tech-mt-lbc4500'].physical,'not-tested');
+    assert.equal(catalogue.catalogue['mac-tech-mt-lbc4500'].protocol,'unverified');
+    const equipmentPage=await get('/cards/equipment?lang=ar',clerk.cookie);
+    assert.equal(equipmentPage.statusCode,200,equipmentPage.body);
+    assert.match(equipmentPage.body,/dir="rtl"/);
+    assert.match(equipmentPage.body,/MT-LBC4500/);
+    assert.match(equipmentPage.body,/الجهاز غير مؤهل/);
+    const testPng=await get('/cards/equipment/diagnostic.png',clerk.cookie);
+    assert.equal(testPng.statusCode,200);
+    const diagnostic=await codeOf(testPng.rawPayload);
+    assert.equal(diagnostic,'NASSIJ-DIAG-V1');
+    assert.equal((await get('/cards/equipment/diagnostic.png',reactivated.cookie)).statusCode,403);
+    const [decisionBefore]=await pool.execute<RowDataPacket[]>('SELECT id FROM card_access_decision');
+    assert.equal((await post(equipmentRoute,clerk.cookie,{action:'diagnose',equipment:equipmentId,code})).json().accepted,false);
+    assert.equal((await post(equipmentRoute,clerk.cookie,{action:'diagnose',equipment:equipmentId,code:diagnostic})).json().accepted,true);
+    const [decisionAfter]=await pool.execute<RowDataPacket[]>('SELECT id FROM card_access_decision');
+    assert.equal(decisionAfter.length,decisionBefore.length);
+    const readEquipment=async()=>(await get(equipmentRoute+'?q='+equipmentId,clerk.cookie)).json().equipment[0];
+    assert.equal((await readEquipment()).diagnostic_ok,1);
+    assert.equal((await post(equipmentRoute,clerk.cookie,{...equipmentInput,action:'update',equipment:equipmentId,connection:'bluetooth',suffix:'tab'})).statusCode,200);
+    assert.equal((await readEquipment()).diagnostic_at,null);
+    assert.equal((await readEquipment()).point_id,null);
+    assert.equal((await post(equipmentRoute,clerk.cookie,{action:'revoke',equipment:equipmentId})).statusCode,200);
+    assert.ok((await readEquipment()).revoked_at);
+    assert.equal((await post(equipmentRoute,clerk.cookie,{action:'diagnose',equipment:equipmentId,code:diagnostic})).statusCode,404);
     const terminal = await post(advanced,clerk.cookie,{action:'terminal.add',point:pointId,label:'Tablette fictive'});
     assert.equal(terminal.statusCode,200,terminal.body);
     const {id,secret} = terminal.json();
+    const diagnoseTerminal=(token:string,at=new Date().toISOString())=>app.inject({method:'POST',url:'/api/v1/cards/reader/diagnostic',
+      headers:{authorization:'Bearer '+token},payload:{at}});
+    assert.equal((await diagnoseTerminal('A'.repeat(43))).statusCode,403);
+    assert.equal((await diagnoseTerminal(secret,past)).statusCode,422);
+    const diagnosticResult=await diagnoseTerminal(secret);
+    assert.equal(diagnosticResult.statusCode,200,diagnosticResult.body);
+    assert.deepEqual(diagnosticResult.json(),{diagnostic:true,protocol:'nassij-reader-v1',allowed:false});
+    const terminalData=(await get(equipmentRoute+'?q='+id,clerk.cookie)).json().terminals[0];
+    assert.ok(terminalData.diagnostic_at);
+    assert.ok(!JSON.stringify(terminalData).includes(secret));
     const requestId = randomUUID();
     const reader = (token: string, presented: string, request = requestId) => app.inject({method:'POST',
       url:'/api/v1/cards/reader',headers:{authorization:'Bearer '+token},payload:{requestId:request,at:new Date().toISOString(),code:presented}});
@@ -438,6 +487,7 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     assert.equal((await scanned(reactivated.cookie,'access',pointId)).statusCode,403);
     assert.equal((await post(advanced,clerk.cookie,{action:'terminal.revoke',terminal:id})).statusCode,200);
     assert.equal((await reader(secret,code,randomUUID())).statusCode,403);
+    assert.equal((await diagnoseTerminal(secret)).statusCode,403);
   }
   assert.equal((await post(route,clerk.cookie,issue)).statusCode,200);
   const replacement = await list();

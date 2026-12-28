@@ -1,3 +1,4 @@
+import { diagnosticCode } from './token.ts';
 import { scanDeskScript } from '../../../../packages/ui/src/scan-desk.ts';
 
 export const cameraScript = String.raw`
@@ -46,7 +47,7 @@ for (const area of root.querySelectorAll('[data-camera]')) {
     ctx.drawImage(image, 0, 0, imageFrame.width, imageFrame.height);
     const pixels = ctx.getImageData(0, 0, imageFrame.width, imageFrame.height);
     const found = window.jsQR(pixels.data, pixels.width, pixels.height);
-    if (!found?.data.startsWith('NASSIJ1:')) return false;
+    if (mode === 'diagnostic' ? found?.data !== '${diagnosticCode}' : !found?.data.startsWith('NASSIJ1:')) return false;
     code.value = found.data;
     close();
     message('Code lu. Vérifiez la carte pour continuer.', 'تمت قراءة الرمز. تحققوا من البطاقة للمتابعة.');
@@ -100,7 +101,7 @@ for (const area of root.querySelectorAll('[data-camera]')) {
     start.disabled = true;
     try {
       const opened = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
-        facingMode: { ideal: mode === 'scan' ? 'environment' : 'user' }, width: { ideal: 960 },
+        facingMode: { ideal: mode === 'scan' || mode === 'diagnostic' ? 'environment' : 'user' }, width: { ideal: 960 },
       } });
       if (current !== epoch) { opened.getTracks().forEach((track) => track.stop()); return; }
       stream = opened;
@@ -110,7 +111,7 @@ for (const area of root.querySelectorAll('[data-camera]')) {
       if (current !== epoch) return;
       stop.hidden = false;
       if (take) take.hidden = false;
-      if (mode === 'scan') {
+      if (mode === 'scan' || mode === 'diagnostic') {
         const tick = () => {
           if (current === epoch && stream && !scan(video)) setTimeout(tick, 180);
         };

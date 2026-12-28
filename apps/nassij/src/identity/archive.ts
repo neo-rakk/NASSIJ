@@ -24,7 +24,8 @@ const activityRecords = [
   ['member_card_photo', 'SELECT person_id,decision,reason,updated_at FROM member_card_photo ORDER BY person_id'],
   table('card_event_admission', 'offer_id,person_id'), table('card_meeting_arrival', 'meeting_id,person_id'), table('card_access_point'),
   table('scanner_scope','account_id,kind,target_id'),
-  ['card_access_terminal', 'SELECT id,point_id,label,revoked_at FROM card_access_terminal ORDER BY id'],
+  table('card_reader_equipment'),
+  ['card_access_terminal', 'SELECT id,point_id,label,revoked_at,diagnostic_at FROM card_access_terminal ORDER BY id'],
   ['card_access_decision', `SELECT id,point_id,terminal_id,account_id,person_id,allowed,reason,manual_reference,occurred_at
     FROM card_access_decision ORDER BY id`],
   table('activity_qualification'), table('person_civil', 'person_id'), table('person_civil_history'),
