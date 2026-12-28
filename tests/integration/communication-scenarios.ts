@@ -154,7 +154,9 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
     await denied({ ...notice, authorAccountId: secretary.accountId }, 'IDENTITY_ACCESS_DENIED');
     await denied({ ...notice, occurrenceKey: 'bad key?' }, 'INVALID_INPUT');
     await denied({ ...notice, recipientAccountIds: [randomUUID()] }, 'NO_RECIPIENT');
+    await denied({ ...notice, mail: true }, 'INVALID_INPUT');
     assert.equal(await businessRows(), 0);
+    config.mail = { command, from: 'ne-pas-repondre@example.invalid' };
     const [firstNotice, replay] = await Promise.all([enqueue(notice), enqueue(notice)]);
     assert.equal(firstNotice.id, replay.id);
     assert.equal(Number(firstNotice.created) + Number(replay.created), 1);
@@ -164,6 +166,11 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
     assert.equal(deliveries.length, 1);
     assert.equal(deliveries[0]!.account_id, member.accountId);
     assert.equal(deliveries[0]!.mail_state, 'none');
+    const explicit = await enqueue({ ...notice, occurrenceKey: 'canal-fictif', mail: true });
+    const [explicitDeliveries] = await pool.execute<RowDataPacket[]>(
+      'SELECT mail_state FROM communication_delivery WHERE message_id=?', [explicit.id]);
+    assert.equal(explicitDeliveries[0]!.mail_state, 'queued');
+    config.mail = undefined;
     assert.match((await get('/notifications?lang=fr', member)).body, /Information à consulter/);
     assert.match((await get('/notifications?lang=ar', member)).body, /معلومات للاطلاع/);
     assert.doesNotMatch((await get('/notifications', parent)).body, /Information à consulter/);

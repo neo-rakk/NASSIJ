@@ -12,6 +12,7 @@ const businessNotice = z.strictObject({
   kind: z.literal('finance.reminder'), sourceId: z.uuid(),
   occurrenceKey: z.string().regex(/^[a-zA-Z0-9_.:-]{1,100}$/),
   authorAccountId: z.uuid(),
+  mail: z.boolean().optional(),
   recipientAccountIds: z.array(z.uuid()).min(1).max(100),
 });
 export type BusinessNoticeInput = Omit<z.infer<typeof businessNotice>, 'recipientAccountIds'> & {
@@ -31,6 +32,7 @@ async function enabledIndividuals(db: PoolConnection, organisation: string, acco
  * from its own live domain records. For a reminder, finance checks source, debt, payer and representatives;
  * no family association alone grants access. The rule owner must still hold finance.record.
  * The occurrence key is stable across retries; a previous occurrence never creates additional deliveries.
+ * Mail is opt-in by the producer, after channel qualification; default is in-app only.
  * Only a generic notice goes to the existing inbox, without a name, amount, due date or debt identifier.
  */
 export async function enqueueBusinessNotice(
@@ -49,6 +51,7 @@ export async function enqueueBusinessNotice(
     `SELECT id FROM communication_message WHERE organisation_id=? AND business_kind=? AND business_source=?
      AND business_occurrence=? FOR UPDATE`, [context.organisationId, notice.kind, notice.sourceId, notice.occurrenceKey]);
   if (existing[0]) return { id: existing[0].id, created: false };
+  if (notice.mail === true && !config.mail) throw new RequestError(422, 'INVALID_INPUT');
   const recipients = [...new Set(notice.recipientAccountIds)];
   if ((await enabledIndividuals(db, context.organisationId, recipients)).length !== recipients.length) {
     throw new RequestError(409, 'NO_RECIPIENT');
@@ -62,7 +65,7 @@ export async function enqueueBusinessNotice(
     notice.authorAccountId, notice.kind, notice.sourceId, notice.occurrenceKey]);
   for (const account of recipients) {
     await db.execute('INSERT INTO communication_delivery (message_id,account_id,mail_state) VALUES (?,?,?)',
-      [id, account, config.mail ? 'queued' : 'none']);
+      [id, account, notice.mail === true && config.mail ? 'queued' : 'none']);
   }
   // The author is the authorised owner of the business rule, not a simulated interactive session.
   await journalIdentity(db, context, { actor: notice.authorAccountId, action: 'communication.business.enqueue',

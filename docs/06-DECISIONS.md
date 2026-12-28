@@ -508,3 +508,13 @@ La carte et la vérification simple relèvent d’ED-024. Le pointage par scan, 
 ## D-128 — Modèles éditoriaux Pro
 
 28 décembre 2026 — ED-045/D-122. Une page créée depuis un modèle bilingue est un brouillon modifiable, non publié et absent du menu par défaut. L'autorité de publication reste distincte ; aucune donnée organisationnelle ou obligation légale n'est présumée. La charte publique et les outils de publication communs demeurent accessibles en Gratuit.
+
+
+## D-129 — Lecture avancée des créances
+
+28 décembre 2026 — ED-038/D-122. Les tranches de retard du portefeuille sont de simples catégories de lecture, sans portée réglementaire ni sanction. Seuls les règlements rapprochés réduisent le montant dû ; les règlements déclarés restent distincts. Le tableau Pro est réservé aux droits financiers détaillés, sans retirer la relance et gestion de base communes. Ni notification automatique ni écritures produites par cette lecture.
+
+
+## D-130 — Avis métier et canaux de notification
+
+28 décembre 2026 — ED-038/044, D-122. L'avis métier transactionnel est interne par défaut, y compris en présence d'un transport courriel configuré. Le producteur doit demander explicitement le canal courriel après qualification ; une configuration absente entraîne un refus. Le contenu est générique, les destinataires dérivés des droits métier, l'occurrence idempotente. Une remise incertaine n'est ni une livraison confirmée ni une autorisation de réémettre automatiquement. Aucun connecteur tiers ni relance programmée n'est livré par ce seul socle.
