@@ -167,7 +167,9 @@ export async function confirmActivation(pool: Pool, issuer: Issuer, body: unknow
   return transaction(pool, async (db) => {
     const title = await lockedTitle(db, pending.title_id);
     assertUsable(title);
-    const [rows] = await db.execute<Activation[]>("SELECT * FROM activation WHERE id=? AND state='pending' FOR UPDATE", [pending.id]);
+    // The external proof may have completed after the challenge expired. Recheck under the title lock.
+    const [rows] = await db.execute<Activation[]>(
+      "SELECT * FROM activation WHERE id=? AND state='pending' AND challenge_expires_at>UTC_TIMESTAMP(3) FOR UPDATE", [pending.id]);
     if (!rows[0]) throw new RequestError(409, 'CHALLENGE_EXPIRED');
     await assertFree(db, title.id,
       { domain: pending.domain, installation: pending.installation_id, thumbprint: pending.thumbprint });
