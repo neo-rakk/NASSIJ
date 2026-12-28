@@ -243,9 +243,9 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
     assert.match(scenario.body, /dir="rtl"/);
     assert.ok(scenario.body.includes(dinarsBigInt(BigInt(String(actual!.result)) + 123456789001n - 6789n)), scenario.body);
     assert.equal((await h.call(projectionUrl, 'POST', { ...assumptions, additionalExpense: '-1' }, auditor.cookie)).statusCode, 422);
-    const closedProjection = await h.call('/finance/statements/' + previous + '/projection', 'GET', undefined, auditor.cookie);
-    assert.equal(closedProjection.statusCode, 200, closedProjection.body);
-    assert.match(closedProjection.body, /Exercice clos/);
+    const openProjection = await h.call('/finance/statements/' + previous + '/projection', 'GET', undefined, auditor.cookie);
+    assert.equal(openProjection.statusCode, 200, openProjection.body);
+    assert.match(openProjection.body, /Exercice ouvert/);
     assert.equal(String((await rows('SELECT COUNT(*) AS count FROM finance_entry'))[0]!.count), String(before!.count));
     assert.deepEqual(await rows('SELECT id,amount,state FROM finance_budget ORDER BY id'), budgetBefore);
     assert.deepEqual(await rows('SELECT id,amount,state FROM finance_expense ORDER BY id'), expenseBefore);
@@ -400,6 +400,11 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   // A closed exercise accepts nothing more.
   await refused(president, { action: 'exercise.close', exerciseId: current }, 'PAYMENTS_PENDING');
   await ok(president, { action: 'exercise.close', exerciseId: previous });
+  if (club) {
+    const closedProjection=await h.call('/finance/statements/' + previous + '/projection','GET',undefined,auditor.cookie);
+    assert.equal(closedProjection.statusCode,200,closedProjection.body);
+    assert.match(closedProjection.body,/Exercice clos/);
+  }
   await refused(treasurer, { ...fees, entryDate: past + '-03-01' }, 'PERIOD_CLOSED');
 
   // A family payer sees only the persons they are authorised for.
