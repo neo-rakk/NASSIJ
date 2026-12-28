@@ -78,7 +78,14 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     basePath: '/nassij' }, licenceMigrations, {
     verifyDomain: async (domain, challenge) => {
       const site = sites.get(domain);
-      return site && (await site.inject('/.well-known/nassij-activation/' + challenge)).body;
+      const proof = site && (await site.inject('/.well-known/nassij-activation/' + challenge)).body;
+      if (domain === 'preuve-expiree.example.dz') {
+        // Simulate a valid response arriving after the deadline, without waiting ten minutes.
+        await commercial.execute(
+          'UPDATE activation SET challenge_expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE domain=? AND challenge=?',
+          [domain, challenge]);
+      }
+      return proof;
     },
   });
   cleanup.push(() => issuer.close());
@@ -210,6 +217,20 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     const unreachable = await instance('introuvable.example.dz', 'unreachable');
     await assert.rejects(activate(spare, unreachable.config, unreachable.store, { server, licenceKey: await other.key(otherTitle) }),
       /DOMAIN_NOT_PROVED/);
+  });
+
+  await t.test('preuve de domaine valide mais arrivée après expiration : aucun bail ni activation', async () => {
+    const late = await instance('preuve-expiree.example.dz', 'late-proof');
+    await serve(spare, late.config);
+    await assert.rejects(activate(spare, late.config, late.store, { server, licenceKey: await other.key(otherTitle) }),
+      /CHALLENGE_EXPIRED/);
+    assert.equal(await late.store.read(), undefined);
+    const [rows] = await commercial.execute<(RowDataPacket & { state: string; lease_until: string | null; generation: number | null })[]>(
+      'SELECT state,lease_until,generation FROM activation WHERE title_id=? AND domain=?', [otherTitle, 'preuve-expiree.example.dz']);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.state, 'pending');
+    assert.equal(rows[0]!.lease_until, null);
+    assert.equal(rows[0]!.generation, null);
   });
 
   await t.test('deux activations simultanées d’un même titre : une seule aboutit', async () => {
