@@ -70,17 +70,28 @@ for (const area of document.querySelectorAll('[data-camera]')) {
   });
   x?.addEventListener('input', showCrop);
   y?.addEventListener('input', showCrop);
+  // Manual typing (including a keyboard-wedge reader) supersedes pending camera/image work.
+  code?.addEventListener('input', () => { close(); message('', ''); });
   qrFile?.addEventListener('change', async () => {
+    // Never leave the previous code ready to be submitted after an unsuccessful new scan.
+    close();
+    code.value = '';
+    const current = epoch;
     const selected = qrFile.files[0];
-    if (!selected || selected.size > 8 * 1024 * 1024) return;
+    if (!selected) return;
+    if (selected.size > 8 * 1024 * 1024) {
+      message('Image trop volumineuse.', 'الصورة كبيرة جداً.');
+      return;
+    }
     try {
       const bitmap = await createImageBitmap(selected);
       try {
-        if (!scan(bitmap, 1400)) message('Aucun QR NASSIJ lisible.', 'لم يُعثر على رمز نسيج مقروء.');
+        if (current === epoch && !scan(bitmap, 1400)) message('Aucun QR NASSIJ lisible.', 'لم يُعثر على رمز نسيج مقروء.');
       } finally { bitmap.close(); }
-    } catch { message('Image illisible.', 'الصورة غير قابلة للقراءة.'); }
+    } catch { if (current === epoch) message('Image illisible.', 'الصورة غير قابلة للقراءة.'); }
   });
   start.addEventListener('click', async () => {
+    if (code) code.value = '';
     const current = ++epoch;
     start.disabled = true;
     try {

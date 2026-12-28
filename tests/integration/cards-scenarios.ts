@@ -118,6 +118,24 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     const pdf = await tab.pdf({preferCSSPageSize:true,printBackground:true});
     assert.equal(pdf.subarray(0,4).toString(),'%PDF');
     await ctx.close();
+    const scanContext = await browser.newContext({ viewport: { width: 375, height: 800 } });
+    const [scanName, scanValue] = verifier.cookie.split('=');
+    await scanContext.addCookies([{ name: scanName!, value: scanValue!, url: config.origin }]);
+    const scanTab = await scanContext.newPage();
+    await scanTab.goto(config.origin + '/cards?lang=ar');
+    const input = scanTab.locator('input[name=code]');
+    await input.focus();
+    // Keyboard-wedge reader: characters and Enter, no camera or device dependency.
+    await scanTab.keyboard.type(code);
+    await Promise.all([scanTab.waitForNavigation(), input.press('Enter')]);
+    assert.match(await scanTab.locator('section p[role=status]').first().innerText(), /carte-membre/);
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await input.evaluate((element) => element === document.activeElement), true);
+    await input.fill(code);
+    await scanTab.locator('[data-qr-file]').setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('invalid') });
+    await scanTab.locator('[data-camera-status]').waitFor({ state: 'visible' });
+    assert.equal(await input.inputValue(), '');
+    await scanContext.close();
   } finally { await browser.close(); }
 
   const command = {action:'point.add',label:'Entrée fictive',zone:'Gymnase',starts:'00:00',ends:'23:59',scope:'members'};
@@ -142,6 +160,12 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     assert.equal((await post(advanced,unknown.cookie,scan)).statusCode,403);
     assert.equal((await post(advanced,clerk.cookie,scan)).statusCode,200);
     assert.equal((await post(advanced,clerk.cookie,scan)).json().alreadyRecorded,true);
+    const repeatedHtml = await post('/cards/pro?lang=ar',clerk.cookie,scan);
+    assert.equal(repeatedHtml.statusCode,200,repeatedHtml.body);
+    assert.match(repeatedHtml.body,/<details open>/);
+    assert.ok(repeatedHtml.body.includes('value="' + session + '" selected'));
+    assert.match(repeatedHtml.body,/name="code"[^>]*autofocus/);
+    assert.ok(!repeatedHtml.body.includes(code));
     const manual = {action:'attendance.record',sessionId:session,entries:[{personId:member.personId,status:'excused'}]};
     assert.equal((await post(activity,clerk.cookie,manual)).statusCode,200);
     assert.equal((await post(advanced,clerk.cookie,scan)).json().alreadyRecorded,true);
