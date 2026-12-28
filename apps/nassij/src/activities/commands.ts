@@ -159,7 +159,7 @@ type Group = RowDataPacket & GroupCriteria & {
   section_id: string; capacity: number | null; age_rule: 'mandatory' | 'indicative'; archived_at: string | null;
   section_archived: string | null;
 };
-const requireGroup = (operation: Operation, group: string) => one<Group>(operation.db,
+const requireGroup = (operation: Pick<Operation, 'db' | 'context'>, group: string) => one<Group>(operation.db,
   `SELECT g.id,g.section_id,g.min_age,g.max_age,g.capacity,g.age_rule,g.required_discipline,g.required_grade,
      g.members_required,g.enrolment_required,g.required_category,g.required_level,g.required_conditions,g.archived_at,
      s.archived_at AS section_archived
@@ -262,8 +262,6 @@ async function endAssignment(operation: Operation, assignment: string, proof: st
 
 const week = 7 * 86_400_000;
 async function planSessions(operation: Operation, command: Of<'session.plan'> | Of<'session.plan-advanced'>) {
-  const group = await requireGroup(operation, command.groupId);
-  if (group.archived_at || group.section_archived) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   const advanced = command.action === 'session.plan-advanced';
   if (advanced) requireFeature(operation.context, 'ED-026');
   const starts = Date.parse(command.startsAt);
@@ -277,6 +275,16 @@ async function planSessions(operation: Operation, command: Of<'session.plan'> | 
     const from = starts + index * interval;
     return { from: sqlTime(new Date(from).toISOString()), to: sqlTime(new Date(from + length).toISOString()) };
   });
+  const id = await insertSessions(operation, command.groupId, occurrences, command.place, command.reference);
+  await operation.log(command.groupId, command.reference);
+  return { id };
+}
+
+// Both the planning commands and standard takeover imports must use this writer under the mutation lock.
+export async function insertSessions(operation: Pick<Operation, 'db' | 'context'>, groupId: string,
+  occurrences: readonly { from: string; to: string }[], place: string, proof: string) {
+  const group = await requireGroup(operation, groupId);
+  if (group.archived_at || group.section_archived) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   // The mutation context already serialises writers via installation_guard.
   // Check all occurrences before inserting any; the shared writer remains the source of truth.
   // Basic planning remains available in Gratuit; in Pro it enforces precisely the same invariants.
@@ -295,7 +303,7 @@ async function planSessions(operation: Operation, command: Of<'session.plan'> | 
                  < LEAST(TIMESTAMP(?),x.ends_at,COALESCE(own_assignment.ended_at,x.ends_at),
                    COALESCE(other_assignment.ended_at,x.ends_at))
          )) LIMIT 1`, [operation.context.organisationId, occurrence.to, occurrence.from,
-          group.id, command.place, group.id, occurrence.from, occurrence.to]);
+          group.id, place, group.id, occurrence.from, occurrence.to]);
       if (conflicts.length) throw new RequestError(409, 'SCHEDULE_CONFLICT');
     }
   }
@@ -305,10 +313,9 @@ async function planSessions(operation: Operation, command: Of<'session.plan'> | 
     first ??= session;
     await operation.db.execute(
       'INSERT INTO activity_session (id,group_id,starts_at,ends_at,place,reference) VALUES (?,?,?,?,?,?)',
-      [session, group.id, occurrence.from, occurrence.to, command.place, command.reference]);
+      [session, group.id, occurrence.from, occurrence.to, place, proof]);
   }
-  await operation.log(group.id, command.reference);
-  return { id: first! };
+  return first!;
 }
 
 // A coach of the group records its attendance; activity managers can record any.

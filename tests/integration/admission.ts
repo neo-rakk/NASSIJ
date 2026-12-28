@@ -302,10 +302,22 @@ export async function admissionScenarios(tools: Tools) {
   assert.match(dossierHtmlAr.body, /سجل العضويات/);
 
   // Unauthorized member without grants cannot read directory or member dossier.
-  const outsider = await h.actor('Membre Sans Droit');
+  const outsider = await h.actor('membre-sans-droit');
   const outsiderCookie = await h.fixtureSession(outsider.accountId);
   const deniedSearch = await h.call('/api/v1/identity/members', 'GET', undefined, outsiderCookie);
   assert.equal(deniedSearch.statusCode, 403);
   const deniedDossier = await h.call(`/api/v1/identity/members/${regular}`, 'GET', undefined, outsiderCookie);
   assert.equal(deniedDossier.statusCode, 403);
+  await h.mandate(outsider.personId, 'members.read');
+  const registryOnly = await h.call('/api/v1/identity/members?q=Externe%20Libre&status=non-member', 'GET', undefined, outsiderCookie);
+  assert.equal(registryOnly.statusCode, 200);
+  assert.equal(registryOnly.json().total, 0);
+  assert.equal((await h.call(`/api/v1/identity/members/${regular}`, 'GET', undefined, outsiderCookie)).statusCode, 403);
+  assert.equal(dossierJson.json().canReadRegistration, false);
+  assert.deepEqual(dossierJson.json().documents, []);
+  await h.mandate(registrar.personId, 'registration.decide');
+  const authorisedDossier = await h.call(`/api/v1/identity/members/${regular}`, 'GET', undefined, registrar.cookie);
+  assert.equal(authorisedDossier.statusCode, 200);
+  assert.equal(authorisedDossier.json().canReadRegistration, true);
+  assert.equal(authorisedDossier.headers['cache-control'], 'no-store');
 }

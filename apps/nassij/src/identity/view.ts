@@ -140,6 +140,7 @@ function duplicates(lang: Language, suspected: Suspicion[]) {
 
 export type RegisterLine = { name: string; effective_from: string; ended_at: string | null; total: number };
 export type DirectoryPageData = {
+  canOpenDossier: boolean;
   items: DirectoryItem[];
   total: number;
   page: number;
@@ -194,8 +195,8 @@ function memberRegister(lang: Language, lines: RegisterLine[], directory?: Direc
           t(lang, membershipStatusLabel[item.membershipStatus]),
           item.effectiveFrom ? dateLine(item.effectiveFrom) : '—',
           item.endedAt ? dateLine(item.endedAt) : '—',
-          String(item.documentsCount),
-          `<a href="/identity/member/${encodeURIComponent(item.id)}?lang=${lang}">${t(lang, ['Consulter', 'عرض'])}</a>`,
+          item.documentsCount === null ? '—' : String(item.documentsCount),
+          directory.canOpenDossier ? `<a href="/identity/member/${encodeURIComponent(item.id)}?lang=${lang}">${t(lang, ['Consulter', 'عرض'])}</a>` : '—',
         ])) + nav
       : emptyState(t(lang, ['Aucun dossier ne correspond à ces critères.', 'لا يوجد ملف يطابق هذه المعايير.'])));
   }
@@ -304,7 +305,7 @@ export function memberDossierPage(lang: Language, recette: boolean, dossier: Mem
         dossier.suspected.map((s) => esc(s.otherName)).join(', ') + '</p>'
       : '');
   return page(lang, ['Dossier de la personne', 'ملف الشخص'],
-    sections(lang, backLink + summary + memberships + applications + docs + dupSection),
+    sections(lang, backLink + summary + memberships + (dossier.canReadRegistration ? applications + docs : '') + dupSection),
     recette, `/identity/member/${dossier.person.id}`);
 }
 

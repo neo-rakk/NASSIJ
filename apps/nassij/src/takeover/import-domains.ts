@@ -140,8 +140,8 @@ export const domains: Domain[] = [
     unique: ['title', 'dueOn'], columns: [
       column('title', 'Intitulé de l’échéance', 'عنوان الالتزام', 'text', ['Dépôt PV AG ordinaire', 'إيداع محضر الجمعية العامة'],
         { required: true, max: 160 }),
-      column('organ', 'Organe', 'الهيئة', 'text', ['bureau', 'المكتب'], { max: 40 }),
-      column('function', 'Fonction responsable', 'الوظيفة المسؤولة', 'text', ['secretary', 'الأمين العام'], { max: 40 }),
+      column('organ', 'Organe', 'الهيئة', 'text', ['bureau', 'المكتب'], { required: true, max: 40 }),
+      column('function', 'Fonction responsable', 'الوظيفة المسؤولة', 'text', ['secretary', 'الأمين العام'], { required: true, max: 40 }),
       column('dueOn', 'Date d’échéance', 'تاريخ الاستحقاق', 'date', ['30/06/2027', '30/06/2027'], { required: true }),
       column('evidence', 'Justificatif attendu', 'الإثبات المنتظر', 'text', ['Récépissé de dépôt', 'وصل الإيداع'],
         { required: true, max: 300 }),

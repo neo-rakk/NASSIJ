@@ -52,12 +52,14 @@ export function registerIdentity(
     return {
       review: grants.some((grant) => grant.permission === 'family.decide'),
       manage: allowed('people.manage') || allowed('membership.manage') || allowed('family.manage'),
-      register: allowed('members.read') || allowed('membership.manage') || allowed('people.manage'),
+      register: grants.some((grant) => ['members.read', 'membership.manage', 'people.manage'].includes(grant.permission)
+        && grant.family_id === null && grant.organ_id === null),
       archive: allowed('archives.read'),
       finance: allowed('finance.read') || allowed('finance.record') || allowed('finance.approve'),
       activities: allowed('activities.manage') || allowed('registration.decide'),
       site: allowed('site.edit') || allowed('site.publish'),
       messages: allowed('communication.send'),
+      globalPeople: grants.some((grant) => grant.permission === 'people.manage' && grant.family_id === null && grant.organ_id === null),
       people: allowed('people.manage'), membership: allowed('membership.manage'), family: allowed('family.manage'),
     };
   };
@@ -74,8 +76,8 @@ export function registerIdentity(
         'SELECT id,name FROM identity_person ORDER BY name,id LIMIT 100',
       ) : [[]];
     const suspected = access.people ? await suspectedDuplicates(pool) : [];
-    const [orgs] = access.people ? await pool.query<(RowDataPacket & { id: string })[]>('SELECT id FROM organisation LIMIT 1') : [[]];
-    const verdicts = access.people && orgs[0] ? await listDuplicateVerdicts(pool, orgs[0].id) : [];
+    const [orgs] = access.globalPeople ? await pool.query<(RowDataPacket & { id: string })[]>('SELECT id FROM organisation LIMIT 1') : [[]];
+    const verdicts = access.globalPeople && orgs[0] ? await listDuplicateVerdicts(pool, orgs[0].id) : [];
     return managementPage(language(request.query), recette, people, access, suspected, err(request), invite,
       access.register ? register : undefined, directory, verdicts);
   };
@@ -186,14 +188,18 @@ export function registerIdentity(
   });
   app.get('/identity/member/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-    return reply.type('text/html; charset=utf-8').send(
-      memberDossierPage(language(request.query), recette, await memberDossier(pool, session(request), id)),
+    return reply.header('Cache-Control', 'no-store').type('text/html; charset=utf-8').send(
+      memberDossierPage(language(request.query), recette, await memberDossier(pool, config, session(request), id)),
     );
   });
-  app.get('/api/v1/identity/members', async (request) => searchMembers(pool, session(request), request.query));
-  app.get('/api/v1/identity/members/:id', async (request) => {
+  app.get('/api/v1/identity/members', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return searchMembers(pool, session(request), request.query);
+  });
+  app.get('/api/v1/identity/members/:id', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const { id } = request.params as { id: string };
-    return memberDossier(pool, session(request), id);
+    return memberDossier(pool, config, session(request), id);
   });
   app.get('/api/v1/identity/me', async (request) => personalView(pool, session(request)));
   app.get('/api/v1/identity/review', async (request) => reviewQueue(pool, session(request)));
