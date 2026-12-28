@@ -918,7 +918,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
           assert.equal(await skip.count(), 1, route);
           await skip.focus();
           await tab.keyboard.press('Enter');
-          assert.equal(await tab.evaluate(() => document.activeElement?.id), 'main', route);
+          assert.equal(await tab.evaluate('document.activeElement?.id'), 'main', route);
           await tab.evaluate("document.querySelectorAll('details').forEach((item) => { item.open = true; })");
           const report = await new AxeBuilder({ page: tab }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
           assert.deepEqual(report.violations.map((item) => item.id + ' ' + item.nodes[0]?.html), [], route);
