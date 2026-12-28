@@ -58,8 +58,9 @@ export async function operateEquipment(pool:Pool,config:AssociationConfig,sessio
   if(!parsed.success) throw new RequestError(422,'INVALID_INPUT');
   const command=parsed.data;
   return transaction(pool,async db=>{
-    const context=command.action==='revoke' ? await requireSecurityContext(db,config) : await requireMutationContext(db,config);
-    if(command.action!=='revoke') requireFeature('edition' in context ? context : {},'ED-025');
+    const mutation=command.action==='revoke' ? undefined : await requireMutationContext(db,config);
+    if(mutation) requireFeature(mutation,'ED-025');
+    const context=mutation??await requireSecurityContext(db,config);
     const actor=await administrator(db,session);
     const log=(subject:string,reference?:string)=>journalIdentity(db,context,{actor:actor.accountId,action:'card.equipment.'+command.action,subject,...(reference ? {reference} : {})});
     if(command.action==='create'||command.action==='update'){
