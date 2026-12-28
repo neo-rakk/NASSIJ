@@ -138,6 +138,80 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     role: 'coach', reference })).id;
   assert.ok(coaching);
 
+  // ED-028: sport configuration uses the same groups and assignments, without imposing a discipline.
+  const sportCommand=(command:Body,who=manager)=>h.call('/api/v1/activities/sport/commands','POST',{reference,...command},who.cookie);
+  const disciplineCommand={action:'discipline.create',code:'discipline-fictive',labelFr:'Discipline fictive',labelAr:'اختصاص تجريبي'};
+  assert.equal((await sportCommand(disciplineCommand,stranger)).statusCode,403);
+  if (sport) {
+    const catalogue='/api/v1/activities/sport';
+    const createSport=async (command:Body) => {
+      const response=await sportCommand(command);
+      assert.equal(response.statusCode,200,JSON.stringify(command)+response.body);
+      return String(response.json().id);
+    };
+    const disciplineId=await createSport(disciplineCommand);
+    assert.match((await sportCommand(disciplineCommand)).body,/ALREADY_EXISTS/);
+    const other=await createSport({...disciplineCommand,code:'autre-discipline',labelFr:'Autre discipline'});
+    const [organisation] = await rows('SELECT c.disciplines,o.profile_code FROM organisation o JOIN organisation_configuration c ON c.organisation_id=o.id');
+    const declared = (typeof organisation!.disciplines==='string'?JSON.parse(organisation!.disciplines):organisation!.disciplines) as string[];
+    assert.ok(declared.length);
+    const activate={action:'discipline.activate',disciplineId,declaredLabel:declared[0]};
+    assert.match((await sportCommand({action:'section.bind',sectionId:section,disciplineId})).body,/PROFILE_INCONSISTENT/);
+    assert.match((await sportCommand({...activate,declaredLabel:'Discipline hors déclaration'})).body,/PROFILE_INCONSISTENT/);
+    // An inconsistent legal profile cannot be widened simply by writing more labels in the local declaration.
+    if (organisation!.profile_code==='csa-unisport') {
+      await pool.execute('UPDATE organisation_configuration SET disciplines=?',[JSON.stringify([...declared,'Discipline hors profil'])]);
+      try {assert.match((await sportCommand(activate)).body,/PROFILE_INCONSISTENT/);}
+      finally {await pool.execute('UPDATE organisation_configuration SET disciplines=?',[JSON.stringify(declared)]);}
+    }
+    await createSport(activate);
+    assert.match((await sportCommand({...activate,disciplineId:other})).body,/ALREADY_EXISTS/);
+    assert.match((await sportCommand({action:'section.bind',sectionId:section,disciplineId:other})).body,/PROFILE_INCONSISTENT/);
+    const seasonCommand={action:'season.create',disciplineId,label:'2026-2027'};
+    assert.match((await sportCommand({...seasonCommand,startsOn:'2027-01-01',endsOn:'2026-12-31'})).body,/INVALID_DATE_RANGE/);
+    const seasonId=await createSport({...seasonCommand,startsOn:'2026-09-01',endsOn:'2027-08-31'});
+    const badSeason=await createSport({...seasonCommand,label:'Autre saison'});
+    const categoryCommand={action:'category.create',disciplineId,code:'categorie-libres',labelFr:'Catégorie libre',labelAr:'فئة حرة'};
+    const categoryId=await createSport(categoryCommand);
+    const otherCategory=await createSport({...categoryCommand,disciplineId:other});
+    await createSport({action:'section.bind',sectionId:section,disciplineId});
+    const configure={action:'group.configure',groupId:juniors,seasonId,categoryId,kind:'group'};
+    assert.match((await sportCommand({...configure,seasonId:badSeason})).body,/REQUEST_STATE_CONFLICT/);
+    assert.equal((await sportCommand({...configure,categoryId:otherCategory})).statusCode,404);
+    await createSport(configure);
+    await createSport({...configure,groupId:seniors,kind:'team',categoryId:undefined});
+    assert.match((await sportCommand({action:'section.bind',sectionId:section,disciplineId:other})).body,/PROFILE_INCONSISTENT/);
+    assert.match((await sportCommand({action:'discipline.archive',disciplineId})).body,/REQUEST_STATE_CONFLICT/);
+    // Rename through the actual HTML endpoint; an existing group and coaching assignment keep their identities.
+    const renamed=await h.call('/activities/sport?lang=ar','POST',{action:'discipline.rename',disciplineId,
+      labelFr:'Discipline renommée',labelAr:'اختصاص محدث',reference},manager.cookie);
+    assert.equal(renamed.statusCode,303,renamed.body);
+    const [renamedRow]=await rows('SELECT label_fr,declared_label FROM sport_discipline WHERE id=?',disciplineId);
+    assert.equal(renamedRow!.label_fr,'Discipline renommée');
+    assert.equal(renamedRow!.declared_label,declared[0]);
+    await createSport({action:'discipline.archive',disciplineId:other});
+    await createSport({action:'discipline.restore',disciplineId:other});
+    assert.equal((await rows('SELECT id FROM activity_assignment WHERE id=?',coaching)).length,1);
+    assert.equal((await rows('SELECT kind FROM sport_group WHERE group_id=?',seniors))[0]!.kind,'team');
+    await createSport({...configure,kind:'team'});
+    await createSport(configure);
+    assert.deepEqual((await rows('SELECT kind FROM sport_group_history WHERE group_id=? ORDER BY recorded_at,id',juniors))
+      .map(row=>row.kind).sort(),['group','group','team']);
+    assert.equal((await h.call(catalogue,'GET',undefined,stranger.cookie)).statusCode,403);
+    const data=await h.call(catalogue,'GET',undefined,manager.cookie);
+    assert.equal(data.statusCode,200,data.body);
+    assert.ok(data.json().canWrite);
+    assert.equal(data.json().disciplines.filter((d:{operational:boolean})=>d.operational).length,1);
+    assert.equal(data.json().disciplines.find((d:{id:string})=>d.id===other).operational,false);
+    const ar=await h.call('/activities/sport?lang=ar','GET',undefined,manager.cookie);
+    assert.equal(ar.statusCode,200,ar.body);
+    assert.match(ar.body,/الضبط الرياضي/);
+  } else {
+    assert.match((await sportCommand(disciplineCommand)).body,/PROFILE_ACTIVITY_FORBIDDEN/);
+    assert.match((await sportCommand({action:'discipline.activate',disciplineId:section,declaredLabel:'Discipline fictive'})).body,/PROFILE_ACTIVITY_FORBIDDEN/);
+    assert.equal((await h.call('/api/v1/activities/sport','GET',undefined,manager.cookie)).statusCode,409);
+  }
+
   // Campaigns: a draft is invisible; publication opens the public form.
   const offer = async (extra: Body) => (await ok(manager, { action: 'offer.create', kind: 'activity',
     titleFr: 'Activité de recette', titleAr: 'نشاط تجريبي', opensOn: dayOf(-day), closesOn: dayOf(30 * day),
@@ -175,6 +249,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   if (freeLicence) {
     const [installation] = await rows('SELECT licence_token FROM installation');
     await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [freeLicence]);
+    assert.match((await sportCommand(disciplineCommand)).body,/PROFILE_ACTIVITY_FORBIDDEN/);
     await refused(manager, { action: 'offer.create', kind: 'training', titleFr: 'Formation', titleAr: 'تكوين',
       opensOn: dayOf(0), closesOn: dayOf(day), reference }, 'PRO_FEATURE_REQUIRED');
     const membership = await offer({ kind: 'membership', titleFr: 'Adhésion commune' });
@@ -185,6 +260,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     const commonGroup = (await ok(manager, { action: 'group.create', sectionId: section, label: 'Groupe commun', season: '2026-2027', reference })).id;
     const freePlanning = { groupId: commonGroup, startsAt: at(100*day), endsAt: at(100*day+3_600_000), place:'Salle commune', reference };
     await refused(manager, { ...freePlanning, action:'session.plan-advanced', occurrences:2, intervalDays:2 }, 'PRO_FEATURE_REQUIRED');
+    await ok(manager, { ...freePlanning, action:'session.plan', weeks:1 });
+    // Gratuit retains simple planning, without advertising the optional conflict engine.
     await ok(manager, { ...freePlanning, action:'session.plan', weeks:1 });
     await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [String(installation!.licence_token)]);
     assert.equal((await app.inject({ url: '/inscriptions/' + children })).statusCode, 200);
@@ -335,9 +412,30 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.equal((await rows('SELECT id FROM activity_session WHERE group_id=?', juniors)).length,3);
     const later = { ...advanced, groupId: seniors, startsAt: at(day), endsAt: at(day+3_600_000), place:'Salle fictive', occurrences:1 };
     await refused(manager, later, 'SCHEDULE_CONFLICT');
+    const basicConflict = { action:'session.plan', groupId:seniors, startsAt:later.startsAt, endsAt:later.endsAt,
+      place:later.place, weeks:1, reference };
+    await refused(manager, basicConflict, 'SCHEDULE_CONFLICT'); // same place
+    await refused(manager, { ...basicConflict, groupId:juniors, place:'Autre salle' }, 'SCHEDULE_CONFLICT'); // same group
     const temporaryCoach = (await ok(manager, { action:'assignment.start', groupId:seniors, personId:coach.personId, role:'coach', reference })).id;
     await refused(manager, { ...later, place:'Autre salle' }, 'SCHEDULE_CONFLICT');
+    await refused(manager, { ...basicConflict, place:'Autre salle' }, 'SCHEDULE_CONFLICT'); // same coach
     await ok(manager, { action:'assignment.end', assignmentId:temporaryCoach, reference });
+    // Different places and no shared active coach: valid. A later assignment cannot invalidate this schedule.
+    const overlapping = (await ok(manager, { ...basicConflict, place:'Autre salle' })).id;
+    const newAssignment = { action:'assignment.start', groupId:seniors, personId:coach.personId, role:'coach', reference };
+    await refused(manager, newAssignment, 'SCHEDULE_CONFLICT');
+    assert.equal((await rows("SELECT id FROM activity_assignment WHERE group_id=? AND person_id=? AND ended_at IS NULL",
+      seniors, coach.personId)).length, 0);
+    const spareGroup = await groupOf('Groupe de remplacement');
+    const spare = (await ok(manager, { ...newAssignment, groupId:spareGroup })).id;
+    await refused(manager, { action:'assignment.transfer', assignmentId:spare, groupId:seniors, reference }, 'SCHEDULE_CONFLICT');
+    assert.equal((await rows('SELECT ended_at FROM activity_assignment WHERE id=?', spare))[0]!.ended_at, null);
+    await ok(manager, { action:'assignment.end', assignmentId:spare, reference });
+    await ok(manager, { action:'group.archive', groupId:spareGroup, reference });
+    await ok(manager, { action:'session.cancel', sessionId:overlapping, reference });
+    // A cancelled session cannot prevent an otherwise valid assignment.
+    const restored = (await ok(manager, newAssignment)).id;
+    await ok(manager, { action:'assignment.end', assignmentId:restored, reference });
     await ok(manager, { ...advanced, groupId: seniors, startsAt: at(30*day), endsAt: at(30*day+3_600_000), occurrences:2, intervalDays:3 });
     const page = await h.call('/activities/groups/'+juniors+'?lang=ar','GET',undefined,manager.cookie);
     assert.equal(page.statusCode,200,page.body);
@@ -810,7 +908,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
       await inspect(undefined, ['/inscriptions', '/inscriptions/' + children, '/inscriptions/suivi']);
       await inspect(coach.cookie, ['/dashboard']);
       await inspect(manager.cookie, ['/dashboard', '/activities', '/activities/groups/' + juniors, '/activities/offers',
-        '/activities/mine', ...(sport ? ['/activities/grades'] : [])]);
+        '/activities/mine', ...(sport ? ['/activities/grades','/activities/sport'] : [])]);
       await inspect(registrar.cookie, ['/identity/identifiers', '/identity/management']);
       await inspect(space.parent.cookie, ['/family', '/family/member/' + space.parent.personId, '/family/register/' + space.offerId]);
       await inspect(secretary.cookie, ['/dashboard', '/activities/applications', '/activities/applications/' + one,

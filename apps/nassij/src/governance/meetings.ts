@@ -6,6 +6,7 @@ import type { AssociationConfig } from '../config.ts';
 import { reference, requirePerson, sqlTime } from '../identity/access.ts';
 import { journalIdentity } from '../identity/context.ts';
 import { knownConstraints, qualifiedConstraints, violations } from './constraints.ts';
+import { compositionIssues } from './composition.ts';
 import { governed, organInstances, requireOrganRecord, targetOrgan } from './context.ts';
 import type { Channel, Operation } from './context.ts';
 import { buildDossier, dossierFormat, sha256 } from './dossier.ts';
@@ -362,6 +363,12 @@ async function convene(operation: Operation, meeting: Meeting) {
   const scheduled = fromSql(meeting.scheduled_at);
   await assertSecondCall(db, meeting, now);
   if (scheduled <= now || scheduled < addDays(now, noticeDays(meeting))) throw new RequestError(409, 'NOTICE_PERIOD');
+  // Only a new convocation is checked. Previous snapshots are never reclassified under later rules.
+  const framework = await frameworkVersion(db, context.organisationId, meeting.framework_version);
+  const rule = organRule(framework.rules, meeting.organ_code);
+  const [members] = await db.execute<(RowDataPacket & { category: string; voting: number; ended_at: string | null })[]>(
+    'SELECT category,voting,ended_at FROM governance_member WHERE organ_id=? AND ended_at IS NULL FOR UPDATE', [meeting.organ_id]);
+  if (compositionIssues(rule, members).length) throw new RequestError(409, 'GOVERNANCE_COMPOSITION_REVIEW_REQUIRED');
   // The list of entitled members is frozen at convocation.
   const [result] = await db.execute<ResultSetHeader>(
     `INSERT INTO governance_elector (meeting_id,person_id,category,voting)

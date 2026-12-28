@@ -15,7 +15,7 @@ import { harness } from './identity-consolidation.ts';
 type Body = Record<string, unknown>;
 const reference = 'RECETTE-FINANCE';
 
-export async function financeScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig) {
+export async function financeScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, expectedPro?: boolean) {
   const h = harness(app, pool, config);
   const user = async (name: string, ...permissions: string[]) => {
     const account = await h.actor(name);
@@ -94,6 +94,43 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   await refused(president, { action: 'payment.reconcile', paymentId: grouped }, 'REQUEST_STATE_CONFLICT');
   await refused(president, { action: 'receivable.cancel', receivableId: first }, 'REQUEST_STATE_CONFLICT');
   await balanced();
+
+  // ED-038: a live portfolio is optional, but the underlying statements remain accessible in both editions.
+  const portfolioUrl = '/finance/recovery';
+  const licence = (await rows('SELECT licence_token FROM installation'))[0]!.licence_token;
+  const statsOnly = await user('statsrecouvrement', 'finance.stats');
+  const canRecover = expectedPro ?? String((await rows('SELECT profile_code FROM organisation'))[0]!.profile_code).startsWith('csa-');
+  const recovery = (who: User | undefined, query = '') => h.call(portfolioUrl + query, 'GET', undefined, who?.cookie);
+  assert.equal((await recovery(undefined)).statusCode, 401);
+  assert.equal((await recovery(payer)).statusCode, 403);
+  assert.equal((await recovery(statsOnly)).statusCode, 403);
+  assert.equal((await recovery(auditor, '?age=invalid')).statusCode, 422);
+  const overview = await recovery(auditor, '?kind=contribution');
+  if (canRecover) {
+    assert.equal(overview.statusCode, 200, overview.body);
+    assert.match(overview.body, /Enfant débiteur/);
+    assert.match(overview.body, /600,50 DZD/);
+    assert.match(overview.body, /0,50 DZD/);
+    assert.doesNotMatch(overview.body, /Autre enfant/); // reconciled and cancelled
+    const delay = Math.round((Date.parse(today) - Date.parse(year + '-01-31')) / 86_400_000);
+    const bucket = delay <= 0 ? 'current' : delay <= 30 ? '1-30' : delay <= 60 ? '31-60' : delay <= 90 ? '61-90' : '91+';
+    assert.match((await recovery(treasurer, '?age=' + encodeURIComponent(bucket))).body, /Enfant débiteur/);
+    assert.doesNotMatch((await recovery(auditor, '?kind=activity')).body, /Enfant débiteur/);
+    assert.doesNotMatch((await recovery(auditor, '?page=2')).body, /Enfant débiteur/);
+    const arabic = await recovery(president, '?lang=ar');
+    assert.equal(arabic.statusCode, 200, arabic.body);
+    assert.match(arabic.body, /dir="rtl"/);
+    await pool.execute("UPDATE installation SET licence_token='licence-invalide-de-recette' WHERE singleton=1");
+    try {
+      assert.equal((await recovery(auditor)).statusCode, 409);
+      assert.equal((await h.call('/finance/statements/' + current, 'GET', undefined, auditor.cookie)).statusCode, 200);
+    } finally {
+      await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [licence]);
+    }
+  } else {
+    assert.equal(overview.statusCode, 409, overview.body);
+    assert.equal((await h.call('/finance/statements/' + current, 'GET', undefined, auditor.cookie)).statusCode, 200);
+  }
 
   // A restricted subsidy cannot pay more than it received; requester, approver and payer are separated.
   const fund = await ok(treasurer, { action: 'fund.create', label: 'Subvention fictive', restriction: 'Matériel uniquement' });
@@ -223,7 +260,7 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   assert.equal((await h.call(projectionUrl, 'GET', undefined, payer.cookie)).statusCode, 403);
   assert.equal((await h.call(projectionUrl, 'POST', assumptions, payer.cookie)).statusCode, 403);
   const initialProjection = await h.call(projectionUrl, 'GET', undefined, auditor.cookie);
-  if (club) {
+  if (canRecover) {
     assert.equal(initialProjection.statusCode, 200, initialProjection.body);
     assert.match(initialProjection.body, /Scénarios financiers Pro/);
     assert.match(initialProjection.body, /Enveloppes approuvées/);
@@ -538,7 +575,7 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {
     for (const lang of ['fr', 'ar']) {
-      if (club) {
+      if (canRecover) {
         const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
         const [name, value] = auditor.cookie.split('=');
         await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
@@ -550,7 +587,7 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
         await context.close();
       }
       for (const [who, route] of [[president, '/finance'], [treasurer, '/finance'], [payer, '/finance/mine'], [payer, '/finance/receipt/' + paidStage],
-        [auditor, statementsUrl]] as const) {
+        [auditor, statementsUrl], ...(canRecover ? [[auditor, portfolioUrl] as const] : [])] as const) {
         const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
         const [name, value] = who.cookie.split('=');
         await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
