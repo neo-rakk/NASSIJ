@@ -269,6 +269,11 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
     screen.setDefaultTimeout(8000);
     const audit = async (path: string) => {
       await screen.goto(config.origin + path);
+      const skip = screen.locator('a[href="#main"]');
+      assert.equal(await skip.count(), 1, path);
+      await skip.focus();
+      await screen.keyboard.press('Enter');
+      assert.equal(await screen.evaluate(() => document.activeElement?.id), 'main', path);
       assert.equal(await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, path);
       const report = await new AxeBuilder({ page: screen }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
       assert.deepEqual(report.violations.map((entry) => entry.id), [], path);

@@ -1,6 +1,8 @@
 // The shared interface layer: escaping, the menu built from rights, the frame, and addresses usable in a sub-folder.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { page } from '../apps/nassij/src/view.ts';
+import { publicPage } from '../apps/licence-server/src/layout.ts';
 import { navigationFor } from '../apps/nassij/src/shell/navigation.ts';
 import type { Rights } from '../apps/nassij/src/shell/navigation.ts';
 import { badge, card, pagination, sections, stats, steps, table, toolbar } from '../packages/ui/src/kit.ts';
@@ -76,4 +78,25 @@ test('écran long : une carte par titre de premier niveau, un titre dans une ale
   assert.equal(html.match(/<section /g)?.length, 3);
   assert.ok(html.includes('<a href="#part-2">Deux</a>'));
   assert.equal(sections('fr', '<p>sans titre</p>'), '<p>sans titre</p>');
+});
+
+
+test('ED-006 : repères clavier et langue des gabarits publics FR/AR', () => {
+  for (const lang of ['fr', 'ar'] as const) {
+    const title: [string, string] = ['Connexion', 'تسجيل الدخول'];
+    const nassij = page(lang, title, '<p>Message</p>', false, '/login');
+    const licence = publicPage(lang, '/', title, '<p>Message</p>');
+    for (const html of [nassij, licence]) {
+      assert.match(html, new RegExp('<html lang="' + lang + '" dir="' + (lang === 'ar' ? 'rtl' : 'ltr') + '">'));
+      assert.equal(html.match(/<h1>/g)?.length, 1);
+      assert.match(html, /<a class="nj-skip" href="#main">/);
+      assert.match(html, /<main id="main" tabindex="-1">/);
+      assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+    }
+    assert.match(nassij, new RegExp('lang="' + lang + '" aria-current="true"'));
+    const unsafe = page(lang, ['<img src=x onerror=alert(1)>', '<img src=x onerror=alert(1)>'], '', false);
+    assert.doesNotMatch(unsafe, /<img src=x onerror/);
+    assert.match(unsafe, /<h1>&lt;img/);
+    assert.match(table('Titre', ['Colonne'], [['Valeur']]), /<caption>Titre<\/caption>.*<th scope="col">Colonne<\/th>/s);
+  }
 });
