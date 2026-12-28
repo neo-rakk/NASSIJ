@@ -21,6 +21,14 @@ async function load(pool: Pool, config: AssociationConfig, token: string): Promi
   const [organisation] = await rows(
     'SELECT o.profile_code,i.legal_name FROM organisation o JOIN administrative_identity i ON i.organisation_id=o.id');
   if (!organisation) return undefined;
+  if (account.role === 'scanner') {
+    const [scanner] = await rows("SELECT display_name FROM account WHERE id=? AND role='scanner'", [account.id]);
+    if (!scanner) return undefined;
+    return {
+      home: '/scan', organisation: String(organisation.legal_name), user: String(scanner.display_name), logout: '/logout',
+      navigation: [{ label: ['Contrôle', 'التحقق'], items: [{ href: '/scan', label: ['Scanner', 'المسح'], icon: 'person' }] }],
+    };
+  }
   const technical = account.role === 'technical-admin';
   const [linked] = technical ? [] : await rows(
     'SELECT p.id,p.name FROM account_person a JOIN identity_person p ON p.id=a.person_id WHERE a.account_id=?', [account.id]);

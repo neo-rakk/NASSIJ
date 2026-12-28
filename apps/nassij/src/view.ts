@@ -122,6 +122,7 @@ const errors: Record<string, Text> = {
   CARD_NOT_ACTIVE: ['Cette carte ne permet pas cette opération.', 'هذه البطاقة لا تسمح بهذا الإجراء.'],
   CARD_KEY_REQUIRED: ['La clé d’identité de l’instance est requise.', 'مفتاح الهوية للتثبيت مطلوب.'],
   CARD_PHOTO_POLICY_REQUIRED: ['Le dépôt de photos requiert une politique de traitement qualifiée.', 'يتطلب إيداع الصور سياسة معالجة معتمدة.'],
+  SCAN_ACCOUNT_LIMIT: ['Ce compte de scan n’est pas disponible dans l’édition actuelle.', 'حساب المسح هذا غير متاح في النسخة الحالية.'],
   PRO_FEATURE_REQUIRED: ['Cette action nécessite une licence NASSIJ Pro active.', 'يتطلب هذا الإجراء رخصة نسيج المحترف سارية.'],
   PROFILE_ACTIVITY_FORBIDDEN: ['Cette fonction est réservée aux clubs sportifs.', 'هذه الوظيفة خاصة بالنوادي الرياضية.'],
   MEMBERSHIP_REQUIRED: ['Une adhésion active est nécessaire.', 'يشترط انخراط ساري.'],

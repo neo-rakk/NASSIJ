@@ -60,7 +60,7 @@ export async function cardDesk(pool: Pool, token?: string) {
   const grants = await liveGrants(pool, actor.personId);
   const broad = (permission: string) => grants.some((grant) => grant.permission === permission &&
     grant.organ_id === null && grant.family_id === null);
-  return { actor, manage: broad('membership.manage'), verify: broad('membership.manage') || broad('cards.verify') };
+  return { actor, manage: broad('membership.manage'), scanAdmin: broad('membership.manage') && broad('access.delegate'), verify: broad('membership.manage') || broad('cards.verify') };
 }
 
 export async function cardPeople(pool: Pool, actor: Actor, manage: boolean) {
@@ -199,7 +199,11 @@ export async function verifyCard(pool: Pool, config: AssociationConfig, token: s
   if (!hasFeature((await installedEdition(pool, config)).rights, 'ED-024')) {
     throw new RequestError(409, 'LICENCE_MUTATIONS_UNAVAILABLE');
   }
-  const card = await cardFromToken(pool, config, value);
+  return inspectCard(pool, config, value);
+}
+
+export async function inspectCard(db: PoolConnection | Pool, config: AssociationConfig, value: string) {
+  const card = await cardFromToken(db, config, value);
   // Invalid checks disclose neither the owner nor underlying membership.
   const state = card ? cardState(card) : 'invalid';
   return state === 'active' && card ? { state, name: card.name, expiresOn: card.expires_on } : { state };

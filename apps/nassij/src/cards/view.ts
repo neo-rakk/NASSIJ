@@ -20,13 +20,10 @@ const path = (id: string) => '/cards/member/' + id;
 const label = (lang: Language, state: string) => t(lang, states[state] ?? states.invalid!);
 const link = (lang: Language, href: string, text: string) => `<a href="${href}?lang=${lang}">${text}</a>`;
 
-export function deskPage(lang: Language, desk: Awaited<ReturnType<typeof cardDesk>>,
-  people: Awaited<ReturnType<typeof cardPeople>>, result?: { state: string; name?: string; expiresOn?: string }, advanced = false) {
-  const entries = people.map((person) => `<li>${link(lang, path(person.id), esc(person.name))}
-    ${person.pending ? ' · ' + label(lang, 'pending') : ''}</li>`).join('');
+export function verificationPanel(lang: Language, route: string, result?: { state: string; name?: string; expiresOn?: string }) {
   const verified = result ? `<p role="status"><strong>${label(lang, result.state)}</strong>
     ${result.name ? ' · <bdi>' + esc(result.name) + '</bdi>' : ''} ${result.expiresOn ? ' · ' + date(result.expiresOn) : ''}</p>` : '';
-  const verify = desk.verify ? `<section><h2>${t(lang, ['Vérifier une carte', 'التحقق من بطاقة'])}</h2>
+  return `<section><h2>${t(lang, ['Vérifier une carte', 'التحقق من بطاقة'])}</h2>
     <p>${t(lang, ['Comparez le résultat avec la personne présente. Une copie du QR peut être présentée par un tiers.',
       'قارنوا النتيجة بالشخص الحاضر. يمكن لشخص آخر تقديم نسخة من الرمز.'])}</p>${verified}
     <p>${t(lang, ['Lecteur USB ou Bluetooth en mode clavier : placez le curseur dans le champ Code lu, puis scannez. Entrée valide le formulaire.', 'قارئ USB أو بلوتوث في وضع لوحة المفاتيح: ضعوا المؤشر في حقل الرمز المقروء ثم امسحوا الرمز. يؤكد مفتاح الإدخال النموذج.'])}</p>
@@ -34,14 +31,22 @@ export function deskPage(lang: Language, desk: Awaited<ReturnType<typeof cardDes
     <button type="button" data-camera-start>${t(lang, ['Ouvrir la caméra', 'تشغيل الكاميرا'])}</button>
     <button type="button" data-camera-stop hidden>${t(lang, ['Arrêter la caméra', 'إيقاف الكاميرا'])}</button>
     <label>${t(lang, ['Lire une image QR', 'قراءة صورة الرمز'])}<input type="file" accept="image/*" data-qr-file></label><p data-camera-status role="status"></p>
-    ${action(lang, '/cards/verify', field(lang, 'code', ['Code lu', 'الرمز المقروء'],
-      'required maxlength="100" autocomplete="off" dir="ltr"' + (result ? ' autofocus' : '')) + button(lang, ['Vérifier', 'تحقق']))}</div></section>` : '';
+    ${action(lang, route, field(lang, 'code', ['Code lu', 'الرمز المقروء'],
+      'required maxlength="100" autocomplete="off" dir="ltr"' + (result ? ' autofocus' : '')) + button(lang, ['Vérifier', 'تحقق']))}</div></section>`;
+}
+
+export function deskPage(lang: Language, desk: Awaited<ReturnType<typeof cardDesk>>,
+  people: Awaited<ReturnType<typeof cardPeople>>, result?: { state: string; name?: string; expiresOn?: string }, advanced = false) {
+  const entries = people.map((person) => `<li>${link(lang, path(person.id), esc(person.name))}
+    ${person.pending ? ' · ' + label(lang, 'pending') : ''}</li>`).join('');
+  const verify = desk.verify ? verificationPanel(lang, '/cards/verify', result) : '';
   const batch = desk.manage ? action(lang, '/cards/print',
     field(lang, 'ids', ['Identifiants de cartes à imprimer sur A4 (séparés par un espace)',
       'معرفات البطاقات لطباعة A4 (تفصل بمسافة)'], 'required maxlength="900" dir="ltr"') +
     button(lang, ['Préparer la planche A4', 'تحضير صفحة A4'])) : '';
   const operations = advanced ? '<p>' + link(lang, '/cards/pro', t(lang,['Pointage et accès','الحضور والدخول'])) + '</p>' : '';
-  return operations + verify + batch + `<section><h2>${t(lang, ['Dossiers', 'الملفات'])}</h2><ul>${entries}</ul></section>`;
+  const scannerAdmin = desk.scanAdmin ? '<p>' + link(lang, '/cards/scanners', t(lang,['Comptes de scan','حسابات المسح'])) + '</p>' : '';
+  return operations + scannerAdmin + verify + batch + `<section><h2>${t(lang, ['Dossiers', 'الملفات'])}</h2><ul>${entries}</ul></section>`;
 }
 
 export function memberCardPage(lang: Language, person: string, data: Awaited<ReturnType<typeof cardPerson>>,

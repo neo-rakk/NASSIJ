@@ -151,3 +151,8 @@ La [migration 014](apps/nassij/migrations/014-finance.sql) ajoute comptes, exerc
 La [migration 017](apps/nassij/migrations/017-finance-controls.sql) lie une créance au dossier d’inscription, ajoute avoirs, suivi des impayés, remboursements, écritures manuelles proposées, couvertures de fonds, budgets et pièces jointes.
 
 La [migration 016](apps/nassij/migrations/016-configuration.sql) ajoute l'attente d'entrée en vigueur (programmée, remplacée, annulée), suspend les versions enregistrées en avance et crée l'historique des paramètres d'administration ordinaire.
+
+
+### Comptes de scan (045, D-132)
+
+`account.role=scanner` est distinct des comptes individuels et techniques ; aucun rattachement `account_person`. `scanner_account` référence le compte et l'organisation ; `primary_slot` nullable et unique par organisation sélectionne le compte accessible en Gratuit, `revoked_at` conserve la révocation. Les invitations, facteurs et sessions restent dans les tables d'identité existantes. Les archives de réversibilité incluent uniquement les métadonnées du compte de scan, jamais le facteur, mot de passe, invitation ou session.

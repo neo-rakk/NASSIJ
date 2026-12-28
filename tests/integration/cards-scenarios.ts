@@ -9,7 +9,8 @@ import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { harness } from './identity-consolidation.ts';
 
-export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, expired: string, pro: boolean) {
+export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, expired: string, pro: boolean,
+  switchEdition?: (edition: 'essentiel' | 'pro') => Promise<void>) {
   const jsQR = createRequire(import.meta.url)('jsqr') as
     (pixels: Uint8ClampedArray, width: number, height: number) => { data: string } | null;
   const h = harness(app,pool,config);
@@ -21,7 +22,7 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   const member = await user('carte-membre');
   const unknown = await user('carte-tiers');
   const clerk = await user('carte-agent','membership.manage','activities.manage','registration.decide',
-    'cards.access.manage','cards.access.check');
+    'cards.access.manage','cards.access.check','access.delegate');
   const verifier = await user('carte-controle','cards.verify');
   const [memberships] = await pool.execute('INSERT INTO identity_membership (id,person_id,effective_from,reference) VALUES (?, ?, UTC_TIMESTAMP(3), ?)',
     [randomUUID(),member.personId,'RECETTE-CARTES']);
@@ -52,6 +53,67 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal((await post(verify,unknown.cookie,{code})).statusCode,403);
   assert.equal((await post(verify,verifier.cookie,{code})).json().state,'active');
   assert.doesNotMatch((await post(verify,verifier.cookie,{code:'pas un code'})).body,/carte-membre/);
+
+  const scannerAdmin = '/api/v1/cards/scanners';
+  const scanRoute = '/api/v1/scan';
+  const createScanner = (name: string) => post(scannerAdmin,clerk.cookie,{action:'create',name,email:name+'@example.invalid'});
+  assert.equal((await post(scannerAdmin,verifier.cookie,{action:'create',name:'Interdit',email:'interdit@example.invalid'})).statusCode,403);
+  const [firstScan, secondScan] = await Promise.all([createScanner('scanner-un'), createScanner('scanner-deux')]);
+  const success = [firstScan,secondScan].filter((x) => x.statusCode === 200);
+  assert.equal(success.length,pro ? 2 : 1);
+  if (!pro) assert.equal([firstScan,secondScan].find(x => x.statusCode !== 200)?.json().error,'SCAN_ACCOUNT_LIMIT');
+  const enrollScanner = async (response: typeof firstScan, name: string) => {
+    assert.equal(response.statusCode,200,response.body);
+    assert.equal(response.headers['cache-control'],'no-store');
+    const result = response.json();
+    const totp = await h.consume(result.invitation,name+'@example.invalid');
+    return { id: result.accountId as string, cookie: await h.login(name+'@example.invalid',totp) };
+  };
+  const first = firstScan.statusCode === 200
+    ? await enrollScanner(firstScan,'scanner-un') : await enrollScanner(secondScan,'scanner-deux');
+  const [linked] = await pool.execute<RowDataPacket[]>('SELECT account_id FROM account_person WHERE account_id=?',[first.id]);
+  assert.equal(linked.length,0);
+  const scannerHome = await get('/private',first.cookie);
+  assert.match(String(scannerHome.headers.location),/^\/scan\?/);
+  const scanView = await get('/scan?lang=ar',first.cookie);
+  assert.equal(scanView.statusCode,200,scanView.body);
+  assert.match(scanView.body,/dir="rtl"/);
+  assert.doesNotMatch(scanView.body,/href="\/(identity|finance|cards\/pro|governance|dashboard)\?/);
+  assert.equal((await post(scanRoute,first.cookie,{code})).json().state,'active');
+  assert.equal((await post(scanRoute,verifier.cookie,{code})).statusCode,403);
+  assert.doesNotMatch((await post(scanRoute,first.cookie,{code:'invalide'})).body,/carte-membre/);
+  assert.equal((await get('/identity',first.cookie)).statusCode,403);
+  assert.equal((await get('/cards/scanners',first.cookie)).statusCode,403);
+  assert.equal((await post(verify,first.cookie,{code})).statusCode,403);
+  assert.equal((await post(advanced,first.cookie,{action:'point.add',label:'Interdit',zone:'Interdit',starts:'10:00',ends:'11:00',scope:'members'})).statusCode,pro ? 403 : 409);
+  let other: { id: string; cookie: string } | undefined;
+  if (pro) {
+    other = await enrollScanner(secondScan,'scanner-deux');
+    assert.equal((await post(scanRoute,other.cookie,{code})).json().state,'active');
+  } else if (switchEdition) {
+    await switchEdition('pro');
+    other = await enrollScanner(await createScanner('scanner-trois'),'scanner-trois');
+    assert.equal((await post(scanRoute,other.cookie,{code})).json().state,'active');
+    await switchEdition('essentiel');
+    assert.equal((await post(scanRoute,first.cookie,{code})).json().state,'active');
+    assert.equal((await post(scanRoute,other.cookie,{code})).json().error,'SCAN_ACCOUNT_LIMIT');
+    assert.equal((await post(scannerAdmin,clerk.cookie,{action:'primary',account:other.id})).statusCode,200);
+    assert.equal((await post(scanRoute,first.cookie,{code})).json().error,'SCAN_ACCOUNT_LIMIT');
+    assert.equal((await post(scanRoute,other.cookie,{code})).json().state,'active');
+    assert.equal((await post(scannerAdmin,clerk.cookie,{action:'primary',account:first.id})).statusCode,200);
+  }
+  if (other) {
+    assert.equal((await post(scannerAdmin,clerk.cookie,{action:'revoke',account:other.id})).statusCode,200);
+    assert.equal((await post(scanRoute,other.cookie,{code})).statusCode,401);
+  }
+  const renewed = await post(scannerAdmin,clerk.cookie,{action:'reinvite',account:first.id});
+  assert.equal(renewed.statusCode,200,renewed.body);
+  assert.equal((await post(scanRoute,first.cookie,{code})).statusCode,401);
+  const firstName = firstScan.statusCode === 200 ? 'scanner-un' : 'scanner-deux';
+  // Re-enrolment replaces the factor and invalidates the previous session.
+  const reactivated = await enrollScanner(renewed,firstName);
+  assert.equal(reactivated.id,first.id);
+  assert.equal((await post(scanRoute,reactivated.cookie,{code})).json().state,'active');
 
   const upload = async (buffer: Buffer,cookie: string) => {
     const boundary = 'recette-card';
@@ -225,6 +287,10 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   const latest = await codeOf((await get('/cards/show/'+replacement+'/qr.png',member.cookie)).rawPayload);
   await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[expired]);
   assert.equal((await post(verify,verifier.cookie,{code:latest})).statusCode,409);
+  assert.equal((await post(scanRoute,reactivated.cookie,{code:latest})).statusCode,409);
+  assert.equal((await post(scannerAdmin,clerk.cookie,{action:'revoke',account:reactivated.id})).statusCode,200);
+  assert.equal((await post(scanRoute,reactivated.cookie,{code:latest})).statusCode,401);
+  assert.equal((await get('/scan',reactivated.cookie)).statusCode,401);
   assert.equal((await get('/cards/show/'+replacement,member.cookie)).statusCode,200);
   assert.equal((await get(statistics,clerk.cookie)).statusCode,409);
 }
