@@ -247,13 +247,13 @@ const errors: Record<string, Text> = {
 export function page(lang: Language, title: Text, content: string, recette: boolean, route = '/', theme = false) {
   const heading = t(lang, title);
   const signedIn = currentFrame();
-  const body = `<h1>${heading}</h1>${recette ? '<p class="notice">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${content}`;
+  const body = `<h1>${esc(heading)}</h1>${recette ? '<p class="notice">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${content}`;
   return htmlDocument(lang, {
     title: heading + ' · NASSIJ', stylesheets: theme ? ['/private/theme.css'] : [], bodyClass: signedIn ? undefined : 'nj-plain',
     body: signedIn ? frame(lang, signedIn, route === '/' ? signedIn.path : route, body)
-      : `<header class="bar"><a class="brand nj-brand" href="/?lang=${lang}">${wordmark(lang)}</a>
-<nav class="nj-lang" aria-label="${t(lang, ['Langue', 'اللغة'])}"><a href="${route}?lang=fr" lang="fr">Français</a><a href="${route}?lang=ar" lang="ar">العربية</a></nav></header>
-<div class="nj-weave" aria-hidden="true"></div><main id="main">${body}</main>`,
+      : `<a class="nj-skip" href="#main">${t(lang, ['Aller au contenu', 'انتقل إلى المحتوى'])}</a><header class="bar"><a class="brand nj-brand" href="/?lang=${lang}">${wordmark(lang)}</a>
+<nav class="nj-lang" aria-label="${t(lang, ['Langue', 'اللغة'])}"><a href="${esc(route)}?lang=fr" lang="fr"${lang === 'fr' ? ' aria-current="true"' : ''}>Français</a><a href="${esc(route)}?lang=ar" lang="ar"${lang === 'ar' ? ' aria-current="true"' : ''}>العربية</a></nav></header>
+<div class="nj-weave" aria-hidden="true"></div><main id="main" tabindex="-1">${body}</main>`,
   });
 }
 

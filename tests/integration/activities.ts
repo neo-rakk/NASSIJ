@@ -914,6 +914,11 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
           const loaded = await tab.goto(config.origin + route + '?lang=' + lang);
           assert.equal(loaded?.status(), 200, route);
           assert.equal(await tab.evaluate('document.documentElement.dir'), lang === 'ar' ? 'rtl' : 'ltr');
+          const skip = tab.locator('a[href="#main"]');
+          assert.equal(await skip.count(), 1, route);
+          await skip.focus();
+          await tab.keyboard.press('Enter');
+          assert.equal(await tab.evaluate(() => document.activeElement?.id), 'main', route);
           await tab.evaluate("document.querySelectorAll('details').forEach((item) => { item.open = true; })");
           const report = await new AxeBuilder({ page: tab }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
           assert.deepEqual(report.violations.map((item) => item.id + ' ' + item.nodes[0]?.html), [], route);
@@ -921,7 +926,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
         }
         await context.close();
       };
-      await inspect(undefined, ['/inscriptions', '/inscriptions/' + children, '/inscriptions/suivi']);
+      await inspect(undefined, ['/login', '/inscriptions', '/inscriptions/' + children, '/inscriptions/suivi']);
       await inspect(coach.cookie, ['/dashboard']);
       await inspect(manager.cookie, ['/dashboard', '/activities', '/activities/groups/' + juniors, '/activities/offers',
         '/activities/mine', ...(sport ? ['/activities/grades','/activities/sport'] : [])]);

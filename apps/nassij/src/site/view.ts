@@ -81,7 +81,7 @@ export function layout(shell: Shell, route: string, title: string, content: stri
 ${account}<nav class="menu" aria-label="${t(lang, ['Menu principal', 'القائمة الرئيسية'])}">${nav}</nav></div></header>
 ${shell.preview ? '<p class="preview" role="status">' + t(lang, ['Aperçu : rien n’est publié tant que vous n’avez pas enregistré.',
     'معاينة: لا شيء يُنشر قبل الحفظ.']) + '</p>' : ''}
-<main id="main">${shell.recette ? '<p class="notice wrap">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${hero}<div class="wrap body">${content}</div></main>
+<main id="main" tabindex="-1">${shell.recette ? '<p class="notice wrap">' + t(lang, ['Environnement de recette · Données fictives uniquement', 'بيئة اختبار · بيانات وهمية فقط']) + '</p>' : ''}${hero}<div class="wrap body">${content}</div></main>
 <footer><div class="wrap"><section><h2>${t(lang, ['Nous contacter', 'اتصلوا بنا'])}</h2>${contactList(site)}<p>${link('/site/contact', t(lang, ['Nous écrire', 'راسلونا']))}</p></section>
 ${social ? `<section><h2>${t(lang, ['Nous suivre', 'تابعونا'])}</h2><ul>${social}</ul></section>` : ''}
 <section>${tag(lang, 'p', settings.footerFr, settings.footerAr)}${credit}</section></div></footer></body></html>`;
