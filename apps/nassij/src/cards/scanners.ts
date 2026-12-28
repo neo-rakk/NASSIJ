@@ -4,26 +4,36 @@ import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
-import { individualActor, requireGrant } from '../identity/access.ts';
+import { individualActor, requireGrant, sqlTime } from '../identity/access.ts';
 import { hasFeature, installedEdition, journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import { issueInvitation } from '../identity/enrol.ts';
 import { requireSession } from '../session.ts';
 import { inspectCard } from './service.ts';
 
 const id = z.uuid();
+const period = { startsAt: z.iso.datetime().optional(), endsAt: z.iso.datetime().optional() };
+function periodValues({startsAt,endsAt}: {startsAt?: string | undefined; endsAt?: string | undefined}) {
+  const from = startsAt ? sqlTime(startsAt) : null;
+  const until = endsAt ? sqlTime(endsAt) : null;
+  if (from && from < '1000-' || until && until < '1000-' || from && until && from >= until) {
+    throw new RequestError(422,'INVALID_DATE_RANGE');
+  }
+  return [from,until] as const;
+}
 const inputs = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('create'), name: z.string().trim().min(1).max(120), email: z.email().max(254) }),
+  z.strictObject({ action: z.literal('create'), name: z.string().trim().min(1).max(120), email: z.email().max(254), ...period }),
+  z.strictObject({ action: z.literal('period'), account: id, ...period }),
   z.strictObject({ action: z.literal('primary'), account: id }),
   z.strictObject({ action: z.literal('reinvite'), account: id }),
   z.strictObject({ action: z.literal('revoke'), account: id }),
   z.strictObject({ action: z.literal('identify'), account: id, enabled: z.enum(['yes','no']) }),
-  z.strictObject({ action: z.literal('scope.add'), account: id, kind: scannerKind, target: id }),
+  z.strictObject({ action: z.literal('scope.add'), account: id, kind: scannerKind, target: id, ...period }),
   z.strictObject({ action: z.literal('scope.remove'), account: id, kind: scannerKind, target: id }),
 
 ]);
 const unavailable = () => new RequestError(409, 'SCAN_ACCOUNT_LIMIT');
-import { activeScanner, scannerKind } from './scanner-auth.ts';
-import type { Scanner, ScannerKind } from './scanner-auth.ts';
+import { activeScanner, currentPeriod, scannerKind } from './scanner-auth.ts';
+import type { Scanner, ScannerKind, ScannerPeriod } from './scanner-auth.ts';
 import { operateProCard } from './pro.ts';
 async function administrator(db: PoolConnection | Pool, session?: string) {
   const actor = await individualActor(db, session);
@@ -35,11 +45,11 @@ export async function scannerRegister(pool: Pool, config: AssociationConfig, ses
   const actor = await administrator(pool, session);
   const { rights } = await installedEdition(pool, config);
   const [rows] = await pool.execute<(Scanner & { display_name: string; email: string; enabled: number })[]>(
-    `SELECT s.account_id,s.primary_slot,s.revoked_at,s.identification_enabled,a.display_name,a.email,a.enabled
+    `SELECT s.account_id,s.primary_slot,s.revoked_at,s.identification_enabled,s.valid_from,s.valid_until,a.display_name,a.email,a.enabled
       FROM scanner_account s JOIN account a ON a.id=s.account_id JOIN organisation o ON o.id=s.organisation_id
       WHERE o.installation_id=? ORDER BY s.revoked_at IS NOT NULL,a.display_name,a.id`, [config.installationId]);
-  const [scopes] = await pool.execute<(RowDataPacket & { account_id: string; kind: ScannerKind; target_id: string })[]>(
-    `SELECT x.account_id,x.kind,x.target_id FROM scanner_scope x JOIN scanner_account s ON s.account_id=x.account_id
+  const [scopes] = await pool.execute<(RowDataPacket & ScannerPeriod & { account_id: string; kind: ScannerKind; target_id: string })[]>(
+    `SELECT x.account_id,x.kind,x.target_id,x.valid_from,x.valid_until FROM scanner_scope x JOIN scanner_account s ON s.account_id=x.account_id
       JOIN organisation o ON o.id=s.organisation_id WHERE o.installation_id=? AND x.revoked_at IS NULL ORDER BY x.kind,x.target_id`,
     [config.installationId]);
   const {choices, limited} = rights?.edition === 'pro' ? await scopeChoices(pool, config, actor.personId,search) : {choices:[],limited:false};
@@ -63,6 +73,7 @@ export async function operateScanner(pool: Pool, config: AssociationConfig, sess
       [context.organisationId]);
     if (command.action === 'create') {
       if (!pro && selected.length) throw unavailable();
+      const [from,until] = periodValues(command);
       const email = command.email.toLowerCase();
       const [existing] = await db.execute<RowDataPacket[]>('SELECT id FROM account WHERE email=? FOR UPDATE', [email]);
       if (existing.length) throw new RequestError(409, 'ACCOUNT_EXISTS');
@@ -70,10 +81,10 @@ export async function operateScanner(pool: Pool, config: AssociationConfig, sess
       await db.execute(
         "INSERT INTO account (id,installation_id,display_name,email,password_hash,role,enabled) VALUES (?,?,?,?,'pending-enrolment','scanner',0)",
         [accountId, config.installationId, command.name, email]);
-      await db.execute('INSERT INTO scanner_account (account_id,organisation_id,primary_slot) VALUES (?,?,?)',
-        [accountId, context.organisationId, selected.length ? null : 1]);
+      await db.execute('INSERT INTO scanner_account (account_id,organisation_id,primary_slot,valid_from,valid_until) VALUES (?,?,?,?,?)',
+        [accountId, context.organisationId, selected.length ? null : 1,from,until]);
       const result = await issueInvitation(db, { accountId, scanner: true });
-      await log(accountId);
+      await journalIdentity(db,context,{actor:actor.accountId,action:'scanner.create',subject:accountId,reference:JSON.stringify([from,until])});
       return result;
     }
     const [rows] = await db.execute<Scanner[]>(
@@ -85,6 +96,11 @@ export async function operateScanner(pool: Pool, config: AssociationConfig, sess
       await db.execute('UPDATE scanner_account SET primary_slot=NULL WHERE organisation_id=? AND primary_slot=1',
         [context.organisationId]);
       await db.execute('UPDATE scanner_account SET primary_slot=1 WHERE account_id=?', [account.account_id]);
+    } else if (command.action === 'period') {
+      const [from,until] = periodValues(command);
+      await db.execute('UPDATE scanner_account SET valid_from=?,valid_until=? WHERE account_id=?',[from,until,account.account_id]);
+      await journalIdentity(db,context,{actor:actor.accountId,action:'scanner.period',subject:account.account_id,reference:JSON.stringify([from,until])});
+      return {done:true};
     } else if (command.action === 'identify') {
       if (!pro) throw new RequestError(409,'PRO_FEATURE_REQUIRED');
       await db.execute('UPDATE scanner_account SET identification_enabled=? WHERE account_id=?',
@@ -93,10 +109,11 @@ export async function operateScanner(pool: Pool, config: AssociationConfig, sess
       if (!pro) throw new RequestError(409,'PRO_FEATURE_REQUIRED');
       await requireGrant(db,actor.personId,scopePermission[command.kind]);
       await validateScope(db,context.organisationId,command.kind,command.target);
-      await db.execute(`INSERT INTO scanner_scope (account_id,kind,target_id,created_by)
-        VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE revoked_at=NULL,created_by=VALUES(created_by),created_at=UTC_TIMESTAMP(3)`,
-        [account.account_id,command.kind,command.target,actor.accountId]);
-      await journalIdentity(db,context,{ actor: actor.accountId, action:'scanner.scope.add', subject:account.account_id, reference:command.kind+':'+command.target });
+      const [from,until] = periodValues(command);
+      await db.execute(`INSERT INTO scanner_scope (account_id,kind,target_id,created_by,valid_from,valid_until)
+        VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE revoked_at=NULL,created_by=VALUES(created_by),created_at=UTC_TIMESTAMP(3),valid_from=VALUES(valid_from),valid_until=VALUES(valid_until)`,
+        [account.account_id,command.kind,command.target,actor.accountId,from,until]);
+      await journalIdentity(db,context,{ actor: actor.accountId, action:'scanner.scope.add', subject:account.account_id, reference:JSON.stringify([command.kind,command.target,from,until]) });
       return {done:true};
     } else if (command.action === 'scope.remove') {
       const [changed] = await db.execute<ResultSetHeader>(
@@ -180,7 +197,7 @@ async function visibleScopes(pool: Pool, account: string) {
   for (const kind of scannerKind.options) {
     const source = scopeSource[kind];
     const [rows] = await pool.execute<(RowDataPacket & {id:string;label:string;label_ar:string})[]>(
-      source.query+' AND '+source.id+' IN (SELECT target_id FROM scanner_scope WHERE account_id=? AND kind=? AND revoked_at IS NULL)',
+      source.query+' AND '+source.id+' IN (SELECT x.target_id FROM scanner_scope x WHERE x.account_id=? AND x.kind=? AND x.revoked_at IS NULL AND '+currentPeriod('x')+')',
       [org[0].organisation_id,account,kind]);
     result.push(...rows.map(({id,label,label_ar})=>({kind,id,label,labelAr:label_ar})));
   }

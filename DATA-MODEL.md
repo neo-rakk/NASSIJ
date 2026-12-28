@@ -159,3 +159,5 @@ La [migration 016](apps/nassij/migrations/016-configuration.sql) ajoute l'attent
 
 
 Migration 046 : `scanner_account.identification_enabled` règle l'identification en Pro. `scanner_scope` associe le compte à un type fermé (accès, séance, événement) et une cible explicitement validée dans l'organisation ; clé primaire composite, auteur et dates de création/révocation. Les contrôles de cible restent dans les moteurs métier ; l'affectation ne constitue ni un mandat ni une présence. Le registre est exportable sans secret.
+
+Migration 047 : `valid_from` et `valid_until` facultatifs sur `scanner_account` et `scanner_scope`, instants UTC à la milliseconde, intervalle semi-ouvert ; valeurs NULL pour les comptes et affectations historiques. Le journal d'identité conserve les modifications et les bornes ; les exports de réversibilité les conservent. Aucun changement du quota Gratuit.

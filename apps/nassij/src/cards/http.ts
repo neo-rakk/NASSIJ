@@ -108,10 +108,20 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
       const parsed = json.safeParse(request.body);
       if (!parsed.success) throw new RequestError(422,'INVALID_INPUT');
       const payload = parsed.data;
-      if (payload.action === 'scope.add') {
+      if (payload.action === 'scope.add' && payload.scope !== undefined) {
         const [kind,target] = (payload.scope ?? '').split(':');
         delete payload.scope;
         if (kind && target) {payload.kind=kind;payload.target=target;}
+      }
+      for (const field of ['startsAt','endsAt']) {
+        const value = payload[field];
+        if (value === undefined) continue;
+        if (!value) { delete payload[field]; continue; }
+        // Form values are Algerian civil time; API values remain explicit UTC.
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(value)) throw new RequestError(422,'INVALID_DATE_RANGE');
+        const local = value.length === 16 ? value+':00' : value;
+        if (!z.iso.datetime().safeParse(local+'Z').success) throw new RequestError(422,'INVALID_DATE_RANGE');
+        payload[field] = new Date(local+'+01:00').toISOString();
       }
       const result = await operateScanner(pool, config, session(request), payload);
       if ('invitation' in result) invitation = result.invitation;
