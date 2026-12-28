@@ -1244,4 +1244,59 @@ export async function governanceAudit(
     assert.equal((await get(counter, route)).statusCode, 403, route);
   }
   delete config.recetteConstraints;
+
+  // ED-019 and the common governance engine: a changed framework does not silently change an elector.
+  // These category rules are fictive local configuration, never production statutory constraints.
+  const categoryRules = (variant: 'base' | 'voice' | 'missing' | 'capacity') => (next: FrameworkRules) => {
+    const categories = next.organs.find(item => item.code === 'commission')!.categories;
+    if (variant !== 'missing') categories.push({ code: 'observateur', label: { fr: 'Observateur', ar: 'مراقب' },
+      voting: variant === 'voice' });
+    if (variant === 'capacity') categories[0]!.maxVoting = 1;
+  };
+  await record(categoryRules('base'));
+  const testOrgan = await organ('commission', 'Commission de composition témoin');
+  const firstMember = await user('composition-premier');
+  const secondMember = await user('composition-second');
+  const observer = await user('composition-observateur');
+  await join(testOrgan, 'membre', firstMember, secondMember);
+  await join(testOrgan, 'observateur', observer);
+  const historic = await create(testOrgan, ['information']);
+  await ok(manager, { action: 'meeting.convene', meetingId: historic });
+  const snapshot = () => rows('SELECT person_id,category,voting FROM governance_elector WHERE meeting_id=? ORDER BY person_id', historic);
+  const former = await snapshot();
+  assert.equal(former.length, 3);
+  assert.equal(Number(former.find(row => row.person_id === observer.personId)!.voting), 0);
+
+  const draftedBeforeChange = await create(testOrgan, ['information']);
+  await record(categoryRules('voice'));
+  await refused(manager, { action: 'meeting.convene', meetingId: draftedBeforeChange }, 'GOVERNANCE_REVIEW_REQUIRED');
+  await ok(manager, { action: 'meeting.review', meetingId: draftedBeforeChange, reference });
+  const blocked = async (meetingId: string) => {
+    await refused(manager, { action: 'meeting.convene', meetingId }, 'GOVERNANCE_COMPOSITION_REVIEW_REQUIRED');
+    assert.equal((await rows('SELECT state FROM governance_meeting WHERE id=?', meetingId))[0]!.state, 'draft');
+    assert.equal((await rows('SELECT person_id FROM governance_elector WHERE meeting_id=?', meetingId)).length, 0);
+    assert.deepEqual(await snapshot(), former);
+  };
+  await blocked(draftedBeforeChange);
+  const fresh = () => create(testOrgan, ['information']);
+  await blocked(await fresh());
+
+  await record(categoryRules('missing'));
+  await blocked(await fresh());
+  await record(categoryRules('capacity'));
+  const excess = await fresh();
+  await blocked(excess);
+  const diagnostic = await get(manager, '/governance/organs/' + testOrgan + '?lang=ar');
+  assert.equal(diagnostic.statusCode, 200, diagnostic.body);
+  assert.match(diagnostic.body, /التشكيلة تحتاج إلى تحقق/);
+
+  // The competent manager documents a regularisation using the existing command. No vote or historical meeting is rewritten.
+  const [endedMember] = await rows('SELECT id FROM governance_member WHERE organ_id=? AND person_id=? AND ended_at IS NULL',
+    testOrgan, secondMember.personId);
+  await refused(stranger, { action: 'member.end', memberId: endedMember!.id, reference }, 'IDENTITY_ACCESS_DENIED');
+  await ok(manager, { action: 'member.end', memberId: endedMember!.id, reference });
+  await ok(manager, { action: 'meeting.convene', meetingId: excess });
+  assert.equal((await rows('SELECT person_id FROM governance_elector WHERE meeting_id=?', excess)).length, 2);
+  assert.deepEqual(await snapshot(), former);
+  assert.equal((await rows('SELECT state FROM governance_meeting WHERE id=?', historic))[0]!.state, 'convened');
 }
