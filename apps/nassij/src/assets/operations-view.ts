@@ -59,8 +59,11 @@ export function assetOperationsPage(lang:Language,recette:boolean,data:Data,erro
     const cancel=data.canReturn&&r.remaining>0?form('reservation.cancel',hidden('reservationId',r.id)+amount('cancel-'+r.id,r.remaining)+proof('cancel-proof-'+r.id),['Annuler la quantité','إلغاء الكمية']):'';
     const fulfill=data.canOpen&&r.remaining>0&&r.starts_on<=data.today&&r.due_on>=data.today
       &&data.asset.state!=='damaged'&&data.asset.state!=='unknown'?form('reservation.fulfill',hidden('reservationId',r.id)+amount('fulfill-'+r.id,r.remaining)+proof('fulfill-proof-'+r.id),['Convertir en prêt','تحويل إلى إعارة']):'';
+    const events=data.reservationEvents.filter(e=>e.reservation_id===r.id);
+    const trail=events.length?`<ul>${events.map(e=>`<li>${t(lang,e.kind==='cancelled'?['Annulation','إلغاء']:['Conversion en prêt','تحويل إلى إعارة'])}
+      · ${e.quantity} · <bdi>${esc(e.recorded_at)}</bdi> · <bdi>${esc(e.reference)}</bdi></li>`).join('')}</ul>`:'';
     return `<li><bdi>${esc(r.borrower)}</bdi> · <bdi>${esc(r.purpose)}</bdi> · ${r.remaining}/${r.quantity}
-      · <bdi>${esc(r.starts_on)} – ${esc(r.due_on)}</bdi> · <bdi>${esc(r.reference)}</bdi>${cancel}${fulfill}</li>`;
+      · <bdi>${esc(r.starts_on)} – ${esc(r.due_on)}</bdi> · <bdi>${esc(r.reference)}</bdi>${trail}${cancel}${fulfill}</li>`;
   }).join('');
   const body=notice(lang,error)+`<p><a href="/assets?lang=${lang}">${t(lang,['Retour à l’inventaire','العودة إلى الجرد'])}</a></p>
     <h2><bdi>${esc(data.asset.label)}</bdi></h2>
@@ -72,7 +75,7 @@ export function assetOperationsPage(lang:Language,recette:boolean,data:Data,erro
       'الإعارات والتخصيصات الجديدة للنسخة المحترفة. تبقى العمليات السابقة قابلة للاطلاع.'])}</p>`:''}
     <p>${t(lang,['Prêts en retard','إعارات متأخرة'])}: ${Number(data.alerts.find(a=>a.kind==='loan')?.count??0)}
       · ${t(lang,['Réservations échues à régulariser','حجوزات منتهية للتسوية'])}: ${Number(data.alerts.find(a=>a.kind==='reservation')?.count??0)}</p>
-    ${loan}<section><h2>${t(lang,['Réservations','الحجوزات'])}</h2>${reservations?`<ul>${reservations}</ul>`:`<p>${t(lang,['Aucune réservation.','لا توجد حجوزات.'])}</p>`}</section>
+    ${loan}<section><h2>${t(lang,['Réservations','الحجوزات'])}</h2>${reservations?`<ul>${reservations}</ul>`:`<p>${t(lang,['Aucune réservation.','لا توجد حجوزات.'])}</p>`}${data.moreReservationEvents?`<p>${t(lang,['Les 200 derniers événements de cette page sont affichés ; tous restent conservés.','تعرض آخر 200 حدث لهذه الصفحة؛ وتبقى جميعها محفوظة.'])}</p>`:''}</section>
     <section><h2>${t(lang,['Historique des allocations','سجل التخصيصات'])}</h2>
       ${details?`<ul>${details}</ul>`:`<p>${t(lang,['Aucune opération.','لا توجد عمليات.'])}</p>`}
       ${data.moreReturns?`<p>${t(lang,['Les 200 derniers retours de cette page sont affichés ; tous restent conservés.',

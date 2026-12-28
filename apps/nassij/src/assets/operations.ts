@@ -25,6 +25,7 @@ type Asset = RowDataPacket & { id:string; label:string; quantity:number; state:z
 type Use = RowDataPacket & { id:string; kind:'loan'|'maintenance'|'unusable'; borrower:string|null; quantity:number; remaining:number;
   due_on:string|null; opened_at:string; purpose:string; reference:string };
 type Reservation=RowDataPacket & {id:string;borrower:string;borrower_person_id:string;quantity:number;remaining:number;starts_on:string;due_on:string;purpose:string;reference:string};
+type ReservationEvent=RowDataPacket & {reservation_id:string;kind:'cancelled'|'fulfilled';quantity:number;reference:string;recorded_at:string};
 type Return = RowDataPacket & { use_id:string; quantity:number; state:z.infer<typeof state>; reference:string; note:string|null; recorded_at:string };
 
 async function assetOf(db: PoolConnection, organisation: string, assetId: string) {
@@ -162,10 +163,14 @@ export async function assetUseDesk(pool:Pool,config:AssociationConfig,session:st
       [context.organisationId,q,q]))[0] : [];
     const [reservations]=await db.execute<Reservation[]>(`SELECT r.*,p.name AS borrower FROM asset_reservation r JOIN identity_person p ON p.id=r.borrower_person_id
       WHERE r.asset_id=? ORDER BY r.remaining=0,r.starts_on,r.id LIMIT 51 OFFSET ?`,[asset.id,(page-1)*50]);
+    const shownReservations=reservations.slice(0,50);
+    const reservationEvents=shownReservations.length?(await db.execute<ReservationEvent[]>(`SELECT reservation_id,kind,quantity,reference,recorded_at
+      FROM asset_reservation_event WHERE reservation_id IN (${shownReservations.map(()=>'?').join(',')}) ORDER BY recorded_at DESC,id LIMIT 201`,
+      shownReservations.map(r=>r.id)))[0]:[];
     const [alerts]=await db.execute<(RowDataPacket & {kind:string;count:number|string})[]>(`SELECT 'loan' AS kind, COUNT(*) AS count FROM asset_use WHERE asset_id=? AND kind='loan' AND remaining>0 AND due_on<?
       UNION ALL SELECT 'reservation',COUNT(*) FROM asset_reservation WHERE asset_id=? AND remaining>0 AND due_on<?`,[asset.id,civilToday(),asset.id,civilToday()]);
     const stock=await stockOf(db,asset);
-    return {asset,available:stock.available,stock,reservations:reservations.slice(0,50),alerts, today:civilToday(),uses:shown,more:uses.length>50||reservations.length>50,page,q,returns:returns.slice(0,200),moreReturns:returns.length>200,
+    return {asset,available:stock.available,stock,reservations:shownReservations,reservationEvents:reservationEvents.slice(0,200),moreReservationEvents:reservationEvents.length>200,alerts, today:civilToday(),uses:shown,more:uses.length>50||reservations.length>50,page,q,returns:returns.slice(0,200),moreReturns:returns.length>200,
       people:people.slice(0,100),morePeople:people.length>100,canOpen,canReturn,edition};
   });
 }
