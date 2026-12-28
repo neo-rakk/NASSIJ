@@ -233,7 +233,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   await registerImports(app, pool, config, token, requireOrigin);
   registerTakeover(app, pool, config, token, requireOrigin);
   registerAssets(app, pool, config, token, requireOrigin);
-  registerArchives(app, pool, config, token, requireOrigin);
+  await registerArchives(app, pool, config, token, requireOrigin);
   registerDebts(app, pool, config, token, requireOrigin);
   return app;
 }

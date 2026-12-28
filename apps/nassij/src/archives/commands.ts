@@ -1,10 +1,12 @@
-// The archive register: what the organisation keeps and where. It holds no file and sets no retention period.
-import { randomUUID } from 'node:crypto';
+// The archive register: what the organisation keeps, where, and optional private scanned copies.
+import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { scanUploads, sniff } from '../activities/public.ts';
 import type { AssociationConfig } from '../config.ts';
+import { quotaBytes } from '../configuration/settings.ts';
 import { coversOrgan, individualActor, liveGrants, reference } from '../identity/access.ts';
 import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import { civilToday } from '../profile.ts';
@@ -14,6 +16,7 @@ export const documentKinds = ['statutes', 'approval', 'minutes', 'correspondence
   'other'] as const;
 export type DocumentKind = (typeof documentKinds)[number];
 
+const perDocument = 5;
 const location = z.string().trim().min(1).max(160);
 const fields = z.strictObject({
   kind: z.enum(documentKinds), title: z.string().trim().min(1).max(200), documentDate: z.iso.date().optional(),
@@ -51,8 +54,8 @@ export async function operateArchives(pool: Pool, config: AssociationConfig, ses
   const command = parsed.data;
   return transaction(pool, async (db) => {
     const context = await requireMutationContext(db, config);
-    requireFeature(context, 'ED-005');
     const actor = await keeper(db, session);
+    requireFeature(context, 'ED-005');
     const organisation = context.organisationId;
     let subject: string;
     if (command.action === 'archive.record') {
@@ -78,8 +81,59 @@ export async function operateArchives(pool: Pool, config: AssociationConfig, ses
   });
 }
 
+export async function attachArchiveFile(
+  pool: Pool, config: AssociationConfig, documentId: string, data: Buffer, session: string | undefined,
+) {
+  await scanUploads(config, [{ code: 'archive', data }]);
+  return transaction(pool, async (db) => {
+    const context = await requireMutationContext(db, config);
+    const actor = await keeper(db, session);
+    requireFeature(context, 'ED-005');
+    const [found] = await db.execute<RowDataPacket[]>(
+      'SELECT id FROM archive_document WHERE id=? AND organisation_id=? FOR UPDATE', [documentId, context.organisationId]);
+    if (!found.length) throw new RequestError(404, 'NOT_FOUND');
+    const mime = sniff(data);
+    const [used] = await db.execute<(RowDataPacket & { doc: number; total: string })[]>(
+      `SELECT (SELECT COUNT(*) FROM archive_file WHERE document_id=?) AS doc,
+         (SELECT COALESCE(SUM(size),0) FROM archive_file)+
+         (SELECT COALESCE(SUM(size),0) FROM finance_document)+
+         (SELECT COALESCE(SUM(size),0) FROM registration_document WHERE purged_at IS NULL)+
+         (SELECT COALESCE(SUM(size),0) FROM site_media WHERE removed_at IS NULL) AS total`, [documentId]);
+    if (Number(used[0]!.doc) >= perDocument) throw new RequestError(409, 'DOCUMENT_LIMIT');
+    if (Number(used[0]!.total) + data.length > (await quotaBytes(db, config, context.organisationId)).installation) {
+      throw new RequestError(409, 'DOCUMENT_QUOTA');
+    }
+    const id = randomUUID();
+    const sha256 = createHash('sha256').update(data).digest('hex');
+    await db.execute(
+      `INSERT INTO archive_file (id,organisation_id,document_id,mime,size,sha256,content,account_id)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      [id, context.organisationId, documentId, mime, data.length, sha256, data, actor.accountId]);
+    await journalIdentity(db, context, { actor: actor.accountId, action: 'archive.file.add', subject: id });
+    return { id, sha256 };
+  });
+}
+
+// Read with the security context alone: scanned archive files remain accessible even when the licence expires.
+export async function readArchiveFile(
+  pool: Pool, config: AssociationConfig, fileId: string, session: string | undefined,
+) {
+  return transaction(pool, async (db) => {
+    const context = await requireSecurityContext(db, config);
+    const actor = await keeper(db, session);
+    const [rows] = await db.execute<(RowDataPacket & { mime: string; content: Buffer; sha256: string })[]>(
+      'SELECT mime,content,sha256 FROM archive_file WHERE id=? AND organisation_id=?', [fileId, context.organisationId]);
+    if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+    await journalIdentity(db, context, { actor: actor.accountId, action: 'archive.file.read', subject: fileId });
+    return rows[0];
+  });
+}
+
 export type ArchivedDocument = RowDataPacket & {
   id: string; kind: DocumentKind; title: string; document_date: string | null; location: string; reference: string;
+};
+export type ArchivedFile = RowDataPacket & {
+  id: string; document_id: string; mime: string; size: number; sha256: string; uploaded_at: string;
 };
 
 export async function archiveRegister(pool: Pool, config: AssociationConfig, session: string | undefined) {
@@ -90,6 +144,10 @@ export async function archiveRegister(pool: Pool, config: AssociationConfig, ses
     const [documents] = await db.execute<ArchivedDocument[]>(
       'SELECT * FROM archive_document WHERE organisation_id=? ORDER BY recorded_at DESC,title LIMIT 500',
       [context.organisationId]);
-    return { documents };
+    const [files] = await db.execute<ArchivedFile[]>(
+      `SELECT id,document_id,mime,size,sha256,uploaded_at FROM archive_file
+       WHERE organisation_id=? ORDER BY uploaded_at DESC,id LIMIT 1000`,
+      [context.organisationId]);
+    return { documents, files };
   });
 }
