@@ -355,7 +355,7 @@ async function recording({ app, pool, config, club, freeLicence, record, finance
   assert.equal((await archiveUpload(String(paper!.id), pdfSample, 'application/pdf', treasurer)).statusCode, 403);
   const badMime = await archiveUpload(String(paper!.id), Buffer.from('plain text'), 'text/plain', secretary);
   assert.equal(badMime.statusCode, 303);
-  assert.match(String(badMime.headers.location), /error=DOCUMENT_FORMAT/);
+  assert.match(String(badMime.headers.location), /error=DOCUMENT_TYPE_REFUSED/);
   const attachedFile = await archiveUpload(String(paper!.id), pdfSample, 'application/pdf', secretary);
   assert.equal(attachedFile.statusCode, 303);
   assert.doesNotMatch(String(attachedFile.headers.location), /error=/);
