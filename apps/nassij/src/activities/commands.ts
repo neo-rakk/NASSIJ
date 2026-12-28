@@ -22,6 +22,7 @@ import type { ApplicationState, GroupCriteria } from './rules.ts';
 import { declare, holderOf, numberOf } from '../identity/nin.ts';
 import { open, requireKeys } from '../identity/nin-vault.ts';
 import type { NinKeys } from '../identity/nin-vault.ts';
+import { recordRetention } from '../identity/retention.ts';
 import { representationChangedSince } from '../identity/representation.ts';
 
 const id = z.uuid();
@@ -468,16 +469,7 @@ async function purgeDocuments(operation: Operation, command: Of<'application.pur
 // The duration of each category is the structure's recorded decision, with its reference.
 async function setRetention(operation: Operation, command: Of<'retention.set'>) {
   const organisation = operation.context.organisationId;
-  if (command.days === undefined) {
-    await operation.db.execute('DELETE FROM document_retention WHERE organisation_id=? AND category=?',
-      [organisation, command.category]);
-  } else {
-    await operation.db.execute(
-      `INSERT INTO document_retention (organisation_id,category,days,reference,account_id) VALUES (?,?,?,?,?)
-       ON DUPLICATE KEY UPDATE days=VALUES(days),reference=VALUES(reference),account_id=VALUES(account_id),
-         recorded_at=UTC_TIMESTAMP(3)`,
-      [organisation, command.category, command.days, command.reference, operation.accountId]);
-  }
+  await recordRetention(operation.db, organisation, operation.accountId, command.category, command.reference, command.days);
   await operation.log(organisation, command.reference);
   return { done: true };
 }

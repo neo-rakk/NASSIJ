@@ -49,7 +49,8 @@ export function deskPage(lang: Language, desk: Awaited<ReturnType<typeof cardDes
   const operations = advanced ? '<p>' + link(lang, '/cards/pro', t(lang,['Pointage et accès','الحضور والدخول'])) + '</p>' : '';
   const scannerAdmin = desk.scanAdmin ? '<p>' + link(lang, '/cards/scanners', t(lang,['Comptes de scan','حسابات المسح'])) + '</p>' : '';
   const templates = desk.manage ? '<p>'+link(lang,'/cards/template',t(lang,['Modèle de carte','نموذج البطاقة']))+'</p>' : '';
-  return operations + templates + scannerAdmin + verify + batch + `<section><h2>${t(lang, ['Dossiers', 'الملفات'])}</h2><ul>${entries}</ul></section>`;
+  const retention = desk.manage ? '<p>'+link(lang,'/cards/retention',t(lang,['Conservation des cartes','حفظ البطاقات']))+'</p>' : '';
+  return operations + templates + retention + scannerAdmin + verify + batch + `<section><h2>${t(lang, ['Dossiers', 'الملفات'])}</h2><ul>${entries}</ul></section>`;
 }
 
 export function memberCardPage(lang: Language, person: string, data: Awaited<ReturnType<typeof cardPerson>>,
