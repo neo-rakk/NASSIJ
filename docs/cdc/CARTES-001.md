@@ -72,3 +72,8 @@ La rubrique Cartes > Conservation des cartes est commune Gratuit/Pro, réservée
 ## Recette de représentation et d'états — B10
 
 La fin de représentation de minorité est évaluée à la date civile algérienne, conformément au moteur de représentation transversal. Les tests fictifs contrôlent les liens directs dossier, QR, photo et impression, le refus du simple payeur et d'une ancienne autorité, la majorité, ainsi que les copies de QR après perte, révocation, expiration et fin d'adhésion. Un QR inactif n'ouvre ni accès ni admission ; la lecture historique autorisée ne réaffiche pas de QR valable. Aucune preuve terrain n'est revendiquée ici.
+
+
+## Condition de règlement propre à l'offre — B11
+
+Pour une admission à un événement ou un poste d'accès ciblant cette offre, le dossier doit être confirmé ; si l'offre est explicitement payante (`fee_required`), seule la créance rattachée au dossier est contrôlée avec le moteur existant des règlements rapprochés, y compris les contrepassations et remboursements. Le scanner ne reçoit qu'un refus générique, jamais une information financière. La dette d'un autre membre ou une créance non liée à l'offre ne peut pas bloquer un passage, une séance ou une offre gratuite. Aucun droit de gouvernance ou d'adhésion n'est modifié. La qualification juridique des conditions appliquées reste à documenter dans #86.

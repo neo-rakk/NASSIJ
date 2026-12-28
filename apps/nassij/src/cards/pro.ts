@@ -7,6 +7,7 @@ import type { AssociationConfig } from '../config.ts';
 import { coversOrgan, individualActor, liveGrants, requireGrant, requirePerson } from '../identity/access.ts';
 import { hasFeature, installedEdition, journalIdentity, requireFeature, requireMutationContext } from '../identity/context.ts';
 import { operateActivities, scanFromDedicatedAccount } from '../activities/commands.ts';
+import { assertApplicationSettled } from '../finance/fees.ts';
 import { authorizeScannerScope } from './scanner-auth.ts';
 import { cardFromToken, cardState, requireScannedCard } from './service.ts';
 
@@ -50,9 +51,22 @@ const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Algiers', hou
   second: '2-digit', hourCycle: 'h23' });
 
 async function belongsToOffer(db: PoolConnection, organisation: string, offer: string, person: string) {
-  return Boolean(await where(`SELECT a.id FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
-    WHERE a.offer_id=? AND a.person_id=? AND a.state='confirmed' AND o.organisation_id=? AND o.kind<>'membership'`,
-  db, [offer, person, organisation]));
+  const [files]=await db.execute<(RowDataPacket & {id:string;fee_required:number})[]>(`SELECT a.id,o.fee_required
+    FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
+    WHERE a.offer_id=? AND a.person_id=? AND a.state='confirmed' AND o.organisation_id=? AND o.kind<>'membership'
+    ORDER BY a.id`,[offer,person,organisation]);
+  for(const file of files){
+    if(!file.fee_required) return true;
+    // Only the explicitly chargeable offer's own confirmed file can condition admission.
+    // Never consult a family's or member's unrelated outstanding balance.
+    try { await assertApplicationSettled(db,file.id); return true; }
+    catch(error){
+      if(!(error instanceof RequestError&&error.status===409&&
+        ['PAYMENT_REQUIRED','PAYMENT_NOT_VERIFIED','AMOUNT_NOT_APPROVED'].includes(error.code))) throw error;
+    }
+  }
+  // Keep the access verdict non-financial: scanners must not receive debt or payment details.
+  return false;
 }
 
 async function determine(db: PoolConnection, organisation: string, point: Point, person: string | undefined) {
