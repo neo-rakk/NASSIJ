@@ -1,4 +1,6 @@
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import type { AssociationConfig } from '../config.ts';
+import { installedEdition, requireFeature } from '../identity/context.ts';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { individualActor, liveGrants } from '../identity/access.ts';
@@ -7,6 +9,7 @@ import { civilToday } from '../profile.ts';
 import { isSportsClub } from '../activities/rules.ts';
 import { fundBalance, receivableColumns } from './balances.ts';
 import { membershipDue } from './fees.ts';
+import { receivableKinds } from './kinds.ts';
 
 type Row = RowDataPacket & Record<string, string | number | null>;
 const rows = async (db: PoolConnection, sql: string, values: string[] = []) => (await db.execute<Row[]>(sql, values))[0];
@@ -215,5 +218,46 @@ export async function statements(pool: Pool, session: string | undefined, exerci
        WHERE p.organisation_id=? AND r.cancelled_at IS NULL) owed WHERE paid<due AND due_on<? ORDER BY name,due_on`,
       [String(period.organisation_id), civilToday()]);
     return { period, lines, balance, arrears, today: civilToday(), club: isSportsClub(String(period.profile_code)) };
+  });
+}
+
+
+export const recoveryKinds = ['all', ...receivableKinds] as const;
+export const recoveryAges = ['all', 'current', '1-30', '31-60', '61-90', '91+'] as const;
+export type RecoveryFilter = { kind: typeof recoveryKinds[number]; age: typeof recoveryAges[number]; page: number };
+const recoveryPageSize = 100;
+
+// The intervals are display categories, not statutory deadlines or sanctions.
+// The declared amounts remain separate from the reconciled amounts; no notice is sent.
+export async function recoveryPortfolio(pool: Pool, config: AssociationConfig, session: string | undefined, filter: RecoveryFilter) {
+  return transaction(pool, async (db) => {
+    const actor = await individualActor(db, session);
+    if (!(await liveGrants(db, actor.personId)).some((grant) => detailRights.includes(grant.permission) &&
+      grant.family_id === null && grant.organ_id === null)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    requireFeature((await installedEdition(db, config)).rights ?? {}, 'ED-038');
+    const [organisation] = await rows(db, 'SELECT id FROM organisation');
+    const today = civilToday();
+    const input = [today, String(organisation!.id), filter.kind, filter.kind];
+    const portfolio = `WITH recovery_source AS (
+      SELECT r.id,r.person_id,r.kind,r.label,r.due_on,r.amount_state,p.name,
+        DATEDIFF(?,r.due_on) AS days, ${receivableColumns}
+      FROM finance_receivable r JOIN identity_person p ON p.id=r.person_id
+      WHERE p.organisation_id=? AND r.cancelled_at IS NULL AND (?='all' OR r.kind=?)
+    ), outstanding AS (
+      SELECT *,CAST(due AS SIGNED)-CAST(paid AS SIGNED) AS balance,
+        CASE WHEN days<=0 THEN 'current' WHEN days<=30 THEN '1-30' WHEN days<=60 THEN '31-60'
+          WHEN days<=90 THEN '61-90' ELSE '91+' END AS bucket
+      FROM recovery_source WHERE paid<due
+    )`;
+    const [groups] = await db.execute<Row[]>(portfolio +
+      ' SELECT bucket,COUNT(*) AS count,CAST(SUM(balance) AS CHAR) AS balance,CAST(SUM(pending) AS CHAR) AS pending' +
+      ' FROM outstanding GROUP BY bucket', input);
+    const total = groups.filter((group) => filter.age === 'all' || group.bucket === filter.age)
+      .reduce((sum, group) => sum + Number(group.count), 0);
+    const [items] = await db.execute<Row[]>(portfolio +
+      ` SELECT o.*, (SELECT COUNT(*) FROM finance_followup f WHERE f.receivable_id=o.id AND f.kind='reminder') AS reminders
+        FROM outstanding o WHERE (?='all' OR o.bucket=?) ORDER BY o.due_on,o.id LIMIT ? OFFSET ?`,
+      [...input, filter.age, filter.age, recoveryPageSize, (filter.page - 1) * recoveryPageSize]);
+    return { today, filter, groups, items, total, pageSize: recoveryPageSize };
   });
 }

@@ -8,6 +8,12 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { chromium } from 'playwright-core';
 import { dispatchNotices } from '../../apps/nassij/src/communication/dispatch.ts';
+import { enqueueBusinessNotice } from '../../apps/nassij/src/communication/business.ts';
+import type { BusinessNoticeInput } from '../../apps/nassij/src/communication/business.ts';
+import { hasFeature, installedEdition, requireMutationContext } from '../../apps/nassij/src/identity/context.ts';
+import { transaction } from '../../packages/shared/src/database.ts';
+import { RequestError } from '../../packages/shared/src/runtime.ts';
+import { deliver, deliverWithStatus } from '../../packages/shared/src/mail.ts';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { harness } from './identity-consolidation.ts';
 
@@ -23,6 +29,7 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
   type User = Awaited<ReturnType<typeof user>>;
   const secretary = await user('secretaire-messages', 'communication.send', 'site.publish');
   const stranger = await user('sans-mandat-messages');
+  const treasurer = await user('finances-notifications', 'finance.record');
   const member = await user('adherent-destinataire');
   const parent = await user('parent-destinataire');
   const child = await h.create('person.create', 'Enfant fictif sans compte');
@@ -82,6 +89,10 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
   await new Promise((done) => setTimeout(done, 200));
   const mails = await readFile(sink, 'utf8');
   assert.equal(mails.match(/^To: /gm)?.length, 2);
+  const subjects = [...mails.matchAll(/^Subject: =\?UTF-8\?B\?([^?]+)\?=$/gm)]
+    .map((match) => Buffer.from(match[1]!, 'base64').toString());
+  assert.equal(subjects.length, 2);
+  assert.ok(subjects.every((subject) => subject.includes('Nouveau message') && !subject.includes('Assemblée fictive')));
   assert.doesNotMatch(Buffer.from(mails.split('\n\n')[1]!.replaceAll('\n', ''), 'base64').toString(), /Rendez-vous/);
   assert.equal((await rows("SELECT 1 FROM communication_delivery WHERE mail_state='sent'")).length, 2);
 
@@ -92,6 +103,79 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
   await new Promise((done) => setTimeout(done, 200));
   assert.equal((await rows("SELECT 1 FROM communication_delivery WHERE mail_state='failed' AND attempts=5")).length, 2);
   config.mail = undefined;
+
+  // A lost claim must not be sent a second time after the server restarts.
+  const interrupted = await send(secretary, { ...message, subjectFr: 'Avis interrompu' });
+  assert.equal(interrupted.statusCode, 200);
+  const interruptedId = String(interrupted.json().id);
+  await pool.execute(`UPDATE communication_delivery SET mail_state='queued',claimed_at=UTC_TIMESTAMP(3)-INTERVAL 10 MINUTE
+    WHERE message_id=?`, [interruptedId]);
+  config.mail = { command, from: 'ne-pas-repondre@example.invalid' };
+  await dispatchNotices(pool, config);
+  assert.equal((await rows("SELECT 1 FROM communication_delivery WHERE mail_state='uncertain'")).length, 2);
+  assert.equal(await readFile(sink, 'utf8'), mails);
+
+  // A process terminated during submission has an uncertain outcome, not a confirmed failure or delivery.
+  const interruptedCommand = command + '.interrupted';
+  await writeFile(interruptedCommand, '#!/bin/sh\nkill -TERM $$\n');
+  await chmod(interruptedCommand, 0o700);
+  const failingMail = { command: interruptedCommand, from: 'ne-pas-repondre@example.invalid' };
+  try {
+    assert.equal(await deliverWithStatus(failingMail, 'recette@example.invalid', 'Avis fictif', 'Texte'), 'uncertain');
+    assert.equal(await deliver(failingMail, 'recette@example.invalid', 'Avis fictif', 'Texte'), false);
+    config.mail = failingMail;
+    assert.equal((await send(secretary, { ...message, subjectFr: 'Avis incertain' })).statusCode, 200);
+    for (let pass = 0; pass < 8; pass++) await dispatchNotices(pool, config);
+    await new Promise((done) => setTimeout(done, 200));
+    assert.equal((await rows("SELECT 1 FROM communication_delivery WHERE mail_state='uncertain'")).length, 4);
+    assert.equal((await rows("SELECT 1 FROM communication_delivery WHERE mail_state='uncertain' AND attempts<>0")).length, 0);
+  } finally {
+    config.mail = undefined;
+    await rm(interruptedCommand, { force: true });
+  }
+  assert.match((await get('/communication/messages?lang=fr', secretary)).body, /remise incertaine, à vérifier/);
+  assert.match((await get('/communication/messages?lang=ar', secretary)).body, /تسليم غير مؤكد/);
+
+  // Business producers have a separate internal contract; there is no API for arbitrary accounts or business text.
+  const notice: BusinessNoticeInput = { kind: 'finance.reminder', sourceId: randomUUID(),
+    occurrenceKey: 'regle-fictive:2026-12-27', authorAccountId: treasurer.accountId,
+    recipientAccountIds: [member.accountId, member.accountId] };
+  const enqueue = (input: BusinessNoticeInput) => transaction(pool, async (db) =>
+    enqueueBusinessNotice(db, config, await requireMutationContext(db, config), input));
+  const denied = (input: BusinessNoticeInput, code: string) =>
+    assert.rejects(enqueue(input), (error: unknown) => error instanceof RequestError && error.code === code);
+  await refused(secretary, { ...message, audience: 'business', targetId: member.accountId }, 'INVALID_INPUT');
+  const businessRows = async () => (await rows("SELECT id FROM communication_message WHERE audience='business'")).length;
+  const { rights } = await installedEdition(pool, config);
+  if (!hasFeature(rights, 'ED-038')) {
+    await denied(notice, 'PRO_FEATURE_REQUIRED');
+    assert.equal(await businessRows(), 0);
+  } else {
+    await denied({ ...notice, authorAccountId: secretary.accountId }, 'IDENTITY_ACCESS_DENIED');
+    await denied({ ...notice, occurrenceKey: 'bad key?' }, 'INVALID_INPUT');
+    await denied({ ...notice, recipientAccountIds: [randomUUID()] }, 'NO_RECIPIENT');
+    await denied({ ...notice, mail: true }, 'INVALID_INPUT');
+    assert.equal(await businessRows(), 0);
+    config.mail = { command, from: 'ne-pas-repondre@example.invalid' };
+    const [firstNotice, replay] = await Promise.all([enqueue(notice), enqueue(notice)]);
+    assert.equal(firstNotice.id, replay.id);
+    assert.equal(Number(firstNotice.created) + Number(replay.created), 1);
+    assert.equal(await businessRows(), 1);
+    const [deliveries] = await pool.execute<RowDataPacket[]>(
+      'SELECT account_id,mail_state FROM communication_delivery WHERE message_id=?', [firstNotice.id]);
+    assert.equal(deliveries.length, 1);
+    assert.equal(deliveries[0]!.account_id, member.accountId);
+    assert.equal(deliveries[0]!.mail_state, 'none');
+    const explicit = await enqueue({ ...notice, occurrenceKey: 'canal-fictif', mail: true });
+    const [explicitDeliveries] = await pool.execute<RowDataPacket[]>(
+      'SELECT mail_state FROM communication_delivery WHERE message_id=?', [explicit.id]);
+    assert.equal(explicitDeliveries[0]!.mail_state, 'queued');
+    config.mail = undefined;
+    assert.match((await get('/notifications?lang=fr', member)).body, /Information à consulter/);
+    assert.match((await get('/notifications?lang=ar', member)).body, /معلومات للاطلاع/);
+    assert.doesNotMatch((await get('/notifications', parent)).body, /Information à consulter/);
+    assert.doesNotMatch((await get('/communication/messages', secretary)).body, /Information à consulter/);
+  }
 
   // Requests from the public site: only once it is on line, bounded, read and erased by the entitled person.
   const write = (fields: Body) => h.call('/site/contact', 'POST', { name: 'Visiteur fictif', email: 'visiteur@example.invalid',
@@ -143,6 +227,7 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
   // Without a valid licence nothing more is sent; what was received stays readable.
   await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [expired]);
   await refused(secretary, message, 'LICENCE_MUTATIONS_UNAVAILABLE');
+  await denied({ ...notice, occurrenceKey: 'expire' }, 'LICENCE_MUTATIONS_UNAVAILABLE');
   assert.match((await get('/notifications', member)).body, /Assemblée fictive/);
 }
 

@@ -3,8 +3,10 @@ import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { action, button, dateLine, hidden, ref, select } from '../identity/view.ts';
 import { manualKinds } from './entries.ts';
-import { dinars } from './money.ts';
-import type { financeWorkspace, myAccount, receipt, statements } from './queries.ts';
+import { dinars, dinarsBigInt } from './money.ts';
+import type { financeProjection } from './projection.ts';
+import { recoveryAges, recoveryKinds } from './queries.ts';
+import type { financeWorkspace, myAccount, receipt, statements, recoveryPortfolio, RecoveryFilter } from './queries.ts';
 
 type Data = Awaited<ReturnType<typeof financeWorkspace>>;
 const words: Record<string, Text> = {
@@ -71,7 +73,7 @@ function choices(lang: Language, data: Data, name: string, text: Text, kind: str
 const optional = (lang: Language, name: string, text: Text, items: Data['sections']) =>
   select(lang, name, text, items.map((item) => ({ id: String(item.id), label: String(item.label) })), ['Aucun', 'بدون']);
 
-export function financePage(lang: Language, recette: boolean, data: Data, error?: string, activityRegistration = false) {
+export function financePage(lang: Language, recette: boolean, data: Data, error?: string, activityRegistration = false, advancedRecovery = false) {
   const { record, approve } = data.rights;
   const open = data.debts.filter((item) => !item.cancelled_at);
   const debts = list(lang, data.debts.map((item) => {
@@ -304,7 +306,9 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     `<p><a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a></p><p>` +
     t(lang, ['Aucun encaissement en espèces ni en ligne. Un règlement n’est acquis qu’après rapprochement par une autre personne. Le plan de comptes et la fiscalité restent à valider par un professionnel.',
       'لا قبض نقدي ولا دفع إلكتروني. لا يعتبر التسديد نهائياً إلا بعد مطابقته من شخص آخر. يبقى المخطط المحاسبي والجباية للتحقق من طرف مختص.']) + '</p>' +
-    alertList + invoicing + heading(lang, ['Créances', 'الديون']) + debts + receivableForm +
+    alertList + invoicing + heading(lang, ['Créances', 'الديون']) +
+    (advancedRecovery ? `<p><a href="/finance/recovery?lang=${lang}">${t(lang, ['Tableau de recouvrement Pro', 'لوحة تحصيل الديون برو'])}</a></p>` :
+      `<p>🔒 ${t(lang, ['Pro : tableau de recouvrement par nature et ancienneté', 'برو: لوحة تحصيل الديون حسب النوع والمدة'])}</p>`) + debts + receivableForm +
     heading(lang, ['Tarifs', 'التعريفات']) + tariffs + tariffForm +
     heading(lang, ['Règlements et produits', 'التسديدات والإيرادات']) + payments + paymentForms +
     heading(lang, ['Dépenses', 'النفقات']) + expenses + expenseForm +
@@ -350,7 +354,46 @@ const signatures = (lang: Language) => heading(lang, ['Signatures (décret 15-74
   [['Le président du club', 'رئيس النادي'], ['Le trésorier', 'أمين المال']].map(([fr, ar]) =>
     `<p>${t(lang, [fr!, ar!])} : ${t(lang, ['nom, date et signature manuscrite', 'الاسم والتاريخ والتوقيع بخط اليد'])} ………………………………</p>`).join('');
 
-export function statementsPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof statements>>) {
+
+export function projectionPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof financeProjection>>) {
+  const id = esc(String(data.period.id));
+  const exact = (amount: bigint) => `<bdi dir="ltr">${dinarsBigInt(amount)}</bdi>`;
+  const integer = (value: unknown) => BigInt(String(value ?? 0));
+  const range = (period: typeof data.period) => dateLine(String(period.starts_on)) + ' – ' + dateLine(String(period.ends_on));
+  const form = action(lang, '/finance/statements/' + id + '/projection',
+    field(lang, 'additionalRevenue', ['Produits supplémentaires hypothétiques (DZD)', 'إيرادات إضافية افتراضية (دج)'],
+      `inputmode="decimal" dir="ltr" maxlength="13" required value="${esc(data.scenario.additionalRevenue)}"`) +
+    field(lang, 'additionalExpense', ['Charges supplémentaires hypothétiques (DZD)', 'أعباء إضافية افتراضية (دج)'],
+      `inputmode="decimal" dir="ltr" maxlength="13" required value="${esc(data.scenario.additionalExpense)}"`) +
+    button(lang, ['Calculer le scénario', 'حساب السيناريو']));
+  const amounts = table(lang, ['Comparaison du réalisé comptable et du scénario', 'مقارنة المحاسبة الفعلية والسيناريو'],
+    [['Indicateur', 'المؤشر'], ['Comptabilisé', 'مقيد محاسبياً'], ['Hypothèse', 'افتراض']],
+    [[t(lang, ['Produits', 'الإيرادات']), exact(data.actualRevenue), exact(data.projectedRevenue)],
+      [t(lang, ['Charges', 'الأعباء']), exact(data.actualExpense), exact(data.projectedExpense)],
+      [t(lang, ['Résultat', 'النتيجة']), exact(data.actualRevenue - data.actualExpense), exact(data.projectedResult)]]);
+  const budgets = table(lang, ['Enveloppes approuvées et charges comptabilisées', 'الأغلفة المصادق عليها والأعباء المقيدة محاسبياً'],
+    [['Compte', 'الحساب'], ['Section', 'القسم'], ['Enveloppe', 'الغلاف'], ['Charges comptabilisées', 'الأعباء المقيدة'], ['Écart indicatif', 'الفرق الاسترشادي']],
+    data.budget.map((item) => [esc(String(item.code) + ' · ' + String(item.label)), item.section ? esc(String(item.section)) :
+      t(lang, ['Sans section', 'بدون قسم']), exact(integer(item.envelope)), exact(integer(item.booked)),
+      exact(integer(item.envelope) - integer(item.booked))]));
+  const history = table(lang, ['Comparaison des exercices comptables', 'مقارنة السنوات المالية'],
+    [['Exercice', 'السنة المالية'], ['Produits', 'الإيرادات'], ['Charges', 'الأعباء'], ['Résultat', 'النتيجة']],
+    data.periods.map((item) => [
+      `<a href="/finance/statements/${esc(String(item.id))}/projection?lang=${lang}">${range(item)}</a> · ` +
+      (item.closed_at ? t(lang, ['clos', 'مغلقة']) : t(lang, ['ouvert', 'مفتوحة'])),
+      exact(integer(item.revenue)), exact(integer(item.expense)), exact(integer(item.revenue) - integer(item.expense))]));
+  return page(lang, ['Scénarios financiers Pro', 'السيناريوهات المالية برو'], '<section class="panel"><p>' + range(data.period) +
+    ' · ' + (data.period.closed_at ? t(lang, ['Exercice clos', 'سنة مالية مغلقة']) : t(lang, ['Exercice ouvert', 'سنة مالية مفتوحة'])) + '</p><p>' +
+    t(lang, ['Simulation non enregistrée, fondée sur les produits et charges des écritures de cet exercice. Les montants ajoutés sont des hypothèses, pas des encaissements ni des dépenses réelles. Aucun engagement, paiement ou écriture n’est modifié.',
+      'محاكاة غير محفوظة تعتمد على إيرادات وأعباء القيود المحاسبية لهذه السنة. المبالغ المضافة افتراضية وليست مقبوضات أو نفقات فعلية. لا يتم تعديل أي التزام أو تسديد أو قيد محاسبي.']) +
+    '</p>' + form + amounts + '</section><section class="panel">' + '<p>' +
+    t(lang, ['L’écart entre l’enveloppe et les charges comptabilisées sert à l’analyse. Il ne tient pas lieu de solde d’autorisation, lequel inclut notamment les dépenses engagées non payées. Des charges peuvent ne pas avoir d’enveloppe.',
+      'الفرق بين الغلاف والأعباء المقيدة يستعمل للتحليل فقط. ولا يمثل رصيد الترخيص الذي يشمل خاصة النفقات الملتزم بها وغير المدفوعة. قد توجد أعباء بدون غلاف.']) +
+    '</p>' + budgets + '</section><section class="panel">' + history +
+    `<p><a href="/finance/statements/${id}?lang=${lang}">${t(lang, ['Retour aux états de l’exercice', 'العودة إلى قوائم السنة المالية'])}</a></p></section>`, recette, '/finance');
+}
+
+export function statementsPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof statements>>, advancedProjection = false) {
   const net = (item: (typeof data.balance)[number]) => Number(item.debit) - Number(item.credit);
   const inClass = (classes: string) => data.balance.filter((item) => classes.includes(String(item.code)[0]!));
   const sum = (items: typeof data.balance) => items.reduce((total, item) => total + net(item), 0);
@@ -377,6 +420,8 @@ export function statementsPage(lang: Language, recette: boolean, data: Awaited<R
     t(lang, ['Présentation de travail tirée des écritures. Elle n’est ni certifiée ni signée, et le format légal des états reste à valider par le commissaire aux comptes.',
       'عرض عمل مستخرج من القيود. غير مصادق عليه وغير موقع، ويبقى الشكل القانوني للقوائم للتحقق من طرف محافظ الحسابات.']) +
     `</p><p><a href="/finance/statements/${id}/ledger.csv">${t(lang, ['Télécharger le grand livre (CSV)', 'تنزيل دفتر الأستاذ (CSV)'])}</a></p>` +
+    (advancedProjection ? `<p><a href="/finance/statements/${id}/projection?lang=${lang}">${t(lang, ['Scénarios financiers Pro', 'السيناريوهات المالية برو'])}</a></p>` :
+      `<p>🔒 ${t(lang, ['Pro : simulations et comparaison des exercices', 'برو: المحاكاة ومقارنة السنوات المالية'])}</p>`) +
     heading(lang, ['Bilan (classes 1 à 5)', 'الميزانية (الأصناف 1 إلى 5)']) + statement(['Soldes débiteurs', 'أرصدة مدينة'], assets, 1) +
     total(['Total débiteur', 'المجموع المدين'], sum(assets)) + statement(['Soldes créditeurs', 'أرصدة دائنة'], liabilities, -1) +
     total(['Résultat de l’exercice', 'نتيجة السنة المالية'], result) +
@@ -390,4 +435,62 @@ export function statementsPage(lang: Language, recette: boolean, data: Awaited<R
         age(late(String(item.due_on))), money(Number(item.due) - Number(item.paid)), String(item.reminders)])) +
     heading(lang, ['Grand livre', 'دفتر الأستاذ']) + general + (data.club ? signatures(lang) : '') +
     `<p><a href="/finance?lang=${lang}">${t(lang, ['Retour aux finances', 'العودة إلى المالية'])}</a></p>`, recette, '/finance');
+}
+
+
+const recoveryAgeLabels: Record<RecoveryFilter['age'], Text> = {
+  all: ['Toutes les échéances', 'جميع الآجال'], current: ['À échéance aujourd’hui ou plus tard', 'أجلها اليوم أو لاحقاً'],
+  '1-30': ['1 à 30 jours de retard', 'من 1 إلى 30 يوماً تأخير'], '31-60': ['31 à 60 jours de retard', 'من 31 إلى 60 يوماً تأخير'],
+  '61-90': ['61 à 90 jours de retard', 'من 61 إلى 90 يوماً تأخير'], '91+': ['Plus de 90 jours de retard', 'أكثر من 90 يوماً تأخير'],
+};
+const recoveryKindLabels: Record<RecoveryFilter['kind'], Text> = {
+  all: ['Toutes les natures', 'جميع الأنواع'], contribution: ['Cotisations', 'الاشتراكات'],
+  activity: ['Frais d’activité', 'رسوم النشاط'], membership: ['Adhésion', 'انخراط'], training: ['Formation', 'تكوين'],
+  stage: ['Stage', 'تربص'], 'grade-exam': ['Examen de grade', 'امتحان الدرجة'], service: ['Prestation', 'خدمة'], other: ['Autres', 'أخرى'],
+};
+
+// Long-running associations may exceed the safe integer range in portfolio totals.
+function exactMoney(value: unknown) {
+  const n = BigInt(String(value ?? 0));
+  const absolute = n < 0n ? -n : n;
+  return `<bdi dir="ltr">${n < 0n ? '-' : ''}${absolute / 100n},${String(absolute % 100n).padStart(2, '0')} DZD</bdi>`;
+}
+
+export function recoveryPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof recoveryPortfolio>>) {
+  const kind = data.filter.kind;
+  const age = data.filter.age;
+  const address = (selectedAge: RecoveryFilter['age'], pageNumber = 1) =>
+    `/finance/recovery?lang=${lang}&amp;kind=${kind}&amp;age=${encodeURIComponent(selectedAge)}&amp;page=${pageNumber}`;
+  const options = (values: readonly string[], current: string, labels: Record<string, Text>) =>
+    values.map((key) => `<option value="${esc(key)}"${key === current ? ' selected' : ''}>${t(lang, labels[key]!)}</option>`).join('');
+  const filter = `<form class="panel" method="get" action="/finance/recovery">${hidden('lang', lang)}` +
+    `<div class="field"><label for="recovery-kind">${t(lang, ['Nature', 'النوع'])}</label><select id="recovery-kind" name="kind">` +
+    options(recoveryKinds, kind, recoveryKindLabels) + '</select></div>' +
+    `<div class="field"><label for="recovery-age">${t(lang, ['Échéance', 'الأجل'])}</label><select id="recovery-age" name="age">` +
+    options(recoveryAges, age, recoveryAgeLabels) + '</select></div>' + button(lang, ['Filtrer', 'تصفية']) + '</form>';
+  const summary = table(lang, ['Répartition des créances non soldées par échéance', 'توزيع الديون غير المسددة حسب الأجل'],
+    [['Ancienneté', 'المدة'], ['Créances', 'الديون'], ['Reste dû', 'الباقي'], ['Règlements déclarés, non rapprochés', 'التسديدات المصرح بها وغير المطابقة']],
+    recoveryAges.slice(1).map((bucket) => {
+      const group = data.groups.find((item) => item.bucket === bucket);
+      return [`<a href="${address(bucket)}">${t(lang, recoveryAgeLabels[bucket])}</a>`,
+        String(group?.count ?? 0), exactMoney(group?.balance), exactMoney(group?.pending)];
+    }));
+  const detail = table(lang, ['Créances non soldées correspondant au filtre', 'الديون غير المسددة المطابقة للتصفية'],
+    [['Personne', 'الشخص'], ['Objet', 'الموضوع'], ['Nature', 'النوع'], ['Échéance', 'الأجل'], ['Reste dû', 'الباقي'],
+      ['Non rapproché', 'غير مطابق'], ['Relances enregistrées', 'التذكيرات المسجلة']],
+    data.items.map((item) => [esc(String(item.name)), esc(String(item.label)) +
+      (item.amount_state === 'pending' ? ' · ' + t(lang, ['Montant à approuver', 'مبلغ في انتظار المصادقة']) : ''),
+      word(lang, item.kind), dateLine(String(item.due_on)), exactMoney(item.balance), exactMoney(item.pending), String(item.reminders)]));
+  const pageNumber = data.filter.page;
+  const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
+  const pagination = `<p>${t(lang, ['Nombre de créances correspondant au filtre', 'عدد الديون المطابقة للتصفية'])} : ${data.total} · ` +
+    `${t(lang, ['Page', 'الصفحة'])} ${pageNumber} / ${pages}</p><p>` +
+    (pageNumber > 1 ? `<a href="${address(age, Math.min(pageNumber - 1, pages))}">${t(lang, ['Précédente', 'السابقة'])}</a> · ` : '') +
+    (pageNumber < pages ? `<a href="${address(age, pageNumber + 1)}">${t(lang, ['Suivante', 'التالية'])}</a>` : '') + '</p>';
+  return page(lang, ['Recouvrement Pro', 'تحصيل الديون برو'], '<section class="panel"><p>' +
+    t(lang, ['Situation au', 'الوضع في']) + ' ' + dateLine(data.today) + '. ' +
+    t(lang, ['Les tranches servent uniquement à classer les échéances. Un règlement déclaré ne réduit pas le reste dû avant rapprochement. Aucun envoi de relance n’est effectué ici.',
+      'تستخدم الفترات لتصنيف الآجال فقط. لا يخفض التسديد المصرح به المبلغ المتبقي قبل المطابقة. لا ترسل أي تذكيرات من هذه الصفحة.']) +
+    '</p>' + filter + summary + heading(lang, ['Détail des créances', 'تفاصيل الديون']) + detail + pagination +
+    `<p><a href="/finance?lang=${lang}">${t(lang, ['Retour aux finances', 'العودة إلى المالية'])}</a></p></section>`, recette, '/finance');
 }
