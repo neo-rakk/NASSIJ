@@ -109,8 +109,8 @@ export async function handoverDossier(pool: Pool, session: string | undefined, o
       `SELECT id,title,due_at,state,organ_code,function_code,organ_id,evidence_expected,evidence_ref
        FROM governance_obligation WHERE organisation_id=? AND organ_code=? AND function_code=? AND state='pending'
        ORDER BY due_at,id LIMIT 100`, [identity.id, office.organ_code, office.function_code]);
-    const [dependencies] = await db.execute<(RowDataPacket & { subject_type: string; subject_id: string; state: string })[]>(
-      'SELECT subject_type,subject_id,state FROM governance_dependency WHERE office_id=? ORDER BY subject_type,subject_id LIMIT 100',
+    const [dependencies] = await db.execute<(RowDataPacket & { subject_type: string; subject_id: string; finding: string | null })[]>(
+      'SELECT subject_type,subject_id,finding FROM governance_dependency WHERE office_id=? ORDER BY subject_type,subject_id LIMIT 100',
       [officeId]);
     const [archives] = await db.execute<ArchiveSummary[]>(
       `SELECT id,kind,title,document_date,location,reference FROM archive_document

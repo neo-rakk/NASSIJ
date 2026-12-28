@@ -86,7 +86,7 @@ export function handoverDossierPage(lang: Language, recette: boolean, data: Hand
       `<bdi dir="ltr">${esc(item.due_at.slice(0, 10))}</bdi></li>`).join('')}</ul>`
     : `<p>${t(lang, ['Aucune obligation en attente pour cette fonction.', 'لا توجد التزامات معلقة لهذه الوظيفة.'])}</p>`;
   const dependencies = data.dependencies.length
-    ? `<ul>${data.dependencies.map((d) => `<li><bdi>${esc(d.subject_type)}</bdi> · <bdi dir="ltr">${esc(d.subject_id)}</bdi> · <bdi>${esc(d.state)}</bdi></li>`).join('')}</ul>`
+    ? `<ul>${data.dependencies.map((d) => `<li><bdi>${esc(d.subject_type)}</bdi> · <bdi dir="ltr">${esc(d.subject_id)}</bdi> · <bdi>${esc(d.finding ?? t(lang, ['À examiner', 'للفحص']))}</bdi></li>`).join('')}</ul>`
     : `<p>${t(lang, ['Aucune dépendance active enregistrée.', 'لا توجد تبعيات نشطة مسجلة.'])}</p>`;
   const archives = data.archives.length
     ? `<ul>${data.archives.slice(0, 20).map((a) => `<li><bdi>${esc(a.title)}</bdi> · <bdi>${esc(a.location)}</bdi> · <bdi>${esc(a.reference)}</bdi></li>`).join('')}</ul>`
