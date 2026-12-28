@@ -128,6 +128,60 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.match((await get('/site/pages/charte')).body, /<h2>Engagements<\/h2><ul><li>Respect/);
   assert.match((await get('/')).body, /href="\/site\/pages\/charte\?lang=fr"/);
 
+
+  // ED-045: reusable bilingual page templates are an optional Pro creation command.
+  const template = { action: 'page.template', slug: 'modele-participation', templateId: 'participation' };
+  const templateCount = async () => Number((await pool.execute<RowDataPacket[]>(
+    'SELECT COUNT(*) AS n FROM site_page WHERE slug=?', [template.slug]))[0][0]!.n);
+  await refused(undefined, template, 'SESSION_REQUIRED');
+  await refused(stranger, template, 'IDENTITY_ACCESS_DENIED');
+  await refused(editor, { ...template, templateId: 'inexistant' }, 'INVALID_INPUT');
+  await refused(editor, { ...template, slug: '<script>' }, 'INVALID_INPUT');
+  const templateFr = await get('/communication?lang=fr', editor);
+  const templateAr = await get('/communication?lang=ar', editor);
+  assert.match(templateFr.body, /Modèles de pages · Pro/);
+  assert.match(templateAr.body, /نماذج الصفحات · Pro/);
+  assert.match(templateAr.body, /dir="rtl"/);
+  if (free) {
+    assert.doesNotMatch(templateFr.body, /name="action" value="page.template"/);
+    assert.doesNotMatch(templateAr.body, /name="action" value="page.template"/);
+    await refused(editor, template, 'PRO_FEATURE_REQUIRED');
+    assert.equal(await templateCount(), 0);
+  } else {
+    assert.match(templateFr.body, /name="action" value="page.template"/);
+    assert.match(templateAr.body, /إنشاء المسودة/);
+    const model = await ok(editor, template);
+    assert.equal(await templateCount(), 1);
+    const [rows] = await pool.execute<RowDataPacket[]>('SELECT * FROM site_page WHERE id=?', [model]);
+    assert.equal(rows[0]!.state, 'draft');
+    assert.equal(Number(rows[0]!.in_menu), 0);
+    assert.match(rows[0]!.body_fr, /## Activités proposées/);
+    assert.match(rows[0]!.body_ar, /## الأنشطة المقترحة/);
+    assert.match((await get('/communication?lang=ar&page=' + model, editor)).body, /المشاركة في الأنشطة/);
+    assert.equal((await get('/site/pages/' + template.slug)).statusCode, 404);
+    await refused(editor, template, 'ALREADY_EXISTS');
+    await refused(editor, { action: 'page.state', pageId: model, state: 'published' }, 'IDENTITY_ACCESS_DENIED');
+    // The ordinary page editor remains the only editor; publication needs the ordinary separate permission.
+    await ok(editor, { action: 'page.save', pageId: model, slug: template.slug,
+      titleFr: 'Participer', titleAr: 'المشاركة', bodyFr: '## Conditions fictives', bodyAr: '## شروط وهمية' });
+    await ok(publisher, { action: 'page.state', pageId: model, state: 'published' });
+    assert.match((await get('/site/pages/' + template.slug + '?lang=ar')).body, /<h2>شروط وهمية<\/h2>/);
+    assert.match((await get('/site/pages/' + template.slug + '?lang=fr')).body, /<h2>Conditions fictives<\/h2>/);
+  }
+  // A real form submits the same server command, without publishing the page.
+  const templateForm = await app.inject({ method: 'POST', url: '/communication/command?lang=ar',
+    payload: new URLSearchParams({ action: 'page.template', slug: 'modele-info', templateId: 'practical' }).toString(),
+    headers: { origin: config.origin, cookie: editor.cookie, 'content-type': 'application/x-www-form-urlencoded' } });
+  if (free) assert.equal(templateForm.headers.location, '/communication?lang=ar&error=PRO_FEATURE_REQUIRED');
+  else assert.match(String(templateForm.headers.location), /^\/communication\?lang=ar&page=[a-f0-9-]{36}$/);
+  assert.equal((await get('/site/pages/modele-info')).statusCode, 404);
+  const [templateRows] = await pool.execute<RowDataPacket[]>('SELECT state FROM site_page WHERE slug=?', ['modele-info']);
+  assert.equal(templateRows.length, free ? 0 : 1);
+  if (!free) {
+    assert.equal(templateRows[0]!.state, 'draft');
+    assert.match((await get(String(templateForm.headers.location), editor)).body, /معلومات عملية/);
+  }
+
   // A section is shown only once presented.
   const section = await h.call('/api/v1/activities/commands', 'POST',
     { action: 'section.create', label: 'Section fictive vitrine', reference: 'RECETTE' }, publisher.cookie);
@@ -225,7 +279,13 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
     assert.equal(await screen.locator('html').getAttribute('dir'), 'rtl');
     const [cookieName, cookieValue] = publisher.cookie.split('=');
     await context.addCookies([{ name: cookieName!, value: cookieValue!, url: config.origin }]);
-    for (const lang of ['fr', 'ar']) await audit('/communication?lang=' + lang + '&post=' + post);
+    for (const lang of ['fr', 'ar']) {
+      await audit('/communication?lang=' + lang + '&post=' + post);
+      await screen.locator('summary').filter({ hasText: lang === 'fr' ? 'Modèles de pages · Pro' : 'نماذج الصفحات · Pro' }).click();
+      assert.equal(await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'ED-045 ' + lang);
+      const templatesReport = await new AxeBuilder({ page: screen }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+      assert.deepEqual(templatesReport.violations.map((entry) => entry.id), [], 'ED-045 ' + lang);
+    }
     const [chairCookie, chairToken] = chair.cookie.split('=');
     await context.addCookies([{ name: chairCookie!, value: chairToken!, url: config.origin }]);
     for (const lang of ['fr', 'ar']) await audit('/edition?lang=' + lang);
@@ -236,5 +296,6 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   // Without a valid licence nothing changes any more, and what was published stays readable.
   await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [expired]);
   await refused(publisher, draft, 'LICENCE_MUTATIONS_UNAVAILABLE');
+  await refused(editor, { ...template, slug: 'modele-expire' }, 'LICENCE_MUTATIONS_UNAVAILABLE');
   assert.equal((await get('/site/news/' + post)).statusCode, 200);
 }

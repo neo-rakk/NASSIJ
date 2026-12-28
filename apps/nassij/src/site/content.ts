@@ -1,5 +1,6 @@
 // What the site editors write: validation of each command. Text only, never markup or script.
 import { z } from 'zod';
+import { pageTemplateIds } from './page-templates.ts';
 
 const id = z.uuid();
 const line = (max: number) => z.string().trim().min(1).max(max);
@@ -37,13 +38,15 @@ export const siteSettings = z.strictObject({
 });
 
 
+const pageSlug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(60);
 const state = z.enum(['draft', 'published', 'archived']);
 export const siteCommands = z.discriminatedUnion('action', [
   siteSettings.extend({ action: z.literal('settings.save') }),
   z.strictObject({ action: z.literal('page.save'), pageId: id.optional(),
-    slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(60),
+    slug: pageSlug,
     titleFr: line(160), titleAr: optional(160), bodyFr: body, bodyAr: body.optional(),
     position: z.number().int().min(0).max(999).default(0), inMenu: z.boolean().default(false) }),
+  z.strictObject({ action: z.literal('page.template'), slug: pageSlug, templateId: z.enum(pageTemplateIds) }),
   z.strictObject({ action: z.literal('page.state'), pageId: id, state }),
   z.strictObject({ action: z.literal('post.save'), postId: id.optional(), titleFr: line(160), titleAr: optional(160),
     summaryFr: optional(300), summaryAr: optional(300), bodyFr: body, bodyAr: body.optional(), category: optional(60),
