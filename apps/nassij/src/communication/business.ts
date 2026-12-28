@@ -9,7 +9,7 @@ import { journalIdentity, requireFeature } from '../identity/context.ts';
 import type { Context, Rights } from '../identity/context.ts';
 
 const businessNotice = z.strictObject({
-  kind: z.literal('finance.reminder'), sourceId: z.uuid(),
+  kind: z.enum(['finance.reminder', 'governance.reminder']), sourceId: z.uuid(),
   occurrenceKey: z.string().regex(/^[a-zA-Z0-9_.:-]{1,100}$/),
   authorAccountId: z.uuid(),
   mail: z.boolean().optional(),
@@ -30,9 +30,9 @@ async function enabledIndividuals(db: PoolConnection, organisation: string, acco
 /**
  * The producer must call this inside its requireMutationContext transaction and compute the authorised accounts
  * from its own live domain records. For a reminder, finance checks source, debt, payer and representatives;
- * no family association alone grants access. The rule owner must still hold finance.record.
- * The occurrence key is stable across retries; a previous occurrence never creates additional deliveries.
- * Mail is opt-in by the producer, after channel qualification; default is in-app only.
+ * no family association alone grants access. The rule owner must hold finance.record (or governance.manage for
+ * statutory reminders). The occurrence key is stable across retries; a previous occurrence never creates
+ * additional deliveries. Mail is opt-in by the producer, after channel qualification; default is in-app only.
  * Only a generic notice goes to the existing inbox, without a name, amount, due date or debt identifier.
  */
 export async function enqueueBusinessNotice(
@@ -41,12 +41,14 @@ export async function enqueueBusinessNotice(
   const parsed = businessNotice.safeParse(input);
   if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
   const notice = parsed.data;
-  requireFeature(context, 'ED-038');
+  const feature = notice.kind === 'finance.reminder' ? 'ED-038' : 'ED-015';
+  const permission = notice.kind === 'finance.reminder' ? 'finance.record' : 'governance.manage';
   const author = (await enabledIndividuals(db, context.organisationId, [notice.authorAccountId]))[0];
   if (!author || !(await liveGrants(db, author.person_id)).some((grant) =>
-    grant.permission === 'finance.record' && grant.family_id === null && grant.organ_id === null)) {
+    grant.permission === permission && grant.family_id === null && grant.organ_id === null)) {
     throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   }
+  requireFeature(context, feature);
   const [existing] = await db.execute<(RowDataPacket & { id: string })[]>(
     `SELECT id FROM communication_message WHERE organisation_id=? AND business_kind=? AND business_source=?
      AND business_occurrence=? FOR UPDATE`, [context.organisationId, notice.kind, notice.sourceId, notice.occurrenceKey]);

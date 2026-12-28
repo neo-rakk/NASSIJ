@@ -61,19 +61,24 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
       ${source ? '<br><bdi>' + esc(source) + '</bdi>' + unqualified : ''}` +
       (item.state === 'pending' ? command(lang, 'obligation.complete', back, hidden('obligationId', item.id) +
         field(lang, 'evidence', ['Référence de la preuve', 'مرجع الإثبات'], 'required maxlength="120"'),
-        ['Déclarer réalisée', 'التصريح بالإنجاز']) : '<br>' + esc(item.evidence ?? ''));
+        ['Déclarer réalisée', 'التصريح بالإنجاز']) +
+        `<form action="/governance/obligations/${esc(item.id)}/remind?lang=${lang}" method="post"><button>${t(lang, ['Envoyer un rappel interne', 'إرسال تذكير داخلي'])}</button></form>`
+        : '<br>' + esc(item.evidence ?? ''));
   });
   const meetings = data.upcoming.map((item) =>
     link(lang, '/governance/meetings/' + item.id, esc(item.organ_label)) + ' · ' + moment(item.scheduled_at) + ' · ' + word(lang, item.state));
   const documents = data.documents.map((item) => link(lang, '/governance/meetings/' + item.meetingId,
     item.task === 'approve' ? t(lang, ['Procès-verbal à approuver', 'محضر للمصادقة']) : t(lang, ['Procès-verbal à rédiger', 'محضر للتحرير'])) +
     ' · ' + esc(item.organ) + ' · ' + moment(item.scheduledAt));
-  const handover = data.toPrepare.map((item) => `${local(lang, item.label, item.code)} · ${esc(item.organ)}` +
+  const handover = data.toPrepare.map((item) => `${local(lang, item.label, item.code)} · ${esc(item.organ)} · ` +
+    link(lang, '/governance/handover/' + item.id, t(lang, ['Dossier de passation', 'ملف تسليم المهام'])) +
     command(lang, 'handover.prepare', back, hidden('officeId', item.id) +
       area(lang, 'items', ['Dossiers, documents et affaires en cours', 'الملفات والوثائق والقضايا الجارية']) + ref(lang),
       ['Préparer la passation', 'تحضير تسليم المهام']))
-    .concat(data.toReceive.map((item) => esc(item.from) + ' : ' + esc(item.items) + command(lang, 'handover.receive', back,
-      hidden('officeId', item.officeId) + hidden('incomingOfficeId', item.incomingId), ['Accuser réception', 'تأكيد الاستلام'])));
+    .concat(data.toReceive.map((item) => esc(item.from) + ' : ' + esc(item.items) + ' · ' +
+      link(lang, '/governance/handover/' + item.officeId, t(lang, ['Dossier de passation', 'ملف تسليم المهام'])) +
+      command(lang, 'handover.receive', back,
+        hidden('officeId', item.officeId) + hidden('incomingOfficeId', item.incomingId), ['Accuser réception', 'تأكيد الاستلام'])));
   const awaiting = data.awaiting.map((item) => `${esc(item.person)} · ${local(lang, item.label)} · ${esc(item.organ)}<br>` +
     command(lang, 'office.take-effect', '/governance', hidden('officeId', item.id) + ref(lang),
       ['Vérifier et rendre effectif', 'التحقق وتفعيل العهدة']));
@@ -105,6 +110,7 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
       t(lang, ['Échéances et alertes', 'الآجال والتنبيهات']) + (alerts ? ' (' + alerts + ')' : '')) + '</p>' +
     '<p>' + link(lang, '/governance/organs', t(lang, ['Organes', 'الأجهزة'])) + '</p>' +
     '<p>' + link(lang, '/governance/rules', t(lang, ['Règles et paramètres', 'القواعد والمعلمات'])) + '</p>' +
+    '<p>' + link(lang, '/governance/templates', t(lang, ['Modèles statutaires et formalités', 'النماذج الأساسية والإجراءات'])) + '</p>' +
     heading(lang, ['Mes fonctions', 'وظائفي']) + list(offices, none(lang)) +
     heading(lang, ['Obligations et décisions à exécuter', 'الالتزامات والقرارات الواجب تنفيذها']) + list(obligations, none(lang)) +
     (awaiting.length ? heading(lang, ['Prises d’effet à vérifier', 'سريان العهدات المطلوب التحقق منه']) + list(awaiting, '') : '') +
