@@ -135,7 +135,6 @@ test('ED-005 — sauvegarde chiffrée et restauration NASSIJ avec fichiers priv�
   const docId = '00000000-0000-4000-8000-000000000004';
   const fileId = '00000000-0000-4000-8000-000000000005';
   const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
-  await source.execute('INSERT INTO installation_guard VALUES (1)');
   await source.execute(
     `INSERT INTO installation (singleton,id,mode,licence_id,licence_token,installed_at)
      VALUES (1,?,'recette',?,'token-fictif',UTC_TIMESTAMP(3))`, [installId, licenceId]);
