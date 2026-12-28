@@ -1,11 +1,12 @@
 // ED-028. The existing activity section, group, assignment and entry-criteria writers still own operational rosters.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { featureAvailable } from '../../../../packages/contracts/src/editions.ts';
 import type { AssociationConfig } from '../config.ts';
+import { civilToday, installationInput, listProfiles } from '../profile.ts';
 import { individualActor, liveGrants, reference } from '../identity/access.ts';
 import { hasFeature, installedEdition, journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 
@@ -15,6 +16,8 @@ const labels = { labelFr:z.string().trim().min(1).max(80),labelAr:z.string().tri
 const commands = z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('discipline.create'),code,...labels,reference}),
   z.strictObject({action:z.literal('discipline.rename'),disciplineId:id,...labels,reference}),
+  z.strictObject({action:z.literal('discipline.activate'),disciplineId:id,declaredLabel:z.string().trim().min(1).max(80),reference}),
+  z.strictObject({action:z.literal('discipline.restore'),disciplineId:id,reference}),
   z.strictObject({action:z.literal('discipline.archive'),disciplineId:id,reference}),
   z.strictObject({action:z.literal('category.create'),disciplineId:id,code,...labels,reference}),
   z.strictObject({action:z.literal('season.create'),disciplineId:id,label:z.string().trim().min(1).max(40),
@@ -29,7 +32,8 @@ async function one<T extends Row>(db:PoolConnection,sql:string,values:string[]) 
   return rows[0];
 }
 const list = async <T extends Row>(db:PoolConnection,sql:string,values:string[]) => (await db.execute<T[]>(sql,values))[0];
-type Discipline = Row & {code:string;label_fr:string;label_ar:string;archived_at:string|null};
+type Discipline = Row & {code:string;label_fr:string;label_ar:string;archived_at:string|null;
+  declared_label:string|null;declaration_key:string|null};
 type Category = Row & {discipline_id:string;code:string;label_fr:string;label_ar:string};
 type Season = Row & {discipline_id:string;label:string;starts_on:string|null;ends_on:string|null};
 type Section = Row & {label:string;discipline:string|null;discipline_id:string|null;archived_at:string|null};
@@ -44,10 +48,37 @@ async function manager(db:PoolConnection,session:string|undefined) {
   }
   return actor;
 }
-async function discipline(db:PoolConnection,organisation:string,disciplineId:string) {
-  const row=await one<Discipline>(db,'SELECT id,code,label_fr,label_ar,archived_at FROM sport_discipline WHERE id=? AND organisation_id=? FOR UPDATE',
+const disciplineColumns='id,code,label_fr,label_ar,archived_at,declared_label,declaration_key';
+// Same identity comparison as installationInput.disciplines; the exact label remains on record.
+const declarationKey=(label:string)=>createHash('sha256').update(label.normalize('NFC').toLowerCase()).digest('hex');
+async function declarations(db:PoolConnection,organisation:string) {
+  const row=await one<Row & {disciplines:unknown}>(db,'SELECT id,disciplines FROM organisation WHERE id=?',[organisation]);
+  let value:unknown;
+  try {value=typeof row.disciplines==='string'?JSON.parse(row.disciplines):row.disciplines;}
+  catch {throw new RequestError(409,'PROFILE_INCONSISTENT');}
+  const parsed=installationInput.shape.disciplines.safeParse(value);
+  if (!parsed.success) throw new RequestError(409,'PROFILE_INCONSISTENT');
+  return parsed.data.map(label=>({label,key:declarationKey(label)}));
+}
+async function qualifiedDeclarations(db:PoolConnection,config:AssociationConfig,context:{organisationId:string;profile:string;version:number}) {
+  const declared=await declarations(db,context.organisationId);
+  const profile=(await listProfiles(db,civilToday(),config.mode,config.publication))
+    .find(item=>item.code===context.profile&&item.version===context.version&&item.available);
+  const rule=profile?.rules?.find(item=>item.feature==='disciplines')?.effect;
+  if (!profile||declared.length<(profile.policy.minDisciplines??0)||declared.length>(profile.policy.maxDisciplines??30)||
+    rule==='forbidden'&&declared.length||rule==='required'&&!declared.length) throw new RequestError(409,'PROFILE_INCONSISTENT');
+  return declared;
+}
+async function discipline(db:PoolConnection,organisation:string,disciplineId:string,allowArchived=false) {
+  const row=await one<Discipline>(db,`SELECT ${disciplineColumns} FROM sport_discipline WHERE id=? AND organisation_id=? FOR UPDATE`,
     [disciplineId,organisation]);
-  if (row.archived_at) throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+  if (row.archived_at&&!allowArchived) throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+  return row;
+}
+async function operationalDiscipline(db:PoolConnection,config:AssociationConfig,context:{organisationId:string;profile:string;version:number},disciplineId:string) {
+  const row=await discipline(db,context.organisationId,disciplineId);
+  if (!row.declaration_key||!(await qualifiedDeclarations(db,config,context)).some(entry=>entry.key===row.declaration_key))
+    throw new RequestError(409,'PROFILE_INCONSISTENT');
   return row;
 }
 export async function operateSportCatalogue(pool:Pool,config:AssociationConfig,session:string|undefined,input:unknown) {
@@ -72,6 +103,27 @@ export async function operateSportCatalogue(pool:Pool,config:AssociationConfig,s
         subject=(await discipline(db,org,command.disciplineId)).id;
         await db.execute('UPDATE sport_discipline SET label_fr=?,label_ar=?,reference=? WHERE id=?',
           [command.labelFr,command.labelAr,command.reference,subject]);
+        break;
+      }
+      case 'discipline.activate': {
+        const row=await discipline(db,org,command.disciplineId);
+        if (row.declaration_key) throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+        const declared=(await qualifiedDeclarations(db,config,context)).find(entry=>entry.key===declarationKey(command.declaredLabel));
+        if (!declared) throw new RequestError(409,'PROFILE_INCONSISTENT');
+        if ((await list(db,'SELECT id FROM sport_discipline WHERE organisation_id=? AND declaration_key=?',[org,declared.key])).length)
+          throw new RequestError(409,'ALREADY_EXISTS');
+        subject=row.id;
+        await db.execute('UPDATE sport_discipline SET declared_label=?,declaration_key=?,declaration_reference=? WHERE id=?',
+          [declared.label,declared.key,command.reference,subject]);
+        break;
+      }
+      case 'discipline.restore': {
+        const row=await discipline(db,org,command.disciplineId,true);
+        if (!row.archived_at) throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+        if (row.declaration_key&&!(await qualifiedDeclarations(db,config,context)).some(entry=>entry.key===row.declaration_key))
+          throw new RequestError(409,'PROFILE_INCONSISTENT');
+        subject=row.id;
+        await db.execute('UPDATE sport_discipline SET archived_at=NULL,reference=? WHERE id=?',[command.reference,subject]);
         break;
       }
       case 'discipline.archive': {
@@ -101,7 +153,7 @@ export async function operateSportCatalogue(pool:Pool,config:AssociationConfig,s
         break;
       }
       case 'section.bind': {
-        await discipline(db,org,command.disciplineId);
+        await operationalDiscipline(db,config,context,command.disciplineId);
         const section=await one<Section>(db,`SELECT s.id,s.archived_at,x.discipline_id FROM activity_section s
           LEFT JOIN sport_section x ON x.section_id=s.id WHERE s.id=? AND s.organisation_id=? FOR UPDATE`,[command.sectionId,org]);
         if (section.archived_at) throw new RequestError(409,'REQUEST_STATE_CONFLICT');
@@ -119,7 +171,7 @@ export async function operateSportCatalogue(pool:Pool,config:AssociationConfig,s
           s.archived_at AS section_archived,x.discipline_id FROM activity_group g JOIN activity_section s ON s.id=g.section_id
           LEFT JOIN sport_section x ON x.section_id=s.id WHERE g.id=? AND s.organisation_id=? FOR UPDATE`,[command.groupId,org]);
         if (group.archived_at||group.section_archived||!group.discipline_id) throw new RequestError(409,'REQUEST_STATE_CONFLICT');
-        await discipline(db,org,group.discipline_id);
+        await operationalDiscipline(db,config,context,group.discipline_id);
         const season=await one<Season>(db,'SELECT id,label FROM sport_season WHERE id=? AND discipline_id=?',[command.seasonId,group.discipline_id]);
         // The existing season label and assignments are preserved: no hidden transfer to a different season.
         if (season.label!==group.season) throw new RequestError(409,'REQUEST_STATE_CONFLICT');
@@ -146,8 +198,20 @@ export async function sportCatalogue(pool:Pool,config:AssociationConfig,session:
     // An expired licence does not conceal previously entered sporting information.
     if (!nature||!featureAvailable('ED-028','pro',nature)) throw new RequestError(409,'PROFILE_ACTIVITY_FORBIDDEN');
     const org=context.organisationId;
-    const disciplines=await list<Discipline>(db,`SELECT id,code,label_fr,label_ar,archived_at FROM sport_discipline
+    const declared=await declarations(db,org);
+    const canWrite=hasFeature(rights,'ED-028');
+    let canAttach=canWrite;
+    if (canAttach) {
+      try {await qualifiedDeclarations(db,config,context);}
+      catch (error) {
+        if (!(error instanceof RequestError)||error.code!=='PROFILE_INCONSISTENT') throw error;
+        canAttach=false;
+      }
+    }
+    const disciplines=await list<Discipline>(db,`SELECT ${disciplineColumns} FROM sport_discipline
       WHERE organisation_id=? ORDER BY archived_at IS NOT NULL,code LIMIT 301`,[org]);
+    const mapped=await list<Row & {declaration_key:string}>(db,
+      'SELECT id,declaration_key FROM sport_discipline WHERE organisation_id=? AND declaration_key IS NOT NULL',[org]);
     const categories=await list<Category>(db,`SELECT c.id,c.discipline_id,c.code,c.label_fr,c.label_ar FROM sport_category c
       JOIN sport_discipline d ON d.id=c.discipline_id WHERE d.organisation_id=? ORDER BY d.code,c.code LIMIT 501`,[org]);
     const seasons=await list<Season>(db,`SELECT s.id,s.discipline_id,s.label,s.starts_on,s.ends_on FROM sport_season s
@@ -158,8 +222,10 @@ export async function sportCatalogue(pool:Pool,config:AssociationConfig,session:
       x.discipline_id,y.category_id,y.season_id,y.kind FROM activity_group g JOIN activity_section s ON s.id=g.section_id
       LEFT JOIN sport_section x ON x.section_id=s.id LEFT JOIN sport_group y ON y.group_id=g.id
       WHERE s.organisation_id=? ORDER BY g.archived_at IS NOT NULL,s.label,g.season,g.label LIMIT 501`,[org]);
-    return {disciplines:disciplines.slice(0,300),categories:categories.slice(0,500),seasons:seasons.slice(0,500),
-      sections:sections.slice(0,300),groups:groups.slice(0,500),canWrite:hasFeature(rights,'ED-028'),
+    return {declared:declared.map(entry=>({...entry,mapped:mapped.some(item=>item.declaration_key===entry.key)})),
+      disciplines:disciplines.slice(0,300).map(item=>({...item,operational:!item.archived_at&&declared.some(entry=>entry.key===item.declaration_key)})),
+      categories:categories.slice(0,500),seasons:seasons.slice(0,500),
+      sections:sections.slice(0,300),groups:groups.slice(0,500),canWrite,canAttach,
       truncated:disciplines.length>300||categories.length>500||seasons.length>500||sections.length>300||groups.length>500};
   });
 }

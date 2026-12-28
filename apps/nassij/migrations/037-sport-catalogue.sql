@@ -7,7 +7,14 @@ CREATE TABLE IF NOT EXISTS sport_discipline (
   label_ar VARCHAR(80) NOT NULL,
   reference VARCHAR(120) NOT NULL,
   archived_at DATETIME(3),
+  -- A candidate has no declaration. A mapped ID stays linked to the original declared name.
+  declared_label VARCHAR(80),
+  declaration_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin,
+  declaration_reference VARCHAR(120),
   UNIQUE (organisation_id, code),
+  UNIQUE (organisation_id, declaration_key),
+  CHECK ((declared_label IS NULL AND declaration_key IS NULL AND declaration_reference IS NULL) OR
+    (declared_label IS NOT NULL AND declaration_key IS NOT NULL AND declaration_reference IS NOT NULL)),
   FOREIGN KEY (organisation_id) REFERENCES organisation(id)
 ) ENGINE=InnoDB;
 

@@ -152,6 +152,21 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     const disciplineId=await createSport(disciplineCommand);
     assert.match((await sportCommand(disciplineCommand)).body,/ALREADY_EXISTS/);
     const other=await createSport({...disciplineCommand,code:'autre-discipline',labelFr:'Autre discipline'});
+    const [organisation] = await rows('SELECT disciplines,profile_code FROM organisation');
+    const declared = (typeof organisation!.disciplines==='string'?JSON.parse(organisation!.disciplines):organisation!.disciplines) as string[];
+    assert.ok(declared.length);
+    const activate={action:'discipline.activate',disciplineId,declaredLabel:declared[0]};
+    assert.match((await sportCommand({action:'section.bind',sectionId:section,disciplineId})).body,/PROFILE_INCONSISTENT/);
+    assert.match((await sportCommand({...activate,declaredLabel:'Discipline hors déclaration'})).body,/PROFILE_INCONSISTENT/);
+    // An inconsistent legal profile cannot be widened simply by writing more labels in the local declaration.
+    if (organisation!.profile_code==='csa-unisport') {
+      await pool.execute('UPDATE organisation SET disciplines=?',[JSON.stringify([...declared,'Discipline hors profil'])]);
+      try {assert.match((await sportCommand(activate)).body,/PROFILE_INCONSISTENT/);}
+      finally {await pool.execute('UPDATE organisation SET disciplines=?',[JSON.stringify(declared)]);}
+    }
+    await createSport(activate);
+    assert.match((await sportCommand({...activate,disciplineId:other})).body,/ALREADY_EXISTS/);
+    assert.match((await sportCommand({action:'section.bind',sectionId:section,disciplineId:other})).body,/PROFILE_INCONSISTENT/);
     const seasonCommand={action:'season.create',disciplineId,label:'2026-2027'};
     assert.match((await sportCommand({...seasonCommand,startsOn:'2027-01-01',endsOn:'2026-12-31'})).body,/INVALID_DATE_RANGE/);
     const seasonId=await createSport({...seasonCommand,startsOn:'2026-09-01',endsOn:'2027-08-31'});
@@ -165,13 +180,17 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.equal((await sportCommand({...configure,categoryId:otherCategory})).statusCode,404);
     await createSport(configure);
     await createSport({...configure,groupId:seniors,kind:'team',categoryId:undefined});
-    assert.match((await sportCommand({action:'section.bind',sectionId:section,disciplineId:other})).body,/REQUEST_STATE_CONFLICT/);
+    assert.match((await sportCommand({action:'section.bind',sectionId:section,disciplineId:other})).body,/PROFILE_INCONSISTENT/);
     assert.match((await sportCommand({action:'discipline.archive',disciplineId})).body,/REQUEST_STATE_CONFLICT/);
     // Rename through the actual HTML endpoint; an existing group and coaching assignment keep their identities.
     const renamed=await h.call('/activities/sport?lang=ar','POST',{action:'discipline.rename',disciplineId,
       labelFr:'Discipline renommée',labelAr:'اختصاص محدث',reference},manager.cookie);
     assert.equal(renamed.statusCode,303,renamed.body);
-    assert.equal((await rows('SELECT label_fr FROM sport_discipline WHERE id=?',disciplineId))[0]!.label_fr,'Discipline renommée');
+    const [renamedRow]=await rows('SELECT label_fr,declared_label FROM sport_discipline WHERE id=?',disciplineId);
+    assert.equal(renamedRow!.label_fr,'Discipline renommée');
+    assert.equal(renamedRow!.declared_label,declared[0]);
+    await createSport({action:'discipline.archive',disciplineId:other});
+    await createSport({action:'discipline.restore',disciplineId:other});
     assert.equal((await rows('SELECT id FROM activity_assignment WHERE id=?',coaching)).length,1);
     assert.equal((await rows('SELECT kind FROM sport_group WHERE group_id=?',seniors))[0]!.kind,'team');
     await createSport({...configure,kind:'team'});
@@ -182,11 +201,14 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     const data=await h.call(catalogue,'GET',undefined,manager.cookie);
     assert.equal(data.statusCode,200,data.body);
     assert.ok(data.json().canWrite);
+    assert.equal(data.json().disciplines.filter((d:{operational:boolean})=>d.operational).length,1);
+    assert.equal(data.json().disciplines.find((d:{id:string})=>d.id===other).operational,false);
     const ar=await h.call('/activities/sport?lang=ar','GET',undefined,manager.cookie);
     assert.equal(ar.statusCode,200,ar.body);
     assert.match(ar.body,/الضبط الرياضي/);
   } else {
     assert.match((await sportCommand(disciplineCommand)).body,/PROFILE_ACTIVITY_FORBIDDEN/);
+    assert.match((await sportCommand({action:'discipline.activate',disciplineId:section,declaredLabel:'Discipline fictive'})).body,/PROFILE_ACTIVITY_FORBIDDEN/);
     assert.equal((await h.call('/api/v1/activities/sport','GET',undefined,manager.cookie)).statusCode,409);
   }
 
