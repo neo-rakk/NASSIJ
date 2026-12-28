@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
@@ -56,6 +56,9 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
 
   const scannerAdmin = '/api/v1/cards/scanners';
   const scanRoute = '/api/v1/scan';
+  const advancedScan = '/api/v1/scan/advanced';
+  const scope = (account:string,kind:string,target:string, action='scope.add') => post(scannerAdmin,clerk.cookie,{action,account,kind,target});
+  const scanned = (cookie:string,kind:string,target:string, presented=code) => post(advancedScan,cookie,{scope:kind+':'+target,code:presented});
   const createScanner = (name: string) => post(scannerAdmin,clerk.cookie,{action:'create',name,email:name+'@example.invalid'});
   assert.equal((await post(scannerAdmin,verifier.cookie,{action:'create',name:'Interdit',email:'interdit@example.invalid'})).statusCode,403);
   const [firstScan, secondScan] = await Promise.all([createScanner('scanner-un'), createScanner('scanner-deux')]);
@@ -80,6 +83,8 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.match(scanView.body,/dir="rtl"/);
   assert.doesNotMatch(scanView.body,/href="\/(identity|finance|cards\/pro|governance|dashboard)\?/);
   assert.equal((await post(scanRoute,first.cookie,{code})).json().state,'active');
+  assert.equal((await scanned(first.cookie,'session',randomUUID())).statusCode,pro ? 403 : 409);
+  assert.equal((await scope(first.id,'session',randomUUID())).statusCode,pro ? 404 : 409);
   assert.equal((await post(scanRoute,verifier.cookie,{code})).statusCode,403);
   assert.doesNotMatch((await post(scanRoute,first.cookie,{code:'invalide'})).body,/carte-membre/);
   assert.equal((await get('/identity',first.cookie)).statusCode,403);
@@ -94,7 +99,14 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     await switchEdition('pro');
     other = await enrollScanner(await createScanner('scanner-trois'),'scanner-trois');
     assert.equal((await post(scanRoute,other.cookie,{code})).json().state,'active');
+    const temporaryPoint = await post(advanced,clerk.cookie,{action:'point.add',label:'Point de déclassement',zone:'Recette',starts:'00:00',ends:'23:59',scope:'members'});
+    assert.equal(temporaryPoint.statusCode,200,temporaryPoint.body);
+    assert.equal((await scope(first.id,'access',temporaryPoint.json().id)).statusCode,200);
+    assert.equal((await post(scannerAdmin,clerk.cookie,{action:'identify',account:first.id,enabled:'no'})).statusCode,200);
+    assert.equal((await post(scanRoute,first.cookie,{code})).statusCode,403);
+    assert.equal((await scanned(first.cookie,'access',temporaryPoint.json().id)).statusCode,200);
     await switchEdition('essentiel');
+    assert.equal((await scanned(first.cookie,'access',temporaryPoint.json().id)).statusCode,409);
     assert.equal((await post(scanRoute,first.cookie,{code})).json().state,'active');
     assert.equal((await post(scanRoute,other.cookie,{code})).json().error,'SCAN_ACCOUNT_LIMIT');
     assert.equal((await post(scannerAdmin,clerk.cookie,{action:'primary',account:other.id})).statusCode,200);
@@ -220,6 +232,16 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
       startsAt:new Date(Date.now()-60_000).toISOString(),endsAt:new Date(Date.now()+3600_000).toISOString()})).json().id;
     const scan = {action:'scan-session',target:session,code};
     assert.equal((await post(advanced,unknown.cookie,scan)).statusCode,403);
+    assert.equal((await scanned(reactivated.cookie,'session',session)).statusCode,403);
+    assert.equal((await post(scannerAdmin,verifier.cookie,{action:'scope.add',account:reactivated.id,kind:'session',target:session})).statusCode,403);
+    assert.equal((await scope(reactivated.id,'session',session)).statusCode,200);
+    assert.equal((await scanned(reactivated.cookie,'session',session)).statusCode,200);
+    assert.equal((await scanned(reactivated.cookie,'session',session)).json().alreadyRecorded,true);
+    assert.equal((await scanned(reactivated.cookie,'session',randomUUID())).statusCode,403);
+    assert.equal((await post(advanced,reactivated.cookie,scan)).statusCode,403);
+    assert.equal((await post(activity,reactivated.cookie,{action:'attendance.record',sessionId:session,entries:[{personId:member.personId,status:'excused'}]})).statusCode,403);
+    const recorded = await pool.execute<(RowDataPacket & {account_id:string})[]>('SELECT account_id FROM activity_attendance WHERE session_id=? AND person_id=?',[session,member.personId]);
+    assert.equal(recorded[0][0]?.account_id,reactivated.id);
     assert.equal((await post(advanced,clerk.cookie,scan)).statusCode,200);
     assert.equal((await post(advanced,clerk.cookie,scan)).json().alreadyRecorded,true);
     const repeatedHtml = await post('/cards/pro?lang=ar',clerk.cookie,scan);
@@ -234,6 +256,9 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     const [[attendance]] = await pool.execute<(RowDataPacket & {status:string})[]>(
       'SELECT status FROM activity_attendance WHERE session_id=? AND person_id=?',[session,member.personId]);
     assert.equal(attendance?.status,'excused');
+    assert.equal((await scanned(reactivated.cookie,'session',session)).json().alreadyRecorded,true);
+    assert.equal((await scope(reactivated.id,'session',session,'scope.remove')).statusCode,200);
+    assert.equal((await scanned(reactivated.cookie,'session',session)).statusCode,403);
     const pointId = point.json().id;
     const terminal = await post(advanced,clerk.cookie,{action:'terminal.add',point:pointId,label:'Tablette fictive'});
     assert.equal(terminal.statusCode,200,terminal.body);
@@ -276,6 +301,40 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     assert.equal(page.statusCode,200,page.body);
     assert.match(page.body,/dir="rtl"/);
     assert.match(page.body,/أسباب الرفض/);
+    // A dedicated scanner may operate only the explicitly assigned access point and event.
+    assert.equal((await scanned(reactivated.cookie,'access',pointId)).statusCode,403);
+    assert.equal((await scope(reactivated.id,'access',pointId)).statusCode,200);
+    const accessScan = await scanned(reactivated.cookie,'access',pointId);
+    assert.equal(accessScan.statusCode,200,accessScan.body);
+    assert.equal(accessScan.json().allowed,true);
+    assert.equal((await post(advanced,reactivated.cookie,{action:'access.manual',point:pointId,person:member.personId,reference:'interdit'})).statusCode,403);
+    const scopedPage = await get('/scan?lang=ar',reactivated.cookie);
+    assert.match(scopedPage.body,/dir="rtl"/);
+    assert.ok(scopedPage.body.includes('access:'+pointId));
+    const scanHtml = await post('/scan/advanced?lang=ar',reactivated.cookie,{scope:'access:'+pointId,code});
+    assert.equal(scanHtml.statusCode,200,scanHtml.body);
+    assert.ok(scanHtml.body.includes('value="access:'+pointId+'" selected'));
+    assert.match(scanHtml.body,/name="code"[^>]*autofocus/);
+    assert.ok(!scanHtml.body.includes(code));
+    const offer = await post(activity,clerk.cookie,{action:'offer.create',kind:'activity',titleFr:'Événement fictif',titleAr:'فعالية تجريبية',
+      opensOn:civilToday(),closesOn:civilToday(new Date(Date.now()+86400000)),reference:'RECETTE'});
+    assert.equal(offer.statusCode,200,offer.body);
+    const offerId = offer.json().id;
+    assert.equal((await post(activity,clerk.cookie,{action:'offer.publish',offerId,reference:'RECETTE'})).statusCode,200);
+    assert.equal((await scope(reactivated.id,'event',offerId)).statusCode,200);
+    assert.equal((await scanned(reactivated.cookie,'event',offerId)).statusCode,409);
+    // A fictive confirmed registration; the registration engine is covered separately.
+    const household = randomUUID();
+    await pool.execute('INSERT INTO registration_household (id,token_digest,email) VALUES (?,?,?)',[household,randomBytes(32),'scan-evenement@example.invalid']);
+    await pool.execute(`INSERT INTO registration_application (id,offer_id,household_id,state,applicant_name,birth_date,answers,person_id)
+      VALUES (?,?,?,'confirmed','Membre fictif','1990-01-01','{}',?)`,[randomUUID(),offerId,household,member.personId]);
+    assert.equal((await scanned(reactivated.cookie,'event',offerId)).json().allowed,true);
+    assert.equal((await scanned(reactivated.cookie,'event',offerId)).json().reason,'already-entered');
+    assert.equal((await post(scannerAdmin,clerk.cookie,{action:'identify',account:reactivated.id,enabled:'no'})).statusCode,200);
+    assert.equal((await post(scanRoute,reactivated.cookie,{code})).statusCode,403);
+    assert.equal((await post(scannerAdmin,clerk.cookie,{action:'identify',account:reactivated.id,enabled:'yes'})).statusCode,200);
+    assert.equal((await scope(reactivated.id,'access',pointId,'scope.remove')).statusCode,200);
+    assert.equal((await scanned(reactivated.cookie,'access',pointId)).statusCode,403);
     assert.equal((await post(advanced,clerk.cookie,{action:'terminal.revoke',terminal:id})).statusCode,200);
     assert.equal((await reader(secret,code,randomUUID())).statusCode,403);
   }

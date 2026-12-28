@@ -156,3 +156,6 @@ La [migration 016](apps/nassij/migrations/016-configuration.sql) ajoute l'attent
 ### Comptes de scan (045, D-132)
 
 `account.role=scanner` est distinct des comptes individuels et techniques ; aucun rattachement `account_person`. `scanner_account` référence le compte et l'organisation ; `primary_slot` nullable et unique par organisation sélectionne le compte accessible en Gratuit, `revoked_at` conserve la révocation. Les invitations, facteurs et sessions restent dans les tables d'identité existantes. Les archives de réversibilité incluent uniquement les métadonnées du compte de scan, jamais le facteur, mot de passe, invitation ou session.
+
+
+Migration 046 : `scanner_account.identification_enabled` règle l'identification en Pro. `scanner_scope` associe le compte à un type fermé (accès, séance, événement) et une cible explicitement validée dans l'organisation ; clé primaire composite, auteur et dates de création/révocation. Les contrôles de cible restent dans les moteurs métier ; l'affectation ne constitue ni un mandat ni une présence. Le registre est exportable sans secret.

@@ -6,7 +6,8 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { coversOrgan, individualActor, liveGrants, requireGrant, requirePerson } from '../identity/access.ts';
 import { hasFeature, installedEdition, journalIdentity, requireFeature, requireMutationContext } from '../identity/context.ts';
-import { operateActivities } from '../activities/commands.ts';
+import { operateActivities, scanFromDedicatedAccount } from '../activities/commands.ts';
+import { authorizeScannerScope } from './scanner-auth.ts';
 import { cardFromToken, cardState, requireScannedCard } from './service.ts';
 
 const id = z.uuid();
@@ -84,24 +85,29 @@ async function recordDecision(db: PoolConnection, config: AssociationConfig, org
   return { allowed, reason, replayed: false };
 }
 
-export async function operateProCard(pool: Pool, config: AssociationConfig, session: string | undefined, input: unknown) {
+export async function operateProCard(pool: Pool, config: AssociationConfig, session: string | undefined, input: unknown, dedicated = false) {
   const parsed = commands.safeParse(input);
   if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
   const command = parsed.data;
+  if (dedicated && command.action !== 'scan-session' && command.action !== 'admit-event' && command.action !== 'access.scan') throw denied();
   if (command.action === 'scan-session') {
+    if (dedicated) return scanFromDedicatedAccount(pool,config,session,command.target,command.code);
     return operateActivities(pool, config, { action: 'attendance.scan', sessionId: command.target, code: command.code }, session);
   }
   return transaction(pool, async (db) => {
     const context = await requireMutationContext(db, config);
     requireFeature(context, 'ED-025');
-    const actor = await individualActor(db, session);
+    const scanner = dedicated && (command.action === 'admit-event' || command.action === 'access.scan')
+      ? await authorizeScannerScope(db,config,session,context,command.action === 'admit-event' ? 'event' : 'access',
+        command.action === 'admit-event' ? command.target : command.point) : undefined;
+    const actor = scanner ? {accountId:scanner.account_id,personId:''} : await individualActor(db, session);
     const organisation = context.organisationId;
     const log = (subject: string, proof?: string) => journalIdentity(db, context, {
       action: 'card.' + command.action, subject, actor: actor.accountId, reference: proof,
     });
     switch (command.action) {
       case 'admit-event': {
-        await requireGrant(db, actor.personId, 'registration.decide');
+        if (!scanner) await requireGrant(db, actor.personId, 'registration.decide');
         const card = await requireScannedCard(db, config, organisation, command.code);
         const event = await where(`SELECT id,state,closes_on FROM activity_offer WHERE id=? AND organisation_id=?
           AND kind<>'membership' AND state='published' AND DATE(UTC_TIMESTAMP()+INTERVAL 1 HOUR) BETWEEN opens_on AND closes_on`, db, [command.target, organisation]);
@@ -180,7 +186,7 @@ export async function operateProCard(pool: Pool, config: AssociationConfig, sess
         return { done: true };
       }
       default: {
-        await requireGrant(db, actor.personId, 'cards.access.check');
+        if (!scanner) await requireGrant(db, actor.personId, 'cards.access.check');
         const point = await pointOf(db, organisation, command.point);
         let person: string | undefined;
         let proof: string | undefined;

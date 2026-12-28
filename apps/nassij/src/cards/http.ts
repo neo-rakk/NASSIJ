@@ -13,7 +13,7 @@ import { cameraScript } from './camera.ts';
 import { operateProCard, proCardDesk, readerAccess } from './pro.ts';
 import { photoBytes } from './photo.ts';
 import { accessStatistics } from './statistics.ts';
-import { operateScanner, scannerDesk, scannerRegister, scannerVerify } from './scanners.ts';
+import { operateScanner, scannerAdvanced, scannerDesk, scannerRegister, scannerVerify } from './scanners.ts';
 import { scannerAdminPage, scannerAdminTitle, scannerPage, scannerTitle } from './scanner-view.ts';
 import { cardDesk, cardPeople, cardPerson, cardState, manageCard, memberId, readCard, readPhoto, submitPhoto, verifyCard } from './service.ts';
 import { encodeCard } from './token.ts';
@@ -55,29 +55,48 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
   app.get('/scan', async (request, reply) => {
     const lang = language(request.query);
     try {
-      await scannerDesk(pool, config, session(request));
-      return reply.header('Cache-Control', 'no-store').type(html).send(layout(request, scannerTitle, scannerPage(lang), '/scan'));
+      const data = await scannerDesk(pool, config, session(request));
+      return reply.header('Cache-Control', 'no-store').type(html).send(layout(request, scannerTitle, scannerPage(lang,data), '/scan'));
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
       return reply.code(error.status).header('Cache-Control', 'no-store').type(html).send(layout(request, scannerTitle,
-        scannerPage(lang, undefined, error.code), '/scan'));
+        scannerPage(lang, undefined, undefined, error.code), '/scan'));
     }
   });
   app.post('/scan', simple, async (request, reply) => {
     const lang = language(request.query);
     try {
       const result = await scannerVerify(pool, config, session(request), request.body);
-      return reply.header('Cache-Control', 'no-store').type(html).send(layout(request, scannerTitle, scannerPage(lang, result), '/scan'));
+      return reply.header('Cache-Control', 'no-store').type(html).send(layout(request, scannerTitle, scannerPage(lang, await scannerDesk(pool,config,session(request)), result), '/scan'));
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
       return reply.code(error.status).header('Cache-Control', 'no-store').type(html).send(layout(request, scannerTitle,
-        scannerPage(lang, undefined, error.code), '/scan'));
+        scannerPage(lang, undefined, undefined, error.code), '/scan'));
     }
   });
   app.post('/api/v1/scan', simple, async (request, reply) =>
     reply.header('Cache-Control', 'no-store').send(await scannerVerify(pool, config, session(request), request.body)));
+  app.post('/scan/advanced', simple, async (request, reply) => {
+    const lang = language(request.query);
+    const data = await scannerDesk(pool,config,session(request));
+    const selected = z.object({scope:z.string()}).safeParse(request.body).data?.scope;
+    const safeSelection = data.scopes.some((item)=>item.kind+':'+item.id===selected) ? selected : undefined;
+    try {
+      const result = await scannerAdvanced(pool,config,session(request),request.body);
+      return reply.header('Cache-Control','no-store').type(html).send(layout(request,scannerTitle,
+        scannerPage(lang,await scannerDesk(pool,config,session(request)),undefined,undefined,{result,selected:safeSelection}),'/scan'));
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      return reply.code(error.status).header('Cache-Control','no-store').type(html).send(layout(request,scannerTitle,
+        scannerPage(lang,await scannerDesk(pool,config,session(request)),undefined,error.code,{selected:safeSelection}),'/scan'));
+    }
+  });
+  app.post('/api/v1/scan/advanced', simple, async (request,reply) =>
+    reply.header('Cache-Control','no-store').send(await scannerAdvanced(pool,config,session(request),request.body)));
   app.get('/cards/scanners', async (request, reply) => {
-    const data = await scannerRegister(pool, config, session(request));
+    const search = z.object({q:z.string().trim().max(120).default('')}).safeParse(request.query);
+    if (!search.success) throw new RequestError(422,'INVALID_INPUT');
+    const data = await scannerRegister(pool, config, session(request),search.data.q);
     return reply.header('Cache-Control', 'no-store').type(html).send(layout(request, scannerAdminTitle,
       scannerAdminPage(language(request.query), data), '/cards/scanners'));
   });
@@ -86,7 +105,15 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
     let invitation: string | undefined;
     let error: string | undefined;
     try {
-      const result = await operateScanner(pool, config, session(request), request.body);
+      const parsed = json.safeParse(request.body);
+      if (!parsed.success) throw new RequestError(422,'INVALID_INPUT');
+      const payload = parsed.data;
+      if (payload.action === 'scope.add') {
+        const [kind,target] = (payload.scope ?? '').split(':');
+        delete payload.scope;
+        if (kind && target) {payload.kind=kind;payload.target=target;}
+      }
+      const result = await operateScanner(pool, config, session(request), payload);
       if ('invitation' in result) invitation = result.invitation;
     } catch (failure) {
       if (!(failure instanceof RequestError)) throw failure;
