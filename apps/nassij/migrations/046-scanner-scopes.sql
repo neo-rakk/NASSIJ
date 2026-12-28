@@ -1,4 +1,4 @@
-ALTER TABLE scanner_account ADD COLUMN identification_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE scanner_account ADD COLUMN IF NOT EXISTS identification_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 CREATE TABLE IF NOT EXISTS scanner_scope (
   account_id CHAR(36) NOT NULL,
   kind ENUM('access','session','event') NOT NULL,
