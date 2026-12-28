@@ -1,5 +1,4 @@
 // The dry run of an import: what the file says, compared with what is already recorded. It writes nothing.
-import { createHash } from 'node:crypto';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
@@ -15,6 +14,7 @@ import { assetStateWords, documentKindWords, domains, qualificationKinds } from 
 import type { Domain, DomainCode } from './import-domains.ts';
 import { readSheet } from './import-sheet.ts';
 import type { Cell } from './import-sheet.ts';
+import { importDigest, loadMapping } from './import-mapping.ts';
 import { takeoverState } from './records.ts';
 
 type Index = Awaited<ReturnType<typeof identityIndex>>;
@@ -198,14 +198,15 @@ function totals(domain: Domain, rows: Row[]) {
 
 // The controls of a file for one person, inside the caller's transaction: the preview and the recording share them.
 export async function inspect(
-  db: PoolConnection, config: AssociationConfig, session: string | undefined, code: string, cells: Cell[][],
+  db: PoolConnection, config: AssociationConfig, session: string | undefined, code: string, cells: Cell[][], mappingId?:string,
 ) {
   const context = await requireMutationContext(db, config);
   requireFeature(context, 'ED-011');
   const actor = await individualActor(db, session);
   const domain = (await importableDomains(db, actor.personId)).find((entry) => entry.code === code);
   if (!domain) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
-  const parsed = readRows(domain, cells, civilToday());
+  const mapping=await loadMapping(db,context,domain,mappingId);
+  const parsed = readRows(domain, cells, civilToday(),mapping?.columns);
   if (!parsed.missing.length && !parsed.rows.length) throw new RequestError(422, 'IMPORT_EMPTY');
   const check = await checks[domain.code](db, context.organisationId, actor.personId);
   const unreadable = new Set(parsed.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.line));
@@ -216,7 +217,7 @@ export async function inspect(
   }
   const refused = new Set(parsed.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.line));
   parsed.issues.sort((first, second) => first.line - second.line);
-  return { context, actor, report: { domain, ...parsed, ready: parsed.rows.length - refused.size, refused: refused.size,
+  return { context, actor, mapping, report: { domain, ...parsed, ready: parsed.rows.length - refused.size, refused: refused.size,
     totals: totals(domain, parsed.rows) } };
 }
 
@@ -229,13 +230,13 @@ async function recordingChoices(db: PoolConnection, organisation: string) {
 }
 
 export async function previewImport(
-  pool: Pool, config: AssociationConfig, session: string | undefined, code: string, file: Buffer,
+  pool: Pool, config: AssociationConfig, session: string | undefined, code: string, file: Buffer,mappingId?:string,
 ) {
   const cells = readSheet(file);
   return transaction(pool, async (db) => {
-    const { context, report } = await inspect(db, config, session, code, cells);
+    const { context, report, mapping } = await inspect(db, config, session, code, cells,mappingId);
     return { ...report, ...await recordingChoices(db, context.organisationId),
-      digest: createHash('sha256').update(file).digest('hex') };
+      digest: importDigest(file,mapping), mapping };
   });
 }
 export type Preview = Awaited<ReturnType<typeof previewImport>>;

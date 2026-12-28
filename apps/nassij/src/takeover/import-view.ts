@@ -4,6 +4,7 @@ import { esc, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import type { Issue, IssueCode } from './import-check.ts';
 import type { Domain } from './import-domains.ts';
+import type { Mapping } from './import-mapping.ts';
 import type { Preview } from './import-preview.ts';
 import { provenances } from './records.ts';
 import { maxRows } from './import-sheet.ts';
@@ -37,9 +38,10 @@ export const messages: Record<IssueCode, Text> = {
 const severity = (lang: Language, issue: Issue) =>
   t(lang, issue.severity === 'error' ? ['À corriger', 'للتصحيح'] : ['À vérifier', 'للتحقق']);
 
-function uploadForm(lang: Language, domain: Domain) {
+function uploadForm(lang: Language, domain: Domain, mappings:Mapping[]=[], selected?:string) {
   return `<form method="post" enctype="multipart/form-data" action="/takeover/import/${domain.code}?lang=${lang}">
 <label>${t(lang, ['Fichier CSV ou Excel (.xlsx)', 'ملف CSV أو Excel (.xlsx)'])}<input type="file" name="file" required accept=".csv,.xlsx"></label>
+${mappings.length?`<label>${t(lang,['Correspondance de colonnes','مطابقة الأعمدة'])}<select name="mappingId"><option value="">${t(lang,['Modèle standard','النموذج القياسي'])}</option>${mappings.map(m=>`<option value="${esc(m.id)}"${m.id===selected?' selected':''}>${esc(m.label)}</option>`).join('')}</select></label>`:''}
 <button>${t(lang, ['Vérifier le fichier', 'فحص الملف'])}</button>
 <button class="nj-btn is-secondary" name="output" value="csv">${t(lang, ['Télécharger le rapport', 'تنزيل التقرير'])}</button></form>`;
 }
@@ -72,7 +74,7 @@ function recordForm(lang: Language, report: Preview) {
     `<p>${t(lang, ['Tout le fichier est enregistré, ou rien. Chaque ligne reste « déclarée » jusqu’à sa vérification par une autre personne.',
       'يسجل الملف كله أو لا شيء. يبقى كل سطر «مصرحا به» إلى أن يتحقق منه شخص آخر.'])}</p>
 <form method="post" enctype="multipart/form-data" action="/takeover/import/${report.domain.code}/record?lang=${lang}">
-<input type="hidden" name="digest" value="${report.digest}">
+<input type="hidden" name="digest" value="${report.digest}">${report.mapping?`<input type="hidden" name="mappingId" value="${esc(report.mapping.id)}">`:``}
 <label>${t(lang, ['Même fichier', 'نفس الملف'])}<input type="file" name="file" required accept=".csv,.xlsx"></label>` +
     choice(lang, 'provenance', ['Provenance des informations', 'مصدر المعلومات'],
       provenances.map((value) => [value, provenanceLabels[value][side]!])) + accounts + agree +
@@ -90,10 +92,11 @@ export function donePage(lang: Language, recette: boolean, recorded: number) {
 const notes = (lang: Language) => `<p class="notice">${t(lang, ['La vérification n’enregistre rien. Elle compare le fichier avec ce que NASSIJ connaît déjà. Une valeur absente reste inconnue : n’en inventez pas.',
   'الفحص لا يسجل أي شيء. يقارن الملف بما هو مسجل في نسيج. القيمة الغائبة تبقى مجهولة: لا تختلقوها.'])}</p>`;
 
-export function importPage(lang: Language, recette: boolean, domains: Domain[], code?: string) {
+export function importPage(lang: Language, recette: boolean, domains: Domain[], code?: string, maps:Record<string,Mapping[]>={}, advanced=false) {
   const list = domains.map((domain) => card(domain.label[lang === 'ar' ? 1 : 0],
     `<p><a href="/takeover/import/${domain.code}/template.csv?lang=${lang}">${t(lang, ['Télécharger le modèle', 'تنزيل النموذج'])}</a></p>` +
-    uploadForm(lang, domain))).join('');
+    (advanced?`<p><a href="/takeover/import/${domain.code}/mappings?lang=${lang}">${t(lang,['Correspondances enregistrées · Pro','المطابقات المسجلة · Pro'])}</a></p>`:`<p>🔒 ${t(lang,['Pro : correspondances enregistrées','Pro: المطابقات المسجلة'])}</p>`)+
+    uploadForm(lang, domain, maps[domain.code]??[]))).join('');
   return page(lang, ['Importer l’existant', 'استيراد الموجود'], notice(lang, code) + notes(lang) +
     `<p>${t(lang, [`Au plus ${maxRows} lignes et 2 Mo par fichier. Dans un classeur, seule la première feuille est lue.`,
       `${maxRows} سطر و2 ميغابايت على الأكثر لكل ملف. في المصنف تقرأ الورقة الأولى فقط.`])}</p>` +
@@ -119,8 +122,29 @@ export function reportPage(lang: Language, recette: boolean, report: Preview) {
       t(lang, messages[issue.code])])) : '';
   const rest = report.issues.length > shown.length ? `<p>${t(lang, ['La liste complète est dans le rapport téléchargeable.', 'القائمة الكاملة في التقرير القابل للتنزيل.'])}</p>` : '';
   return page(lang, ['Vérification du fichier', 'فحص الملف'], `<p><bdi>${esc(of(report.domain.label))}</bdi></p>` +
-    notes(lang) + missing + ignored + summary + balance + issues + rest + recordForm(lang, report) +
-    card(of(['Vérifier à nouveau', 'إعادة الفحص']), uploadForm(lang, report.domain)) +
+    notes(lang) + (report.mapping?`<p>${t(lang,['Correspondance utilisée','المطابقة المستخدمة'])}: <bdi>${esc(report.mapping.label)}</bdi></p>`:'') + missing + ignored + summary + balance + issues + rest + recordForm(lang, report) +
+    card(of(['Vérifier à nouveau', 'إعادة الفحص']), uploadForm(lang, report.domain,report.mapping?[report.mapping]:[],report.mapping?.id)) +
     `<p><a href="/takeover/import?lang=${lang}">${t(lang, ['Retour aux imports', 'العودة إلى الاستيراد'])}</a></p>`,
   recette, '/takeover/import');
+}
+
+export function mappingPage(lang:Language,recette:boolean,domain:Domain,data:{available:boolean;mappings:Mapping[];more?:boolean},error?:string){
+  const side=lang==='ar'?1:0;
+  const base='/takeover/import/'+domain.code+'/mappings?lang='+lang;
+  const form=data.available?`<form class="panel" method="post" action="${base}">
+    <input type="hidden" name="action" value="mapping.create">
+    <label>${t(lang,['Nom de la correspondance','اسم المطابقة'])}<input name="label" maxlength="80" required></label>
+    <p>${t(lang,['Saisissez le titre exact de la colonne dans votre fichier. Les champs obligatoires doivent être associés. Aucune ligne de données ne sera conservée.','أدخلوا عنوان العمود كما في ملفكم. يجب ربط الحقول الإلزامية. لا تحفظ أي أسطر بيانات.'])}</p>
+    ${domain.columns.map(c=>`<label>${esc(c.label[side])}${c.required?' *':''}<input name="source.${esc(c.key)}" maxlength="100"${c.required?' required':''}></label>`).join('')}
+    <label>${t(lang,['Référence','المرجع'])}<input name="reference" maxlength="120" required></label>
+    <button>${t(lang,['Enregistrer la correspondance','حفظ المطابقة'])}</button></form>`: `<p>🔒 Pro · ${t(lang,['Correspondances réutilisables','مطابقات قابلة لإعادة الاستخدام'])}</p>`;
+  const list=data.mappings.map(m=>`<li><strong><bdi>${esc(m.label)}</bdi></strong> · ${m.archivedAt?t(lang,['Archivée','مؤرشفة']):t(lang,['Active','نشطة'])}
+    <ul>${domain.columns.filter(c=>m.columns[c.key]).map(c=>`<li>${esc(c.label[side])} : <bdi>${esc(m.columns[c.key]!)}</bdi></li>`).join('')}</ul>
+    ${!m.archivedAt?`<form method="post" action="${base}"><input type="hidden" name="action" value="mapping.archive">
+      <input type="hidden" name="mappingId" value="${esc(m.id)}"><label>${t(lang,['Référence','المرجع'])}<input name="reference" maxlength="120" required></label>
+      <button>${t(lang,['Archiver','أرشفة'])}</button></form>`:''}</li>`).join('');
+  return page(lang,['Correspondances de colonnes','مطابقات الأعمدة'],notice(lang,error)+
+    `<h2>${esc(domain.label[side])}</h2>${form}<section><h2>${t(lang,['Correspondances conservées','المطابقات المحفوظة'])}</h2>
+    ${list?`<ul>${list}</ul>`:''}${data.more?`<p>${t(lang,['100 correspondances affichées.','100 مطابقة معروضة.'])}</p>`:''}</section>
+    <p><a href="/takeover/import?lang=${lang}">${t(lang,['Retour aux imports','العودة إلى الاستيراد'])}</a></p>` ,recette,'/takeover/import');
 }

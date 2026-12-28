@@ -12,7 +12,8 @@ import { importableDomains, previewImport } from './import-preview.ts';
 import type { Preview } from './import-preview.ts';
 import { recordImport } from './import-record.ts';
 import { maxSheetBytes } from './import-sheet.ts';
-import { donePage, importPage, messages, reportPage } from './import-view.ts';
+import { mappingIndex, mappingWorkspace, operateMapping } from './import-mapping.ts';
+import { donePage, importPage, mappingPage, messages, reportPage } from './import-view.ts';
 
 const html = 'text/html; charset=utf-8';
 // A text starting like a formula would be run by a spreadsheet: it is kept as text.
@@ -46,8 +47,31 @@ export async function registerImports(
     if (!list.length) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     return list;
   };
-  app.get('/takeover/import', async (request, reply) =>
-    reply.type(html).send(importPage(language(request.query), recette, await allowed(request))));
+  const showImports=async(request:FastifyRequest,reply:FastifyReply,error?:string)=>{
+    const domains=await allowed(request);
+    const index=await mappingIndex(pool,config,session(request),domains);
+    return reply.type(html).send(importPage(language(request.query),recette,domains,error,index.maps,index.available));
+  };
+  app.get('/takeover/import',showImports);
+  app.get('/takeover/import/:domain/mappings',async(request,reply)=>{
+    const domain=domainOf(request);
+    const error=z.object({error:z.string().max(50).optional()}).safeParse(request.query).data?.error;
+    return reply.header('Cache-Control','no-store').type(html).send(mappingPage(language(request.query),recette,domain,
+      await mappingWorkspace(pool,config,session(request),domain),error));
+  });
+  app.post('/takeover/import/:domain/mappings',{preHandler:origin,config:{rateLimit:{max:40,timeWindow:'1 minute'}}},async(request,reply)=>{
+    const domain=domainOf(request),parsed=z.record(z.string(),z.string()).safeParse(request.body);
+    if(!parsed.success)throw new RequestError(422,'INVALID_INPUT');
+    const body=parsed.data;
+    let suffix='';
+    try{
+      await operateMapping(pool,config,session(request),domain,body.action==='mapping.create'?
+        {action:body.action,label:body.label,reference:body.reference,columns:Object.fromEntries(Object.entries(body)
+          .filter(([key,v])=>key.startsWith('source.')&&v.trim()).map(([key,v])=>[key.slice(7),v]))}:
+        {action:body.action,mappingId:body.mappingId,reference:body.reference});
+    }catch(error){if(!(error instanceof RequestError)||error.status===401||error.status===403)throw error;suffix='&error='+error.code;}
+    return reply.redirect('/takeover/import/'+domain.code+'/mappings?lang='+language(request.query)+suffix,303);
+  });
   app.get('/takeover/import/:domain/template.csv', async (request, reply) => {
     await individualActor(pool, session(request));
     const domain = domainOf(request);
@@ -82,12 +106,12 @@ export async function registerImports(
         return await run(request, reply, domain.code, lang);
       } catch (error) {
         if (!(error instanceof RequestError) || error.status === 401) throw error;
-        return reply.code(error.status).type(html).send(importPage(lang, recette, await allowed(request), error.code));
+        return showImports(request,reply.code(error.status),error.code);
       }
     });
     route('/takeover/import/:domain', async (request, reply, domain, lang) => {
       const { file, fields } = await upload(request);
-      const report = await previewImport(pool, config, session(request), domain, file);
+      const report = await previewImport(pool, config, session(request), domain, file,fields.mappingId||undefined);
       if (fields.output !== 'csv') return reply.type(html).send(reportPage(lang, recette, report));
       return reply.type('text/csv; charset=utf-8')
         .header('content-disposition', `attachment; filename="nassij-${domain}-rapport.csv"`)
@@ -95,7 +119,7 @@ export async function registerImports(
     });
     route('/takeover/import/:domain/record', async (request, reply, domain, lang) => {
       const { file, fields } = await upload(request);
-      const { recorded } = await recordImport(pool, config, session(request), domain, file, fields);
+      const { recorded } = await recordImport(pool, config, session(request), domain, file, fields.mappingId===''?Object.fromEntries(Object.entries(fields).filter(([k])=>k!=='mappingId')):fields);
       return reply.type(html).send(donePage(lang, recette, recorded));
     });
   });
