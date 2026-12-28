@@ -10,6 +10,8 @@ import { currentFrame } from '../shell/context.ts';
 import { editionSuggestion } from '../edition.ts';
 import { operateActivities } from './commands.ts';
 import { activityCommand } from './form.ts';
+import { operateSportCatalogue, sportCatalogue } from './sport-catalogue.ts';
+import { sportCataloguePage } from './sport-view.ts';
 import { maxFileBytes, maxFiles } from './limits.ts';
 import {
   collectionPolicy, completeApplication, followHousehold, submitApplication, withdrawConsent,
@@ -176,6 +178,21 @@ export async function registerActivities(
     show(reply, minePage(language(request.query), recette, await myActivities(pool, session(request)), err(request))));
 
   const submit = { preHandler: origin, bodyLimit: 64 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
+  app.get('/activities/sport', async (request,reply) => {
+    const data=await sportCatalogue(pool,config,session(request));
+    return show(reply.header('Cache-Control','no-store'),sportCataloguePage(language(request.query),recette,data,err(request)));
+  });
+  app.get('/api/v1/activities/sport', async (request,reply) =>
+    reply.header('Cache-Control','no-store').send(await sportCatalogue(pool,config,session(request))));
+  app.post('/activities/sport',submit,async (request,reply) => {
+    let suffix='';
+    const fields=Object.fromEntries(Object.entries(body(request)).filter(([,value])=>value!==''));
+    try { await operateSportCatalogue(pool,config,session(request),fields); }
+    catch(error) { suffix='&error='+refused(error).code; }
+    return reply.redirect('/activities/sport?lang='+language(request.query)+suffix,303);
+  });
+  app.post('/api/v1/activities/sport/commands',submit,async request =>
+    operateSportCatalogue(pool,config,session(request),request.body));
   app.post('/activities/command', submit, async (request, reply) => {
     const form = body(request);
     const target = returnPath.test(form.returnTo ?? '') ? form.returnTo! : '/activities';

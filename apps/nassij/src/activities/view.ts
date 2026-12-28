@@ -214,6 +214,7 @@ const menu = (lang: Language, manage: boolean, decide: boolean, club: boolean) =
   manage ? link(lang, '/activities/offers', t(lang, ['Campagnes d’inscription', 'حملات التسجيل'])) : '',
   decide ? link(lang, '/activities/applications', t(lang, ['Dossiers reçus', 'الملفات المستلمة'])) : '',
   manage && club ? link(lang, '/activities/grades', t(lang, ['Grades', 'الدرجات'])) : '',
+  manage && club ? link(lang, '/activities/sport', t(lang, ['Configuration sportive', 'الضبط الرياضي'])) : '',
   link(lang, '/activities/mine', t(lang, ['Mes activités', 'نشاطاتي'])),
   link(lang, '/identity', t(lang, ['Mon dossier', 'ملفي'])),
 ].filter(Boolean));
