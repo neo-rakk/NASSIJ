@@ -14,7 +14,13 @@ const kinds: Record<string,Text> = {
 export function scannerPage(lang: Language, data?: Awaited<ReturnType<typeof scannerDesk>>,
   result?: { state: string; name?: string; expiresOn?: string }, error?: string,
   advanced?: { result?: Awaited<ReturnType<typeof scannerAdvanced>>; selected?: string }) {
-  if (!data) return notice(lang,error);
+  const tools = `<div data-scan-tools hidden>
+    <button type="button" data-scan-fullscreen aria-pressed="false">${t(lang,['Plein écran','ملء الشاشة'])}</button>
+    <label><input type="checkbox" data-scan-sound> ${t(lang,['Signal sonore du résultat','إشارة صوتية للنتيجة'])}</label>
+    <label>${t(lang,['Suffixe clavier','لاحقة لوحة المفاتيح'])}<select data-scan-suffix><option value="Enter">${t(lang,['Entrée','إدخال'])}</option><option value="Tab">${t(lang,['Tabulation (QR complet)','جدولة (رمز مكتمل)'])}</option></select></label>
+    </div><p data-scan-feedback role="status" aria-live="polite"></p>`;
+  const desk = (content: string) => `<div data-scan-desk>${tools}<div data-scan-content>${content}</div></div>`;
+  if (!data) return desk(notice(lang,error));
   const choices = data.scopes.map((item) => {
     const value = item.kind+':'+item.id;
     return `<option value="${esc(value)}"${value === advanced?.selected ? ' selected' : ''}>${t(lang,kinds[item.kind]!)} · ${esc(lang==='ar' ? item.labelAr : item.label)}</option>`;
@@ -23,8 +29,8 @@ export function scannerPage(lang: Language, data?: Awaited<ReturnType<typeof sca
     <option value="">${t(lang,['Choisir','اختيار'])}</option>${choices}</select></label>`;
   const scan = data.scopes.length ? proScanOutcome(lang,advanced?.result) +
     verificationPanel(lang,'/scan/advanced',undefined,{ fields:selection, heading:['Pointage ou contrôle','الحضور أو الدخول'], focus:Boolean(advanced?.selected) }) : '';
-  return notice(lang,error) + (data.identify ? verificationPanel(lang,'/scan',result) : '') + scan +
-    (!data.identify && !data.scopes.length ? `<p>${t(lang,['Aucun contrôle configuré pour ce compte.','لم يضبط أي تحقق لهذا الحساب.'])}</p>` : '');
+  return desk(notice(lang,error) + (data.identify ? verificationPanel(lang,'/scan',result) : '') + scan +
+    (!data.identify && !data.scopes.length ? `<p>${t(lang,['Aucun contrôle configuré pour ce compte.','لم يضبط أي تحقق لهذا الحساب.'])}</p>` : ''));
 }
 
 export function scannerAdminPage(lang: Language, data: Awaited<ReturnType<typeof scannerRegister>>, invitation?: string, error?: string) {
