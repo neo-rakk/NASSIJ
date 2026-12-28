@@ -17,6 +17,8 @@ import { photoBytes } from './photo.ts';
 import { accessStatistics } from './statistics.ts';
 import { operateScanner, scannerAdvanced, scannerDesk, scannerRegister, scannerVerify } from './scanners.ts';
 import { currentTemplate, templateAdministrator, updateTemplate } from './template.ts';
+import { cardRetentionDesk, operateCardRetention } from './retention.ts';
+import { retentionPage, retentionTitle } from './retention-view.ts';
 import { templatePage, templateTitle } from './template-view.ts';
 import type { Card } from './service.ts';
 import { hasFeature, installedEdition } from '../identity/context.ts';
@@ -271,6 +273,33 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
     return reply.redirect('/cards/member/' + person.data + '?lang=' + language(request.query) + error, 303);
   });
   app.post('/api/v1/cards/commands', simple, async (request) => ({ person: await manageCard(pool, config, session(request), request.body) }));
+  app.get('/cards/retention',async(request,reply)=>{
+    const data=await cardRetentionDesk(pool,config,session(request));
+    return reply.header('Cache-Control','no-store').type(html).send(layout(request,retentionTitle,
+      retentionPage(language(request.query),data),'/cards/retention'));
+  });
+  app.post('/cards/retention',simple,async(request,reply)=>{
+    await cardRetentionDesk(pool,config,session(request));
+    let error:string|undefined;
+    let status=200;
+    try{
+      const parsed=json.safeParse(request.body);
+      if(!parsed.success) throw new RequestError(422,'INVALID_INPUT');
+      const payload:Record<string,unknown>={...parsed.data};
+      if(payload.action==='policy.set') payload.days=Number(payload.days);
+      await operateCardRetention(pool,config,session(request),payload);
+    }catch(failure){
+      if(!(failure instanceof RequestError)) throw failure;
+      error=failure.code;
+      status=failure.status;
+    }
+    return reply.code(status).header('Cache-Control','no-store').type(html).send(layout(request,retentionTitle,
+      retentionPage(language(request.query),await cardRetentionDesk(pool,config,session(request)),error,!error),'/cards/retention'));
+  });
+  app.get('/api/v1/cards/retention',async(request,reply)=>
+    reply.header('Cache-Control','no-store').send(await cardRetentionDesk(pool,config,session(request))));
+  app.post('/api/v1/cards/retention',simple,async(request,reply)=>
+    reply.header('Cache-Control','no-store').send(await operateCardRetention(pool,config,session(request),request.body)));
   app.get('/cards/template',async(request,reply)=>{
     await templateAdministrator(pool,session(request));
     const available=hasFeature((await installedEdition(pool,config)).rights,'ED-024');

@@ -165,7 +165,7 @@ export async function applicationQueue(pool: Pool, session: string | undefined) 
        LIMIT 300`, [org.id]);
     // Closed files holding pieces that have passed the duration decided for their category. Purging stays a human act.
     const rules = await rows(db,
-      'SELECT category,days,reference FROM document_retention WHERE organisation_id=? ORDER BY category', [org.id]);
+      "SELECT category,days,reference FROM document_retention WHERE organisation_id=? AND category IN ('identity','medical','authorization','other') ORDER BY category", [org.id]);
     const due = rules.length ? await retentionDue(db, org.id) : [];
     // A piece whose content no longer matches its recorded fingerprint, for instance after a faulty restoration.
     const [altered] = await rows(db,

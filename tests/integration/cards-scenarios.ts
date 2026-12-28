@@ -6,6 +6,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import sharp from 'sharp';
 import { createRequire } from 'node:module';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { encodeCard } from '../../apps/nassij/src/cards/token.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { harness } from './identity-consolidation.ts';
 
@@ -542,6 +543,71 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal((await post(verify,verifier.cookie,{code})).json().state,'replaced');
   assert.equal((await get('/cards/show/'+original+'/qr.png',member.cookie)).statusCode,404);
   const latest = await codeOf((await get('/cards/show/'+replacement+'/qr.png',member.cookie)).rawPayload);
+  // Retention reuses the recorded decision engine, without default duration or licence gating.
+  const retention='/api/v1/cards/retention';
+  const [registrationPolicies]=await pool.execute<RowDataPacket[]>("SELECT organisation_id,category,days,reference FROM document_retention WHERE category<>'member-card' ORDER BY organisation_id,category");
+  const policy={action:'policy.set',days:10,reference:'RECETTE-POLITIQUE-FICTIVE'};
+  const historical=async(days:number)=>{
+    const id=randomUUID();
+    await pool.execute(`INSERT INTO member_card(id,person_id,membership_id,issued_at,expires_on,state,ended_at)
+      SELECT ?,person_id,membership_id,UTC_TIMESTAMP(3)-INTERVAL 60 DAY,
+      DATE(UTC_TIMESTAMP())-INTERVAL 40 DAY,'revoked',DATE_SUB(UTC_TIMESTAMP(3),INTERVAL ? DAY)
+      FROM member_card WHERE id=?`,[id,days,replacement]);
+    return id;
+  };
+  const historicalId=await historical(30);
+  const recentId=await historical(1);
+  const afterExpiryId=await historical(30);
+  const purge=(card:string, cookie=clerk.cookie)=>post(retention,cookie,{action:'purge',card,confirm:'yes',reference:'RECETTE-PURGE'});
+  assert.equal((await get(retention,unknown.cookie)).statusCode,403);
+  assert.equal((await get(retention,verifier.cookie)).statusCode,403);
+  assert.equal((await get(retention,clerk.cookie)).json().policy,null);
+  assert.equal((await purge(historicalId)).statusCode,409);
+  assert.equal((await post(retention,verifier.cookie,policy)).statusCode,403);
+  assert.equal((await post(retention,clerk.cookie,{...policy,days:0})).statusCode,422);
+  assert.equal((await post(retention,clerk.cookie,policy)).statusCode,200);
+  assert.equal((await purge(recentId)).statusCode,409);
+  assert.equal((await purge(replacement)).statusCode,409);
+  assert.equal((await post(retention,clerk.cookie,{action:'purge',card:historicalId,reference:'RECETTE'})).statusCode,422);
+  assert.equal((await purge(historicalId,member.cookie)).statusCode,403);
+  const modelRetention=await get('/cards/retention?lang=ar',clerk.cookie);
+  assert.equal(modelRetention.statusCode,200,modelRetention.body);
+  assert.match(modelRetention.body,/dir="rtl"/);
+  assert.equal(modelRetention.headers['cache-control'],'no-store');
+  const due=(await get(retention,clerk.cookie)).json();
+  assert.equal(due.policy.days,10);
+  assert.equal(due.cards.find((c:{id:string})=>c.id===historicalId).due,1);
+  assert.equal(due.cards.find((c:{id:string})=>c.id===recentId).due,0);
+  assert.ok(!due.cards.some((c:{id:string})=>c.id===replacement));
+  assert.doesNotMatch(JSON.stringify(due),new RegExp(member.personId));
+  if(pro){
+    await pool.execute('UPDATE member_card SET ended_at=UTC_TIMESTAMP(3)-INTERVAL 30 DAY WHERE id=?',[original]);
+    assert.equal((await get(retention,clerk.cookie)).json().cards.find((c:{id:string})=>c.id===original).held,1);
+    assert.equal((await purge(original)).statusCode,409);
+    const [[evidence]]=await pool.execute<RowDataPacket[]>('SELECT COUNT(*) AS n FROM card_event_admission WHERE card_id=?',[original]);
+    assert.ok(Number(evidence!.n)>0);
+  }
+  const historicalCode=encodeCard(config.identityKey,config.installationId,historicalId);
+  assert.equal((await post(verify,verifier.cookie,{code:historicalCode})).json().state,'revoked');
+  assert.equal((await purge(historicalId)).statusCode,200);
+  assert.equal((await post(verify,verifier.cookie,{code:historicalCode})).json().state,'invalid');
+  assert.equal((await purge(historicalId)).statusCode,409);
+  assert.equal((await get('/cards/show/'+historicalId,member.cookie)).statusCode,404);
+  assert.equal((await post(retention,clerk.cookie,{action:'policy.clear',reference:'RECETTE-SUSPENSION'})).statusCode,200);
+  assert.equal((await purge(afterExpiryId)).statusCode,409);
+  // Setting/clearing this category leaves the registration retention categories unchanged.
+  assert.deepEqual((await pool.execute<RowDataPacket[]>("SELECT organisation_id,category,days,reference FROM document_retention WHERE category<>'member-card' ORDER BY organisation_id,category"))[0],registrationPolicies);
+  // An issued card expires at the end of its Algerian civil day, not at UTC midnight.
+  const expiredMember=await user('carte-expiration-historique');
+  const expiredMembership=randomUUID();
+  await pool.execute('INSERT INTO identity_membership (id,person_id,effective_from,reference) VALUES (?,?,UTC_TIMESTAMP(3)-INTERVAL 60 DAY,?)',
+    [expiredMembership,expiredMember.personId,'RECETTE-CARTES']);
+  const expiredCard=randomUUID();
+  await pool.execute(`INSERT INTO member_card(id,person_id,membership_id,issued_at,expires_on)
+    VALUES (?,?,?,UTC_TIMESTAMP(3)-INTERVAL 60 DAY,DATE(UTC_TIMESTAMP()+INTERVAL 1 HOUR)-INTERVAL 1 DAY)`,
+    [expiredCard,expiredMember.personId,expiredMembership]);
+  const [[remaining]]=await pool.execute<RowDataPacket[]>('SELECT COUNT(*) AS n FROM member_card WHERE id IN (?,?)',[replacement,afterExpiryId]);
+  assert.equal(Number(remaining!.n),2);
   const auditBeforeExpiry=(await simpleAudit()).length;
   await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[expired]);
   assert.equal((await post(verify,verifier.cookie,{code:latest})).statusCode,409);
@@ -554,4 +620,14 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal((await get('/scan',reactivated.cookie)).statusCode,401);
   assert.equal((await get('/cards/show/'+replacement,member.cookie)).statusCode,200);
   assert.equal((await get(statistics,clerk.cookie)).statusCode,409);
+  assert.equal((await post(retention,clerk.cookie,policy)).statusCode,200);
+  assert.equal((await purge(afterExpiryId)).statusCode,200);
+  assert.equal((await purge(expiredCard)).statusCode,409);
+  await pool.execute('UPDATE member_card SET expires_on=DATE(UTC_TIMESTAMP()+INTERVAL 1 HOUR)-INTERVAL 20 DAY WHERE id=?',[expiredCard]);
+  assert.equal((await purge(expiredCard)).statusCode,200);
+  assert.equal((await purge(replacement)).statusCode,409);
+  const [[kept]]=await pool.execute<RowDataPacket[]>('SELECT COUNT(*) AS n FROM member_card WHERE id=?',[replacement]);
+  assert.equal(Number(kept!.n),1);
+  const [[trace]]=await pool.execute<RowDataPacket[]>("SELECT COUNT(*) AS n FROM identity_event WHERE action='card.history-purged' AND subject_id IN (?,?)",[historicalId,afterExpiryId]);
+  assert.equal(Number(trace!.n),2);
 }

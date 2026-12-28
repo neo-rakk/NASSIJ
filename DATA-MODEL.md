@@ -165,3 +165,8 @@ Migration 047 : `valid_from` et `valid_until` facultatifs sur `scanner_account` 
 Migration 048 : `card_reader_equipment` inventorie les lecteurs de navigateur (profil et version du catalogue, connexion/suffixe déclarés, poste facultatif, diagnostic synthétique et révocation du registre). Il ne constitue ni une identité, ni un droit d'accès ; `card_access_terminal.diagnostic_at` mémorise le dernier diagnostic API authentifié, jamais un passage. Export des métadonnées sans jetons ou codes bruts. Les données existantes sont conservées.
 
 Migration 049 : `card_print_template` contient les réglages de présentation communs (version, sous-titres FR/AR, accent validé, disposition, logo et photo approuvée facultatifs), auteur et instant de la dernière mise à jour. Le modèle courant ne réécrit aucune carte, aucun statut, identifiant ou date. Les paramètres sont inclus dans la réversibilité.
+
+
+### B9 — Historique des cartes
+
+`document_retention.category='member-card'` : décision de conservation propre à l’organisation, sans valeur par défaut, distincte des catégories de pièces d’inscription. Le moteur commun d’écriture est partagé. Échéance calculée depuis `member_card.ended_at` ou la fin du jour civil d’expiration ; `card_event_admission.card_id` interdit l’effacement de preuves liées. Purge explicite sous verrou, journalisée ; aucune nouvelle table ni migration.
