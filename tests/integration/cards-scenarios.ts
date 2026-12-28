@@ -208,6 +208,34 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.match(String((await upload(fake,parent.cookie)).headers.location),/IDENTITY_ACCESS_DENIED/);
   assert.deepEqual((await get('/cards/photo/'+member.personId,member.cookie)).rawPayload,portrait.rawPayload);
 
+  const templateRoute='/api/v1/cards/template';
+  const templateInput={subtitleFr:'Club fictif',subtitleAr:'نادي افتراضي',accent:'#234567',layout:'compact',showLogo:'no',showPhoto:'no'};
+  assert.equal((await post(templateRoute,verifier.cookie,templateInput)).statusCode,403);
+  assert.equal((await get('/cards/template/preview',member.cookie)).statusCode,403);
+  assert.equal((await post(templateRoute,clerk.cookie,{...templateInput,accent:'red; color:red'})).statusCode,422);
+  assert.equal((await post(templateRoute,clerk.cookie,templateInput)).statusCode,200);
+  const customized=await get('/cards/show/'+original+'?lang=ar',member.cookie);
+  assert.match(customized.body,/نادي افتراضي/);
+  assert.match(customized.body,/card-compact/);
+  assert.doesNotMatch(customized.body,/class="print-photo"/);
+  assert.match(customized.body,/class="print-qr"/);
+  const customizedFr=await get('/cards/show/'+original+'?lang=fr',member.cookie);
+  assert.match(customizedFr.body,/Club fictif/);
+  const sheet=await post('/cards/print?lang=fr',clerk.cookie,{ids:original});
+  assert.equal(sheet.statusCode,200,sheet.body);
+  assert.match(sheet.body,/paper=a4/);
+  assert.match(sheet.body,/card-compact/);
+  assert.match(sheet.body,/Club fictif/);
+  assert.equal(await codeOf((await get('/cards/show/'+original+'/qr.png',member.cookie)).rawPayload),code);
+  assert.match((await get('/cards/cards.css?print=1',member.cookie)).body,/#234567/);
+  const preview=await get('/cards/template/preview?lang=ar',clerk.cookie);
+  assert.match(preview.body,/معاينة غير صالحة/);
+  assert.doesNotMatch(preview.body,/carte-membre/);
+  assert.doesNotMatch(preview.body,/data-print/);
+  const previewCode=await codeOf((await get('/cards/template/preview-qr.png',clerk.cookie)).rawPayload);
+  assert.equal(previewCode,'NASSIJ-DIAG-V1');
+  assert.equal((await post(verify,verifier.cookie,{code:previewCode})).json().state,'invalid');
+
   const local = new URL(config.origin);
   await app.listen({host:local.hostname,port:Number(local.port)});
   const executablePath = process.env.NASSIJ_TEST_CHROME;
@@ -223,6 +251,8 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     assert.equal(await tab.locator('html').getAttribute('dir'),'rtl');
     const layout = tab.locator('.member-card');
     assert.equal(await layout.count(),1);
+    assert.match(await layout.getAttribute('class')??'',/card-compact/);
+    assert.equal(await layout.locator('.print-photo').count(),0);
     const dimensions = await layout.boundingBox();
     assert.ok(dimensions && Math.abs(dimensions.width - 85.6 * 96 / 25.4) < 1);
     const pdf = await tab.pdf({preferCSSPageSize:true,printBackground:true});
@@ -315,6 +345,8 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     await operatorContext.close();
   } finally { await browser.close(); }
 
+  assert.equal((await post(templateRoute,clerk.cookie,{subtitleFr:'',subtitleAr:'',layout:'classic',showLogo:'yes',showPhoto:'yes'})).statusCode,200);
+  assert.match((await get('/cards/show/'+original+'?lang=fr',member.cookie)).body,/class="print-photo"/);
   const command = {action:'point.add',label:'Entrée fictive',zone:'Gymnase',starts:'00:00',ends:'23:59',scope:'members'};
   const point = await post(advanced,clerk.cookie,command);
   const statistics = '/api/v1/cards/statistics';
@@ -514,6 +546,8 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[expired]);
   assert.equal((await post(verify,verifier.cookie,{code:latest})).statusCode,409);
   assert.equal((await post(scanRoute,reactivated.cookie,{code:latest})).statusCode,409);
+  assert.equal((await post(templateRoute,clerk.cookie,templateInput)).statusCode,409);
+  assert.equal((await get('/cards/template/preview',clerk.cookie)).statusCode,200);
   assert.equal((await simpleAudit()).length,auditBeforeExpiry);
   assert.equal((await post(scannerAdmin,clerk.cookie,{action:'revoke',account:reactivated.id})).statusCode,200);
   assert.equal((await post(scanRoute,reactivated.cookie,{code:latest})).statusCode,401);
