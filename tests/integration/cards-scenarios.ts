@@ -130,7 +130,7 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     await Promise.all([scanTab.waitForNavigation(), input.press('Enter')]);
     assert.match(await scanTab.locator('section p[role=status]').first().innerText(), /carte-membre/);
     assert.equal(await input.inputValue(), '');
-    assert.equal(await input.evaluate((element) => element === document.activeElement), true);
+    assert.equal(await input.evaluate((element) => element === element.ownerDocument.activeElement), true);
     await input.fill(code);
     await scanTab.locator('[data-qr-file]').setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('invalid') });
     await scanTab.locator('[data-camera-status]').waitFor({ state: 'visible' });
