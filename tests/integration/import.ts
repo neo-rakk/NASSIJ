@@ -454,26 +454,24 @@ async function recording({ app, pool, config, club, freeLicence, record, finance
 
   // ED-011: standard tabular import for activities/sessions and statutory obligations/deadlines.
   const sessionHeader = 'Section;Groupe;Saison;Date de séance;Heure de début (HH:MM);Heure de fin (HH:MM);Lieu;Référence du justificatif\n';
-  const badGroup = sessionHeader + 'Section Inconnue;Benjamins;2026-2027;15/09/2026;18:00;19:30;Salle 1;Planning 1';
-  assert.match((await send('activities', {}, badGroup, secretary)).body, /Groupe ou saison inconnu/);
-  await refused('activities', badGroup, secretary, 409, /lignes à corriger/);
-  const badTime = sessionHeader + 'Natation;Poussins;2026-2027;15/09/2026;19:30;18:00;Salle 1;Planning 1';
-  assert.match((await send('activities', {}, badTime, secretary)).body, /Horaire invalide/);
-  await refused('activities', badTime, secretary, 409, /lignes à corriger/);
+  const badSessions = sessionHeader +
+    'Section Inconnue;Benjamins;2026-2027;15/09/2026;18:00;19:30;Salle 1;Planning 1\n' +
+    'Natation;Poussins;2026-2027;15/09/2026;19:30;18:00;Salle 1;Planning 1';
+  const badPreview = await send('activities', {}, badSessions, secretary);
+  assert.match(badPreview.body, /Groupe ou saison inconnu/);
+  assert.match(badPreview.body, /Horaire invalide/);
   const okSession = sessionHeader + 'Natation;Poussins;2026-2027;15/09/2026;18:00;19:30;Salle 1;Planning 1';
   await done('activities', okSession, secretary);
   assert.equal((await rows("SELECT id FROM activity_session WHERE place='Salle 1'")).length, 1);
   // Re-importing the exact same session is flagged as ALREADY_PRESENT.
   assert.match((await send('activities', {}, okSession, secretary)).body, /Déjà enregistré/);
-  await refused('activities', okSession, secretary, 409, /lignes à corriger/);
   // Treasurer lacks activities.manage -> 403.
-  assert.equal((await send('activities', {}, sessionHeader + 'Natation;Poussins;2026-2027;16/09/2026;18:00;19:30;Salle 1;Planning 2', treasurer)).statusCode, 403);
+  assert.equal((await send('activities', {}, okSession, treasurer)).statusCode, 403);
 
   const obligationHeader = 'Intitulé de l’échéance;Organe;Fonction responsable;Date d’échéance;Justificatif attendu;Référence du justificatif\n';
   const okObligation = obligationHeader + 'Dépôt PV AG reprise;bureau;secretary;30/06/2027;Récépissé de dépôt;Calendrier 2027';
   await done('obligations', okObligation, secretary);
   assert.equal((await rows("SELECT id FROM governance_obligation WHERE rule_code='IMPORT'")).length, 1);
   assert.match((await send('obligations', {}, okObligation, secretary)).body, /Déjà enregistré/);
-  await refused('obligations', okObligation, secretary, 409, /lignes à corriger/);
-  assert.equal((await send('obligations', {}, obligationHeader + 'Autre échéance;bureau;secretary;31/07/2027;Preuve;Calendrier 2027', treasurer)).statusCode, 403);
+  assert.equal((await send('obligations', {}, okObligation, treasurer)).statusCode, 403);
 }

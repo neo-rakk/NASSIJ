@@ -301,9 +301,11 @@ export async function admissionScenarios(tools: Tools) {
   assert.match(dossierHtmlAr.body, /dir="rtl"/);
   assert.match(dossierHtmlAr.body, /سجل العضويات/);
 
-  // Unauthorized user cannot read directory or member dossier.
-  const deniedSearch = await h.call('/api/v1/identity/members', 'GET', undefined, manager.cookie);
+  // Unauthorized member without grants cannot read directory or member dossier.
+  const outsider = await h.actor('Membre Sans Droit');
+  const outsiderCookie = await h.fixtureSession(outsider.accountId);
+  const deniedSearch = await h.call('/api/v1/identity/members', 'GET', undefined, outsiderCookie);
   assert.equal(deniedSearch.statusCode, 403);
-  const deniedDossier = await h.call(`/api/v1/identity/members/${regular}`, 'GET', undefined, manager.cookie);
+  const deniedDossier = await h.call(`/api/v1/identity/members/${regular}`, 'GET', undefined, outsiderCookie);
   assert.equal(deniedDossier.statusCode, 403);
 }
