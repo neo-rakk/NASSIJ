@@ -11,10 +11,13 @@ import { operateFinance } from './commands.ts';
 import { attachDocument, readDocument } from './documents.ts';
 import { financeCommand } from './form.ts';
 import { dinars } from './money.ts';
-import { financeWorkspace, myAccount, receipt, statements } from './queries.ts';
-import { financePage, myAccountPage, receiptPage, statementsPage } from './view.ts';
+import { financeWorkspace, myAccount, receipt, statements, recoveryPortfolio, recoveryKinds, recoveryAges } from './queries.ts';
+import { financePage, myAccountPage, receiptPage, statementsPage, recoveryPage, projectionPage } from './view.ts';
+import { financeProjection } from './projection.ts';
 
 const record = z.record(z.string(), z.string());
+const scenarioAmount = z.string().trim().regex(/^\d{1,10}(?:[.,]\d{1,2})?$/);
+const scenario = z.strictObject({ additionalRevenue: scenarioAmount, additionalExpense: scenarioAmount });
 
 // A text starting like a formula would be run by a spreadsheet: it is kept as text.
 const cell = (value: unknown) => '"' + String(value).replace(/^(?=[=+\-@\t\r])/, "'").replaceAll('"', '""') + '"';
@@ -35,8 +38,17 @@ export async function registerFinance(
   const submit = { preHandler: origin, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
   app.get('/finance', async (request, reply) => {
     const error = z.object({ error: z.string().max(50) }).safeParse(request.query).data?.error;
-    return reply.type(html).send(financePage(language(request.query), recette, await financeWorkspace(pool, session(request)), error,
-      hasFeature((await installedEdition(pool, config)).rights, 'ED-053')));
+    const workspace = await financeWorkspace(pool, session(request));
+    const rights = (await installedEdition(pool, config)).rights;
+    return reply.type(html).send(financePage(language(request.query), recette, workspace, error,
+      hasFeature(rights, 'ED-053'), hasFeature(rights, 'ED-038')));
+  });
+  app.get('/finance/recovery', async (request, reply) => {
+    const filter = z.object({ kind: z.enum(recoveryKinds).default('all'), age: z.enum(recoveryAges).default('all'),
+      page: z.coerce.number().int().min(1).max(100000).default(1) }).safeParse(request.query);
+    if (!filter.success) throw new RequestError(422, 'INVALID_INPUT');
+    return reply.type(html).send(recoveryPage(language(request.query), recette,
+      await recoveryPortfolio(pool, config, session(request), filter.data)));
   });
   app.get('/finance/mine', async (request, reply) =>
     reply.type(html).send(myAccountPage(language(request.query), recette, await myAccount(pool, session(request)))));
@@ -47,8 +59,22 @@ export async function registerFinance(
   };
   app.get('/finance/receipt/:id', async (request, reply) => reply.type(html)
     .send(receiptPage(language(request.query), recette, await receipt(pool, session(request), identifier(request)))));
-  app.get('/finance/statements/:id', async (request, reply) => reply.type(html)
-    .send(statementsPage(language(request.query), recette, await statements(pool, session(request), identifier(request)))));
+  app.get('/finance/statements/:id', async (request, reply) => {
+    const data = await statements(pool, session(request), identifier(request));
+    const rights = (await installedEdition(pool, config)).rights;
+    return reply.type(html).send(statementsPage(language(request.query), recette, data, hasFeature(rights, 'ED-039')));
+  });
+  app.get('/finance/statements/:id/projection', async (request, reply) => {
+    const data = await financeProjection(pool, config, session(request), identifier(request),
+      { additionalRevenue: '0', additionalExpense: '0' });
+    return reply.type(html).send(projectionPage(language(request.query), recette, data));
+  });
+  app.post('/finance/statements/:id/projection', submit, async (request, reply) => {
+    const parsed = scenario.safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
+    const data = await financeProjection(pool, config, session(request), identifier(request), parsed.data);
+    return reply.type(html).send(projectionPage(language(request.query), recette, data));
+  });
   app.get('/finance/statements/:id/ledger.csv', async (request, reply) => {
     const id = identifier(request);
     const { lines } = await statements(pool, session(request), id);

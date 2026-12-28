@@ -22,7 +22,7 @@ const inputSchema=z.discriminatedUnion('action',[
   z.strictObject({action:z.literal('mapping.create'),label:z.string().trim().min(1).max(80),columns:z.record(z.string(),z.string().trim().min(1).max(100)),reference}),
   z.strictObject({action:z.literal('mapping.archive'),mappingId:z.uuid(),reference}),
 ]);
-export function validateColumns(domain:Domain,columns:ColumnMapping) {
+function validateColumns(domain:Domain,columns:ColumnMapping) {
   const keys=new Set(domain.columns.map(c=>c.key));
   if (Object.keys(columns).some(k=>!keys.has(k))||domain.columns.some(c=>c.required&&!columns[c.key])) throw new RequestError(422,'INVALID_INPUT');
   const names=Object.values(columns).map(nameKey);
@@ -47,9 +47,9 @@ export async function operateMapping(pool:Pool,config:AssociationConfig,session:
   const command=parsed.data;
   return transaction(pool,async db=>{
     const context=await requireMutationContext(db,config);
-    requireFeature(context,'ED-012');
     const actor=await individualActor(db,session);
     if(!coversOrgan(await liveGrants(db,actor.personId),domain.permission))throw new RequestError(403,'IDENTITY_ACCESS_DENIED');
+    requireFeature(context,'ED-012');
     let id:string;
     if(command.action==='mapping.create'){
       const columns=validateColumns(domain,command.columns);

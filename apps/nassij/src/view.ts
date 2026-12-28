@@ -130,6 +130,7 @@ const errors: Record<string, Text> = {
   DOCUMENT_TOO_LARGE: ['Le fichier dépasse 2 Mo.', 'حجم الملف يتجاوز 2 ميغابايت.'],
   DOCUMENT_LIMIT: ['Le nombre maximal de pièces est atteint.', 'بلغ عدد الوثائق حده الأقصى.'],
   REPRESENTATIVE_REQUIRED: ['Pour une personne mineure, indiquez le représentant légal.', 'بالنسبة للقاصر، يجب ذكر الممثل الشرعي.'],
+  GOVERNANCE_COMPOSITION_REVIEW_REQUIRED: ['La composition enregistrée ne correspond plus au cadre statutaire applicable. Vérifiez les catégories et droits de vote de l’organe avant toute convocation.', 'التشكيلة المسجلة لم تعد مطابقة للإطار الأساسي الساري. تحققوا من الفئات وحقوق التصويت في الهيئة قبل أي استدعاء.'],
   GOVERNANCE_FRAMEWORK_REQUIRED: ['Le référentiel statutaire doit d’abord être enregistré.', 'يجب تسجيل المرجع القانوني الأساسي أولاً.'],
   GOVERNANCE_FRAMEWORK_INVALID: ['Le référentiel statutaire est incomplet ou incohérent.', 'المرجع القانوني الأساسي ناقص أو غير متناسق.'],
   GOVERNANCE_PROFILE_MISMATCH: ['Ce référentiel ne correspond pas au profil de l’organisation.', 'هذا المرجع لا يطابق ملف التنظيم.'],

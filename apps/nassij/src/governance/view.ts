@@ -141,6 +141,18 @@ export function organPage(lang: Language, recette: boolean, data: Organ, error?:
         ['revocation', 'Retrait', 'سحب الثقة'], ['vacancy', 'Vacance', 'شغور'], ['error', 'Erreur de saisie', 'خطأ في التسجيل']]
         .map(([id, fr, ar]) => ({ id: id!, label: lang === 'ar' ? ar! : fr! }))) + ref(lang), ['Mettre fin', 'إنهاء']) : ''));
   const vacancies = data.vacancies.map((item) => local(lang, item.label) + ' · <bdi dir="ltr">' + item.missing + '</bdi>');
+  const composition = data.composition.length
+    ? heading(lang, ['Composition à vérifier', 'التشكيلة تحتاج إلى تحقق']) + '<p>' +
+      t(lang, ['Les nouvelles convocations sont bloquées tant que la composition ne correspond pas au cadre applicable. Les listes d’électeurs déjà figées ne sont pas réécrites ; les procédures en cours restent soumises à leurs réexamens.',
+        'تتوقف الاستدعاءات الجديدة إلى أن تطابق التشكيلة الإطار الساري. لا تعاد كتابة قوائم الناخبين المثبتة سابقاً؛ وتظل الإجراءات الجارية خاضعة لإعادة نظرها.']) +
+      '</p>' + list(data.composition.map(item => {
+        const names = data.rule?.categories.find(entry => entry.code === item.category)?.label;
+        const reason: Text = item.reason === 'unknown-category' ? ['Catégorie absente du cadre', 'الفئة غير موجودة في الإطار']
+          : item.reason === 'voting-mismatch' ? ['Droit de vote enregistré différent', 'حق التصويت المسجل مختلف']
+            : ['Plafond configuré dépassé', 'تجاوز الحد المضبوط'];
+        return local(lang, names, item.category) + ' · ' + t(lang, reason) + ' · <bdi dir="ltr">' + item.count +
+          (item.maximum !== undefined ? ' / ' + item.maximum : '') + '</bdi>';
+      }), '') : '';
   const meetings = data.meetings.map((meeting) => link(lang, '/governance/meetings/' + meeting.id, moment(meeting.scheduled_at)) +
     ' · ' + word(lang, meeting.kind) + ' · ' + word(lang, meeting.state));
   const forms = !data.manage || !data.rule ? '' :
@@ -173,7 +185,7 @@ export function organPage(lang: Language, recette: boolean, data: Organ, error?:
     '</p><h2>' + esc(data.organ.label) + '</h2><p>' + local(lang, data.rule?.mission) + '</p>' +
     heading(lang, ['Fonctions et mandats', 'الوظائف والعهدات']) + list(offices, none(lang)) +
     (vacancies.length ? heading(lang, ['Sièges vacants', 'المقاعد الشاغرة']) + list(vacancies, '') : '') +
-    heading(lang, ['Composition et historique', 'التشكيلة وسجلها']) + list(members, none(lang)) +
+    composition + heading(lang, ['Composition et historique', 'التشكيلة وسجلها']) + list(members, none(lang)) +
     heading(lang, ['Réunions', 'الاجتماعات']) + list(meetings, none(lang)) + forms + meeting), recette, back);
 }
 
