@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
+import { receivableKinds } from './kinds.ts';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
@@ -28,7 +29,7 @@ const id = z.uuid();
 const label = z.string().trim().min(1).max(160);
 const text = z.string().trim().min(1).max(500);
 const amount = z.string().max(14);
-const kinds = z.enum(['contribution', 'membership', 'activity', 'training', 'stage', 'grade-exam', 'service', 'other']);
+const kinds = z.enum(receivableKinds);
 const receivableFields = { amount, note: text.optional(), dueOn: z.iso.date(), receivableAccountId: id, revenueAccountId: id,
   sectionId: id.optional(), reference };
 const commands = z.discriminatedUnion('action', [
