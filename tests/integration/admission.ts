@@ -269,4 +269,55 @@ export async function admissionScenarios(tools: Tools) {
   const twin = await record('responsable fiches');
   const invitation = await call(registrar, { action: 'account.invite', personId: twin, email: 'double@example.invalid' });
   assert.equal(invitation.json().error, 'DUPLICATE_SUSPECTED', invitation.body);
+
+  // ED-007: search, status filter, consolidated member dossier with pieces and duplicate verdicts, server-side 403, AR RTL.
+  const searchRes = await h.call('/api/v1/identity/members?q=Plein%20Tarif&status=active', 'GET', undefined, registrar.cookie);
+  assert.equal(searchRes.statusCode, 200, searchRes.body);
+  const searchData = searchRes.json() as { items: { id: string; name: string; membershipStatus: string }[]; total: number };
+  assert.equal(searchData.total, 1);
+  assert.equal(searchData.items[0]!.name, 'Plein Tarif');
+  assert.equal(searchData.items[0]!.membershipStatus, 'active');
+
+  const nonMemberRes = await h.call('/api/v1/identity/members?q=Externe%20Libre&status=non-member', 'GET', undefined, registrar.cookie);
+  assert.equal(nonMemberRes.statusCode, 200);
+  assert.equal((nonMemberRes.json() as { total: number }).total, 1);
+
+  const dossierJson = await h.call(`/api/v1/identity/members/${regular}`, 'GET', undefined, registrar.cookie);
+  assert.equal(dossierJson.statusCode, 200, dossierJson.body);
+  const dossier = dossierJson.json() as {
+    person: { id: string; name: string };
+    memberships: { effectiveFrom: string }[];
+  };
+  assert.equal(dossier.person.id, regular);
+  assert.equal(dossier.memberships.length, 1);
+
+  const dossierHtmlFr = await h.call(`/identity/member/${regular}?lang=fr`, 'GET', undefined, registrar.cookie);
+  assert.equal(dossierHtmlFr.statusCode, 200);
+  assert.match(dossierHtmlFr.body, /Plein Tarif/);
+  assert.match(dossierHtmlFr.body, /Historique des adhésions/);
+
+  const dossierHtmlAr = await h.call(`/identity/member/${regular}?lang=ar`, 'GET', undefined, registrar.cookie);
+  assert.equal(dossierHtmlAr.statusCode, 200);
+  assert.match(dossierHtmlAr.body, /dir="rtl"/);
+  assert.match(dossierHtmlAr.body, /سجل العضويات/);
+
+  // Unauthorized member without grants cannot read directory or member dossier.
+  const outsider = await h.actor('membre-sans-droit');
+  const outsiderCookie = await h.fixtureSession(outsider.accountId);
+  const deniedSearch = await h.call('/api/v1/identity/members', 'GET', undefined, outsiderCookie);
+  assert.equal(deniedSearch.statusCode, 403);
+  const deniedDossier = await h.call(`/api/v1/identity/members/${regular}`, 'GET', undefined, outsiderCookie);
+  assert.equal(deniedDossier.statusCode, 403);
+  await h.mandate(outsider.personId, 'members.read');
+  const registryOnly = await h.call('/api/v1/identity/members?q=Externe%20Libre&status=non-member', 'GET', undefined, outsiderCookie);
+  assert.equal(registryOnly.statusCode, 200);
+  assert.equal(registryOnly.json().total, 0);
+  assert.equal((await h.call(`/api/v1/identity/members/${regular}`, 'GET', undefined, outsiderCookie)).statusCode, 403);
+  assert.equal(dossierJson.json().canReadRegistration, false);
+  assert.deepEqual(dossierJson.json().documents, []);
+  await h.mandate(registrar.personId, 'registration.decide');
+  const authorisedDossier = await h.call(`/api/v1/identity/members/${regular}`, 'GET', undefined, registrar.cookie);
+  assert.equal(authorisedDossier.statusCode, 200);
+  assert.equal(authorisedDossier.json().canReadRegistration, true);
+  assert.equal(authorisedDossier.headers['cache-control'], 'no-store');
 }

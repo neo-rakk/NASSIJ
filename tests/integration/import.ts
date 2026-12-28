@@ -104,7 +104,10 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
       await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
       const tab = await context.newPage();
       await tab.goto(config.origin + '/takeover/import?lang=' + lang);
-      assert.equal(await tab.locator('input[type=file]').count(), 6);
+      assert.equal(await tab.locator('input[type=file]').count(), 8);
+      for (const domain of ['memberships', 'sections', 'activities', 'grades', 'qualifications', 'documents', 'obligations', 'families']) {
+        assert.equal(await tab.locator(`form[action^="/takeover/import/${domain}"] input[type=file]`).count(), 1, domain);
+      }
       const card = tab.locator('section', { has: tab.locator('form[action^="/takeover/import/memberships"]') });
       await card.locator('input[type=file]').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from(members) });
       await card.locator('button:not([name])').click();
@@ -451,4 +454,38 @@ async function recording({ app, pool, config, club, freeLicence, record, finance
     [['opening', 'requested']]);
   await done('budgets', 'Numéro de compte de charge;Montant approuvé (DZD);Référence du justificatif\n6000;1000;PV 8', treasurer);
   assert.deepEqual((await rows('SELECT state FROM finance_budget')).map((row) => row.state), ['proposed']);
+
+  // ED-011: standard tabular import for activities/sessions and statutory obligations/deadlines.
+  const sessionHeader = 'Section;Groupe;Saison;Date de séance;Heure de début (HH:MM);Heure de fin (HH:MM);Lieu;Référence du justificatif\n';
+  const badSessions = sessionHeader +
+    'Section Inconnue;Benjamins;2026-2027;15/09/2026;18:00;19:30;Salle 1;Planning 1\n' +
+    'Natation;Poussins;2026-2027;15/09/2026;19:30;18:00;Salle 1;Planning 1';
+  const badPreview = await send('activities', {}, badSessions, secretary);
+  assert.match(badPreview.body, /Groupe ou saison inconnu/);
+  assert.match(badPreview.body, /Horaire invalide/);
+  const okSession = sessionHeader + 'Natation;Poussins;2026-2027;15/09/2026;18:00;19:30;Salle 1;Planning 1';
+  await done('activities', okSession, secretary);
+  assert.equal((await rows("SELECT id FROM activity_session WHERE place='Salle 1'")).length, 1);
+  assert.equal((await rows("SELECT DATE_FORMAT(starts_at,'%Y-%m-%d %H:%i') AS slot FROM activity_session WHERE place='Salle 1'"))[0]!.slot, '2026-09-15 17:00');
+  // Pro imports may not create conflicting sessions; a refused batch remains atomic.
+  if (club && !freeLicence) {
+    const overlaps = sessionHeader +
+      'Natation;Benjamins;2026-2027;16/09/2026;18:30;19:00;Salle 1;Planning 2\n' +
+      'Natation;Poussins;2026-2027;15/09/2026;18:30;19:00;Salle 1;Planning 2';
+    await refused('activities', overlaps, secretary, 409, /conflit|chevauchement/i);
+    assert.equal((await rows("SELECT id FROM activity_session WHERE reference='Planning 2'")).length, 0);
+  }
+  // Re-importing the exact same session is flagged as ALREADY_PRESENT.
+  assert.match((await send('activities', {}, okSession, secretary)).body, /Déjà enregistré/);
+  // Treasurer lacks activities.manage -> 403.
+  assert.equal((await send('activities', {}, okSession, treasurer)).statusCode, 403);
+
+  const obligationHeader = 'Intitulé de l’échéance;Organe;Fonction responsable;Date d’échéance;Justificatif attendu;Référence du justificatif\n';
+  const okObligation = obligationHeader + 'Dépôt PV AG reprise;bureau;secretary;30/06/2027;Récépissé de dépôt;Calendrier 2027';
+  await done('obligations', okObligation, secretary);
+  assert.equal((await rows("SELECT id FROM governance_obligation WHERE rule_code='IMPORT'")).length, 1);
+  assert.equal((await rows("SELECT JSON_UNQUOTE(JSON_EXTRACT(title,'$.fr')) AS title FROM governance_obligation WHERE rule_code='IMPORT'"))[0]!.title, 'Dépôt PV AG reprise');
+  await refused('obligations', obligationHeader + 'Échéance sans organe;;;01/07/2027;Récépissé;Calendrier 2027', secretary, 409, /corriger/i);
+  assert.match((await send('obligations', {}, okObligation, secretary)).body, /Déjà enregistré/);
+  assert.equal((await send('obligations', {}, okObligation, treasurer)).statusCode, 403);
 }

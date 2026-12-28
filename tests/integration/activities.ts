@@ -840,7 +840,17 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   for (const route of ['/activities', '/activities/groups/' + juniors, '/identity/management']) {
     const screen = await read(route);
     assert.equal(screen.statusCode, 200, route + screen.body);
-    assert.doesNotMatch(screen.body, /action="\/activities\/command|action="\/identity\/management/, route);
+    assert.doesNotMatch(screen.body, /action="\/activities\/command/, route);
+    // A register reader may submit a GET search, but not an administrative mutation.
+    const identityForms = [...screen.body.matchAll(/<form\b[^>]*\baction="\/identity\/management[^"]*"[^>]*>/g)]
+      .map((match) => match[0]);
+    if (route === '/identity/management') {
+      assert.equal(identityForms.length, 1, route);
+      assert.match(identityForms[0]!, /\bmethod="get"/, route);
+      assert.doesNotMatch(screen.body, /name="action"|href="\/identity\/member\//, route);
+    } else {
+      assert.equal(identityForms.length, 0, route);
+    }
   }
   assert.match((await read('/identity/management')).body, /Registre des adhésions/);
   for (const route of ['/activities/offers', '/activities/applications', '/finance']) {
@@ -909,7 +919,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
       await inspect(coach.cookie, ['/dashboard']);
       await inspect(manager.cookie, ['/dashboard', '/activities', '/activities/groups/' + juniors, '/activities/offers',
         '/activities/mine', ...(sport ? ['/activities/grades','/activities/sport'] : [])]);
-      await inspect(registrar.cookie, ['/identity/identifiers', '/identity/management']);
+      await inspect(registrar.cookie, ['/identity/identifiers', '/identity/management', '/identity/member/' + invitedPerson]);
+      await inspect(reader.cookie, ['/identity/management']);
       await inspect(space.parent.cookie, ['/family', '/family/member/' + space.parent.personId, '/family/register/' + space.offerId]);
       await inspect(secretary.cookie, ['/dashboard', '/activities/applications', '/activities/applications/' + one,
         '/activities/applications/' + candidate]);

@@ -129,6 +129,32 @@ const checks: Record<DomainCode, (db: PoolConnection, organisation: string, acto
       if (present.has(key(row.values.title, row.values.documentDate))) found('ALREADY_PRESENT');
     };
   },
+  async activities(db, organisation) {
+    const groups = new Map((await query(db, `SELECT g.id,s.label AS section,g.season,g.label AS grp FROM activity_group g
+      JOIN activity_section s ON s.id=g.section_id WHERE s.organisation_id=? AND g.archived_at IS NULL AND s.archived_at IS NULL`, organisation))
+      .map((row) => [key(row.section, row.season, row.grp), String(row.id)]));
+    const sessions = new Set((await query(db, `SELECT st.group_id,DATE_FORMAT(CONVERT_TZ(st.starts_at,'+00:00','+01:00'),'%Y-%m-%d %H:%i') AS slot
+      FROM activity_session st JOIN activity_group g ON g.id=st.group_id
+      JOIN activity_section s ON s.id=g.section_id WHERE s.organisation_id=? AND st.cancelled_at IS NULL`, organisation))
+      .map((row) => key(row.group_id, row.slot)));
+    const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+    return (row, found) => {
+      const groupId = groups.get(key(row.values.section, row.values.season, row.values.group));
+      if (!groupId) found('UNKNOWN_GROUP');
+      const start = row.values.startsAt!;
+      const end = row.values.endsAt!;
+      if (!clock.test(start) || !clock.test(end) || end <= start) found('BAD_TIME');
+      else if (groupId && sessions.has(key(groupId, `${row.values.date} ${start}`))) found('ALREADY_PRESENT');
+    };
+  },
+  async obligations(db, organisation) {
+    const present = new Set((await query(db, `SELECT JSON_UNQUOTE(JSON_EXTRACT(title,'$.fr')) AS fr,
+      DATE_FORMAT(CONVERT_TZ(due_at,'+00:00','+01:00'),'%Y-%m-%d') AS due_on FROM governance_obligation WHERE organisation_id=?`, organisation))
+      .map((row) => key(row.fr, row.due_on)));
+    return (row, found) => {
+      if (present.has(key(row.values.title, row.values.dueOn))) found('ALREADY_PRESENT');
+    };
+  },
   async qualifications(db, organisation, actor) {
     const own = await interestSet(db, organisation, actor);
     const index = await identityIndex(db, organisation);

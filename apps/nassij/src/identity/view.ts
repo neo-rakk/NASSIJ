@@ -7,6 +7,7 @@ import type { identifierRegister, Identified, myIdentifiers, Policy } from './ni
 import { ninPurposeLabels, ninPurposes } from './processing.ts';
 import type { NinPurpose } from './processing.ts';
 import type { personalView, reviewQueue } from './families.ts';
+import type { DirectoryItem, DirectoryStatus, DuplicateVerdict, MemberDossier } from './directory.ts';
 
 const states: Record<string, Text> = {
   submitted: ['Soumise', 'تم الإرسال'], 'needs-info': ['Complément demandé', 'مطلوب استكمال'],
@@ -138,7 +139,67 @@ function duplicates(lang: Language, suspected: Suspicion[]) {
 }
 
 export type RegisterLine = { name: string; effective_from: string; ended_at: string | null; total: number };
-function memberRegister(lang: Language, lines: RegisterLine[]) {
+export type DirectoryPageData = {
+  canOpenDossier: boolean;
+  items: DirectoryItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  q: string;
+  status: DirectoryStatus;
+};
+
+const membershipStatusLabel: Record<DirectoryItem['membershipStatus'], Text> = {
+  active: ['Actif', 'نشط'],
+  ended: ['Clôturée', 'منتهية'],
+  none: ['Sans adhésion', 'دون عضوية'],
+};
+
+function memberRegister(lang: Language, lines: RegisterLine[], directory?: DirectoryPageData) {
+  const filterForm = directory
+    ? `<form class="panel" method="get" action="/identity/management">` +
+      hidden('lang', lang) +
+      field(lang, 'q', ['Rechercher un nom', 'البحث عن اسم'], `maxlength="100" value="${esc(directory.q)}"`) +
+      select(lang, 'status', ['Statut d’adhésion', 'حالة العضوية'], [
+        { id: 'all', label: t(lang, ['Tous les statuts', 'كل الحالات']) },
+        { id: 'active', label: t(lang, ['Adhésion active', 'عضوية نشطة']) },
+        { id: 'ended', label: t(lang, ['Adhésion clôturée', 'عضوية منتهية']) },
+        { id: 'non-member', label: t(lang, ['Sans adhésion', 'دون عضوية']) },
+      ], undefined, 'dir-status').replace(`value="${directory.status}"`, `value="${directory.status}" selected`) +
+      button(lang, ['Filtrer', 'تصفية']) + '</form>'
+    : '';
+  if (directory) {
+    const pages = Math.max(1, Math.ceil(directory.total / directory.pageSize));
+    const nav = pages > 1
+      ? '<p>' +
+        (directory.page > 1
+          ? `<a href="/identity/management?lang=${lang}&q=${encodeURIComponent(directory.q)}&status=${directory.status}&page=${directory.page - 1}">${t(lang, ['Page précédente', 'الصفحة السابقة'])}</a> · `
+          : '') +
+        `${directory.page} / ${pages}` +
+        (directory.page < pages
+          ? ` · <a href="/identity/management?lang=${lang}&q=${encodeURIComponent(directory.q)}&status=${directory.status}&page=${directory.page + 1}">${t(lang, ['Page suivante', 'الصفحة التالية'])}</a>`
+          : '') + '</p>'
+      : '';
+    return '<h2>' + t(lang, ['Registre des adhésions et dossiers', 'سجل العضويات والملفات']) + '</h2>' + filterForm + (directory.items.length
+      ? table(t(lang, ['Dossiers', 'الملفات']),
+        [
+          t(lang, ['Personne', 'الشخص']),
+          t(lang, ['Statut', 'الحالة']),
+          t(lang, ['Depuis le', 'منذ']),
+          t(lang, ['Terminée le', 'انتهت في']),
+          t(lang, ['Pièces', 'الوثائق']),
+          t(lang, ['Dossier', 'الملف']),
+        ],
+        directory.items.map((item) => [
+          '<bdi>' + esc(item.name) + '</bdi>',
+          t(lang, membershipStatusLabel[item.membershipStatus]),
+          item.effectiveFrom ? dateLine(item.effectiveFrom) : '—',
+          item.endedAt ? dateLine(item.endedAt) : '—',
+          item.documentsCount === null ? '—' : String(item.documentsCount),
+          directory.canOpenDossier ? `<a href="/identity/member/${encodeURIComponent(item.id)}?lang=${lang}">${t(lang, ['Consulter', 'عرض'])}</a>` : '—',
+        ])) + nav
+      : emptyState(t(lang, ['Aucun dossier ne correspond à ces critères.', 'لا يوجد ملف يطابق هذه المعايير.'])));
+  }
   const total = Number(lines[0]?.total ?? 0);
   return '<h2>' + t(lang, ['Registre des adhésions', 'سجل العضويات']) + '</h2>' + (lines.length
     ? table(t(lang, ['Adhésions', 'العضويات']),
@@ -149,13 +210,33 @@ function memberRegister(lang: Language, lines: RegisterLine[]) {
     : emptyState(t(lang, ['Aucune adhésion enregistrée.', 'لا توجد عضويات مسجلة.'])));
 }
 
+function verdictsBlock(lang: Language, verdicts: DuplicateVerdict[]) {
+  if (!verdicts.length) return '';
+  return '<h2>' + t(lang, ['Vérifications de doublons enregistrées', 'قرارات التحقق من التكرار المسجلة']) + '</h2>' +
+    table(t(lang, ['Verdicts d’homonymie', 'قرارات التشابه']),
+      [
+        t(lang, ['Fiche A', 'البطاقة أ']),
+        t(lang, ['Fiche B', 'البطاقة ب']),
+        t(lang, ['Conclusion', 'الخلاصة']),
+        t(lang, ['Preuve', 'الإثبات']),
+        t(lang, ['Date', 'التاريخ']),
+      ],
+      verdicts.map((v) => [
+        '<bdi>' + esc(v.personAName) + '</bdi>',
+        '<bdi>' + esc(v.personBName) + '</bdi>',
+        t(lang, v.verdict === 'same' ? ['Même personne', 'الشخص نفسه'] : ['Personnes distinctes', 'شخصان مختلفان']),
+        esc(v.reference),
+        dateLine(v.decidedAt),
+      ]));
+}
+
 export function managementPage(lang: Language, recette: boolean, people: { id: string; name: string }[],
   permission: { people: boolean; membership: boolean; family: boolean }, suspected: Suspicion[], error?: string,
-  invite?: string, register?: RegisterLine[]) {
+  invite?: string, register?: RegisterLine[], directory?: DirectoryPageData, verdicts: DuplicateVerdict[] = []) {
   const selection = people.map((person) => ({ id: person.id, label: person.name }));
   const body = `<p><a href="/identity?lang=${lang}">${t(lang, ['Mon dossier', 'ملفي'])}</a></p>` + notice(lang, error) +
     (invite ? `<p>${t(lang, ['Invitation à transmettre par un canal privé.', 'أرسل الدعوة عبر قناة خاصة.'])} <code dir="ltr">${esc(invite)}</code></p>` : '') +
-    (register ? memberRegister(lang, register) : '') +
+    (register || directory ? memberRegister(lang, register ?? [], directory) : '') +
     (permission.people ? '<h2>' + t(lang, ['Nouveau dossier', 'ملف جديد']) + '</h2>' + action(lang, '/identity/management', hidden('action', 'person.create') +
       field(lang, 'name', ['Nom du dossier', 'اسم الملف'], 'required maxlength="120"') +
       field(lang, 'distinctReference', ['Vérification d’homonymie (si une fiche porte déjà ce nom)',
@@ -174,8 +255,58 @@ export function managementPage(lang: Language, recette: boolean, people: { id: s
     (permission.family ? '<h2>' + t(lang, ['Espace familial', 'مساحة الأسرة']) + '</h2>' + action(lang, '/identity/management', hidden('action', 'family.create') +
       field(lang, 'name', ['Nom de la famille', 'اسم الأسرة'], 'required maxlength="120"') +
       ref(lang) + button(lang, ['Créer l’espace familial', 'إنشاء مساحة الأسرة'])) : '') +
-    duplicates(lang, suspected);
+    duplicates(lang, suspected) +
+    verdictsBlock(lang, verdicts);
   return page(lang, ['Gestion des dossiers', 'إدارة الملفات'], sections(lang, body), recette, '/identity/management');
+}
+
+export function memberDossierPage(lang: Language, recette: boolean, dossier: MemberDossier) {
+  const backLink = `<p><a href="/identity/management?lang=${lang}">${t(lang, ['Retour au registre des dossiers', 'العودة إلى سجل الملفات'])}</a></p>`;
+  const summary = card(
+    esc(dossier.person.name),
+    `<p>${t(lang, ['Compte individuel :', 'الحساب الفردي:'])} ${t(lang, dossier.person.hasAccount
+      ? (dossier.person.accountDisabled ? ['Désactivé', 'معطل'] : ['Actif', 'نشط'])
+      : ['Aucun compte', 'دون حساب'])}` +
+    (dossier.person.birthDate ? ` · ${t(lang, ['Né(e) le', 'تاريخ الميلاد'])} ${dateLine(dossier.person.birthDate)}` : '') + '</p>',
+  );
+  const memberships = '<h2>' + t(lang, ['Historique des adhésions', 'سجل العضويات']) + '</h2>' + (dossier.memberships.length
+    ? table(t(lang, ['Adhésions', 'العضويات']),
+      [t(lang, ['Depuis le', 'منذ']), t(lang, ['Terminée le', 'انتهت في']), t(lang, ['Référence', 'المرجع'])],
+      dossier.memberships.map((m) => [dateLine(m.effectiveFrom), m.endedAt ? dateLine(m.endedAt) : '—', esc(m.reference)]))
+    : emptyState(t(lang, ['Aucune adhésion enregistrée.', 'لا توجد عضويات مسجلة.'])));
+  const applications = '<h2>' + t(lang, ['Dossiers d’inscription', 'ملفات التسجيل']) + '</h2>' + (dossier.applications.length
+    ? table(t(lang, ['Inscriptions', 'التسجيلات']),
+      [t(lang, ['Offre', 'العرض']), t(lang, ['Statut', 'الحالة']), t(lang, ['Déposé le', 'تاريخ الإيداع']), t(lang, ['Référence', 'المرجع'])],
+      dossier.applications.map((a) => [esc(a.offerTitle), esc(a.state), dateLine(a.submittedAt), esc(a.decisionReference ?? '—')]))
+    : emptyState(t(lang, ['Aucun dossier d’inscription rattaché.', 'لا يوجد ملف تسجيل مرتبط.'])));
+  const docs = '<h2>' + t(lang, ['Pièces justificatives rattachées', 'الوثائق الثبوتية المرتبطة']) + '</h2>' + (dossier.documents.length
+    ? table(t(lang, ['Pièces', 'الوثائق']),
+      [t(lang, ['Code', 'الرمز']), t(lang, ['Format', 'الصيغة']), t(lang, ['Déposée le', 'تاريخ الإيداع']), t(lang, ['État', 'الحالة'])],
+      dossier.documents.map((d) => [
+        esc(d.code),
+        `<code dir="ltr">${esc(d.mime)}</code>`,
+        dateLine(d.uploadedAt),
+        d.purgedAt ? t(lang, ['Purgée le ', 'تم حذفها في ']) + dateLine(d.purgedAt) : t(lang, ['Conservée', 'محفوظة']),
+      ]))
+    : emptyState(t(lang, ['Aucune pièce rattachée à ce dossier.', 'لا توجد وثيقة مرتبطة بهذا الملف.'])));
+  const dupSection = '<h2>' + t(lang, ['Homonymies et doublons', 'تشابه الأسماء والتكرار']) + '</h2>' +
+    (dossier.verdicts.length
+      ? table(t(lang, ['Décisions enregistrées', 'القرارات المسجلة']),
+        [t(lang, ['Autre fiche', 'البطاقة الأخرى']), t(lang, ['Conclusion', 'الخلاصة']), t(lang, ['Référence', 'المرجع']), t(lang, ['Date', 'التاريخ'])],
+        dossier.verdicts.map((v) => [
+          '<bdi>' + esc(v.otherName) + '</bdi>',
+          t(lang, v.verdict === 'same' ? ['Même personne', 'الشخص نفسه'] : ['Personnes distinctes', 'شخصان مختلفان']),
+          esc(v.reference),
+          dateLine(v.decidedAt),
+        ]))
+      : emptyState(t(lang, ['Aucune vérification d’homonymie enregistrée.', 'لا يوجد قرار تحقق من التشابه.']))) +
+    (dossier.suspected.length
+      ? '<p>' + t(lang, ['Doublons possibles en attente de vérification :', 'تكرارات محتملة قيد التحقق:']) + ' ' +
+        dossier.suspected.map((s) => esc(s.otherName)).join(', ') + '</p>'
+      : '');
+  return page(lang, ['Dossier de la personne', 'ملف الشخص'],
+    sections(lang, backLink + summary + memberships + (dossier.canReadRegistration ? applications + docs : '') + dupSection),
+    recette, `/identity/member/${dossier.person.id}`);
 }
 
 const ninStates: Record<Identified['state'], Text> = {

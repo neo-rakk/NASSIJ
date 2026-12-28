@@ -9,14 +9,14 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { insertDebt } from '../debts/commands.ts';
 import { insertDocument } from '../archives/commands.ts';
 import { insertAsset } from '../assets/commands.ts';
-import { insertGrade, insertGroup, insertQualification, insertSection } from '../activities/commands.ts';
+import { insertGrade, insertGroup, insertQualification, insertSection, insertSessions } from '../activities/commands.ts';
 import type { AssociationConfig } from '../config.ts';
 import { requestManualEntry } from '../finance/entries.ts';
 import { ledger, openExercise, post } from '../finance/ledger.ts';
 import type { Operation } from '../finance/ledger.ts';
 import { centimes } from '../finance/money.ts';
 import { proposeBudget } from '../finance/spending.ts';
-import { liveGrants } from '../identity/access.ts';
+import { liveGrants, sqlTime } from '../identity/access.ts';
 import { admitMember } from '../identity/admission.ts';
 import { identityIndex, nameKey } from '../identity/civil.ts';
 import { journalIdentity, requireFeature } from '../identity/context.ts';
@@ -211,6 +211,43 @@ const writers: Record<DomainCode, Writer> = {
         ...section ? { sectionId: sections.get(nameKey(section))! } : {} });
       await recording.trace({ domain: 'budgets', subjectType: 'budget', subjectId: budget,
         label: account + (section ? ' · ' + section : ''), evidence: reference! });
+    }
+  },
+  async activities(recording, rows) {
+    const [groups] = await recording.db.execute<(RowDataPacket & { id: string; section: string; season: string; grp: string })[]>(
+      `SELECT g.id,s.label AS section,g.season,g.label AS grp FROM activity_group g
+       JOIN activity_section s ON s.id=g.section_id WHERE s.organisation_id=? AND g.archived_at IS NULL AND s.archived_at IS NULL`,
+      [recording.context.organisationId],
+    );
+    const groupMap = new Map(groups.map((row) => [
+      [row.section, row.season, row.grp].map(nameKey).join('|'), row.id,
+    ]));
+    for (const row of rows) {
+      const { section, group, season, date, startsAt, endsAt, place, reference } = row.values as Record<string, string>;
+      const groupId = groupMap.get([section!, season!, group!].map(nameKey).join('|'));
+      if (!groupId) throw new RequestError(409, 'IMPORT_REFUSED');
+      const from = sqlTime(`${date}T${startsAt}:00+01:00`);
+      const to = sqlTime(`${date}T${endsAt}:00+01:00`);
+      const id = await insertSessions(recording, groupId, [{ from, to }], place!, reference!);
+      await recording.trace({ domain: 'activities', subjectType: 'session', subjectId: id,
+        label: `${section} · ${group} · ${date} ${startsAt}`, evidence: reference!,
+        details: { place: place!, startsAt: `${date} ${startsAt}`, endsAt: `${date} ${endsAt}` } });
+    }
+  },
+  async obligations(recording, rows) {
+    for (const row of rows) {
+      const { title, organ, function: fn, dueOn, evidence, reference } = row.values as Record<string, string>;
+      const id = randomUUID();
+      await recording.db.execute(
+        `INSERT INTO governance_obligation
+          (id,organisation_id,rule_code,trigger_type,trigger_id,title,source,organ_code,function_code,due_at,evidence_expected,state)
+         VALUES (?,?,'IMPORT','takeover',?,?,?,?,?,?,?,'pending')`,
+        [id, recording.context.organisationId, id, JSON.stringify({ fr: title!, ar: title! }),
+          JSON.stringify({ citation: reference!, imported: true, verification: 'unqualified' }), organ!, fn!,
+          sqlTime(`${dueOn}T23:59:59+01:00`), evidence!],
+      );
+      await recording.trace({ domain: 'obligations', subjectType: 'obligation', subjectId: id,
+        label: `${title} · ${dueOn}`, evidence: reference!, details: { dueOn: dueOn! } });
     }
   },
 };

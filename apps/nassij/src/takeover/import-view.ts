@@ -30,6 +30,8 @@ export const messages: Record<IssueCode, Text> = {
   REPRESENTATIVE_REQUIRED: ['Personne mineure sans représentant légal indiqué.', 'قاصر دون ذكر الممثل الشرعي.'],
   GROUP_SEASON: ['Un groupe et sa saison vont ensemble.', 'يذكر الفوج مع موسمه.'],
   UNKNOWN_SECTION: ['Section inconnue : reprenez d’abord les sections.', 'فرع غير معروف: استرجعوا الفروع أولا.'],
+  UNKNOWN_GROUP: ['Groupe ou saison inconnu dans cette section : reprenez d’abord les sections et groupes.', 'فوج أو موسم غير معروف في هذا الفرع: استرجعوا الفروع والأفواج أولا.'],
+  BAD_TIME: ['Horaire invalide : indiquez HH:MM avec une heure de fin postérieure au début.', 'توقيت غير صالح: أدخلوا HH:MM مع وقت نهاية بعد البداية.'],
   UNKNOWN_STATE: ['Indiquez bon, usé, dégradé ou non constaté.', 'اذكروا: جيدة، مستعمل، متضرر أو غير معاين.'],
   BAD_QUANTITY: ['La quantité est un nombre entier d’au moins 1.', 'الكمية عدد صحيح لا يقل عن 1.'],
   UNKNOWN_KIND: ['Nature non reconnue : voyez la liste dans le titre de la colonne.', 'طبيعة غير معروفة: انظروا القائمة في عنوان العمود.'],
