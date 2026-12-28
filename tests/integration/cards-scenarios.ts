@@ -53,6 +53,15 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal((await post(verify,unknown.cookie,{code})).statusCode,403);
   assert.equal((await post(verify,verifier.cookie,{code})).json().state,'active');
   assert.doesNotMatch((await post(verify,verifier.cookie,{code:'pas un code'})).body,/carte-membre/);
+  const simpleAudit=async()=>(await pool.execute<(RowDataPacket & {account_id:string;subject_id:string|null;reference:string})[]>(
+    "SELECT account_id,subject_id,reference FROM identity_event WHERE action='card.simple-verified'"))[0];
+  const ordinaryAudit=await simpleAudit();
+  assert.equal(ordinaryAudit.length,2);
+  assert.deepEqual(ordinaryAudit.map(x=>x.reference).sort(),['ordinary:active','ordinary:invalid']);
+  assert.ok(ordinaryAudit.every(x=>x.account_id===verifier.accountId&&x.subject_id===null));
+  assert.ok(!JSON.stringify(ordinaryAudit).includes(code));
+  assert.ok(!JSON.stringify(ordinaryAudit).includes(member.personId));
+  assert.ok(!JSON.stringify(ordinaryAudit).includes(original));
 
   const scannerAdmin = '/api/v1/cards/scanners';
   const scanRoute = '/api/v1/scan';
@@ -106,6 +115,12 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal((await scope(first.id,'session',randomUUID())).statusCode,pro ? 404 : 409);
   assert.equal((await post(scanRoute,verifier.cookie,{code})).statusCode,403);
   assert.doesNotMatch((await post(scanRoute,first.cookie,{code:'invalide'})).body,/carte-membre/);
+  const dedicatedAudit=(await simpleAudit()).filter(x=>x.account_id===first.id);
+  assert.ok(dedicatedAudit.some(x=>x.reference==='dedicated:active'));
+  assert.equal(dedicatedAudit.filter(x=>x.reference==='dedicated:invalid').length,1);
+  assert.ok(dedicatedAudit.every(x=>x.subject_id===null));
+  assert.ok(!JSON.stringify(dedicatedAudit).includes(code));
+  assert.ok(!JSON.stringify(dedicatedAudit).includes(member.personId));
   assert.equal((await get('/identity',first.cookie)).statusCode,403);
   assert.equal((await get('/cards/scanners',first.cookie)).statusCode,403);
   assert.equal((await post(verify,first.cookie,{code})).statusCode,403);
@@ -495,9 +510,11 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal((await post(verify,verifier.cookie,{code})).json().state,'replaced');
   assert.equal((await get('/cards/show/'+original+'/qr.png',member.cookie)).statusCode,404);
   const latest = await codeOf((await get('/cards/show/'+replacement+'/qr.png',member.cookie)).rawPayload);
+  const auditBeforeExpiry=(await simpleAudit()).length;
   await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[expired]);
   assert.equal((await post(verify,verifier.cookie,{code:latest})).statusCode,409);
   assert.equal((await post(scanRoute,reactivated.cookie,{code:latest})).statusCode,409);
+  assert.equal((await simpleAudit()).length,auditBeforeExpiry);
   assert.equal((await post(scannerAdmin,clerk.cookie,{action:'revoke',account:reactivated.id})).statusCode,200);
   assert.equal((await post(scanRoute,reactivated.cookie,{code:latest})).statusCode,401);
   assert.equal((await get('/scan',reactivated.cookie)).statusCode,401);

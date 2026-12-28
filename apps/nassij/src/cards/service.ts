@@ -7,7 +7,8 @@ import type { AssociationConfig } from '../config.ts';
 import { individualActor, liveGrants, requireGrant, requirePerson } from '../identity/access.ts';
 import type { Actor, Database } from '../identity/access.ts';
 import { ageOn, civilMajority } from '../identity/civil.ts';
-import { hasFeature, installedEdition, journalIdentity, requireFeature, requireMutationContext } from '../identity/context.ts';
+import { hasFeature, installedEdition, journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
+import type { Context } from '../identity/context.ts';
 import { authorisedFamilyMembers } from '../identity/representation.ts';
 import { civilToday } from '../profile.ts';
 import { enablePhotos, normalisePhoto } from './photo.ts';
@@ -55,7 +56,7 @@ export function cardState(card: Card) {
     !card.active_membership ? 'membership-ended' : 'active';
 }
 
-export async function cardDesk(pool: Pool, token?: string) {
+export async function cardDesk(pool: Database, token?: string) {
   const actor = await individualActor(pool, token);
   const grants = await liveGrants(pool, actor.personId);
   const broad = (permission: string) => grants.some((grant) => grant.permission === permission &&
@@ -194,17 +195,22 @@ export async function requireScannedCard(db: PoolConnection, config: Association
 }
 
 export async function verifyCard(pool: Pool, config: AssociationConfig, token: string | undefined, value: string) {
-  const desk = await cardDesk(pool, token);
-  if (!desk.verify) throw denied();
-  if (!hasFeature((await installedEdition(pool, config)).rights, 'ED-024')) {
-    throw new RequestError(409, 'LICENCE_MUTATIONS_UNAVAILABLE');
-  }
-  return inspectCard(pool, config, value);
+  return transaction(pool,async db=>{
+    const context=await requireSecurityContext(db,config);
+    const desk=await cardDesk(db,token);
+    if(!desk.verify) throw denied();
+    if(!hasFeature((await installedEdition(db,config)).rights,'ED-024')) throw new RequestError(409,'LICENCE_MUTATIONS_UNAVAILABLE');
+    return verifyAndJournal(db,config,context,desk.actor.accountId,'ordinary',value);
+  });
 }
 
-export async function inspectCard(db: PoolConnection | Pool, config: AssociationConfig, value: string) {
-  const card = await cardFromToken(db, config, value);
-  // Invalid checks disclose neither the owner nor underlying membership.
-  const state = card ? cardState(card) : 'invalid';
-  return state === 'active' && card ? { state, name: card.name, expiresOn: card.expires_on } : { state };
+// Shared minimal verification audit. Neither the presented token nor the card/person identifier
+// or name may reach the audit journal, even when identification succeeds.
+export async function verifyAndJournal(db:PoolConnection,config:AssociationConfig,context:Context,account:string,
+  source:'ordinary'|'dedicated',value:string) {
+  const presented=await cardFromToken(db,config,value);
+  const card=presented?.organisation_id===context.organisationId ? presented : undefined;
+  const state=card ? cardState(card) : 'invalid';
+  await journalIdentity(db,context,{actor:account,action:'card.simple-verified',reference:source+':'+state});
+  return state==='active'&&card ? {state,name:card.name,expiresOn:card.expires_on} : {state};
 }

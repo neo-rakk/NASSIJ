@@ -8,7 +8,7 @@ import { individualActor, requireGrant, sqlTime } from '../identity/access.ts';
 import { hasFeature, installedEdition, journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import { issueInvitation } from '../identity/enrol.ts';
 import { requireSession } from '../session.ts';
-import { inspectCard } from './service.ts';
+import { verifyAndJournal } from './service.ts';
 
 const id = z.uuid();
 const period = { startsAt: z.iso.datetime().optional(), endsAt: z.iso.datetime().optional() };
@@ -157,7 +157,7 @@ export async function scannerVerify(pool: Pool, config: AssociationConfig, sessi
     const scanner = await activeScanner(db, config, session, context);
     if (context.edition === 'pro' && !scanner.identification_enabled) throw new RequestError(403,'IDENTITY_ACCESS_DENIED');
     // Same minimal verification read model: no individual dossier, no attendance or access decision.
-    return inspectCard(db, config, parsed.data.code);
+    return verifyAndJournal(db,config,context,scanner.account_id,'dedicated',parsed.data.code);
   });
 }
 
