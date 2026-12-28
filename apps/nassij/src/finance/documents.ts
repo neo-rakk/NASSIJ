@@ -31,6 +31,7 @@ export async function attachDocument(
     const [used] = await db.execute<(RowDataPacket & { subject: number; total: string })[]>(
       `SELECT (SELECT COUNT(*) FROM finance_document WHERE subject_id=?) AS subject,
          (SELECT COALESCE(SUM(size),0) FROM archive_file)+
+         (SELECT COALESCE(SUM(size),0) FROM workflow_request_file)+
          (SELECT COALESCE(SUM(size),0) FROM finance_document)+
          (SELECT COALESCE(SUM(size),0) FROM registration_document WHERE purged_at IS NULL)+
          (SELECT COALESCE(SUM(size),0) FROM site_media WHERE removed_at IS NULL) AS total`, [subject]);

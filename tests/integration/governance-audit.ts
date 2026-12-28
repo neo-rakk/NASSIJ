@@ -1338,4 +1338,76 @@ export async function governanceAudit(
     assert.ok(deliveries.length >= 1);
     assert.ok(deliveries.every((entry) => entry.mail_state === 'none'));
   }
+
+  // ED-017: transversal configurable request catalog, multi-step circuit, separation of duties, attachments & history.
+  const step2Approver = await user('requests-approver-2');
+  await h.mandate(step2Approver.personId, 'governance.manage');
+  const catalogPayload = {
+    action: 'catalog.create', code: 'attestation-fictive',
+    labelFr: 'Demande d’attestation fictive', labelAr: 'طلب شهادة تجريبية',
+    steps: [
+      { code: 'verif', labelFr: 'Vérification', labelAr: 'التحقق', permission: 'governance.manage' },
+      { code: 'validation', labelFr: 'Validation finale', labelAr: 'المصادقة النهائية', permission: 'governance.manage' },
+    ],
+    attachmentRequired: true, reference,
+  };
+  assert.equal((await h.call('/api/v1/requests/catalog', 'POST', catalogPayload, stranger.cookie)).statusCode, 403);
+  const createdCatalog = await h.call('/api/v1/requests/catalog', 'POST', catalogPayload, manager.cookie);
+  assert.equal(createdCatalog.statusCode, 200, createdCatalog.body);
+  const catalogId = String(createdCatalog.json().id);
+  const submittedReq = await h.call('/api/v1/requests/commands', 'POST', {
+    action: 'request.submit', catalogId, title: 'Attestation de présence', details: 'Dossier initial',
+  }, stranger.cookie);
+  assert.equal(submittedReq.statusCode, 200, submittedReq.body);
+  const requestId = String(submittedReq.json().id);
+  // Self-approval and approving without required attachment are refused.
+  assert.equal((await h.call('/api/v1/requests/commands', 'POST',
+    { action: 'request.approve-step', requestId, reference }, stranger.cookie)).statusCode, 403);
+  const missingDoc = await h.call('/api/v1/requests/commands', 'POST',
+    { action: 'request.approve-step', requestId, reference }, manager.cookie);
+  assert.equal(missingDoc.statusCode, 409);
+  assert.match(missingDoc.body, /DOCUMENT_MISSING/);
+  // Request info -> requester attaches PDF and resubmits.
+  assert.equal((await h.call('/api/v1/requests/commands', 'POST',
+    { action: 'request.request-info', requestId, note: 'Joindre justificatif' }, manager.cookie)).statusCode, 200);
+  const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+  const boundary = 'recette-req-file';
+  const uploadPayload = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="justif.pdf"\r\nContent-Type: application/pdf\r\n\r\n`),
+    pdf, Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  const reqUpload = await app.inject({
+    url: '/requests/files/' + requestId + '?lang=fr', method: 'POST', payload: uploadPayload,
+    headers: { origin: config.origin, 'content-type': 'multipart/form-data; boundary=' + boundary, cookie: stranger.cookie },
+  });
+  assert.equal(reqUpload.statusCode, 303);
+  assert.doesNotMatch(String(reqUpload.headers.location), /error=/);
+  assert.equal((await h.call('/api/v1/requests/commands', 'POST',
+    { action: 'request.resubmit', requestId, details: 'Dossier complété avec justificatif' }, stranger.cookie)).statusCode, 200);
+  // Step 1 approved by manager -> advances to step 2 (still submitted). Same manager cannot approve step 2 (separation of duties).
+  const step1 = await h.call('/api/v1/requests/commands', 'POST',
+    { action: 'request.approve-step', requestId, note: 'Étape 1 OK', reference }, manager.cookie);
+  assert.equal(step1.statusCode, 200, step1.body);
+  assert.equal(step1.json().state, 'submitted');
+  assert.equal(step1.json().currentStep, 1);
+  assert.equal((await h.call('/api/v1/requests/commands', 'POST',
+    { action: 'request.approve-step', requestId, note: 'Tentative doublon', reference }, manager.cookie)).statusCode, 403);
+  // Step 2 approved by second independent manager -> approved.
+  const step2 = await h.call('/api/v1/requests/commands', 'POST',
+    { action: 'request.approve-step', requestId, note: 'Validation finale', reference }, step2Approver.cookie);
+  assert.equal(step2.statusCode, 200, step2.body);
+  assert.equal(step2.json().state, 'approved');
+  assert.equal(step2.json().currentStep, 2);
+  const reqEvents = await rows('SELECT action FROM workflow_request_event WHERE request_id=? ORDER BY recorded_at,id', requestId);
+  assert.equal(reqEvents.length, 5);
+  const [reqFile] = await rows('SELECT id FROM workflow_request_file WHERE request_id=?', requestId);
+  assert.equal((await get(observer, '/requests/files/' + reqFile!.id)).statusCode, 403);
+  const reqFileDownload = await app.inject({ url: '/requests/files/' + reqFile!.id, method: 'GET', headers: { cookie: stranger.cookie } });
+  assert.equal(reqFileDownload.statusCode, 200);
+  assert.equal(reqFileDownload.headers['cache-control'], 'no-store');
+  assert.deepEqual(reqFileDownload.rawPayload, pdf);
+  const reqAr = await get(manager, '/requests?lang=ar');
+  assert.equal(reqAr.statusCode, 200, reqAr.body);
+  assert.match(reqAr.body, /dir="rtl"/);
+  assert.match(reqAr.body, /الطلبات ومسارات المصادقة/);
 }
