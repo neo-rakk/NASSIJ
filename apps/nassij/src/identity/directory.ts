@@ -170,11 +170,13 @@ export async function memberDossier(pool: Pool, session: string | undefined, per
   const [people] = await pool.query<(RowDataPacket & {
     id: string; name: string; birth_date: string | null; has_account: number; account_disabled: number;
   })[]>(
-    `SELECT p.id, p.name, p.birth_date,
+    `SELECT p.id, p.name, c.birth_date,
        EXISTS(SELECT 1 FROM account_person ap WHERE ap.person_id=p.id) AS has_account,
        EXISTS(SELECT 1 FROM account_person ap JOIN account a ON a.id=ap.account_id
-         WHERE ap.person_id=p.id AND a.disabled_at IS NOT NULL) AS account_disabled
-     FROM identity_person p WHERE p.id=? AND p.organisation_id=?`,
+         WHERE ap.person_id=p.id AND a.enabled=FALSE) AS account_disabled
+     FROM identity_person p
+     LEFT JOIN person_civil c ON c.person_id=p.id
+     WHERE p.id=? AND p.organisation_id=?`,
     [validId.data, access.organisationId],
   );
   const person = people[0];
@@ -191,7 +193,7 @@ export async function memberDossier(pool: Pool, session: string | undefined, per
   const [applications] = await pool.query<(RowDataPacket & {
     id: string; offer_title: string; state: string; submitted_at: string; decision_reference: string | null;
   })[]>(
-    `SELECT a.id, o.title AS offer_title, a.state, a.submitted_at, a.decision_reference
+    `SELECT a.id, o.title_fr AS offer_title, a.state, a.submitted_at, a.decision_reference
      FROM registration_application a
      JOIN activity_offer o ON o.id=a.offer_id
      WHERE a.person_id=? ORDER BY a.submitted_at DESC`,
