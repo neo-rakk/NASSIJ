@@ -13,6 +13,7 @@ import { hasFeature, journalIdentity, requireFeature, requireMutationContext } f
 import type { Context, Rights } from '../identity/context.ts';
 import { contrastWithWhite, mediaDetails, siteCommands } from './content.ts';
 import { cleanImage } from './image.ts';
+import { pageTemplates } from './page-templates.ts';
 
 export async function siteRights(db: Pool | PoolConnection, session: string | undefined) {
   const actor = await individualActor(db, session);
@@ -168,6 +169,13 @@ async function apply(operation: Operation, command: Command) {
   switch (command.action) {
     case 'settings.save': return saveSettings(operation, command);
     case 'page.save': return savePage(operation, command);
+    case 'page.template': {
+      operation.demand('edit');
+      requireFeature(operation.context, 'ED-045');
+      // Only create a draft through the ordinary page engine; publication is a separate permission/action.
+      return savePage(operation, { action: 'page.save', slug: command.slug, ...pageTemplates[command.templateId],
+        position: 0, inMenu: false });
+    }
     case 'page.state': return setState(operation, 'site_page', command.pageId, command.state);
     case 'post.save': return savePost(operation, command);
     case 'post.state': return setState(operation, 'site_post', command.postId, command.state);

@@ -4,6 +4,7 @@ import { esc, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { fonts, homeBlocks, socialNetworks, templates } from './content.ts';
 import type { PageRow, PostRow, Register } from './queries.ts';
+import { pageTemplateIds, pageTemplates } from './page-templates.ts';
 
 const states: Record<string, Text> = {
   draft: ['Brouillon', 'مسودة'], published: ['Publié', 'منشور'], archived: ['Archivé', 'مؤرشف'],
@@ -131,8 +132,20 @@ function pageForm(lang: Language, row?: PageRow) {
     ['Enregistrer la page', 'حفظ الصفحة']);
 }
 
+function templateForm(lang: Language, advanced: boolean) {
+  if (!advanced) return '<p>' + t(lang, ['🔒 Pro — Créer des brouillons à partir de modèles bilingues.',
+    '🔒 Pro — إنشاء مسودات انطلاقاً من نماذج ثنائية اللغة.']) + '</p>';
+  return '<p>' + t(lang, ['Le modèle crée une page non publiée. Complétez et relisez les deux versions avant publication.',
+    'ينشئ النموذج صفحة غير منشورة. أكمل النسختين وراجعهما قبل النشر.']) + '</p>' +
+    command(lang, 'page.template', choose(lang, 'templateId', ['Modèle', 'النموذج'], pageTemplateIds.map((id) =>
+      [id, t(lang, [pageTemplates[id].titleFr, pageTemplates[id].titleAr])]), pageTemplateIds[0]) +
+      input(lang, 'slug', ['Adresse courte (minuscules et tirets)', 'العنوان المختصر (أحرف لاتينية صغيرة وشرطات)'], '',
+        'required maxlength="60" pattern="[a-z0-9]+(-[a-z0-9]+)*" dir="ltr"'),
+    ['Créer le brouillon', 'إنشاء المسودة']);
+}
+
 export function communicationPage(
-  lang: Language, recette: boolean, register: Register, editing: { post?: string; page?: string }, error?: string, optionalSignature = false,
+  lang: Language, recette: boolean, register: Register, editing: { post?: string; page?: string }, error?: string, optionalSignature = false, advancedTemplates = false,
 ) {
   const post = register.posts.find((item) => item.id === editing.post);
   const current = register.pages.find((item) => item.id === editing.page);
@@ -163,6 +176,7 @@ ${button(lang, ['Ajouter l’image', 'إضافة الصورة'])}</form>`;
       postForm(lang, register, post), !current) +
     block(lang, ['Pages du site', 'صفحات الموقع'], '<ul>' + register.pages.map((row) => entry('page', row)).join('') + '</ul>' +
       pageForm(lang, current), Boolean(current)) +
+    (register.rights.edit ? block(lang, ['Modèles de pages · Pro', 'نماذج الصفحات · Pro'], templateForm(lang, advancedTemplates)) : '') +
     block(lang, ['Images', 'الصور'], '<ul>' + media + '</ul>' + upload) +
     (publish ? block(lang, ['Présentation et charte', 'الواجهة والهوية البصرية'], settingsForm(lang, register, optionalSignature)) +
       block(lang, ['Sections présentées', 'الفروع المعروضة'], sections ||

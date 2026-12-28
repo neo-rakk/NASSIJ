@@ -503,3 +503,13 @@ La carte et la vérification simple relèvent d’ED-024. Le pointage par scan, 
 ## D-127 — Intégrité de planification Pro
 
 27 décembre 2026 — correction D-124 / ED-026. En Pro, aucune voie de création simple ou avancée ne contourne le contrôle de chevauchement ; les nouvelles affectations et transferts d'encadrants vérifient l'intervalle d'intersection effectif, avec refus atomique en cas de conflit. La planification simple reste commune en Gratuit. Les conflits historiques ne sont pas arbitrairement modifiés. Aucun nouveau droit statutaire ni règle de discipline. Tests intégration et revue croisée ; catalogue des ressources et disponibilités restent ouverts.
+
+
+## D-128 — Modèles éditoriaux Pro
+
+28 décembre 2026 — ED-045/D-122. Une page créée depuis un modèle bilingue est un brouillon modifiable, non publié et absent du menu par défaut. L'autorité de publication reste distincte ; aucune donnée organisationnelle ou obligation légale n'est présumée. La charte publique et les outils de publication communs demeurent accessibles en Gratuit.
+
+
+## D-129 — Lecture avancée des créances
+
+28 décembre 2026 — ED-038/D-122. Les tranches de retard du portefeuille sont de simples catégories de lecture, sans portée réglementaire ni sanction. Seuls les règlements rapprochés réduisent le montant dû ; les règlements déclarés restent distincts. Le tableau Pro est réservé aux droits financiers détaillés, sans retirer la relance et gestion de base communes. Ni notification automatique ni écritures produites par cette lecture.
