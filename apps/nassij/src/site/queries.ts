@@ -125,10 +125,11 @@ export async function mediaFile(pool: Pool, reader: Viewer, token: string | unde
   return file;
 }
 
-export async function editorRegister(pool: Pool, token: string | undefined) {
+export async function editorRegister(pool: Pool, token: string | undefined, selectedPage?: string) {
   const rights = await siteRights(pool, token);
   const site = (await currentSettings(pool))!;
-  const [pages] = await pool.query<PageRow[]>('SELECT * FROM site_page ORDER BY position,title_fr LIMIT 100');
+  // The selected draft must remain editable even beyond the first hundred pages.
+  const [pages] = await pool.execute<PageRow[]>('SELECT * FROM site_page ORDER BY (id=?) DESC,position,title_fr LIMIT 100', [selectedPage ?? '']);
   const [posts] = await pool.query<PostRow[]>('SELECT * FROM site_post ORDER BY updated_at DESC,id LIMIT 100');
   const [sections] = await pool.query<SectionRow[]>(
     `SELECT a.id,a.label,a.discipline,s.summary_fr,s.summary_ar,s.visible FROM activity_section a

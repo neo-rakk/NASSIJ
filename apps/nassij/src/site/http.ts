@@ -94,13 +94,16 @@ export async function registerSite(
   app.get('/communication', async (request, reply) => {
     const query = z.object({ post: z.uuid().optional(), page: z.uuid().optional(), error: z.string().max(50).optional() })
       .safeParse(request.query).data ?? {};
+    const register = await editorRegister(pool, session(request), query.page);
+    const { rights } = await installedEdition(pool, config);
     return show(reply, communicationPage(language(request.query), recette,
-      await editorRegister(pool, session(request)), query, query.error, (await publicBranding(pool, config)).editable));
+      register, query, query.error,
+      hasFeature(rights, 'ED-054'), hasFeature(rights, 'ED-045')));
   });
-  const back = async (request: FastifyRequest, reply: FastifyReply, operation: () => Promise<unknown>) => {
+  const back = async (request: FastifyRequest, reply: FastifyReply, operation: () => Promise<string | void>) => {
     let suffix = '';
     try {
-      await operation();
+      suffix = (await operation()) ?? '';
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
       suffix = '&error=' + error.code;
@@ -109,10 +112,12 @@ export async function registerSite(
   };
   // Two long texts, percent-encoded Arabic included.
   const submit = { preHandler: origin, bodyLimit: 256 * 1024, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
-  app.post('/communication/command', submit, async (request, reply) => back(request, reply, () => {
+  app.post('/communication/command', submit, async (request, reply) => back(request, reply, async () => {
     const parsed = record.safeParse(request.body);
     if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
-    return operateSite(pool, config, siteCommand(parsed.data), session(request));
+    const command = siteCommand(parsed.data);
+    const { id } = await operateSite(pool, config, command, session(request));
+    return command.action === 'page.template' ? '&page=' + encodeURIComponent(id) : '';
   }));
   // Renders the home page with the settings of the form, without recording them.
   app.post('/communication/preview', submit, async (request, reply) => {
@@ -161,7 +166,7 @@ export async function registerSite(
           throw error;
         }
         if (!file?.length) throw new RequestError(422, 'DOCUMENT_MISSING');
-        return addMedia(pool, config, fields, file, session(request));
+        await addMedia(pool, config, fields, file, session(request));
       }));
   });
 }
