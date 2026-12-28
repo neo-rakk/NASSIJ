@@ -261,7 +261,7 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     }
     if (await operator.evaluate(()=>document.fullscreenEnabled)) {
       await operator.locator('[data-scan-fullscreen]').click();
-      await operator.waitForFunction(()=>document.fullscreenElement?.hasAttribute('data-scan-desk'));
+      await operator.waitForFunction(()=>document.fullscreenElement?.hasAttribute('data-scan-desk') && document.querySelector('[data-scan-fullscreen]')?.getAttribute('aria-pressed')==='true');
       assert.equal(await operator.locator('[data-scan-fullscreen]').getAttribute('aria-pressed'),'true');
     }
     assert.equal(await operator.locator('[data-scan-sound]').isChecked(),false);
