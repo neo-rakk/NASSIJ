@@ -43,3 +43,7 @@ NASSIJ = une entité juridique indépendante par installation, multisections, di
 ## 6. Definition of Done (DoD)
 
 Exigences et tests reliés, fonction réellement accessible aux acteurs autorisés, refus côté serveur pour acteurs non habilités, intégrité et historique démontrés, erreurs traitées, FR/AR et mobile si UI, migration sans perte si applicable, CI exécutée et verte, documentation et ROADMAP mises à jour, limites et preuves externes restantes explicites. Un résultat non testé n'est pas déclaré validé. La conformité globale, la qualification réelle d'hébergement et la commercialisation ont leurs portes distinctes (voir ROADMAP et TEST-STRATEGY).
+
+### Suivi obligatoire des deux axes (D-133)
+
+Mettre à jour EDITIONS-001 et ROADMAP après chaque fusion : T seulement si fonctionnalité implémentée, tests automatisés pertinents réussis et CI verte ; P pour manque logiciel ou de recette, N non livré, H hors périmètre. Qualification réelle indépendante, [issue #86](https://github.com/neo-rakk/NASSIJ/issues/86) : Q0/Q1/Q2/QX. Ne jamais classer P uniquement parce qu'un hébergement, équipement, validation métier ou juridique reste à qualifier. Ne jamais cocher un test non exécuté ni assimiler CI verte à une autorisation de production. Fermer une issue de développement seulement lorsque ses critères logiciels sont satisfaits ; préserver les réserves externes avec référence #86. Finaliser le développement avant pilote, sans repousser les qualifications/autorisation préalables à la collecte ou à la vente.

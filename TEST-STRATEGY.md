@@ -6,6 +6,10 @@ Stratégie de référence. Le [workflow du lot 0](.github/workflows/lot-0.yml) a
 
 Une exigence porte un ID stable (fiche/section ou ID précis), source/condition d'applicabilité, module, test et résultat. Chaque PR de développement indique exigences couvertes, changements, risques, tests exécutés (commande/CI/lien), régression et limites. Un test ne peut prouver une interprétation légale non validée ; vérifier le texte et statut par professionnel, puis tester le comportement. Maintenir dans ROADMAP une preuve par lot. Les données réelles, secrets ou pièces mineurs sont interdits dans fixtures/CI.
 
+### Deux axes de décision (D-133)
+
+La recette logicielle inclut obligatoirement les tests statiques/unitaires/intégration/contrats/E2E pertinents, leur réussite et la CI verte sur code intégré : T, P ou N dans EDITIONS-001. Les simulations, MariaDB/Chromium, émulation HID, tests de migrations/sauvegardes et contrôles des paquets restent des preuves logicielles, pas des essais terrain. Les qualifications externes sont suivies séparément dans [#86](https://github.com/neo-rakk/NASSIJ/issues/86) et le [registre](docs/architecture/qualification-v1.md) : hébergements algériens réels, matériel, exercice métier, prestataires, validation légale et revue manuelle. Un Q ouvert ne déclasse pas T ; une lacune de tests automatisés empêche T. Toute anomalie terrain qui révèle un défaut du logiciel fait l'objet d'une correction et d'une recette de non-régression. Les portes juridiques, de sécurité, de collecte et de production restent impératives.
+
 ## 2. Pyramide et niveaux
 
 | Niveau | Portée | Fréquence |

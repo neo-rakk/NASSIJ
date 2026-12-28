@@ -2,6 +2,12 @@
 
 Référence : [CDC directeur](docs/cdc/CDC-DIRECTEUR.md). Cette feuille suit la réalisation, tandis que [docs/07-FEUILLE-DE-ROUTE.md](docs/07-FEUILLE-DE-ROUTE.md) conserve le cadrage et les preuves externes. Date initiale : 25 décembre 2026. **Le mandat de clôture valide le lot 0 et autorise la réalisation du lot 1.** Ne pas confondre document rédigé avec implémentation, test réussi ou mise en production.
 
+## Règle de suivi D-133 — 28 décembre 2026 (applicable à tous les lots)
+
+Deux axes indépendants : **développement + recette logicielle** (T uniquement si code intégré, tests automatisés pertinents réussis et CI verte ; P si manque logiciel ou recette logicielle insuffisante ; N si non livré ; H hors périmètre) et **qualification réelle** (Q0/Q1/Q2/QX, voir [#86](https://github.com/neo-rakk/NASSIJ/issues/86)). Une réserve exclusivement terrain, matérielle, hébergement ou juridique ne déclasse pas T. Une CI verte ne vaut pas qualification. Le pilote CSA suit la finalisation fonctionnelle ; les autorisations et qualifications préalables nécessaires à toute collecte restent impératives. Les anciens comptes rendus gardent leur valeur historique ; leurs statuts ne prévalent pas sur la matrice actualisée.
+
+Bilan 28/12 : **23 T / 21 P / 8 N / 2 H**, sur base `2dae2889` ([CI verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52254382779)), selon [EDITIONS-001](docs/cdc/EDITIONS-001.md). ED-049 T pour distribution historique ; #78 (nouvelle installation/activation/updates/SlickPay) reste ouvert en développement. #47 B1–B3 intégrés, compléments logiciels non présumés faits. Les tests réels sont centralisés dans #86, non dans le compteur de développement. Maintenir les références aux exigences et aux preuves dans chaque PR ; clôturer les issues de développement uniquement après leurs critères logiciels, avec lien vers #86 pour le solde externe.
+
 ## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
 
 Identité unique, NIN et consentement validés par le porteur : [IDENTITE-001](docs/cdc/IDENTITE-001.md), [issue #11](https://github.com/neo-rakk/NASSIJ/issues/11). Intégration et recette à réaliser dans les chantiers actifs des lots identité, inscriptions et finance ; N3-01, N3-06, N4-01. Aucun statut de lot ni mandat de fusion n'est modifié par cette décision documentaire.
@@ -497,3 +503,6 @@ Les autres ED communs restent sous revue explicite du coordinateur. Aucun lot n'
 **B3 — première CI #85.** [CI 52251901335](https://github.com/neo-rakk/NASSIJ/actions/runs/52251901335) rouge lint et build pour un import `requireFeature` inutilisé dans `scanners.ts`. La garde reste utilisée dans `scanner-auth.ts`. Suppression de l'import seul ; GitGuardian vert. Nouveau passage complet requis.
 
 **B3 — second passage #85.** [CI 52252232076](https://github.com/neo-rakk/NASSIJ/actions/runs/52252232076) : qualité et GitGuardian verts ; 101 tests d'intégration réussis, dont les deux scénarios cartes. Seul échec : interruption et reprise de migration (colonne `identification_enabled` déjà créée avant enregistrement). Migration 046 encore non intégrée : ajout `IF NOT EXISTS` à la colonne pour rendre la réexécution idempotente ; aucune modification de migration déjà fusionnée ni affaiblissement de la recette. Nouveau passage complet requis.
+
+
+**Preuve B3 — #85.** Fusion `2dae28894be8ad72895a92b62e972b7d70dfec25`, [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52254382779). D-133 : le matériel réel relève de Q07/Q08 (#86) et n'est plus un motif de P logiciel. ED-025 conserve P pour les compléments de #47 (programmation temporelle des comptes/affectations, plein écran/retours et catalogue extensible avec gestion d'équipements, recette automatisée). ED-049 passe T pour son périmètre historique ; le nouveau mandat #78 reste ouvert. Aucun changement de code ou de release par cette décision de suivi.
