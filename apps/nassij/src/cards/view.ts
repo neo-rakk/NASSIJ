@@ -21,7 +21,7 @@ const label = (lang: Language, state: string) => t(lang, states[state] ?? states
 const link = (lang: Language, href: string, text: string) => `<a href="${href}?lang=${lang}">${text}</a>`;
 
 export function verificationPanel(lang: Language, route: string, result?: { state: string; name?: string; expiresOn?: string }, options?: { fields?: string; heading?: Text; focus?: boolean }) {
-  const verified = result ? `<p role="status"><strong>${label(lang, result.state)}</strong>
+  const verified = result ? `<p role="status" data-scan-verdict="${result.state === 'active' ? 'ok' : 'denied'}"><strong>${label(lang, result.state)}</strong>
     ${result.name ? ' · <bdi>' + esc(result.name) + '</bdi>' : ''} ${result.expiresOn ? ' · ' + date(result.expiresOn) : ''}</p>` : '';
   return `<section><h2>${t(lang, options?.heading ?? ['Vérifier une carte', 'التحقق من بطاقة'])}</h2>
     <p>${t(lang, ['Comparez le résultat avec la personne présente. Une copie du QR peut être présentée par un tiers.',
@@ -125,6 +125,15 @@ video,canvas{max-width:100%;display:block} [hidden]{display:none!important}
 .member-card header img{width:12mm;height:10mm;object-fit:contain}.card-body{display:flex;align-items:center;gap:2mm;line-height:1.25}
 .card-body div{min-width:0}.print-photo{width:15mm;height:19mm;object-fit:cover;border-radius:2mm}
 .print-qr{width:19mm;height:19mm;margin-inline-start:auto;flex:none}
+[data-scan-desk] [data-scan-verdict]{border:2px solid currentColor;border-radius:.5rem;padding:.75rem;font-weight:600;overflow-wrap:anywhere}
+[data-scan-desk] [data-scan-verdict="ok"]{color:#14532d;background:#f0fdf4}
+[data-scan-desk] [data-scan-verdict="denied"]{color:#991b1b;background:#fef2f2}
+[data-scan-desk] [data-scan-verdict="repeat"]{color:#374151;background:#f3f4f6}
+[data-scan-tools]{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;padding:.5rem 0}
+[data-scan-tools][hidden]{display:none}
+[data-scan-desk]:fullscreen{background:#fff;color:#18212b;overflow:auto;padding:1rem}
+[data-scan-desk] input,[data-scan-desk] select{max-width:100%;min-width:0}
+
 @page{size:${a4 ? 'A4' : '85.6mm 53.98mm'};margin:${a4 ? '10mm' : '0'}}
 @media print{.card-print{margin:0}.card-print h1,.card-print main>p,.card-print main>button{display:none}.print-cards{grid-template-columns:${a4 ? 'repeat(2,85.6mm)' : '85.6mm'}}}
 `;
@@ -139,8 +148,8 @@ export function proScanOutcome(lang: Language, result?: Awaited<ReturnType<typeo
   };
   return !result ? '' : 'secret' in result ? `<p role="status">${t(lang, ['Jeton du terminal à copier maintenant.',
     'انسخوا رمز الجهاز الآن.'])} <code dir="ltr">${esc(result.secret ?? '')}</code></p>` :
-    'reason' in result && result.reason ? `<p role="status">${t(lang,messages[result.reason] ?? messages['invalid-card']!)}</p>` :
-    `<p role="status">${'provisional' in result && result.provisional
+    'reason' in result && result.reason ? `<p role="status" data-scan-verdict="${'allowed' in result && result.allowed ? 'ok' : 'denied'}">${t(lang,messages[result.reason] ?? messages['invalid-card']!)}</p>` :
+    `<p role="status" data-scan-verdict="${'alreadyRecorded' in result && result.alreadyRecorded ? 'repeat' : 'ok'}">${'provisional' in result && result.provisional
       ? t(lang,['Arrivée en attente de pointage statutaire.','الوصول قيد تثبيت الحضور القانوني.'])
       : 'alreadyRecorded' in result && result.alreadyRecorded ? t(lang,['Déjà enregistré.','مسجل مسبقاً.']) :
         t(lang,['Enregistré.','تم التسجيل.'])}</p>`;

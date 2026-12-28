@@ -1,6 +1,10 @@
+import { scanDeskScript } from '../../../../packages/ui/src/scan-desk.ts';
+
 export const cameraScript = String.raw`
 document.querySelector('[data-print]')?.addEventListener('click', () => window.print());
-for (const area of document.querySelectorAll('[data-camera]')) {
+function initializeCameras(root) {
+const cleanups = [];
+for (const area of root.querySelectorAll('[data-camera]')) {
   const mode = area.dataset.camera;
   const video = area.querySelector('video');
   const start = area.querySelector('[data-camera-start]');
@@ -118,7 +122,7 @@ for (const area of document.querySelectorAll('[data-camera]')) {
     }
   });
   stop.addEventListener('click', close);
-  window.addEventListener('pagehide', close);
+  cleanups.push(close);
   take?.addEventListener('click', () => {
     if (!video.videoWidth) return;
     imageFrame.width = video.videoWidth;
@@ -134,4 +138,8 @@ for (const area of document.querySelectorAll('[data-camera]')) {
     close();
   });
 }
-`;
+return () => cleanups.forEach((close) => close());
+}
+let cleanupCameras = initializeCameras(document);
+window.addEventListener('pagehide', () => cleanupCameras());
+` + scanDeskScript;

@@ -36,3 +36,14 @@ test('le serveur de licences ignore les numéros, leurs empreintes et leurs clé
     assert.doesNotMatch(file.text, /identity_nin|registration_identifier|NASSIJ_NIN|nin-vault|ninKeys|fingerprint\(/i, file.name);
   }
 });
+
+// The browser-only desk can submit only to the same instance's scan routes; the server prohibition above is unchanged.
+test('le bureau de scan navigateur ne transmet que vers son instance', async () => {
+  const ui = (await sources('packages/ui/src/')).find((file) => file.name === 'scan-desk.ts');
+  assert.ok(ui);
+  assert.equal(ui.text.match(/\bfetch\(/g)?.length, 1);
+  assert.ok(ui.text.includes("destination.origin !== location.origin"));
+  assert.ok(ui.text.includes("scan|scan\\/advanced"));
+  assert.ok(ui.text.includes("fetch(destination, { method:'POST', body:payload, mode:'same-origin', credentials:'same-origin', redirect:'error', cache:'no-store' }"));
+  assert.doesNotMatch(ui.text, /XMLHttpRequest|WebSocket|sendBeacon|https?:\/\//);
+});

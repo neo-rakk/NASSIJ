@@ -203,8 +203,8 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     const [name,value] = member.cookie.split('=');
     await ctx.addCookies([{name:name!,value:value!,url:config.origin}]);
     const tab = await ctx.newPage();
-    const document = await tab.goto(config.origin+'/cards/show/'+original+'?lang=ar');
-    assert.equal(document?.status(),200);
+    const cardResponse = await tab.goto(config.origin+'/cards/show/'+original+'?lang=ar');
+    assert.equal(cardResponse?.status(),200);
     assert.equal(await tab.locator('html').getAttribute('dir'),'rtl');
     const layout = tab.locator('.member-card');
     assert.equal(await layout.count(),1);
@@ -231,6 +231,73 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     await scanTab.locator('[data-camera-status]').waitFor({ state: 'visible' });
     assert.equal(await input.inputValue(), '');
     await scanContext.close();
+    const operatorContext = await browser.newContext({viewport:{width:375,height:800}});
+    const [operatorName,operatorValue] = reactivated.cookie.split('=');
+    await operatorContext.addCookies([{name:operatorName!,value:operatorValue!,url:config.origin}]);
+    const operator = await operatorContext.newPage();
+    await operator.addInitScript(() => {
+      const original = AudioContext.prototype.createOscillator;
+      AudioContext.prototype.createOscillator = function () {
+        const node = original.call(this);
+        const start = node.start.bind(node);
+        node.start = (when?: number) => {
+          document.documentElement.dataset.testTone = String(node.frequency.value);
+          start(when);
+        };
+        return node;
+      };
+    });
+    const operatorResponse = await operator.goto(config.origin+'/scan?lang=ar');
+    assert.match(operatorResponse?.headers()['content-security-policy'] ?? '', /connect-src 'self'/);
+    assert.match(cardResponse?.headers()['content-security-policy'] ?? '', /default-src 'none'/);
+    assert.doesNotMatch(cardResponse?.headers()['content-security-policy'] ?? '', /connect-src/);
+    assert.equal(await operator.locator('html').getAttribute('dir'),'rtl');
+    const desk = operator.locator('[data-scan-desk]');
+    const codeInput = desk.locator('input[name=code]').first();
+    await operator.locator('[data-scan-tools]').waitFor({state:'visible'});
+    for (const width of [375,768,1280]) {
+      await operator.setViewportSize({width,height:800});
+      assert.equal(await desk.evaluate((node)=>node.scrollWidth<=node.clientWidth+1),true);
+    }
+    if (await operator.evaluate(()=>document.fullscreenEnabled)) {
+      await operator.locator('[data-scan-fullscreen]').click();
+      await operator.waitForFunction(()=>document.fullscreenElement?.hasAttribute('data-scan-desk') && document.querySelector('[data-scan-fullscreen]')?.getAttribute('aria-pressed')==='true');
+      assert.equal(await operator.locator('[data-scan-fullscreen]').getAttribute('aria-pressed'),'true');
+    }
+    assert.equal(await operator.locator('[data-scan-sound]').isChecked(),false);
+    await operator.locator('[data-scan-sound]').check();
+    await operator.locator('[data-scan-suffix]').selectOption('Tab');
+    await codeInput.fill('incomplet');
+    await codeInput.press('Tab');
+    assert.equal(await codeInput.inputValue(),'incomplet');
+    let requests = 0;
+    operator.on('request',(request)=>{if(request.method()==='POST' && new URL(request.url()).pathname==='/scan') requests++;});
+    await codeInput.fill(code);
+    await codeInput.press('Tab');
+    await operator.locator('[data-scan-verdict="ok"]').waitFor({state:'visible'}).catch(async (error:unknown)=>{throw new Error('Verdict absent; requêtes='+requests+'; retour='+await operator.locator('[data-scan-feedback]').innerText(),{cause:error});});
+    assert.equal(await codeInput.inputValue(),'');
+    assert.equal(await codeInput.evaluate((node)=>node===node.ownerDocument.activeElement),true);
+    assert.equal(await operator.locator('html').getAttribute('data-test-tone'),'660');
+    assert.equal(requests,1);
+    await operator.locator('[data-scan-suffix]').selectOption('Enter');
+    await codeInput.fill('invalide');
+    await codeInput.press('Enter');
+    await operator.locator('[data-scan-verdict="denied"]').waitFor({state:'visible'});
+    assert.equal(await operator.locator('html').getAttribute('data-test-tone'),'260');
+    assert.equal(requests,2);
+    await operator.locator('[data-scan-sound]').uncheck();
+    await codeInput.fill(code);
+    // Two submit events in the same turn must produce only one request.
+    await codeInput.evaluate((node)=>{
+      const form=(node as HTMLInputElement).form!;
+      form.requestSubmit();
+      form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+    });
+    await operator.locator('[data-scan-verdict="ok"]').waitFor({state:'visible'});
+    assert.equal(requests,3);
+    assert.equal(await operator.locator('html').getAttribute('data-test-tone'),'260');
+    if (await operator.evaluate(()=>document.fullscreenElement!==null)) await operator.locator('[data-scan-fullscreen]').click();
+    await operatorContext.close();
   } finally { await browser.close(); }
 
   const command = {action:'point.add',label:'Entrée fictive',zone:'Gymnase',starts:'00:00',ends:'23:59',scope:'members'};
