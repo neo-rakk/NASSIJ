@@ -186,6 +186,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     const freePlanning = { groupId: commonGroup, startsAt: at(100*day), endsAt: at(100*day+3_600_000), place:'Salle commune', reference };
     await refused(manager, { ...freePlanning, action:'session.plan-advanced', occurrences:2, intervalDays:2 }, 'PRO_FEATURE_REQUIRED');
     await ok(manager, { ...freePlanning, action:'session.plan', weeks:1 });
+    // Gratuit retains simple planning, without advertising the optional conflict engine.
+    await ok(manager, { ...freePlanning, action:'session.plan', weeks:1 });
     await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [String(installation!.licence_token)]);
     assert.equal((await app.inject({ url: '/inscriptions/' + children })).statusCode, 200);
   }
@@ -335,9 +337,30 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.equal((await rows('SELECT id FROM activity_session WHERE group_id=?', juniors)).length,3);
     const later = { ...advanced, groupId: seniors, startsAt: at(day), endsAt: at(day+3_600_000), place:'Salle fictive', occurrences:1 };
     await refused(manager, later, 'SCHEDULE_CONFLICT');
+    const basicConflict = { action:'session.plan', groupId:seniors, startsAt:later.startsAt, endsAt:later.endsAt,
+      place:later.place, weeks:1, reference };
+    await refused(manager, basicConflict, 'SCHEDULE_CONFLICT'); // same place
+    await refused(manager, { ...basicConflict, groupId:juniors, place:'Autre salle' }, 'SCHEDULE_CONFLICT'); // same group
     const temporaryCoach = (await ok(manager, { action:'assignment.start', groupId:seniors, personId:coach.personId, role:'coach', reference })).id;
     await refused(manager, { ...later, place:'Autre salle' }, 'SCHEDULE_CONFLICT');
+    await refused(manager, { ...basicConflict, place:'Autre salle' }, 'SCHEDULE_CONFLICT'); // same coach
     await ok(manager, { action:'assignment.end', assignmentId:temporaryCoach, reference });
+    // Different places and no shared active coach: valid. A later assignment cannot invalidate this schedule.
+    const overlapping = (await ok(manager, { ...basicConflict, place:'Autre salle' })).id;
+    const newAssignment = { action:'assignment.start', groupId:seniors, personId:coach.personId, role:'coach', reference };
+    await refused(manager, newAssignment, 'SCHEDULE_CONFLICT');
+    assert.equal((await rows("SELECT id FROM activity_assignment WHERE group_id=? AND person_id=? AND ended_at IS NULL",
+      seniors, coach.personId)).length, 0);
+    const spareGroup = await groupOf('Groupe de remplacement');
+    const spare = (await ok(manager, { ...newAssignment, groupId:spareGroup })).id;
+    await refused(manager, { action:'assignment.transfer', assignmentId:spare, groupId:seniors, reference }, 'SCHEDULE_CONFLICT');
+    assert.equal((await rows('SELECT ended_at FROM activity_assignment WHERE id=?', spare))[0]!.ended_at, null);
+    await ok(manager, { action:'assignment.end', assignmentId:spare, reference });
+    await ok(manager, { action:'group.archive', groupId:spareGroup, reference });
+    await ok(manager, { action:'session.cancel', sessionId:overlapping, reference });
+    // A cancelled session cannot prevent an otherwise valid assignment.
+    const restored = (await ok(manager, newAssignment)).id;
+    await ok(manager, { action:'assignment.end', assignmentId:restored, reference });
     await ok(manager, { ...advanced, groupId: seniors, startsAt: at(30*day), endsAt: at(30*day+3_600_000), occurrences:2, intervalDays:3 });
     const page = await h.call('/activities/groups/'+juniors+'?lang=ar','GET',undefined,manager.cookie);
     assert.equal(page.statusCode,200,page.body);

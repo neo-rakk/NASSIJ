@@ -498,3 +498,8 @@ La carte et la vérification simple relèvent d’ED-024. Le pointage par scan, 
 ## D-126 — Disponibilité conservatrice du matériel
 
 27 décembre 2026 — D-122, ED-041. Un retour dégradé ou non constaté transfère la quantité dans une immobilisation de contrôle liée à la preuve de retour ; seule une constatation positive (bon/usé) documentée libère cette quantité. Un article globalement dégradé/non constaté ne permet pas de nouveau prêt tant que son état global n'est pas corrigé. Cette précaution technique est distincte d'une obligation légale. La sortie patrimoniale reste autorisée pour un article inutilisable sans prêt ni entretien en cours, après les vérifications communes ; l'historique est conservé. Les corrections d'allocations existantes restent communes sous licence active. La migration 036, non encore intégrée ni publiée, est complétée sans modifier une migration de main. Recette positive et négative, CI à constater.
+
+
+## D-127 — Intégrité de planification Pro
+
+27 décembre 2026 — correction D-124 / ED-026. En Pro, aucune voie de création simple ou avancée ne contourne le contrôle de chevauchement ; les nouvelles affectations et transferts d'encadrants vérifient l'intervalle d'intersection effectif, avec refus atomique en cas de conflit. La planification simple reste commune en Gratuit. Les conflits historiques ne sont pas arbitrairement modifiés. Aucun nouveau droit statutaire ni règle de discipline. Tests intégration et revue croisée ; catalogue des ressources et disponibilités restent ouverts.
