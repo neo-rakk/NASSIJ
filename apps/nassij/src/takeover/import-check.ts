@@ -1,4 +1,6 @@
 // Controls a file before anything is written: its columns, each value, duplicates in the file and what already exists.
+import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import type { ColumnMapping } from './import-mapping.ts';
 import { nameKey } from '../identity/civil.ts';
 import type { Column, Domain } from './import-domains.ts';
 import type { Cell } from './import-sheet.ts';
@@ -61,13 +63,14 @@ function readValue(column: Column, cell: Cell, today: string): { value: string; 
   return column.kind === 'past-date' && date > today ? { value: date, code: 'FUTURE_DATE' } : { value: date };
 }
 
-export function readRows(domain: Domain, cells: Cell[][], today: string): Parsed {
+export function readRows(domain: Domain, cells: Cell[][], today: string, mapping?:ColumnMapping): Parsed {
   const [header = [], ...body] = cells;
   const found = new Map<string, number>();
   const ignored: string[] = [];
   header.forEach((cell, index) => {
     const key = headerKey(cell.text);
-    const column = domain.columns.find((entry) => entry.label.some((label) => headerKey(label) === key));
+    const column = mapping ? domain.columns.find(entry=>mapping[entry.key]&&nameKey(mapping[entry.key]!)===nameKey(cell.text)) : domain.columns.find((entry) => entry.label.some((label) => headerKey(label) === key));
+    if(mapping&&column&&found.has(column.key))throw new RequestError(422,'INVALID_INPUT');
     if (column && !found.has(column.key)) found.set(column.key, index);
     else if (cell.text.trim()) ignored.push(cell.text.trim());
   });

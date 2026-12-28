@@ -1,7 +1,7 @@
 // Records a checked file, all of it or nothing, through the engines that own each kind of data. Every item keeps its
 // provenance in the takeover register and stays declared until someone else verifies it. Nothing is paid, decided or
 // dated back that the file does not state.
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
@@ -24,6 +24,7 @@ import type { Context, Rights } from '../identity/context.ts';
 import type { Row } from './import-check.ts';
 import { assetStateWords, documentKindWords, qualificationKinds } from './import-domains.ts';
 import type { DomainCode } from './import-domains.ts';
+import { importDigest } from './import-mapping.ts';
 import { inspect } from './import-preview.ts';
 import { readSheet } from './import-sheet.ts';
 import { takeoverDomains } from './domains.ts';
@@ -32,7 +33,7 @@ import { provenances, recordOrigin, domainReady, takeoverState } from './records
 import type { Origin } from './records.ts';
 
 const choices = z.object({
-  digest: z.string().length(64), provenance: z.enum(provenances), agree: z.literal('yes').optional(),
+  digest: z.string().length(64), mappingId:z.uuid().optional(), provenance: z.enum(provenances), agree: z.literal('yes').optional(),
   receivableAccountId: z.uuid().optional(), openingAccountId: z.uuid().optional(),
 });
 type Recording = Operation & {
@@ -229,12 +230,13 @@ export async function recordImport(
 ) {
   const parsed = choices.safeParse(input);
   if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
-  const digest = createHash('sha256').update(file).digest('hex');
-  if (digest !== parsed.data.digest) throw new RequestError(409, 'IMPORT_CHANGED');
+  if(!parsed.data.mappingId&&importDigest(file)!==parsed.data.digest)throw new RequestError(409,'IMPORT_CHANGED');
   const cells = readSheet(file);
   return transaction(pool, async (db) => {
     // The controls run again inside the transaction that writes: what changed since the preview is seen.
-    const { context, actor, report } = await inspect(db, config, session, code, cells);
+    const { context, actor, report, mapping } = await inspect(db, config, session, code, cells,parsed.data.mappingId);
+    const digest=importDigest(file,mapping);
+    if(digest!==parsed.data.digest)throw new RequestError(409,'IMPORT_CHANGED');
     const unbalanced = report.totals && report.totals.debit !== report.totals.credit;
     if (report.refused || report.missing.length || unbalanced || report.issues.length && !parsed.data.agree) {
       throw new RequestError(409, unbalanced ? 'ENTRY_UNBALANCED' : 'IMPORT_REFUSED');

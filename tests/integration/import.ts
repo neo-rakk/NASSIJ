@@ -94,7 +94,7 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
 
   await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
   await recording({ pool, config, record, finance, approve: president.cookie, secretary: secretary.cookie,
-    treasurer: treasurer.cookie, call: h.call, club, freeLicence });
+    treasurer: treasurer.cookie, call: h.call, club, freeLicence, send });
 
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {
@@ -131,12 +131,13 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
 type Recorded = {
   pool: Pool; config: AssociationConfig; club: boolean; freeLicence?: string | undefined; approve: string; secretary: string; treasurer: string;
   record(domain: string, content: string, cookie: string, fields?: Record<string, string>): Promise<{ statusCode: number; body: string }>;
+  send(path:string,fields:Record<string,string>,content:string,cookie?:string):Promise<{statusCode:number;body:string}>;
   finance(command: object, cookie?: string): Promise<void>;
   call(url: string, method: 'GET' | 'POST', payload?: object, cookie?: string): Promise<{ statusCode: number; body: string }>;
 };
 
 // An organisation already at work, installed in the middle of a term and of a financial year.
-async function recording({ pool, config, club, freeLicence, record, finance, approve, secretary, treasurer, call }: Recorded) {
+async function recording({ pool, config, club, freeLicence, record, finance, approve, secretary, treasurer, call, send }: Recorded) {
   const rows = async (sql: string) => (await pool.query<RowDataPacket[]>(sql))[0];
   const done = async (domain: string, content: string, cookie: string, fields?: Record<string, string>) => {
     const response = await record(domain, content, cookie, fields);
@@ -200,7 +201,34 @@ async function recording({ pool, config, club, freeLicence, record, finance, app
 
   const goods = 'Désignation;Catégorie;Quantité;État (bon/usé/dégradé/non constaté);Référence du justificatif\n';
   await refused('assets', goods + 'Tatami fictif;Sport;zéro;neuf;Inventaire 10', treasurer, 409, /à corriger/);
-  await done('assets', goods + 'Tatami fictif;Sport;12;;Inventaire 10', treasurer);
+  const mapPath='/takeover/import/assets/mappings';
+  const mapForm={action:'mapping.create',label:'Tableur fictif','source.label':'Description','source.category':'Famille',
+    'source.quantity':'Nombre','source.reference':'Preuve',reference:'RECETTE-MAP'};
+  assert.equal((await call(mapPath,'POST',mapForm,secretary)).statusCode,403);
+  if(club||freeLicence){
+    assert.equal((await call(mapPath,'POST',mapForm,treasurer)).statusCode,303);
+    const [saved]=await rows('SELECT id FROM takeover_import_mapping WHERE archived_at IS NULL');
+    assert.ok(saved);
+    const content='Description;Famille;Nombre;Preuve\nTatami fictif;Sport;12;Inventaire 10';
+    const preview=await send('assets',{mappingId:String(saved!.id)},content,treasurer);
+    assert.equal(preview.statusCode,200,preview.body);
+    const digest=/name="digest" value="([a-f0-9]{64})"/.exec(preview.body)?.[1];
+    assert.ok(digest,preview.body);
+    assert.equal((await rows('SELECT id FROM asset')).length,0);
+    assert.equal((await record('assets',content,treasurer,{digest:digest!})).statusCode,409);
+    assert.equal((await record('assets',content+' modifié',treasurer,{digest:digest!,mappingId:String(saved!.id)})).statusCode,409);
+    const invalid=await send('assets',{mappingId:String(saved!.id)},'Description;Description;Famille;Nombre;Preuve\nA;B;Sport;1;RECETTE',treasurer);
+    assert.equal(invalid.statusCode,422);
+    const recorded=await record('assets',content,treasurer,{digest:digest!,mappingId:String(saved!.id)});
+    assert.equal(recorded.statusCode,200,recorded.body);
+    assert.equal((await call(mapPath,'POST',{action:'mapping.archive',mappingId:String(saved!.id),reference:'RECETTE'},treasurer)).statusCode,303);
+    assert.equal((await send('assets',{mappingId:String(saved!.id)},content,treasurer)).statusCode,404);
+    assert.match((await call(mapPath+'?lang=ar','GET',undefined,treasurer)).body,/مطابقات الأعمدة/);
+  }else{
+    assert.equal((await call(mapPath,'POST',mapForm,treasurer)).statusCode,303);
+    assert.equal((await rows('SELECT id FROM takeover_import_mapping')).length,0);
+    await done('assets', goods + 'Tatami fictif;Sport;12;;Inventaire 10', treasurer);
+  }
   const [asset] = await rows('SELECT id,state,acquired_on,acquisition_value FROM asset');
   assert.deepEqual([asset!.state, asset!.acquired_on, asset!.acquisition_value], ['unknown', null, null]);
   // Declared until verified: it cannot leave the inventory before.
