@@ -19,6 +19,8 @@ const activityRecords = [
     members_only,fee_required,fields,documents,state,reference,created_at,audience_kind,
     IF(audience_kind='invited',NULL,audience_value) AS audience_value FROM activity_offer ORDER BY id`],
   table('member_card'),
+  ['scanner_account', `SELECT s.account_id,s.organisation_id,s.primary_slot,s.revoked_at,a.display_name,a.email,a.enabled
+    FROM scanner_account s JOIN account a ON a.id=s.account_id ORDER BY s.account_id`],
   ['member_card_photo', 'SELECT person_id,decision,reason,updated_at FROM member_card_photo ORDER BY person_id'],
   table('card_event_admission', 'offer_id,person_id'), table('card_meeting_arrival', 'meeting_id,person_id'), table('card_access_point'),
   ['card_access_terminal', 'SELECT id,point_id,label,revoked_at FROM card_access_terminal ORDER BY id'],

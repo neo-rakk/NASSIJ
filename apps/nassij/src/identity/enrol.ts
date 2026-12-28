@@ -21,11 +21,11 @@ const recoveryInput = z.strictObject({ accountId: z.uuid(), reference });
 type EnrolmentChannel = { kind: 'application'; config: AssociationConfig } |
   { kind: 'local-recovery'; config: SecuritySettings };
 
-type Entry = RowDataPacket & { account_id: string; email: string; factor: Buffer | null; recovery_reference: string | null };
+type Entry = RowDataPacket & { account_id: string; email: string; role: string; factor: Buffer | null; recovery_reference: string | null };
 
 async function invitationAccount(db: PoolConnection | Pool, token: string, lock: boolean) {
   const [rows] = await db.execute<Entry[]>(
-    `SELECT c.account_id,a.email,c.factor,r.reference AS recovery_reference
+    `SELECT c.account_id,a.email,a.role,c.factor,r.reference AS recovery_reference
      FROM identity_credential c JOIN account a ON a.id=c.account_id
      LEFT JOIN identity_recovery r ON r.account_id=c.account_id AND r.invitation_digest=c.invitation_digest
      WHERE c.invitation_digest=? AND c.invitation_until > UTC_TIMESTAMP(3) AND a.enabled=0
@@ -39,18 +39,26 @@ async function invitationAccount(db: PoolConnection | Pool, token: string, lock:
 async function enrolmentContext(db: PoolConnection, expected: Entry, channel: EnrolmentChannel) {
   if (expected.recovery_reference) return requireSecurityContext(db, channel.config);
   if (channel.kind !== 'application') throw new RequestError(403, 'INVITATION_INVALID');
-  return requireMutationContext(db, channel.config);
+  const context = await requireMutationContext(db, channel.config);
+  if (expected.role === 'scanner') {
+    const [rows] = await db.execute<(RowDataPacket & { primary_slot: number | null })[]>(
+      'SELECT primary_slot FROM scanner_account WHERE account_id=? AND organisation_id=? AND revoked_at IS NULL',
+      [expected.account_id, context.organisationId]);
+    if (!rows[0]) throw new RequestError(403, 'INVITATION_INVALID');
+    if (context.edition !== 'pro' && rows[0].primary_slot !== 1) throw new RequestError(409, 'SCAN_ACCOUNT_LIMIT');
+  }
+  return context;
 }
 
 export async function issueInvitation(db: PoolConnection, record: { installationId: string; personId: string; name: string; email: string } | {
-  accountId: string; technical?: boolean;
+  accountId: string; technical?: boolean; scanner?: boolean;
 }) {
   const token = randomBytes(32).toString('base64url');
   let accountId: string;
   if ('accountId' in record) {
     accountId = record.accountId;
     const [accounts] = await db.execute<RowDataPacket[]>('SELECT id FROM account WHERE id=? AND role=? FOR UPDATE',
-      [accountId, record.technical ? 'technical-admin' : 'individual']);
+      [accountId, record.scanner ? 'scanner' : record.technical ? 'technical-admin' : 'individual']);
     if (!accounts.length) throw new RequestError(404, 'NOT_FOUND');
     await db.execute("UPDATE account SET enabled=0,password_hash='pending-enrolment' WHERE id=?", [accountId]);
     await db.execute('DELETE FROM session WHERE account_id=?', [accountId]);

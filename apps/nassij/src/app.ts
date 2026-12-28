@@ -170,6 +170,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     try {
       const account = await requireSession(pool, token(request));
       if (account.role === 'individual') return reply.redirect(langPath('/identity', request));
+      if (account.role === 'scanner') return reply.redirect(langPath('/scan', request));
       await requireTechnicalAdmin(pool, token(request), Boolean(config.identityKey));
     } catch (error) {
       if (!(error instanceof RequestError) || error.status !== 401) throw error;

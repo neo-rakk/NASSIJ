@@ -523,3 +523,8 @@ La carte et la vérification simple relèvent d’ED-024. Le pointage par scan, 
 ## D-131 — Export personnel limité au sujet et conservation
 
 28 décembre 2026 — D-122 / ED-004. L'export d'identité individuel ne se substitue pas à la réversibilité d'organisation ni à l'exercice intégral des droits. Le sujet est dérivé exclusivement de la session individuelle, sans délégation de famille dans ce parcours ; les autres personnes, secrets, NIN et pièces brutes sont exclus. La lecture reste disponible sous licence expirée. Les durées de conservation restent des décisions qualifiées de chaque organisation, sans valeur légale inventée ; liste et purge due utilisent la date de clôture de l'état courant. Aucun nouvel effacement automatique.
+
+
+## D-132 — Comptes de scan dédiés, quota commercial et séparation des droits
+
+Le porteur a validé un compte de scan en Gratuit, sans plafond commercial en Pro, exclusivement destiné au scan et créé avant l'événement si nécessaire. Gratuit conserve l'identification simple ; les fonctions Pro de contrôle sont configurables selon les capacités licenciées. Mise en oeuvre B2 : rôle distinct sans personne, invitation MFA, gestion réservée à `membership.manage` + `access.delegate`, quota sérialisé et compte désigné pour la continuité en Gratuit. Les comptes non désignés restent conservés après déclassement, sans droit effectif de scan ; aucune attribution de droit statutaire. B3 complétera les capacités Pro paramétrables sans donner de droits de gestion. Matériel et exploitation réels restent à qualifier. Voir [CARTES-001](cdc/CARTES-001.md).

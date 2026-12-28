@@ -68,7 +68,7 @@ export async function login(pool: Pool, body: unknown, attemptSecret: string, pr
         throw new RequestError(401, 'LOGIN_DENIED');
       }
       const [enrolled] = await db.execute<RowDataPacket[]>('SELECT account_id FROM identity_credential WHERE account_id=?', [account.id]);
-      if (current[0].role === 'individual' || mfaKey || enrolled.length) {
+      if (current[0].role === 'individual' || current[0].role === 'scanner' || mfaKey || enrolled.length) {
         await consumeSecondFactor(db, account.id, mfaKey, parsed.data.otp);
       }
       if (previous) await db.execute('DELETE FROM session WHERE digest=?', [tokenDigest(previous)]);
