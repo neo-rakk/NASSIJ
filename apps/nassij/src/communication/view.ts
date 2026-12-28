@@ -42,7 +42,7 @@ ${targets(register.sections, 'section', ['Une section', 'فرع'])}${targets(reg
   const sent = register.sent.map((row) => `<li><bdi>${esc(row.subject_fr)}</bdi> · ${dateLine(row.created_at)} ·
 ${row.total} ${t(lang, ['comptes destinataires', 'حساب مرسل إليه'])} · ${row.seen} ${t(lang, ['lus', 'مقروءة'])} ·
 ${row.mailed} ${t(lang, ['courriels remis à l’envoi', 'رسالة إلكترونية أحيلت للإرسال'])} ·
-${row.failed} ${t(lang, ['en échec', 'فاشلة'])}${row.unreached ? ' · <strong>' + row.unreached + ' ' +
+${row.failed} ${t(lang, ['en échec', 'فاشلة'])} · ${row.uncertain} ${t(lang, ['remise incertaine, à vérifier', 'تسليم غير مؤكد، يتطلب التحقق'])}${row.unreached ? ' · <strong>' + row.unreached + ' ' +
     t(lang, ['personnes sans compte : à prévenir autrement', 'أشخاص بلا حساب: يجب إعلامهم بوسيلة أخرى']) + '</strong>' : ''}</li>`).join('');
   const contacts = register.contacts.map((row) => `<li><h3><bdi>${esc(row.subject)}</bdi></h3>
 <p><bdi>${esc(row.name)}</bdi> · <a href="mailto:${esc(row.email)}"><bdi>${esc(row.email)}</bdi></a> · ${dateLine(row.created_at)}
