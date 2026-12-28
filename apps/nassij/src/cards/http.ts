@@ -83,18 +83,20 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
       error = failure.code;
     }
     return reply.type(html).send(layout(request, ['Pointage et accès', 'الحضور والدخول'],
-      proPage(language(request.query), await proCardDesk(pool, config, session(request)), result, error), '/cards/pro'));
+      proPage(language(request.query), await proCardDesk(pool, config, session(request)), result, error,
+        { action: form.action ?? '', target: form.target ?? form.point ?? '' }), '/cards/pro'));
   });
   app.post('/api/v1/cards/pro', simple, async (request) => operateProCard(pool, config, session(request), request.body));
   app.post('/api/v1/cards/reader', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request) =>
     readerAccess(pool, config, request.headers.authorization, request.body));
+  const hasAdvancedDesk = (request: FastifyRequest) => proCardDesk(pool, config, session(request)).then(() => true, (error: unknown) => {
+    if (error instanceof RequestError && [403,409].includes(error.status)) return false;
+    throw error;
+  });
   app.get('/cards', async (request, reply) => {
     const desk = await cardDesk(pool, session(request));
     const lang = language(request.query);
-    const advanced = await proCardDesk(pool, config, session(request)).then(() => true, (error: unknown) => {
-      if (error instanceof RequestError && [403,409].includes(error.status)) return false;
-      throw error;
-    });
+    const advanced = await hasAdvancedDesk(request);
     return reply.type(html).send(layout(request, title,
       deskPage(lang, desk, await cardPeople(pool, desk.actor, desk.manage), undefined, advanced), '/cards'));
   });
@@ -104,7 +106,7 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
     const desk = await cardDesk(pool, session(request));
     const result = await verifyCard(pool, config, session(request), code.data.code);
     return reply.type(html).send(layout(request, title, deskPage(language(request.query), desk,
-      await cardPeople(pool, desk.actor, desk.manage), result), '/cards'));
+      await cardPeople(pool, desk.actor, desk.manage), result, await hasAdvancedDesk(request)), '/cards'));
   });
   app.post('/api/v1/cards/verify', simple, async (request) => {
     const code = z.object({ code: z.string().trim().max(100) }).safeParse(request.body);

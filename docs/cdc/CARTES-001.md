@@ -23,3 +23,8 @@ Jalon V1.1. Référentiel produit : [issue #47](https://github.com/neo-rakk/NASS
 ## Recette
 
 Vérifier l’association Gratuit, le CSA Pro et la transition sur la même instance, le remplacement et la révocation, la lecture réelle du QR, une image malformée, le refus d’un tiers, la représentation, le double pointage, un terminal révoqué et la répétition d’une décision. Qualifier les équipements réels et la procédure manuelle sur site.
+
+
+## Lecteurs en mode clavier — D-122
+
+Le champ Code lu accepte les lecteurs USB/Bluetooth configurés comme clavier (HID) ; un lecteur terminant la saisie par Entrée soumet le formulaire courant. Après vérification simple, le champ est vide et reprend le focus ; après un scan Pro, le contexte sélectionné est conservé uniquement s'il reste dans les choix autorisés, le formulaire reste ouvert, le champ est vide et reprend le focus. Une tentative de lecture d'image ou de caméra efface le code précédent avant de lire le nouveau. Recette navigateur par émulation clavier ; qualification sur matériel réel toujours requise. Les habilitations et l'API de terminaux restent inchangées.

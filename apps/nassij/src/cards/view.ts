@@ -29,12 +29,13 @@ export function deskPage(lang: Language, desk: Awaited<ReturnType<typeof cardDes
   const verify = desk.verify ? `<section><h2>${t(lang, ['Vérifier une carte', 'التحقق من بطاقة'])}</h2>
     <p>${t(lang, ['Comparez le résultat avec la personne présente. Une copie du QR peut être présentée par un tiers.',
       'قارنوا النتيجة بالشخص الحاضر. يمكن لشخص آخر تقديم نسخة من الرمز.'])}</p>${verified}
+    <p>${t(lang, ['Lecteur USB ou Bluetooth en mode clavier : placez le curseur dans le champ Code lu, puis scannez. Entrée valide le formulaire.', 'قارئ USB أو بلوتوث في وضع لوحة المفاتيح: ضعوا المؤشر في حقل الرمز المقروء ثم امسحوا الرمز. يؤكد مفتاح الإدخال النموذج.'])}</p>
     <div data-camera="scan"><video playsinline muted hidden></video>
     <button type="button" data-camera-start>${t(lang, ['Ouvrir la caméra', 'تشغيل الكاميرا'])}</button>
     <button type="button" data-camera-stop hidden>${t(lang, ['Arrêter la caméra', 'إيقاف الكاميرا'])}</button>
     <label>${t(lang, ['Lire une image QR', 'قراءة صورة الرمز'])}<input type="file" accept="image/*" data-qr-file></label><p data-camera-status role="status"></p>
     ${action(lang, '/cards/verify', field(lang, 'code', ['Code lu', 'الرمز المقروء'],
-      'required maxlength="100" autocomplete="off" dir="ltr"') + button(lang, ['Vérifier', 'تحقق']))}</div></section>` : '';
+      'required maxlength="100" autocomplete="off" dir="ltr"' + (result ? ' autofocus' : '')) + button(lang, ['Vérifier', 'تحقق']))}</div></section>` : '';
   const batch = desk.manage ? action(lang, '/cards/print',
     field(lang, 'ids', ['Identifiants de cartes à imprimer sur A4 (séparés par un espace)',
       'معرفات البطاقات لطباعة A4 (تفصل بمسافة)'], 'required maxlength="900" dir="ltr"') +
@@ -126,24 +127,28 @@ video,canvas{max-width:100%;display:block} [hidden]{display:none!important}
 type Choice = { id: string; label: string };
 
 export function proPage(lang: Language, data: Awaited<ReturnType<typeof import('./pro.ts').proCardDesk>>,
-  result?: Awaited<ReturnType<typeof import('./pro.ts').operateProCard>>, error?: string) {
-  const select = (name: string, text: Text, items: readonly Choice[], optional = false) =>
+  result?: Awaited<ReturnType<typeof import('./pro.ts').operateProCard>>, error?: string,
+  selection?: { action: string; target: string }) {
+  const select = (name: string, text: Text, items: readonly Choice[], optional = false, selected?: string) =>
     `<label>${t(lang,text)}<select name="${name}"${optional ? '' : ' required'}>
     <option value="">${t(lang,['Choisir','اختيار'])}</option>${items.map((item) =>
-      `<option value="${esc(item.id)}">${esc(item.label)}</option>`).join('')}</select></label>`;
+      `<option value="${esc(item.id)}"${item.id === selected ? ' selected' : ''}>${esc(item.label)}</option>`).join('')}</select></label>`;
   const form = (kind: string, body: string, text: Text) =>
     action(lang, '/cards/pro', hidden('action',kind) + body + button(lang,text));
   const points = data.points.filter((point) => !point.disabled_at)
     .map((point) => ({ id: point.id, label: point.zone + ' · ' + point.label }));
-  const scanner = (kind: string, fieldName: string, text: Text, choices: readonly Choice[]) =>
-    choices.length ? `<details><summary>${t(lang,text)}</summary><div data-camera="scan">
+  const scanner = (kind: string, fieldName: string, text: Text, choices: readonly Choice[]) => {
+    const selected = selection?.action === kind && choices.some((choice) => choice.id === selection.target)
+      ? selection.target : undefined;
+    return choices.length ? `<details${selected ? ' open' : ''}><summary>${t(lang,text)}</summary><div data-camera="scan">
       <video playsinline muted hidden></video>
       <button type="button" data-camera-start>${t(lang,['Ouvrir la caméra','تشغيل الكاميرا'])}</button>
       <button type="button" data-camera-stop hidden>${t(lang,['Arrêter la caméra','إيقاف الكاميرا'])}</button>
       <label>${t(lang,['Lire une image QR','قراءة صورة الرمز'])}<input type="file" accept="image/*" data-qr-file></label>
       <p data-camera-status role="status"></p>
-      ${form(kind, select(fieldName,text,choices) + field(lang,'code',['Code lu','الرمز المقروء'],
-        'required maxlength="100" autocomplete="off" dir="ltr"'), ['Valider le scan','تأكيد المسح'])}</div></details>` : '';
+      ${form(kind, select(fieldName,text,choices,false,selected) + field(lang,'code',['Code lu','الرمز المقروء'],
+        'required maxlength="100" autocomplete="off" dir="ltr"' + (selected ? ' autofocus' : '')), ['Valider le scan','تأكيد المسح'])}</div></details>` : '';
+  };
   const messages: Record<string,Text> = {
     allowed: ['Autorisé','مسموح'], 'already-entered': ['Entrée déjà enregistrée','الدخول مسجل مسبقاً'],
     'point-closed': ['Poste fermé','نقطة الدخول مغلقة'], 'invalid-card': ['Carte inactive ou inconnue','البطاقة غير سارية أو مجهولة'],
@@ -160,7 +165,8 @@ export function proPage(lang: Language, data: Awaited<ReturnType<typeof import('
     const meeting = data.openMeetings.find((candidate) => candidate.id === item.meeting_id);
     return `<li><bdi>${esc(item.name)}</bdi> · ${esc(item.minute)} · ${esc(meeting?.label ?? '')}</li>`;
   }).join('');
-  const ordinary = scanner('scan-session','target',['Pointer une séance de groupe','تسجيل حضور حصة الفوج'],data.sessions) +
+  const readerHint = (data.sessions.length || data.openMeetings.length || (data.admissions && data.events.length) || (data.check && points.length)) ? '<p>' + t(lang, ['Lecteur USB ou Bluetooth en mode clavier : sélectionnez le poste ou la séance, placez le curseur dans le champ Code lu et scannez ; Entrée valide le formulaire.', 'قارئ USB أو بلوتوث في وضع لوحة المفاتيح: اختاروا نقطة الدخول أو الحصة، ضعوا المؤشر في حقل الرمز المقروء ثم امسحوا الرمز؛ يؤكد مفتاح الإدخال النموذج.']) + '</p>' : '';
+  const ordinary = readerHint + scanner('scan-session','target',['Pointer une séance de groupe','تسجيل حضور حصة الفوج'],data.sessions) +
     scanner('scan-meeting','target',['Relever les arrivées en réunion','تسجيل الوصول إلى اجتماع'],data.openMeetings) +
     (arrivals ? `<details><summary>${t(lang,['Arrivées à vérifier pour le pointage statutaire','وصول ينتظر تحقق الحضور القانوني'])}</summary>
     <ul>${arrivals}</ul></details>` : '') +
