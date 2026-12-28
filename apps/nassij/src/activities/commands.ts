@@ -8,7 +8,7 @@ import type { AssociationConfig } from '../config.ts';
 import { individualActor, liveGrants, reference, requirePerson, sqlTime } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
 import { admitMember, latestMembership } from '../identity/admission.ts';
-import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
+import { hasFeature, journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context, Rights } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
 import { assertApplicationSettled, assertGroupFee } from '../finance/fees.ts';
@@ -214,10 +214,33 @@ async function requireMember(operation: Operation, person: string) {
   if (!membership.length) throw new RequestError(409, 'MEMBERSHIP_REQUIRED');
 }
 
+// Optional conflict enforcement depends on the active commercial rights, never merely the legal profile.
+function checksSchedule({ edition, nature }: Partial<Rights>) {
+  return edition !== undefined && nature !== undefined && hasFeature({ edition, nature }, 'ED-026');
+}
+
+// A new assignment starts now; reject only overlapping active/coaching intervals it would introduce.
+// Transfers close the old assignment in the same transaction, so an unsuccessful transfer is rolled back.
+async function assertCoachSchedule(operation: Operation, groupId: string, personId: string) {
+  const [conflicts] = await operation.db.execute<RowDataPacket[]>(
+    `SELECT own_session.id FROM activity_session own_session
+     JOIN activity_assignment a ON a.person_id=? AND a.role='coach' AND a.group_id<>?
+     JOIN activity_session other_session ON other_session.group_id=a.group_id
+     JOIN activity_group g ON g.id=other_session.group_id
+     JOIN activity_section s ON s.id=g.section_id
+     WHERE own_session.group_id=? AND s.organisation_id=?
+       AND own_session.cancelled_at IS NULL AND other_session.cancelled_at IS NULL
+       AND GREATEST(own_session.starts_at,other_session.starts_at,a.starts_at,UTC_TIMESTAMP(3))
+           < LEAST(own_session.ends_at,other_session.ends_at,COALESCE(a.ended_at,other_session.ends_at))
+     LIMIT 1`, [personId, groupId, groupId, operation.context.organisationId]);
+  if (conflicts.length) throw new RequestError(409, 'SCHEDULE_CONFLICT');
+}
+
 async function assign(
   operation: Operation, group: Group, person: string, role: 'member' | 'coach', proof: string, placement: Placement = {},
 ) {
   await assertAssignable(operation, group, person, role, placement);
+  if (role === 'coach' && checksSchedule(operation.context)) await assertCoachSchedule(operation, group.id, person);
   const assignment = randomUUID();
   await operation.db.execute('INSERT INTO activity_assignment (id,group_id,person_id,role,reference) VALUES (?,?,?,?,?)',
     [assignment, group.id, person, role, proof]);
@@ -256,7 +279,8 @@ async function planSessions(operation: Operation, command: Of<'session.plan'> | 
   });
   // The mutation context already serialises writers via installation_guard.
   // Check all occurrences before inserting any; the shared writer remains the source of truth.
-  if (advanced) {
+  // Basic planning remains available in Gratuit; in Pro it enforces precisely the same invariants.
+  if (checksSchedule(operation.context)) {
     for (const occurrence of occurrences) {
       const [conflicts] = await operation.db.execute<RowDataPacket[]>(
         `SELECT x.id FROM activity_session x JOIN activity_group g ON g.id=x.group_id
@@ -266,11 +290,12 @@ async function planSessions(operation: Operation, command: Of<'session.plan'> | 
            SELECT 1 FROM activity_assignment own_assignment
            JOIN activity_assignment other_assignment ON other_assignment.person_id=own_assignment.person_id
            WHERE own_assignment.group_id=? AND own_assignment.role='coach'
-             AND own_assignment.starts_at<? AND (own_assignment.ended_at IS NULL OR own_assignment.ended_at>?)
              AND other_assignment.group_id=x.group_id AND other_assignment.role='coach'
-             AND other_assignment.starts_at<x.ends_at AND (other_assignment.ended_at IS NULL OR other_assignment.ended_at>x.starts_at)
+             AND GREATEST(TIMESTAMP(?),x.starts_at,own_assignment.starts_at,other_assignment.starts_at)
+                 < LEAST(TIMESTAMP(?),x.ends_at,COALESCE(own_assignment.ended_at,x.ends_at),
+                   COALESCE(other_assignment.ended_at,x.ends_at))
          )) LIMIT 1`, [operation.context.organisationId, occurrence.to, occurrence.from,
-          group.id, command.place, group.id, occurrence.to, occurrence.from]);
+          group.id, command.place, group.id, occurrence.from, occurrence.to]);
       if (conflicts.length) throw new RequestError(409, 'SCHEDULE_CONFLICT');
     }
   }

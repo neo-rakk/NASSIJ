@@ -257,7 +257,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       '017-finance-controls.sql', '018-editions.sql', '019-identity-nin.sql', '021-mandatory-fees.sql',
       '022-tariffs.sql', '023-site.sql', '024-communication.sql',
       '025-site-events.sql', '026-takeover.sql', '028-section-perimeter.sql', '029-assets.sql', '030-archives.sql', '031-third-party-debts.sql',
-      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql']) {
+      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql', '036-asset-use.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -582,12 +582,12 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
     });
   }
 
-  for (const [scenario, kind] of [scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp'] as const).map((kind) => [item, kind] as const))) {
+  for (const [scenario, kind] of [scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const))) {
     const sport = 'profile' in scenario;
     const title = { gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ', fin: 'Lot 4 — finance — ',
-      imp: 'Reprise — vérification des fichiers importés — ' }[kind];
+      imp: 'Reprise — vérification des fichiers importés — ', 'imp-pro': 'Reprise Pro puis Gratuit — ', 'fin-pro': 'Lot 4 — association Pro — ' }[kind];
     await t.test(title + scenario.legalName, async (sub) => {
-      const appDb = await provision(sub, (kind === 'audit' ? 'aud' : kind) + (sport ? 'csa' : 'asso'));
+      const appDb = await provision(sub, (kind === 'audit' ? 'aud' : kind==='imp-pro'?'imppro':kind==='fin-pro'?'finpro':kind) + (sport ? 'csa' : 'asso'));
       await migrate(appDb.pool, 'nassij', nassijMigrations);
       await seedRecetteProfiles(appDb.pool, 'recette');
       const id = randomUUID();
@@ -598,7 +598,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       // Activities use a Pro lease. Other association scenarios still cover historical common-only licences.
       const freeLicence = (expiry: number) => signLicenceV2(
         { ...common, version: 2, jti: randomUUID(), exp: expiry, options: [] }, privateKey, keyId);
-      const sign = (expiry: number) => sport || kind === 'act' ? signLease({
+      const sign = (expiry: number) => sport || kind === 'act' || kind === 'imp-pro' || kind === 'fin-pro' ? signLease({
         ...common, version: 3, jti: randomUUID(), exp: expiry, titleId: randomUUID(), holderId: randomUUID(), edition: 'pro',
         term: 'annual', titleUntil: expiry, softwareVersion: '0.1.0', domain: '127.0.0.1', instanceKey, generation: 1,
       }, privateKey, keyId) : freeLicence(expiry);
@@ -611,8 +611,8 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
         payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
       assert.equal(setup.statusCode, 201, setup.body);
       const nature = sport ? 'csa-unisport' : 'association';
-      if (kind === 'imp') await importScenarios(app, appDb.pool, config, Boolean(sport));
-      else if (kind === 'fin') await financeScenarios(app, appDb.pool, config);
+      if (kind === 'imp' || kind === 'imp-pro') await importScenarios(app, appDb.pool, config, Boolean(sport), kind==='imp-pro'?await freeLicence(now+3600):undefined);
+      else if (kind === 'fin' || kind === 'fin-pro') await financeScenarios(app, appDb.pool, config, sport || kind==='fin-pro');
       else if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1),
         sport ? undefined : await freeLicence(now + 3600));
       else if (kind === 'audit') await governanceAudit(app, appDb.pool, config, nature);

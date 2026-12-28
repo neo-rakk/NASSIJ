@@ -11,6 +11,7 @@ import type { Permission } from '../identity/access.ts';
 import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import { civilToday } from '../profile.ts';
 import { provenances, recordOrigin, takeoverState } from '../takeover/records.ts';
+import { outstandingAssetUses } from './operations.ts';
 
 export const assetStates = ['good', 'worn', 'damaged', 'unknown'] as const;
 export type AssetState = (typeof assetStates)[number];
@@ -86,6 +87,7 @@ export async function operateAssets(pool: Pool, config: AssociationConfig, sessi
           [command.state, command.location ?? null, command.holder ?? null, subject]);
         await event(db, subject, 'update', command, command.note, command.reference, actor.accountId);
       } else {
+        if (await outstandingAssetUses(db,subject)) throw new RequestError(409, 'ASSET_IN_USE');
         if (command.withdrawnOn > civilToday()) throw new RequestError(422, 'INVALID_DATE_RANGE');
         const [unverified] = await db.execute<RowDataPacket[]>(
           `SELECT id FROM takeover_record WHERE domain='assets' AND subject_type='asset' AND subject_id=?
