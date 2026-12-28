@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { requirePerson } from '../identity/access.ts';
+import { civilToday } from '../profile.ts';
 import { fundBalance, fundInDeficit, receivableBalance } from './balances.ts';
 import { assertDisinterested, assertSecondPerson } from './conflicts.ts';
 import { ledger, owned, post, reverse } from './ledger.ts';
@@ -74,12 +75,15 @@ async function requireExpense(operation: Operation, expense: string) {
 const beneficiaries = (expense: Expense) => [expense.payee_person_id, expense.receivable_person];
 
 // An approved budget line caps what may still be authorised on that account and section.
-async function assertWithinBudget(operation: Operation, expense: Expense) {
+export async function assertWithinBudget(operation: Pick<Operation, 'db' | 'context'>,
+  expense: Pick<Expense, 'expense_id' | 'section_id' | 'amount'>, instant = new Date()) {
+  // Budget periods use the same civil day in Algeria as the accounting engine, not the UTC day of the DB server.
+  const day = civilToday(instant);
   const [lines] = await operation.db.execute<(RowDataPacket & { amount: number; starts_on: string; ends_on: string })[]>(
     `SELECT b.amount,x.starts_on,x.ends_on FROM finance_budget b JOIN finance_exercise x ON x.id=b.exercise_id
      WHERE x.organisation_id=? AND x.closed_at IS NULL AND b.state='approved' AND b.ledger_id=? AND b.section_id<=>?
-       AND x.starts_on<=UTC_DATE() AND x.ends_on>=UTC_DATE()`,
-    [operation.context.organisationId, expense.expense_id, expense.section_id]);
+       AND x.starts_on<=? AND x.ends_on>=?`,
+    [operation.context.organisationId, expense.expense_id, expense.section_id, day, day]);
   if (!lines[0]) return;
   // Engaged: authorised and not yet paid, plus paid within the exercise.
   const [used] = await operation.db.execute<(RowDataPacket & { total: string | null })[]>(

@@ -8,6 +8,7 @@ import { chromium } from 'playwright-core';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { financeAggregates } from '../../apps/nassij/src/dashboard/aggregates.ts';
 import { financeIndicators } from '../../apps/nassij/src/dashboard/indicators.ts';
+import { assertWithinBudget } from '../../apps/nassij/src/finance/spending.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { harness } from './identity-consolidation.ts';
 
@@ -170,6 +171,25 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   await ok(president, { action: 'expense.reverse', expenseId: expense });
   const budget = await ok(treasurer, { action: 'budget.propose', exerciseId: current, expenseAccountId: charges, amount: '100' });
   await ok(president, { action: 'budget.approve', budgetId: budget });
+  // ED-035: at 23:30 UTC on 31 December Algeria is already in the next exercise.
+  // Freeze only this DB connection's SQL clock, never the server or application clock.
+  const midnight = new Date(past + '-12-31T23:30:00.000Z');
+  assert.equal(civilToday(midnight), year + '-01-01');
+  const budgetClockDb = await pool.getConnection();
+  try {
+    await budgetClockDb.query('SET timestamp=?', [Math.floor(midnight.getTime() / 1000)]);
+    const [clock] = await budgetClockDb.execute<RowDataPacket[]>("SELECT DATE_FORMAT(UTC_DATE(),'%Y-%m-%d') AS day");
+    assert.equal(clock[0]!.day, past + '-12-31');
+    const [organisation] = await budgetClockDb.execute<RowDataPacket[]>('SELECT id,profile_code,profile_version FROM organisation');
+    const operation = { db: budgetClockDb, context: { organisationId: String(organisation[0]!.id),
+      profile: String(organisation[0]!.profile_code), version: Number(organisation[0]!.profile_version) } };
+    const overEnvelope = { expense_id: charges, section_id: null, amount: 10001 };
+    await assert.rejects(assertWithinBudget(operation, overEnvelope, midnight), /BUDGET_EXCEEDED/);
+    // One hour earlier the open exercise for the new budget was not yet applicable.
+    await assert.doesNotReject(assertWithinBudget(operation, overEnvelope, new Date(midnight.getTime() - 3_600_000)));
+  } finally {
+    budgetClockDb.destroy(); // discard the session-local clock, including on an assertion failure
+  }
   const plain = { ...request('90'), fundId: undefined };
   const overBudget = await ok(treasurer, plain);
   await refused(president, { action: 'expense.approve', expenseId: overBudget }, 'BUDGET_EXCEEDED');
