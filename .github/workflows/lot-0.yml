@@ -63,6 +63,53 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Distributions autonomes reproductibles
+        shell: bash
+        run: |
+          set -euo pipefail
+          first="$(mktemp -d)"
+          second="$(mktemp -d)"
+          trap 'rm -rf "$first" "$second"' EXIT
+          node scripts/package.mjs "$first"
+          node scripts/package.mjs "$second"
+          for folder in "$first" "$second"; do
+            (cd "$folder/distributions" && sha256sum --strict -c SHA256SUMS.txt)
+          done
+          for file in NASSIJ-License-Server.zip NASSIJ-VPS.tar.gz NASSIJ-cPanel.zip SHA256SUMS.txt; do
+            cmp "$first/distributions/$file" "$second/distributions/$file"
+          done
+          commit="$(git rev-parse HEAD)"
+          cd "$first/distributions"
+          for archive in NASSIJ-cPanel.zip NASSIJ-License-Server.zip; do
+            unzip -tq "$archive"
+            unzip -p "$archive" VERSION.txt | grep -Fx "Commit : $commit"
+            unzip -Z1 "$archive" > "$first/zip-files.txt"
+            for path in app.cjs package.json package-lock.json NOTICE-RECETTE.md VERSION.txt; do
+              grep -Fx "$path" "$first/zip-files.txt"
+            done
+            if [[ "$archive" == NASSIJ-cPanel.zip ]]; then
+              app=nassij
+              other=licence-server
+            else
+              app=licence-server
+              other=nassij
+            fi
+            grep -Fx "apps/$app/src/main.js" "$first/zip-files.txt"
+            grep -Fx "apps/$app/migrations/001-foundations.sql" "$first/zip-files.txt"
+            if grep -Eq "(^|/)node_modules/|^apps/$other/" "$first/zip-files.txt"; then
+              echo "Unexpected files in $archive"
+              exit 1
+            fi
+          done
+          tar -tzf NASSIJ-VPS.tar.gz > "$first/tar-files.txt"
+          tar -xOf NASSIJ-VPS.tar.gz ./VERSION.txt | grep -Fx "Commit : $commit"
+          for path in app.cjs package.json package-lock.json NOTICE-RECETTE.md VERSION.txt apps/nassij/src/main.js apps/nassij/migrations/001-foundations.sql deploy/nassij.service deploy/nginx.conf; do
+            grep -Fx "./$path" "$first/tar-files.txt"
+          done
+          if grep -Eq '(^|/)node_modules/|^\./apps/licence-server/' "$first/tar-files.txt"; then
+            echo 'Unexpected files in VPS archive'
+            exit 1
+          fi
       - name: Dépendances des deux paquets autonomes
         run: |
           npm ci --omit=dev --prefix dist/releases/nassij
