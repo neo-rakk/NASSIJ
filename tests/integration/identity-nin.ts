@@ -112,6 +112,25 @@ export async function identifierScenarios(tools: Tools) {
   const own = await h.call('/identity/identifiers', 'GET', undefined, first.cookie);
   assert.match(own.body, /••••••••••••••2211/);
   assert.doesNotMatch(own.body, new RegExp(numbers.parent));
+  const exportUrl = '/api/v1/identity/me/export';
+  assert.equal((await h.call(exportUrl, 'GET')).statusCode, 401);
+  assert.equal((await h.call(exportUrl + '?personId=' + second.personId, 'GET', undefined, first.cookie)).statusCode, 422);
+  const selfExport = await h.call(exportUrl, 'GET', undefined, first.cookie);
+  assert.equal(selfExport.statusCode, 200, selfExport.body);
+  assert.equal(selfExport.headers['cache-control'], 'no-store');
+  assert.equal(selfExport.headers['x-content-type-options'], 'nosniff');
+  assert.equal(selfExport.headers['x-frame-options'], 'DENY');
+  assert.match(String(selfExport.headers['content-disposition']), /^attachment;/);
+  assert.equal(selfExport.json().person.id, first.personId);
+  assert.equal(selfExport.json().identification.state, 'verified');
+  assert.ok(selfExport.json().consents.length > 0);
+  assert.doesNotMatch(selfExport.body, new RegExp(second.personId + '|' + third.personId));
+  assert.doesNotMatch(selfExport.body, /"sealed"|"fingerprint"|"password"|"token_digest"|"content"/);
+  for (const number of Object.values(numbers)) assert.doesNotMatch(selfExport.body, new RegExp(number));
+  assert.equal((await rows("SELECT id FROM identity_event WHERE action='identity.personal-export' AND subject_id=? AND account_id=?",
+    first.personId, first.accountId)).length, 1);
+  assert.equal((await h.call(exportUrl, 'GET', undefined, second.cookie)).json().person.id, second.personId);
+  assert.match((await h.call('/identity?lang=ar', 'GET', undefined, first.cookie)).body, /\/api\/v1\/identity\/me\/export/);
   const journal = JSON.stringify(await rows('SELECT * FROM identity_event'));
   const archivist = await user('archiviste-identite');
   await h.mandate(archivist.personId, 'archives.read');

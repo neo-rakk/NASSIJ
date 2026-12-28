@@ -6,6 +6,7 @@ import type { AssociationConfig } from '../config.ts';
 import { language } from '../view.ts';
 import { individualActor, liveGrants } from './access.ts';
 import { identityArchive } from './archive.ts';
+import { personalIdentityExport } from './privacy.ts';
 import { beginEnrolment, completeEnrolment } from './enrol.ts';
 import { mutateFamily, personalView, reviewQueue } from './families.ts';
 import { operatePeople } from './people.ts';
@@ -201,7 +202,14 @@ export function registerIdentity(
     const { id } = request.params as { id: string };
     return memberDossier(pool, config, session(request), id);
   });
-  app.get('/api/v1/identity/me', async (request) => personalView(pool, session(request)));
+  app.get('/api/v1/identity/me/export', { config: { rateLimit: { max: 6, timeWindow: '1 minute' } } }, async (request, reply) => {
+    if (!z.strictObject({}).safeParse(request.query).success) throw new RequestError(422, 'INVALID_INPUT');
+    const exported = await personalIdentityExport(pool, config, session(request));
+    return reply.header('Cache-Control', 'no-store')
+      .header('content-disposition', 'attachment; filename="nassij-identite-personnelle-v1.json"').send(exported);
+  });
+  app.get('/api/v1/identity/me', async (request, reply) =>
+    reply.header('Cache-Control', 'no-store').send(await personalView(pool, session(request))));
   app.get('/api/v1/identity/review', async (request) => reviewQueue(pool, session(request)));
   app.post('/api/v1/identity/administration', submit, async (request) =>
     operatePeople(pool, config, request.body, { channel: 'http', session: session(request) }));

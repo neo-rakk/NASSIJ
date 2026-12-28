@@ -453,9 +453,9 @@ async function purgeDocuments(operation: Operation, command: Of<'application.pur
     "UPDATE registration_document d SET d.content='',d.purged_at=UTC_TIMESTAMP(3) WHERE d.application_id=? AND d.purged_at IS NULL" +
     (command.scope === 'due' ? ` AND EXISTS (SELECT 1 FROM document_retention r
        WHERE r.organisation_id=? AND r.category=d.category AND
-         (SELECT MAX(e.occurred_at) FROM registration_event e WHERE e.application_id=d.application_id)
+         (SELECT MAX(e.occurred_at) FROM registration_event e WHERE e.application_id=d.application_id AND e.state=?)
            <=UTC_TIMESTAMP(3)-INTERVAL r.days DAY)` : ''),
-    command.scope === 'due' ? [application.id, operation.context.organisationId] : [application.id]);
+    command.scope === 'due' ? [application.id, operation.context.organisationId, application.state] : [application.id]);
   if (command.scope === 'all') {
     await operation.db.execute('DELETE FROM registration_identifier WHERE application_id=?', [application.id]);
   } else if (!purged.affectedRows) throw new RequestError(409, 'RETENTION_NOT_DUE');

@@ -752,6 +752,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await ok(secretary, { action: 'application.reject', applicationId: old, message: 'Incomplet', reference });
   const rule = { action: 'retention.set', category: 'other', days: 30, reference: 'RECETTE-CONSERVATION' };
   await refused(secretary, rule, 'IDENTITY_ACCESS_DENIED');
+  await refused(secretary, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference }, 'RETENTION_NOT_DUE');
   await ok(manager, rule);
   await refused(secretary, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference },
     'RETENTION_NOT_DUE');
@@ -770,7 +771,12 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await ok(manager, rule);
   await refused(stranger, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference },
     'IDENTITY_ACCESS_DENIED');
+  const personal = await h.call('/api/v1/identity/me/export', 'GET', undefined, stranger.cookie);
+  assert.equal(personal.statusCode, 200, personal.body);
+  assert.equal(personal.json().person.id, stranger.personId);
   await ok(secretary, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference });
+  await refused(secretary, { action: 'application.purge-documents', applicationId: old, scope: 'due', reference }, 'RETENTION_NOT_DUE');
+  assert.ok((await rows("SELECT id FROM identity_event WHERE action='application.purge-documents' AND subject_id=?", old)).length > 0);
   await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [String(installation!.licence_token)]);
   assert.doesNotMatch(await queue(), /ne correspond plus/);
 
