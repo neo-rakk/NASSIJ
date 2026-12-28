@@ -7,9 +7,9 @@ import type { Permission } from '../identity/access.ts';
 type Kind = 'text' | 'date' | 'past-date' | 'amount';
 export type Column = { key: string; label: Text; kind: Kind; required?: boolean; max?: number; example: Text };
 // The same codes as the takeover centre.
-export type DomainCode = 'memberships' | 'sections' | 'grades' | 'qualifications' |
+export type DomainCode = 'memberships' | 'sections' | 'activities' | 'grades' | 'qualifications' |
   'receivables' | 'opening-balances' | 'budgets' | 'assets' |
-  'documents' | 'debts' |
+  'documents' | 'obligations' | 'debts' |
   'families';
 export type Domain = {
   code: DomainCode; label: Text; permission: Permission; columns: Column[];
@@ -59,6 +59,17 @@ export const domains: Domain[] = [
       name('discipline', 'Discipline', 'الاختصاص', ['Judo', 'الجيدو'], false),
       name('group', 'Groupe', 'الفوج', ['Benjamins', 'الأصاغر'], false),
       column('season', 'Saison', 'الموسم', 'text', ['2026-2027', '2026-2027'], { max: 40 }),
+      proof,
+    ] },
+  { code: 'activities', label: ['Activités et séances', 'النشاطات والحصص'], permission: 'activities.manage',
+    unique: ['section', 'group', 'season', 'date', 'startsAt'], columns: [
+      sectionColumn,
+      name('group', 'Groupe', 'الفوج', ['Benjamins', 'الأصاغر']),
+      column('season', 'Saison', 'الموسم', 'text', ['2026-2027', '2026-2027'], { required: true, max: 40 }),
+      column('date', 'Date de séance', 'تاريخ الحصة', 'date', ['15/09/2026', '15/09/2026'], { required: true }),
+      column('startsAt', 'Heure de début (HH:MM)', 'وقت البداية (HH:MM)', 'text', ['18:00', '18:00'], { required: true, max: 5 }),
+      column('endsAt', 'Heure de fin (HH:MM)', 'وقت النهاية (HH:MM)', 'text', ['19:30', '19:30'], { required: true, max: 5 }),
+      column('place', 'Lieu', 'المكان', 'text', ['Salle 1', 'القاعة 1'], { required: true, max: 160 }),
       proof,
     ] },
   { code: 'grades', label: ['Grades', 'الدرجات'], permission: 'activities.manage',
@@ -123,6 +134,17 @@ export const domains: Domain[] = [
       column('title', 'Intitulé', 'العنوان', 'text', ['PV de l’assemblée', 'محضر الجمعية'], { required: true, max: 200 }),
       column('documentDate', 'Date du document', 'تاريخ الوثيقة', 'past-date', ['', '']),
       column('location', 'Lieu de conservation', 'مكان الحفظ', 'text', ['Armoire 1', 'الخزانة 1'], { required: true, max: 160 }),
+      proof,
+    ] },
+  { code: 'obligations', label: ['Échéances et obligations', 'الآجال والالتزامات'], permission: 'governance.manage',
+    unique: ['title', 'dueOn'], columns: [
+      column('title', 'Intitulé de l’échéance', 'عنوان الالتزام', 'text', ['Dépôt PV AG ordinaire', 'إيداع محضر الجمعية العامة'],
+        { required: true, max: 160 }),
+      column('organ', 'Organe', 'الهيئة', 'text', ['bureau', 'المكتب'], { max: 40 }),
+      column('function', 'Fonction responsable', 'الوظيفة المسؤولة', 'text', ['secretary', 'الأمين العام'], { max: 40 }),
+      column('dueOn', 'Date d’échéance', 'تاريخ الاستحقاق', 'date', ['30/06/2027', '30/06/2027'], { required: true }),
+      column('evidence', 'Justificatif attendu', 'الإثبات المنتظر', 'text', ['Récépissé de dépôt', 'وصل الإيداع'],
+        { required: true, max: 300 }),
       proof,
     ] },
   { code: 'debts', label: ['Dettes envers des tiers', 'الديون تجاه الغير'], permission: 'finance.record',

@@ -451,4 +451,21 @@ async function recording({ app, pool, config, club, freeLicence, record, finance
     [['opening', 'requested']]);
   await done('budgets', 'Numéro de compte de charge;Montant approuvé (DZD);Référence du justificatif\n6000;1000;PV 8', treasurer);
   assert.deepEqual((await rows('SELECT state FROM finance_budget')).map((row) => row.state), ['proposed']);
+
+  // ED-011: standard tabular import for activities/sessions and statutory obligations/deadlines.
+  const sessionHeader = 'Section;Groupe;Saison;Date de séance;Heure de début (HH:MM);Heure de fin (HH:MM);Lieu;Référence du justificatif\n';
+  await refused('activities', sessionHeader + 'Section Inconnue;Benjamins;2026-2027;15/09/2026;18:00;19:30;Salle 1;Planning 1', secretary, 409, /Groupe ou saison inconnu/);
+  await refused('activities', sessionHeader + 'Natation;Poussins;2026-2027;15/09/2026;19:30;18:00;Salle 1;Planning 1', secretary, 409, /Horaire invalide/);
+  await done('activities', sessionHeader + 'Natation;Poussins;2026-2027;15/09/2026;18:00;19:30;Salle 1;Planning 1', secretary);
+  assert.equal((await rows("SELECT id FROM activity_session WHERE place='Salle 1'")).length, 1);
+  // Re-importing the exact same session is flagged as ALREADY_PRESENT.
+  await refused('activities', sessionHeader + 'Natation;Poussins;2026-2027;15/09/2026;18:00;19:30;Salle 1;Planning 1', secretary, 409, /Déjà enregistré/);
+  // Treasurer lacks activities.manage -> 403.
+  assert.equal((await send('activities', {}, sessionHeader + 'Natation;Poussins;2026-2027;16/09/2026;18:00;19:30;Salle 1;Planning 2', treasurer)).statusCode, 403);
+
+  const obligationHeader = 'Intitulé de l’échéance;Organe;Fonction responsable;Date d’échéance;Justificatif attendu;Référence du justificatif\n';
+  await done('obligations', obligationHeader + 'Dépôt PV AG reprise;bureau;secretary;30/06/2027;Récépissé de dépôt;Calendrier 2027', secretary);
+  assert.equal((await rows("SELECT id FROM governance_obligation WHERE rule_code='IMPORT'")).length, 1);
+  await refused('obligations', obligationHeader + 'Dépôt PV AG reprise;bureau;secretary;30/06/2027;Récépissé de dépôt;Calendrier 2027', secretary, 409, /Déjà enregistré/);
+  assert.equal((await send('obligations', {}, obligationHeader + 'Autre échéance;bureau;secretary;31/07/2027;Preuve;Calendrier 2027', treasurer)).statusCode, 403);
 }

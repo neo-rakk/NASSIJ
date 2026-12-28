@@ -213,6 +213,45 @@ const writers: Record<DomainCode, Writer> = {
         label: account + (section ? ' · ' + section : ''), evidence: reference! });
     }
   },
+  async activities(recording, rows) {
+    const [groups] = await recording.db.execute<(RowDataPacket & { id: string; section: string; season: string; grp: string })[]>(
+      `SELECT g.id,s.label AS section,g.season,g.label AS grp FROM activity_group g
+       JOIN activity_section s ON s.id=g.section_id WHERE s.organisation_id=? AND g.archived_at IS NULL`,
+      [recording.context.organisationId],
+    );
+    const groupMap = new Map(groups.map((row) => [
+      [row.section, row.season, row.grp].map(nameKey).join('|'), row.id,
+    ]));
+    for (const row of rows) {
+      const { section, group, season, date, startsAt, endsAt, place, reference } = row.values as Record<string, string>;
+      const groupId = groupMap.get([section!, season!, group!].map(nameKey).join('|'));
+      if (!groupId) throw new RequestError(409, 'IMPORT_REFUSED');
+      const id = randomUUID();
+      await recording.db.execute(
+        `INSERT INTO activity_session (id,group_id,starts_at,ends_at,place,reference) VALUES (?,?,?,?,?,?)`,
+        [id, groupId, `${date} ${startsAt}:00.000`, `${date} ${endsAt}:00.000`, place!, reference!],
+      );
+      await recording.trace({ domain: 'activities', subjectType: 'session', subjectId: id,
+        label: `${section} · ${group} · ${date} ${startsAt}`, evidence: reference!,
+        details: { place: place!, startsAt: `${date} ${startsAt}`, endsAt: `${date} ${endsAt}` } });
+    }
+  },
+  async obligations(recording, rows) {
+    for (const row of rows) {
+      const { title, organ, function: fn, dueOn, evidence, reference } = row.values as Record<string, string>;
+      const id = randomUUID();
+      await recording.db.execute(
+        `INSERT INTO governance_obligation
+          (id,organisation_id,rule_code,trigger_type,trigger_id,title,source,organ_code,function_code,due_at,evidence_expected,state)
+         VALUES (?,?,'IMPORT','takeover',?,?,?,?,?,?,?,'pending')`,
+        [id, recording.context.organisationId, id, JSON.stringify([title!, title!]),
+          JSON.stringify({ reference: reference!, imported: true }), organ || 'bureau', fn || 'secretary',
+          `${dueOn} 23:59:59.000`, evidence!],
+      );
+      await recording.trace({ domain: 'obligations', subjectType: 'obligation', subjectId: id,
+        label: `${title} · ${dueOn}`, evidence: reference!, details: { dueOn: dueOn! } });
+    }
+  },
 };
 
 // Whoever records holds the right the takeover register demands for each part the file feeds.
