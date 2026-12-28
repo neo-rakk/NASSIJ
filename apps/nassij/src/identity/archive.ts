@@ -44,6 +44,8 @@ const activityRecords = [
   table('third_party_debt'), table('takeover_record'), table('takeover_import_mapping'),
   table('archive_document'), table('archive_move'),
   ['archive_file', 'SELECT id,document_id,mime,size,sha256,account_id,uploaded_at FROM archive_file ORDER BY id'],
+  table('request_catalog'), table('workflow_request'), table('workflow_request_event'),
+  ['workflow_request_file', 'SELECT id,request_id,mime,size,sha256,account_id,uploaded_at FROM workflow_request_file ORDER BY id'],
   table('sport_discipline'), table('sport_category'), table('sport_season'),
   table('sport_section', 'section_id'), table('sport_group', 'group_id'), table('sport_group_history'),
   ['finance_document',
