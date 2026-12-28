@@ -1,6 +1,8 @@
 import { action, button, hidden } from '../identity/view.ts';
 import { esc, notice, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
+import { defaultTemplate } from './template.ts';
+import type { CardTemplate } from './template.ts';
 import { cardState } from './service.ts';
 import type { Card, cardDesk, cardPeople, cardPerson } from './service.ts';
 
@@ -46,7 +48,8 @@ export function deskPage(lang: Language, desk: Awaited<ReturnType<typeof cardDes
     button(lang, ['Préparer la planche A4', 'تحضير صفحة A4'])) : '';
   const operations = advanced ? '<p>' + link(lang, '/cards/pro', t(lang,['Pointage et accès','الحضور والدخول'])) + '</p>' : '';
   const scannerAdmin = desk.scanAdmin ? '<p>' + link(lang, '/cards/scanners', t(lang,['Comptes de scan','حسابات المسح'])) + '</p>' : '';
-  return operations + scannerAdmin + verify + batch + `<section><h2>${t(lang, ['Dossiers', 'الملفات'])}</h2><ul>${entries}</ul></section>`;
+  const templates = desk.manage ? '<p>'+link(lang,'/cards/template',t(lang,['Modèle de carte','نموذج البطاقة']))+'</p>' : '';
+  return operations + templates + scannerAdmin + verify + batch + `<section><h2>${t(lang, ['Dossiers', 'الملفات'])}</h2><ul>${entries}</ul></section>`;
 }
 
 export function memberCardPage(lang: Language, person: string, data: Awaited<ReturnType<typeof cardPerson>>,
@@ -93,24 +96,24 @@ export function memberCardPage(lang: Language, person: string, data: Awaited<Ret
     ${upload}${review}${remove}</section>`;
 }
 
-export function printCards(lang: Language, rows: readonly Card[], organisation: string, logo: boolean, a4: boolean) {
+export function printCards(lang: Language, rows: readonly Card[], organisation: string, logo: boolean, a4: boolean, model:CardTemplate=defaultTemplate, preview=false) {
   const cards = rows.map((card) => {
-    const active = cardState(card) === 'active';
-    const picture = card.has_photo && active ? `<img class="print-photo" src="/cards/photo/${card.person_id}" alt="">` : '';
-    return `<article class="member-card"><header>${logo ? `<img src="/cards/logo?lang=${lang}" alt="">` : ''}
-    <div><strong>${esc(organisation)}</strong><br>${t(lang, ['Carte d’adhérent', 'بطاقة منخرط'])}</div></header>
+    const active = preview || cardState(card) === 'active';
+    const subtitle = lang==='ar' ? model.subtitle_ar : model.subtitle_fr;
+    const picture = model.show_photo && active && (card.has_photo || preview) ? preview ? `<div class="print-photo photo-placeholder">${t(lang,['Photo','صورة'])}</div>` : `<img class="print-photo" src="/cards/photo/${card.person_id}" alt="">` : '';
+    return `<article class="member-card ${model.layout === 'compact' ? 'card-compact' : 'card-classic'}${subtitle ? ' card-has-subtitle' : ''}"><header>${logo && model.show_logo ? `<img src="/cards/logo?lang=${lang}" alt="">` : ''}
+    <div><strong>${esc(organisation)}</strong><br>${t(lang, ['Carte d’adhérent', 'بطاقة منخرط'])}${subtitle ? '<br><span class="card-subtitle">'+esc(subtitle)+'</span>' : ''}</div></header>
     <div class="card-body">${picture}<div><bdi class="member-name">${esc(card.name)}</bdi>
     <div>${t(lang, ['Adhérent', 'المنخرط'])} · <bdi>${esc(card.person_id.slice(0, 13).toUpperCase())}</bdi></div>
     <div>${t(lang, ['Carte', 'البطاقة'])} · <bdi>${esc(card.id.slice(0, 12).toUpperCase())}</bdi></div>
     <div>${date(card.issued_at)} – ${date(card.expires_on)}</div>
-    ${!active ? '<strong>' + label(lang,cardState(card)) + '</strong>' : ''}</div>
-    ${active ? `<img class="print-qr" src="/cards/show/${card.id}/qr.png" alt="${t(lang,['QR de la carte','رمز البطاقة'])}">` : ''}</div></article>`;
+    ${preview ? '<strong class="preview-warning">'+t(lang,['APERÇU NON VALABLE','معاينة غير صالحة'])+'</strong>' : !active ? '<strong>' + label(lang,cardState(card)) + '</strong>' : ''}</div>
+    ${active ? `<img class="print-qr" src="${preview ? '/cards/template/preview-qr.png' : '/cards/show/'+card.id+'/qr.png'}" alt="${t(lang,preview?['QR synthétique','رمز اصطناعي']:['QR de la carte','رمز البطاقة'])}">` : ''}</div></article>`;
   }).join('');
   return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1"><title>${t(lang,title)}</title>
   <link rel="stylesheet" href="/cards/cards.css?print=1${a4 ? '&amp;paper=a4' : ''}"></head><body class="card-print">
-  <main><h1>${t(lang,title)}</h1><p>${t(lang, ['Imprimez à 100 % ou choisissez Enregistrer en PDF.',
-    'اطبعوا بنسبة 100٪ أو اختاروا الحفظ بصيغة PDF.'])}</p><button type="button" data-print>${t(lang,['Imprimer','طباعة'])}</button>
+  <main><h1>${t(lang,title)}</h1><p>${t(lang,preview?['Aperçu fictif non valable pour un contrôle.','معاينة افتراضية غير صالحة للتحقق.']:['Imprimez à 100 % ou choisissez Enregistrer en PDF.','اطبعوا بنسبة 100٪ أو اختاروا الحفظ بصيغة PDF.'])}</p>${preview ? `<a href="/cards/template?lang=${lang}">${t(lang,['Retour au modèle','العودة إلى النموذج'])}</a>` : `<button type="button" data-print>${t(lang,['Imprimer','طباعة'])}</button>`}
   <section class="print-cards" aria-label="${t(lang,title)}">${cards}</section></main><script src="/cards/camera.js" defer></script></body></html>`;
 }
 
@@ -125,6 +128,10 @@ video,canvas{max-width:100%;display:block} [hidden]{display:none!important}
 .member-card header img{width:12mm;height:10mm;object-fit:contain}.card-body{display:flex;align-items:center;gap:2mm;line-height:1.25}
 .card-body div{min-width:0}.print-photo{width:15mm;height:19mm;object-fit:cover;border-radius:2mm}
 .print-qr{width:19mm;height:19mm;margin-inline-start:auto;flex:none}
+.card-subtitle{font-size:8pt}.card-compact{grid-template-rows:16mm auto}.card-compact .print-photo{width:12mm;height:15mm}.card-has-subtitle{grid-template-rows:17mm auto}
+.photo-placeholder{display:grid;place-items:center;background:#e5e7eb;color:#374151;border:1px solid #6b7280}
+.preview-warning{display:block;color:#991b1b;font-size:7pt}
+
 [data-scan-desk] [data-scan-verdict]{border:2px solid currentColor;border-radius:.5rem;padding:.75rem;font-weight:600;overflow-wrap:anywhere}
 [data-scan-desk] [data-scan-verdict="ok"]{color:#14532d;background:#f0fdf4}
 [data-scan-desk] [data-scan-verdict="denied"]{color:#991b1b;background:#fef2f2}

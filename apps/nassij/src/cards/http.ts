@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { currentSettings } from '../site/queries.ts';
-import { esc, language, page } from '../view.ts';
+import { esc, language, page, t } from '../view.ts';
 import { cameraScript } from './camera.ts';
 import { operateProCard, proCardDesk, readerAccess, readerDiagnostic } from './pro.ts';
 import { equipmentDesk, operateEquipment } from './equipment.ts';
@@ -16,6 +16,10 @@ import { equipmentPage, equipmentTitle } from './equipment-view.ts';
 import { photoBytes } from './photo.ts';
 import { accessStatistics } from './statistics.ts';
 import { operateScanner, scannerAdvanced, scannerDesk, scannerRegister, scannerVerify } from './scanners.ts';
+import { currentTemplate, templateAdministrator, updateTemplate } from './template.ts';
+import { templatePage, templateTitle } from './template-view.ts';
+import type { Card } from './service.ts';
+import { hasFeature, installedEdition } from '../identity/context.ts';
 import { scannerAdminPage, scannerAdminTitle, scannerPage, scannerTitle } from './scanner-view.ts';
 import { cardDesk, cardPeople, cardPerson, cardState, manageCard, memberId, readCard, readPhoto, submitPhoto, verifyCard } from './service.ts';
 import { diagnosticCode, encodeCard } from './token.ts';
@@ -46,7 +50,7 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
   };
   app.get('/cards/cards.css', async (request, reply) => {
     const query = z.object({ paper: z.literal('a4').optional(), print: z.literal('1').optional() }).safeParse(request.query);
-    const accent = query.data?.print ? (await currentSettings(pool))?.accent : undefined;
+    const accent = query.data?.print && session(request) ? (await currentTemplate(pool,config)).accent ?? (await currentSettings(pool))?.accent : undefined;
     const colour = accent && /^#[0-9a-f]{6}$/i.test(accent) ? accent : undefined;
     return reply.type('text/css; charset=utf-8').send(style(query.data?.paper === 'a4', colour));
   });
@@ -267,13 +271,48 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
     return reply.redirect('/cards/member/' + person.data + '?lang=' + language(request.query) + error, 303);
   });
   app.post('/api/v1/cards/commands', simple, async (request) => ({ person: await manageCard(pool, config, session(request), request.body) }));
+  app.get('/cards/template',async(request,reply)=>{
+    await templateAdministrator(pool,session(request));
+    const available=hasFeature((await installedEdition(pool,config)).rights,'ED-024');
+    return reply.type(html).send(layout(request,templateTitle,templatePage(language(request.query),await currentTemplate(pool,config),available),'/cards/template'));
+  });
+  app.post('/cards/template',simple,async(request,reply)=>{
+    await templateAdministrator(pool,session(request));
+    let error:string|undefined;
+    try{
+      const parsed=json.safeParse(request.body);
+      if(!parsed.success) throw new RequestError(422,'INVALID_INPUT');
+      const input={...parsed.data};
+      if(input.accent==='') delete input.accent;
+      await updateTemplate(pool,config,session(request),input);
+    }catch(failure){
+      if(!(failure instanceof RequestError)) throw failure;
+      error=failure.code;
+    }
+    const available=hasFeature((await installedEdition(pool,config)).rights,'ED-024');
+    return reply.type(html).send(layout(request,templateTitle,templatePage(language(request.query),await currentTemplate(pool,config),available,error,!error),'/cards/template'));
+  });
+  app.post('/api/v1/cards/template',simple,async(request,reply)=>
+    reply.header('Cache-Control','no-store').send(await updateTemplate(pool,config,session(request),request.body)));
+  app.get('/cards/template/preview',async(request,reply)=>{
+    await templateAdministrator(pool,session(request));
+    const lang=language(request.query),site=await currentSettings(pool),model=await currentTemplate(pool,config);
+    const sample={id:'00000000-0000-4000-8000-000000000000',person_id:'00000000-0000-4000-8000-000000000001',
+      membership_id:'00000000-0000-4000-8000-000000000002',organisation_id:site?.organisationId??'',name:t(lang,['Personne fictive','شخص افتراضي']),
+      issued_at:'2026-01-01',expires_on:'2099-12-31',state:'issued',active_membership:1,has_photo:0} as Card;
+    return reply.header('Cache-Control','no-store').type(html).send(printCards(lang,[sample],site?.name??'NASSIJ',Boolean(site?.settings.logoId||site?.settings.logoArId),false,model,true));
+  });
+  app.get('/cards/template/preview-qr.png',async(request,reply)=>{
+    await templateAdministrator(pool,session(request));
+    return reply.header('Cache-Control','no-store').type('image/png').send(await QRCode.toBuffer(diagnosticCode));
+  });
   app.get('/cards/show/:id', async (request, reply) => {
     const desk = await cardDesk(pool, session(request));
     const card = await readCard(pool, desk.actor, idOf(request));
     const site = await currentSettings(pool);
     const a4 = z.object({ paper: z.literal('a4') }).safeParse(request.query).success;
     return reply.type(html).send(printCards(language(request.query), [card], site?.name ?? 'NASSIJ',
-      Boolean(site?.settings.logoId || site?.settings.logoArId), a4));
+      Boolean(site?.settings.logoId || site?.settings.logoArId), a4,await currentTemplate(pool,config)));
   });
   app.get('/cards/show/:id/qr.png', async (request, reply) => {
     const desk = await cardDesk(pool, session(request));
@@ -293,12 +332,12 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
     for (const id of new Set(requested.data)) rows.push(await readCard(pool, desk.actor, id));
     const site = await currentSettings(pool);
     return reply.type(html).send(printCards(language(request.query), rows, site?.name ?? 'NASSIJ',
-      Boolean(site?.settings.logoId || site?.settings.logoArId), true));
+      Boolean(site?.settings.logoId || site?.settings.logoArId), true,await currentTemplate(pool,config)));
   });
   app.get('/cards/logo', async (request, reply) => {
     await cardDesk(pool, session(request));
     const site = await currentSettings(pool);
-    const logo = (language(request.query) === 'ar' ? site?.settings.logoArId : undefined) ?? site?.settings.logoId;
+    const logo = language(request.query) === 'ar' ? site?.settings.logoArId ?? site?.settings.logoId : site?.settings.logoId ?? site?.settings.logoArId;
     if (!logo || !site) throw new RequestError(404, 'NOT_FOUND');
     const [rows] = await pool.execute<(RowDataPacket & { mime: string; content: Buffer })[]>(
       'SELECT mime,content FROM site_media WHERE id=? AND organisation_id=? AND removed_at IS NULL', [logo, site.organisationId]);
