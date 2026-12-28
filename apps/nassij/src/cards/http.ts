@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import multipart from '@fastify/multipart';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -52,7 +52,14 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
   let qrReader: Promise<string> | undefined;
   app.get('/cards/qr-reader.js', async (_request, reply) => reply.type('application/javascript')
     .send(await (qrReader ??= readFile(require.resolve('jsqr'), 'utf8'))));
+  // The dedicated scan desk alone makes same-origin background form submissions.
+  // Retain the shared restrictive policy on every other route and no external destinations.
+  const scanCsp = (reply: FastifyReply) => {
+    const policy = reply.getHeader('content-security-policy');
+    if (typeof policy === 'string') reply.header('content-security-policy', policy+"; connect-src 'self'");
+  };
   app.get('/scan', async (request, reply) => {
+    scanCsp(reply);
     const lang = language(request.query);
     try {
       const data = await scannerDesk(pool, config, session(request));
@@ -64,6 +71,7 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
     }
   });
   app.post('/scan', simple, async (request, reply) => {
+    scanCsp(reply);
     const lang = language(request.query);
     try {
       const result = await scannerVerify(pool, config, session(request), request.body);
@@ -77,6 +85,7 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
   app.post('/api/v1/scan', simple, async (request, reply) =>
     reply.header('Cache-Control', 'no-store').send(await scannerVerify(pool, config, session(request), request.body)));
   app.post('/scan/advanced', simple, async (request, reply) => {
+    scanCsp(reply);
     const lang = language(request.query);
     const data = await scannerDesk(pool,config,session(request));
     const selected = z.object({scope:z.string()}).safeParse(request.body).data?.scope;

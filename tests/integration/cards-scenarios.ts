@@ -203,8 +203,8 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     const [name,value] = member.cookie.split('=');
     await ctx.addCookies([{name:name!,value:value!,url:config.origin}]);
     const tab = await ctx.newPage();
-    const document = await tab.goto(config.origin+'/cards/show/'+original+'?lang=ar');
-    assert.equal(document?.status(),200);
+    const cardResponse = await tab.goto(config.origin+'/cards/show/'+original+'?lang=ar');
+    assert.equal(cardResponse?.status(),200);
     assert.equal(await tab.locator('html').getAttribute('dir'),'rtl');
     const layout = tab.locator('.member-card');
     assert.equal(await layout.count(),1);
@@ -247,7 +247,10 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
         return node;
       };
     });
-    await operator.goto(config.origin+'/scan?lang=ar');
+    const operatorResponse = await operator.goto(config.origin+'/scan?lang=ar');
+    assert.match(operatorResponse?.headers()['content-security-policy'] ?? '', /connect-src 'self'/);
+    assert.match(cardResponse?.headers()['content-security-policy'] ?? '', /default-src 'none'/);
+    assert.doesNotMatch(cardResponse?.headers()['content-security-policy'] ?? '', /connect-src/);
     assert.equal(await operator.locator('html').getAttribute('dir'),'rtl');
     const desk = operator.locator('[data-scan-desk]');
     const codeInput = desk.locator('input[name=code]').first();
@@ -271,7 +274,7 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     operator.on('request',(request)=>{if(request.method()==='POST' && new URL(request.url()).pathname==='/scan') requests++;});
     await codeInput.fill(code);
     await codeInput.press('Tab');
-    await operator.locator('[data-scan-verdict="ok"]').waitFor({state:'visible'});
+    await operator.locator('[data-scan-verdict="ok"]').waitFor({state:'visible'}).catch(async (error:unknown)=>{throw new Error('Verdict absent; requêtes='+requests+'; retour='+await operator.locator('[data-scan-feedback]').innerText(),{cause:error});});
     assert.equal(await codeInput.inputValue(),'');
     assert.equal(await codeInput.evaluate((node)=>node===node.ownerDocument.activeElement),true);
     assert.equal(await operator.locator('html').getAttribute('data-test-tone'),'660');
