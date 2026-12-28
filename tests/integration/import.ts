@@ -19,7 +19,7 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
   };
   const secretary = await user('secretaire', 'people.manage', 'membership.manage', 'activities.manage', 'governance.manage', 'family.manage');
   const treasurer = await user('tresorier', 'finance.record');
-  const president = await user('president', 'finance.approve');
+  const president = await user('president', 'finance.approve', 'archives.read');
   const member = await user('adherent');
   await h.local({ action: 'membership.admit', personId: member.personId, reference: 'RECETTE' }).catch(() => undefined);
   const finance = async (command: object, cookie = treasurer.cookie) => {
@@ -121,6 +121,10 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
       assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       assert.deepEqual((await new AxeBuilder({ page: tab }).analyze()).violations.map((entry) => entry.id), []);
       if (process.env.NASSIJ_SHOTS) await tab.screenshot({ path: `${process.env.NASSIJ_SHOTS}/assets-${lang}.png`, fullPage: true });
+      const [assets] = await pool.query<RowDataPacket[]>('SELECT id FROM asset LIMIT 1');
+      await tab.goto(config.origin + '/assets/operations/' + assets[0]!.id + '?lang=' + lang);
+      assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      assert.deepEqual((await new AxeBuilder({ page: tab }).analyze()).violations.map((entry) => entry.id), []);
       await context.close();
     }
   } finally {
@@ -223,6 +227,25 @@ async function recording({ pool, config, club, freeLicence, record, finance, app
   assert.equal((await call(desk,'GET',undefined,secretary)).statusCode,403);
   assert.equal((await call(desk,'GET',undefined,approve)).statusCode,200);
   if (club || freeLicence) {
+    const tomorrow=new Date(Date.parse(today+'T00:00:00Z')+86_400_000).toISOString().slice(0,10);
+    const reservation={action:'reservation.open',operationId:randomUUID(),borrowerId:borrower!.id,quantity:2,startsOn:today,dueOn:today,purpose:'Réservation fictive'};
+    const future={...reservation,operationId:randomUUID(),startsOn:tomorrow,dueOn:tomorrow};
+    assert.equal((await uses(future)).statusCode,200);
+    assert.match((await assets(exit,approve)).body,/ASSET_IN_USE/);
+    assert.match((await uses({action:'reservation.cancel',operationId:randomUUID(),reservationId:future.operationId,quantity:3})).body,/ASSET_RETURN_EXCEEDS/);
+    assert.equal((await uses({action:'reservation.fulfill',operationId:randomUUID(),reservationId:future.operationId,quantity:1})).statusCode,409);
+    assert.equal((await uses({action:'reservation.cancel',operationId:randomUUID(),reservationId:future.operationId,quantity:2})).statusCode,200);
+    assert.equal((await uses(reservation)).statusCode,200);
+    assert.match((await uses({action:'reservation.fulfill',operationId:randomUUID(),reservationId:reservation.operationId,quantity:3})).body,/ASSET_RETURN_EXCEEDS/);
+    assert.equal(JSON.parse((await call(desk,'GET',undefined,treasurer)).body).stock.reserved,2);
+    assert.match((await uses({...loan,operationId:randomUUID(),quantity:11})).body,/ASSET_QUANTITY_UNAVAILABLE/);
+    assert.equal((await uses({action:'reservation.fulfill',operationId:randomUUID(),reservationId:reservation.operationId,quantity:1})).statusCode,200);
+    const [converted]=await rows('SELECT id FROM asset_use WHERE kind=\'loan\'');
+    assert.equal((await uses({action:'use.return',operationId:randomUUID(),useId:converted!.id,quantity:1,state:'good'})).statusCode,200);
+    assert.equal((await uses({action:'reservation.cancel',operationId:randomUUID(),reservationId:reservation.operationId,quantity:1})).statusCode,200);
+    const history=JSON.parse((await call(desk,'GET',undefined,treasurer)).body);
+    assert.equal(history.stock.reserved,0);
+    assert.equal(history.reservationEvents.filter((e:{reservation_id:string})=>e.reservation_id===reservation.operationId).length,2);
     assert.equal((await uses(loan)).statusCode,200);
     assert.match((await uses(loan)).body,/REQUEST_STATE_CONFLICT/);
     const maintenance={action:'use.open',operationId:randomUUID(),kind:'maintenance',quantity:4,purpose:'Entretien fictif'};
@@ -239,24 +262,37 @@ async function recording({ pool, config, club, freeLicence, record, finance, app
     assert.match((await uses({...partial,operationId:randomUUID(),quantity:6})).body,/ASSET_RETURN_EXCEEDS/);
     const report=JSON.parse((await call(desk,'GET',undefined,treasurer)).body);
     assert.equal(report.available,3);
-    assert.equal(report.returns.length,1);
+    assert.equal(report.returns.length,2);
     const page=await call('/assets/operations/'+asset!.id+'?lang=ar','GET',undefined,treasurer);
     assert.equal(page.statusCode,200);
     assert.match(page.body,/الإعارة والصيانة/);
+    const historicalHold={...reservation,operationId:randomUUID(),startsOn:tomorrow,dueOn:tomorrow,quantity:1};
+    assert.equal((await uses(historicalHold)).statusCode,200);
     const damaged={...partial,operationId:randomUUID(),quantity:5,state:'damaged'};
-    if (freeLicence) await pool.query('UPDATE installation SET licence_token=?',[freeLicence]);
+    if (freeLicence) {
+      await pool.query('UPDATE installation SET licence_token=?',[freeLicence]);
+      assert.match((await uses({...reservation,operationId:randomUUID()})).body,/PRO_FEATURE_REQUIRED/);
+    }
     assert.equal((await uses(damaged)).statusCode,200);
     const quarantine=JSON.parse((await call(desk,'GET',undefined,treasurer)).body);
-    assert.equal(quarantine.available,3);
-    assert.deepEqual(quarantine.stock,{total:12,available:3,loaned:0,maintenance:4,unusable:5,withdrawn:false});
+    assert.equal(quarantine.available,2);
+    assert.deepEqual(quarantine.stock,{total:12,available:2,loaned:0,maintenance:4,reserved:1,unusable:5,withdrawn:false});
     assert.match((await uses({...maintenance,operationId:randomUUID()})).body,freeLicence?/PRO_FEATURE_REQUIRED/:/ASSET_QUANTITY_UNAVAILABLE/);
     assert.equal((await uses({...partial,operationId:randomUUID(),useId:damaged.operationId,quantity:5,state:'unknown'})).statusCode,422);
     assert.equal((await uses({...partial,operationId:randomUUID(),useId:damaged.operationId,quantity:5})).statusCode,200);
+    assert.equal((await uses({action:'reservation.cancel',operationId:randomUUID(),reservationId:historicalHold.operationId,quantity:1})).statusCode,200);
     assert.equal((await uses({...partial,operationId:randomUUID(),useId:maintenanceId,quantity:4})).statusCode,200);
-    assert.equal((await rows('SELECT id FROM asset_use_return')).length,4);
+    assert.equal((await rows('SELECT id FROM asset_use_return')).length,5);
     assert.equal(JSON.parse((await call(desk,'GET',undefined,approve)).body).available,12);
+    const archive=await call('/api/v1/identity/archive','POST',{},approve);
+    assert.equal(archive.statusCode,200,archive.body);
+    const exported=JSON.parse(archive.body).activities;
+    assert.equal(exported.asset_reservation.length,3);
+    assert.equal(exported.asset_reservation_event.length,4);
+    assert.equal(exported.asset_use_return.length,5);
   } else {
     assert.match((await uses(loan)).body,/PRO_FEATURE_REQUIRED/);
+    assert.match((await uses({action:'reservation.open',operationId:randomUUID(),borrowerId:borrower!.id,quantity:1,startsOn:today,dueOn:today,purpose:'Réservation fictive'})).body,/PRO_FEATURE_REQUIRED/);
     assert.equal((await rows('SELECT id FROM asset_use')).length,0);
     assert.equal(JSON.parse((await call(desk,'GET',undefined,treasurer)).body).canOpen,false);
   }

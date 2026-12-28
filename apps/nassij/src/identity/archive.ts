@@ -40,6 +40,7 @@ const activityRecords = [
   table('finance_allocation', 'payment_id,receivable_id'), table('finance_expense'),
   table('finance_manual'), table('finance_manual_line', 'manual_id,position'), table('finance_fund_transfer'),
   table('finance_budget'), table('finance_followup'),
+  table('asset_use'), table('asset_use_return'), table('asset_reservation'), table('asset_reservation_event'),
   ['finance_document',
     'SELECT id,subject_id,mime,size,sha256,account_id,uploaded_at FROM finance_document ORDER BY id'],
   ['site_setting', 'SELECT * FROM site_setting ORDER BY organisation_id,version'],
