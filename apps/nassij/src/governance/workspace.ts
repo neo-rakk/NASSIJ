@@ -6,6 +6,7 @@ import { coversOrgan, coversPermission, individualActor, liveGrants } from '../i
 import type { Permission } from '../identity/access.ts';
 import { civilToday } from '../profile.ts';
 import { knownConstraints } from './constraints.ts';
+import { compositionIssues } from './composition.ts';
 import { dependencyPerimeter, interested } from './dependencies.ts';
 import type { DependencyType } from './dependencies.ts';
 import { readDossier } from './dossier.ts';
@@ -296,6 +297,7 @@ export async function organDetail(pool: Pool, session: string | undefined, organ
     ? await pool.query<(RowDataPacket & { id: string; name: string })[]>('SELECT id,name FROM identity_person ORDER BY name LIMIT 500')
     : [[]];
   return { organ, rule, members, offices, meetings, vacancies, elections, deciders, manage,
+    composition: rule ? compositionIssues(rule, members) : [],
     convene: can('meeting.manage', organId), people };
 }
 
