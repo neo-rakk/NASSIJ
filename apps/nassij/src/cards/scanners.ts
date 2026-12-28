@@ -5,7 +5,7 @@ import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { individualActor, requireGrant } from '../identity/access.ts';
-import { hasFeature, installedEdition, journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
+import { hasFeature, installedEdition, journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import { issueInvitation } from '../identity/enrol.ts';
 import { requireSession } from '../session.ts';
 import { inspectCard } from './service.ts';
