@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
+import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { individualActor, requireGrant } from '../identity/access.ts';
 import { hasFeature, installedEdition, journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
-import type { Rights } from '../identity/context.ts';
 import { issueInvitation } from '../identity/enrol.ts';
 import { requireSession } from '../session.ts';
 import { inspectCard } from './service.ts';
@@ -17,23 +16,34 @@ const inputs = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('primary'), account: id }),
   z.strictObject({ action: z.literal('reinvite'), account: id }),
   z.strictObject({ action: z.literal('revoke'), account: id }),
+  z.strictObject({ action: z.literal('identify'), account: id, enabled: z.enum(['yes','no']) }),
+  z.strictObject({ action: z.literal('scope.add'), account: id, kind: scannerKind, target: id }),
+  z.strictObject({ action: z.literal('scope.remove'), account: id, kind: scannerKind, target: id }),
+
 ]);
 const unavailable = () => new RequestError(409, 'SCAN_ACCOUNT_LIMIT');
-type Scanner = RowDataPacket & { account_id: string; primary_slot: number | null; revoked_at: string | null };
+import { activeScanner, scannerKind } from './scanner-auth.ts';
+import type { Scanner, ScannerKind } from './scanner-auth.ts';
+import { operateProCard } from './pro.ts';
 async function administrator(db: PoolConnection | Pool, session?: string) {
   const actor = await individualActor(db, session);
   await requireGrant(db, actor.personId, 'membership.manage');
   await requireGrant(db, actor.personId, 'access.delegate');
   return actor;
 }
-export async function scannerRegister(pool: Pool, config: AssociationConfig, session?: string) {
-  await administrator(pool, session);
+export async function scannerRegister(pool: Pool, config: AssociationConfig, session?: string, search = '') {
+  const actor = await administrator(pool, session);
   const { rights } = await installedEdition(pool, config);
   const [rows] = await pool.execute<(Scanner & { display_name: string; email: string; enabled: number })[]>(
-    `SELECT s.account_id,s.primary_slot,s.revoked_at,a.display_name,a.email,a.enabled
+    `SELECT s.account_id,s.primary_slot,s.revoked_at,s.identification_enabled,a.display_name,a.email,a.enabled
       FROM scanner_account s JOIN account a ON a.id=s.account_id JOIN organisation o ON o.id=s.organisation_id
       WHERE o.installation_id=? ORDER BY s.revoked_at IS NOT NULL,a.display_name,a.id`, [config.installationId]);
-  return { rows, pro: rights?.edition === 'pro', available: hasFeature(rights, 'ED-024'),
+  const [scopes] = await pool.execute<(RowDataPacket & { account_id: string; kind: ScannerKind; target_id: string })[]>(
+    `SELECT x.account_id,x.kind,x.target_id FROM scanner_scope x JOIN scanner_account s ON s.account_id=x.account_id
+      JOIN organisation o ON o.id=s.organisation_id WHERE o.installation_id=? AND x.revoked_at IS NULL ORDER BY x.kind,x.target_id`,
+    [config.installationId]);
+  const {choices, limited} = rights?.edition === 'pro' ? await scopeChoices(pool, config, actor.personId,search) : {choices:[],limited:false};
+  return { rows, scopes, choices, limited, search, pro: rights?.edition === 'pro', available: hasFeature(rights, 'ED-024'),
     primary: rows.some((row) => row.primary_slot === 1 && !row.revoked_at) };
 }
 
@@ -43,7 +53,7 @@ export async function operateScanner(pool: Pool, config: AssociationConfig, sess
   const command = parsed.data;
   return transaction(pool, async (db) => {
     // The common installation lock serializes quota changes and licence transitions.
-    const context = command.action === 'revoke' ? await requireSecurityContext(db, config) : await requireMutationContext(db, config);
+    const context = (command.action === 'revoke' || command.action === 'scope.remove') ? await requireSecurityContext(db, config) : await requireMutationContext(db, config);
     const pro = 'edition' in context && context.edition === 'pro';
     const actor = await administrator(db, session);
     const log = (subject: string) => journalIdentity(db, context,
@@ -75,6 +85,26 @@ export async function operateScanner(pool: Pool, config: AssociationConfig, sess
       await db.execute('UPDATE scanner_account SET primary_slot=NULL WHERE organisation_id=? AND primary_slot=1',
         [context.organisationId]);
       await db.execute('UPDATE scanner_account SET primary_slot=1 WHERE account_id=?', [account.account_id]);
+    } else if (command.action === 'identify') {
+      if (!pro) throw new RequestError(409,'PRO_FEATURE_REQUIRED');
+      await db.execute('UPDATE scanner_account SET identification_enabled=? WHERE account_id=?',
+        [command.enabled === 'yes',account.account_id]);
+    } else if (command.action === 'scope.add') {
+      if (!pro) throw new RequestError(409,'PRO_FEATURE_REQUIRED');
+      await requireGrant(db,actor.personId,scopePermission[command.kind]);
+      await validateScope(db,context.organisationId,command.kind,command.target);
+      await db.execute(`INSERT INTO scanner_scope (account_id,kind,target_id,created_by)
+        VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE revoked_at=NULL,created_by=VALUES(created_by),created_at=UTC_TIMESTAMP(3)`,
+        [account.account_id,command.kind,command.target,actor.accountId]);
+      await journalIdentity(db,context,{ actor: actor.accountId, action:'scanner.scope.add', subject:account.account_id, reference:command.kind+':'+command.target });
+      return {done:true};
+    } else if (command.action === 'scope.remove') {
+      const [changed] = await db.execute<ResultSetHeader>(
+        'UPDATE scanner_scope SET revoked_at=UTC_TIMESTAMP(3) WHERE account_id=? AND kind=? AND target_id=? AND revoked_at IS NULL',
+        [account.account_id,command.kind,command.target]);
+      if (!changed.affectedRows) throw new RequestError(404,'NOT_FOUND');
+      await journalIdentity(db,context,{ actor: actor.accountId, action:'scanner.scope.remove', subject:account.account_id, reference:command.kind+':'+command.target });
+      return {done:true};
     } else if (command.action === 'reinvite') {
       if (!pro && account.primary_slot !== 1) throw unavailable();
       const result = await issueInvitation(db, { accountId: account.account_id, scanner: true });
@@ -92,21 +122,12 @@ export async function operateScanner(pool: Pool, config: AssociationConfig, sess
   });
 }
 
-async function activeScanner(db: PoolConnection | Pool, config: AssociationConfig, session: string | undefined, rights: Rights | undefined) {
-  const account = await requireSession(db, session);
-  if (account.role !== 'scanner') throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
-  if (!hasFeature(rights, 'ED-024')) throw new RequestError(409, 'LICENCE_MUTATIONS_UNAVAILABLE');
-  const [rows] = await db.execute<Scanner[]>(
-    `SELECT s.account_id,s.primary_slot,s.revoked_at FROM scanner_account s JOIN organisation o ON o.id=s.organisation_id
-      WHERE s.account_id=? AND o.installation_id=? AND s.revoked_at IS NULL`, [account.id, config.installationId]);
-  const scanner = rows[0];
-  if (!scanner) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
-  if (rights?.edition !== 'pro' && scanner.primary_slot !== 1) throw unavailable();
-  return scanner;
-}
-
 export async function scannerDesk(pool: Pool, config: AssociationConfig, session?: string) {
-  return activeScanner(pool, config, session, (await installedEdition(pool, config)).rights);
+  const {rights} = await installedEdition(pool,config);
+  const scanner = await activeScanner(pool,config,session,rights);
+  const scopes = rights?.edition === 'pro' ? await visibleScopes(pool,scanner.account_id) : [];
+  return { identify: rights?.edition !== 'pro' || Boolean(scanner.identification_enabled), scopes };
+
 }
 
 export async function scannerVerify(pool: Pool, config: AssociationConfig, session: string | undefined, input: unknown) {
@@ -116,8 +137,62 @@ export async function scannerVerify(pool: Pool, config: AssociationConfig, sessi
   if (account.role !== 'scanner') throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   return transaction(pool, async (db) => {
     const context = await requireMutationContext(db, config);
-    await activeScanner(db, config, session, context);
+    const scanner = await activeScanner(db, config, session, context);
+    if (context.edition === 'pro' && !scanner.identification_enabled) throw new RequestError(403,'IDENTITY_ACCESS_DENIED');
     // Same minimal verification read model: no individual dossier, no attendance or access decision.
     return inspectCard(db, config, parsed.data.code);
   });
+}
+
+const scopePermission = { access:'cards.access.manage', session:'activities.manage', event:'registration.decide' } as const;
+const scopeSource = {
+  access: { query: 'SELECT p.id,CONCAT(p.zone,\' · \',p.label) AS label,CONCAT(p.zone,\' · \',p.label) AS label_ar FROM card_access_point p WHERE p.organisation_id=? AND p.disabled_at IS NULL', id:'p.id' },
+  session: { query: `SELECT x.id,CONCAT(g.label,' · ',DATE_FORMAT(x.starts_at+INTERVAL 1 HOUR,'%Y-%m-%d %H:%i')) AS label,CONCAT(g.label,' · ',DATE_FORMAT(x.starts_at+INTERVAL 1 HOUR,'%Y-%m-%d %H:%i')) AS label_ar
+    FROM activity_session x JOIN activity_group g ON g.id=x.group_id JOIN activity_section s ON s.id=g.section_id
+    WHERE s.organisation_id=? AND x.cancelled_at IS NULL`, id:'x.id' },
+  event: { query: "SELECT o.id,o.title_fr AS label,o.title_ar AS label_ar FROM activity_offer o WHERE o.organisation_id=? AND o.kind<>'membership' AND o.state<>'closed'", id:'o.id' },
+} as const;
+type Choice = { kind: ScannerKind; id: string; label: string; labelAr: string };
+async function validateScope(db: PoolConnection, organisation: string, kind: ScannerKind, target: string) {
+  const source = scopeSource[kind];
+  const [rows] = await db.execute<RowDataPacket[]>(source.query+' AND '+source.id+'=?',[organisation,target]);
+  if (!rows.length) throw new RequestError(404,'NOT_FOUND');
+}
+async function scopeChoices(pool: Pool, config: AssociationConfig, person: string, search: string) {
+  const [org] = await pool.execute<(RowDataPacket & {id:string})[]>('SELECT id FROM organisation WHERE installation_id=?',[config.installationId]);
+  if (!org[0]) return {choices:[],limited:false};
+  const result: Choice[] = [];
+  let limited = false;
+  for (const kind of scannerKind.options) {
+    try { await requireGrant(pool,person,scopePermission[kind]); }
+    catch (error) { if (error instanceof RequestError && error.status === 403) continue; throw error; }
+    const [rows] = await pool.execute<(RowDataPacket & {id:string;label:string;label_ar:string})[]>('SELECT * FROM ('+scopeSource[kind].query+') AS target_choices WHERE (?=\'\' OR LOCATE(?,label)>0 OR LOCATE(?,label_ar)>0 OR id=?) ORDER BY label,id LIMIT 101',
+      [org[0].id,search,search,search,search]);
+    limited ||= rows.length > 100;
+    result.push(...rows.slice(0,100).map(({id,label,label_ar})=>({kind,id,label,labelAr:label_ar})));
+  }
+  return {choices:result,limited};
+}
+async function visibleScopes(pool: Pool, account: string) {
+  const [org] = await pool.execute<(RowDataPacket & {organisation_id:string})[]>('SELECT organisation_id FROM scanner_account WHERE account_id=?',[account]);
+  if (!org[0]) return [];
+  const result: Choice[] = [];
+  for (const kind of scannerKind.options) {
+    const source = scopeSource[kind];
+    const [rows] = await pool.execute<(RowDataPacket & {id:string;label:string;label_ar:string})[]>(
+      source.query+' AND '+source.id+' IN (SELECT target_id FROM scanner_scope WHERE account_id=? AND kind=? AND revoked_at IS NULL)',
+      [org[0].organisation_id,account,kind]);
+    result.push(...rows.map(({id,label,label_ar})=>({kind,id,label,labelAr:label_ar})));
+  }
+  return result;
+}
+
+export async function scannerAdvanced(pool: Pool, config: AssociationConfig, session: string | undefined, input: unknown) {
+  const parsed = z.strictObject({ scope: z.string().regex(/^(access|session|event):[0-9a-f-]{36}$/i), code:z.string().trim().max(100) }).safeParse(input);
+  if (!parsed.success) throw new RequestError(422,'INVALID_INPUT');
+  const [kind,target] = parsed.data.scope.split(':');
+  if (!scannerKind.safeParse(kind).success || !id.safeParse(target).success) throw new RequestError(422,'INVALID_INPUT');
+  const code = parsed.data.code;
+  return operateProCard(pool, config, session, kind === 'access' ? {action:'access.scan',point:target,code}
+    : {action:kind === 'session' ? 'scan-session' : 'admit-event',target,code}, true);
 }

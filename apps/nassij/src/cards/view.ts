@@ -20,10 +20,10 @@ const path = (id: string) => '/cards/member/' + id;
 const label = (lang: Language, state: string) => t(lang, states[state] ?? states.invalid!);
 const link = (lang: Language, href: string, text: string) => `<a href="${href}?lang=${lang}">${text}</a>`;
 
-export function verificationPanel(lang: Language, route: string, result?: { state: string; name?: string; expiresOn?: string }) {
+export function verificationPanel(lang: Language, route: string, result?: { state: string; name?: string; expiresOn?: string }, options?: { fields?: string; heading?: Text; focus?: boolean }) {
   const verified = result ? `<p role="status"><strong>${label(lang, result.state)}</strong>
     ${result.name ? ' · <bdi>' + esc(result.name) + '</bdi>' : ''} ${result.expiresOn ? ' · ' + date(result.expiresOn) : ''}</p>` : '';
-  return `<section><h2>${t(lang, ['Vérifier une carte', 'التحقق من بطاقة'])}</h2>
+  return `<section><h2>${t(lang, options?.heading ?? ['Vérifier une carte', 'التحقق من بطاقة'])}</h2>
     <p>${t(lang, ['Comparez le résultat avec la personne présente. Une copie du QR peut être présentée par un tiers.',
       'قارنوا النتيجة بالشخص الحاضر. يمكن لشخص آخر تقديم نسخة من الرمز.'])}</p>${verified}
     <p>${t(lang, ['Lecteur USB ou Bluetooth en mode clavier : placez le curseur dans le champ Code lu, puis scannez. Entrée valide le formulaire.', 'قارئ USB أو بلوتوث في وضع لوحة المفاتيح: ضعوا المؤشر في حقل الرمز المقروء ثم امسحوا الرمز. يؤكد مفتاح الإدخال النموذج.'])}</p>
@@ -31,8 +31,8 @@ export function verificationPanel(lang: Language, route: string, result?: { stat
     <button type="button" data-camera-start>${t(lang, ['Ouvrir la caméra', 'تشغيل الكاميرا'])}</button>
     <button type="button" data-camera-stop hidden>${t(lang, ['Arrêter la caméra', 'إيقاف الكاميرا'])}</button>
     <label>${t(lang, ['Lire une image QR', 'قراءة صورة الرمز'])}<input type="file" accept="image/*" data-qr-file></label><p data-camera-status role="status"></p>
-    ${action(lang, route, field(lang, 'code', ['Code lu', 'الرمز المقروء'],
-      'required maxlength="100" autocomplete="off" dir="ltr"' + (result ? ' autofocus' : '')) + button(lang, ['Vérifier', 'تحقق']))}</div></section>`;
+    ${action(lang, route, (options?.fields ?? '') + field(lang, 'code', ['Code lu', 'الرمز المقروء'],
+      'required maxlength="100" autocomplete="off" dir="ltr"' + (result || options?.focus ? ' autofocus' : '')) + button(lang, ['Vérifier', 'تحقق']))}</div></section>`;
 }
 
 export function deskPage(lang: Language, desk: Awaited<ReturnType<typeof cardDesk>>,
@@ -131,6 +131,22 @@ video,canvas{max-width:100%;display:block} [hidden]{display:none!important}
 
 type Choice = { id: string; label: string };
 
+export function proScanOutcome(lang: Language, result?: Awaited<ReturnType<typeof import('./pro.ts').operateProCard>>) {
+  const messages: Record<string,Text> = {
+    allowed: ['Autorisé','مسموح'], 'already-entered': ['Entrée déjà enregistrée','الدخول مسجل مسبقاً'],
+    'point-closed': ['Poste fermé','نقطة الدخول مغلقة'], 'invalid-card': ['Carte inactive ou inconnue','البطاقة غير سارية أو مجهولة'],
+    'outside-hours': ['Hors créneau','خارج الوقت المحدد'], 'not-eligible': ['Conditions non remplies','الشروط غير مستوفاة'],
+  };
+  return !result ? '' : 'secret' in result ? `<p role="status">${t(lang, ['Jeton du terminal à copier maintenant.',
+    'انسخوا رمز الجهاز الآن.'])} <code dir="ltr">${esc(result.secret ?? '')}</code></p>` :
+    'reason' in result && result.reason ? `<p role="status">${t(lang,messages[result.reason] ?? messages['invalid-card']!)}</p>` :
+    `<p role="status">${'provisional' in result && result.provisional
+      ? t(lang,['Arrivée en attente de pointage statutaire.','الوصول قيد تثبيت الحضور القانوني.'])
+      : 'alreadyRecorded' in result && result.alreadyRecorded ? t(lang,['Déjà enregistré.','مسجل مسبقاً.']) :
+        t(lang,['Enregistré.','تم التسجيل.'])}</p>`;
+
+}
+
 export function proPage(lang: Language, data: Awaited<ReturnType<typeof import('./pro.ts').proCardDesk>>,
   result?: Awaited<ReturnType<typeof import('./pro.ts').operateProCard>>, error?: string,
   selection?: { action: string; target: string }) {
@@ -154,18 +170,7 @@ export function proPage(lang: Language, data: Awaited<ReturnType<typeof import('
       ${form(kind, select(fieldName,text,choices,false,selected) + field(lang,'code',['Code lu','الرمز المقروء'],
         'required maxlength="100" autocomplete="off" dir="ltr"' + (selected ? ' autofocus' : '')), ['Valider le scan','تأكيد المسح'])}</div></details>` : '';
   };
-  const messages: Record<string,Text> = {
-    allowed: ['Autorisé','مسموح'], 'already-entered': ['Entrée déjà enregistrée','الدخول مسجل مسبقاً'],
-    'point-closed': ['Poste fermé','نقطة الدخول مغلقة'], 'invalid-card': ['Carte inactive ou inconnue','البطاقة غير سارية أو مجهولة'],
-    'outside-hours': ['Hors créneau','خارج الوقت المحدد'], 'not-eligible': ['Conditions non remplies','الشروط غير مستوفاة'],
-  };
-  const outcome = !result ? '' : 'secret' in result ? `<p role="status">${t(lang, ['Jeton du terminal à copier maintenant.',
-    'انسخوا رمز الجهاز الآن.'])} <code dir="ltr">${esc(result.secret ?? '')}</code></p>` :
-    'reason' in result && result.reason ? `<p role="status">${t(lang,messages[result.reason] ?? messages['invalid-card']!)}</p>` :
-    `<p role="status">${'provisional' in result && result.provisional
-      ? t(lang,['Arrivée en attente de pointage statutaire.','الوصول قيد تثبيت الحضور القانوني.'])
-      : 'alreadyRecorded' in result && result.alreadyRecorded ? t(lang,['Déjà enregistré.','مسجل مسبقاً.']) :
-        t(lang,['Enregistré.','تم التسجيل.'])}</p>`;
+  const outcome = proScanOutcome(lang,result);
   const arrivals = data.arrivals.map((item) => {
     const meeting = data.openMeetings.find((candidate) => candidate.id === item.meeting_id);
     return `<li><bdi>${esc(item.name)}</bdi> · ${esc(item.minute)} · ${esc(meeting?.label ?? '')}</li>`;

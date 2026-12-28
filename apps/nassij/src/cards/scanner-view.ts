@@ -1,25 +1,53 @@
 import type { Language, Text } from '../view.ts';
 import { esc, notice, t } from '../view.ts';
 import { action, button, hidden } from '../identity/view.ts';
-import { verificationPanel } from './view.ts';
-import type { scannerRegister } from './scanners.ts';
+import { proScanOutcome, verificationPanel } from './view.ts';
+import type { scannerDesk, scannerRegister, scannerAdvanced } from './scanners.ts';
 
 export const scannerTitle: Text = ['Contrôle par QR', 'التحقق برمز الاستجابة'];
 export const scannerAdminTitle: Text = ['Comptes de scan', 'حسابات المسح'];
 
-export function scannerPage(lang: Language, result?: { state: string; name?: string; expiresOn?: string }, error?: string) {
-  return notice(lang,error) + (error ? '' : verificationPanel(lang, '/scan', result));
+const kinds: Record<string,Text> = {
+  access:['Accès','الدخول'], session:['Pointage','الحضور'], event:['Admission événementielle','دخول الفعالية'],
+};
+export function scannerPage(lang: Language, data?: Awaited<ReturnType<typeof scannerDesk>>,
+  result?: { state: string; name?: string; expiresOn?: string }, error?: string,
+  advanced?: { result?: Awaited<ReturnType<typeof scannerAdvanced>>; selected?: string }) {
+  if (!data) return notice(lang,error);
+  const choices = data.scopes.map((item) => {
+    const value = item.kind+':'+item.id;
+    return `<option value="${esc(value)}"${value === advanced?.selected ? ' selected' : ''}>${t(lang,kinds[item.kind]!)} · ${esc(lang==='ar' ? item.labelAr : item.label)}</option>`;
+  }).join('');
+  const selection = `<label>${t(lang,['Contrôle autorisé','التحقق المصرح به'])}<select name="scope" required>
+    <option value="">${t(lang,['Choisir','اختيار'])}</option>${choices}</select></label>`;
+  const scan = data.scopes.length ? proScanOutcome(lang,advanced?.result) +
+    verificationPanel(lang,'/scan/advanced',undefined,{ fields:selection, heading:['Pointage ou contrôle','الحضور أو الدخول'], focus:Boolean(advanced?.selected) }) : '';
+  return notice(lang,error) + (data.identify ? verificationPanel(lang,'/scan',result) : '') + scan +
+    (!data.identify && !data.scopes.length ? `<p>${t(lang,['Aucun contrôle configuré pour ce compte.','لم يضبط أي تحقق لهذا الحساب.'])}</p>` : '');
 }
 
 export function scannerAdminPage(lang: Language, data: Awaited<ReturnType<typeof scannerRegister>>, invitation?: string, error?: string) {
   const field = (name: string, label: Text, attrs: string) => `<label>${t(lang,label)}<input name="${name}" ${attrs}></label>`;
   const form = (kind: string, account: string, label: Text) => action(lang, '/cards/scanners',
     hidden('action',kind) + hidden('account',account) + button(lang,label));
+  const searchForm = data.pro && data.available ? `<form method="get" action="/cards/scanners">${hidden('lang',lang)}<label>${t(lang,['Rechercher un contrôle par nom ou identifiant','البحث عن تحقق بالاسم أو المعرف'])}<input name="q" maxlength="120" value="${esc(data.search)}"></label>${button(lang,['Rechercher','بحث'])}</form>`+(data.limited ? `<p>${t(lang,['100 résultats au plus par type ; affinez la recherche.','100 نتيجة كحد أقصى لكل نوع؛ ضيقوا نطاق البحث.'])}</p>`:'') : '';
+  const scopeOptions = data.choices.map((choice) => `<option value="${esc(choice.kind+':'+choice.id)}">${t(lang,kinds[choice.kind]!)} · ${esc(lang==='ar' ? choice.labelAr : choice.label)}</option>`).join('');
+  const scopeForm = (account: string) => scopeOptions ? action(lang,'/cards/scanners',
+    hidden('action','scope.add')+hidden('account',account)+`<label>${t(lang,['Contrôle à autoriser','التحقق المراد السماح به'])}<select name="scope" required>
+    <option value="">${t(lang,['Choisir','اختيار'])}</option>${scopeOptions}</select></label>`+button(lang,['Autoriser','السماح'])) : '';
+  const currentScopes = (account: string) => data.scopes.filter((item) => item.account_id === account).map((item) => {
+    const choice=data.choices.find((candidate)=>candidate.kind===item.kind&&candidate.id===item.target_id);
+    return `<li>${t(lang,kinds[item.kind]!)} · ${esc((lang==='ar' ? choice?.labelAr : choice?.label) ?? item.target_id)}
+      ${action(lang,'/cards/scanners',hidden('action','scope.remove')+hidden('account',account)+hidden('kind',item.kind)+hidden('target',item.target_id)+button(lang,['Retirer','إزالة']))}</li>`;
+  }).join('');
   const entries = data.rows.map((row) => `<li><bdi>${esc(row.display_name)} · ${esc(row.email)}</bdi>
     · ${t(lang,row.revoked_at ? ['Révoqué','ملغى'] : row.enabled ? ['Activé','مفعّل'] : ['Invitation en attente','دعوة قيد الانتظار'])}
     ${row.primary_slot ? ' · ' + t(lang,['Compte réservé pour Gratuit','الحساب المخصص للنسخة المجانية']) : ''}
     ${!row.revoked_at && data.available && !row.primary_slot ? form('primary',row.account_id,['Choisir pour Gratuit','اختيار للنسخة المجانية']) : ''}
     ${!row.revoked_at && data.available && (data.pro || row.primary_slot) ? form('reinvite',row.account_id,['Renouveler l’invitation','تجديد الدعوة']) : ''}
+    ${!row.revoked_at && data.pro && data.available ? action(lang,'/cards/scanners',hidden('action','identify')+hidden('account',row.account_id)+hidden('enabled',row.identification_enabled ? 'no':'yes')+
+      button(lang,row.identification_enabled ? ['Désactiver l’identification','تعطيل التحقق من الهوية'] : ['Activer l’identification','تفعيل التحقق من الهوية']))+scopeForm(row.account_id) : ''}
+    ${!row.revoked_at ? '<ul>'+currentScopes(row.account_id)+'</ul>' : ''}
     ${!row.revoked_at ? form('revoke',row.account_id,['Révoquer le compte','إلغاء الحساب']) : ''}</li>`).join('');
   const create = data.available && (data.pro || !data.primary) ? action(lang, '/cards/scanners', hidden('action','create') +
     field('name',['Nom de l’opérateur','اسم المشغل'],'required maxlength="120"') +
@@ -31,5 +59,5 @@ export function scannerAdminPage(lang: Language, data: Awaited<ReturnType<typeof
     ? ['Pro : comptes de scan sans limite commerciale. Choisissez le compte qui restera utilisable en cas de passage à Gratuit.','المحترف: حسابات مسح دون حد تجاري. اختاروا الحساب الذي يبقى متاحاً عند الانتقال إلى المجاني.']
     : ['Gratuit : un seul compte de scan opérationnel ; identification uniquement.','المجاني: حساب مسح واحد تشغيلي؛ التحقق من الهوية فقط.'])}</p>
     <p>${t(lang,['Les comptes de scan sont distincts des dossiers personnels. Ils ne donnent aucun droit de gestion.','حسابات المسح منفصلة عن الملفات الشخصية ولا تمنح أي صلاحية إدارية.'])}</p>
-    ${ticket}${create}<ul>${entries}</ul>`;
+    ${ticket}${create}${searchForm}<ul>${entries}</ul>`;
 }

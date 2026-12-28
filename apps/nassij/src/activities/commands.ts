@@ -13,6 +13,7 @@ import type { Context, Rights } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
 import { assertApplicationSettled, assertGroupFee } from '../finance/fees.ts';
 import { requireScannedCard } from '../cards/service.ts';
+import { authorizeScannerScope } from '../cards/scanner-auth.ts';
 import { civilToday } from '../profile.ts';
 import { campaignAudience, checkCampaignPerson, storedAudience } from './audience.ts';
 import type { AudienceRow } from './audience.ts';
@@ -144,6 +145,7 @@ export async function insertQualification(
 
 type Operation = {
   db: PoolConnection; context: Context & Partial<Rights>; personId: string; accountId: string; ninKeys: NinKeys | undefined;
+  scannerSession?: string;
   demand(permission: Permission): Promise<void>;
   holds(permission: Permission): Promise<boolean>;
   log(subject: string, proof?: string): Promise<void>;
@@ -325,7 +327,7 @@ async function recordAttendance(operation: Operation, command: Of<'attendance.re
     `SELECT x.group_id,x.starts_at,x.cancelled_at FROM activity_session x JOIN activity_group g ON g.id=x.group_id
      JOIN activity_section s ON s.id=g.section_id WHERE x.id=? AND s.organisation_id=? FOR UPDATE`,
     [command.sessionId, context.organisationId]);
-  if (!await operation.holds('activities.manage')) {
+  if (!(fromCard && operation.scannerSession === command.sessionId) && !await operation.holds('activities.manage')) {
     const [coach] = await db.execute<RowDataPacket[]>(
       "SELECT id FROM activity_assignment WHERE group_id=? AND person_id=? AND role='coach' AND ended_at IS NULL",
       [session.group_id, operation.personId]);
@@ -835,5 +837,22 @@ export async function operateActivities(pool: Pool, config: AssociationConfig, i
       log: (subject, proof) => journalIdentity(db, context,
         { actor: actor.accountId, action: command.action, subject, reference: proof }),
     }, command, config);
+  });
+}
+
+
+// The restricted scanner path has no personal identity or broad activity permission.
+// Only the already-authorized session may use the existing QR attendance writer.
+export async function scanFromDedicatedAccount(pool: Pool, config: AssociationConfig, session: string | undefined,
+  target: string, code: string) {
+  return transaction(pool, async (db) => {
+    const context = await requireMutationContext(db,config);
+    const scanner = await authorizeScannerScope(db,config,session,context,'session',target);
+    return run({
+      db,context,personId:'',accountId:scanner.account_id,ninKeys:config.ninKeys,scannerSession:target,
+      holds: async () => false,
+      demand: async () => { throw new RequestError(403,'IDENTITY_ACCESS_DENIED'); },
+      log: (subject,proof) => journalIdentity(db,context,{actor:scanner.account_id,action:'attendance.scan',subject,reference:proof}),
+    }, {action:'attendance.scan',sessionId:target,code},config);
   });
 }
