@@ -8,13 +8,15 @@ import { chromium } from 'playwright-core';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { financeAggregates } from '../../apps/nassij/src/dashboard/aggregates.ts';
 import { financeIndicators } from '../../apps/nassij/src/dashboard/indicators.ts';
+import { assertWithinBudget } from '../../apps/nassij/src/finance/spending.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
+import { dinarsBigInt } from '../../apps/nassij/src/finance/money.ts';
 import { harness } from './identity-consolidation.ts';
 
 type Body = Record<string, unknown>;
 const reference = 'RECETTE-FINANCE';
 
-export async function financeScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig) {
+export async function financeScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, expectedPro?: boolean) {
   const h = harness(app, pool, config);
   const user = async (name: string, ...permissions: string[]) => {
     const account = await h.actor(name);
@@ -94,6 +96,43 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   await refused(president, { action: 'receivable.cancel', receivableId: first }, 'REQUEST_STATE_CONFLICT');
   await balanced();
 
+  // ED-038: a live portfolio is optional, but the underlying statements remain accessible in both editions.
+  const portfolioUrl = '/finance/recovery';
+  const licence = (await rows('SELECT licence_token FROM installation'))[0]!.licence_token;
+  const statsOnly = await user('statsrecouvrement', 'finance.stats');
+  const canRecover = expectedPro ?? String((await rows('SELECT profile_code FROM organisation'))[0]!.profile_code).startsWith('csa-');
+  const recovery = (who: User | undefined, query = '') => h.call(portfolioUrl + query, 'GET', undefined, who?.cookie);
+  assert.equal((await recovery(undefined)).statusCode, 401);
+  assert.equal((await recovery(payer)).statusCode, 403);
+  assert.equal((await recovery(statsOnly)).statusCode, 403);
+  assert.equal((await recovery(auditor, '?age=invalid')).statusCode, 422);
+  const overview = await recovery(auditor, '?kind=contribution');
+  if (canRecover) {
+    assert.equal(overview.statusCode, 200, overview.body);
+    assert.match(overview.body, /Enfant débiteur/);
+    assert.match(overview.body, /600,50 DZD/);
+    assert.match(overview.body, /0,50 DZD/);
+    assert.doesNotMatch(overview.body, /Autre enfant/); // reconciled and cancelled
+    const delay = Math.round((Date.parse(today) - Date.parse(year + '-01-31')) / 86_400_000);
+    const bucket = delay <= 0 ? 'current' : delay <= 30 ? '1-30' : delay <= 60 ? '31-60' : delay <= 90 ? '61-90' : '91+';
+    assert.match((await recovery(treasurer, '?age=' + encodeURIComponent(bucket))).body, /Enfant débiteur/);
+    assert.doesNotMatch((await recovery(auditor, '?kind=activity')).body, /Enfant débiteur/);
+    assert.doesNotMatch((await recovery(auditor, '?page=2')).body, /Enfant débiteur/);
+    const arabic = await recovery(president, '?lang=ar');
+    assert.equal(arabic.statusCode, 200, arabic.body);
+    assert.match(arabic.body, /dir="rtl"/);
+    await pool.execute("UPDATE installation SET licence_token='licence-invalide-de-recette' WHERE singleton=1");
+    try {
+      assert.equal((await recovery(auditor)).statusCode, 409);
+      assert.equal((await h.call('/finance/statements/' + current, 'GET', undefined, auditor.cookie)).statusCode, 200);
+    } finally {
+      await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [licence]);
+    }
+  } else {
+    assert.equal(overview.statusCode, 409, overview.body);
+    assert.equal((await h.call('/finance/statements/' + current, 'GET', undefined, auditor.cookie)).statusCode, 200);
+  }
+
   // A restricted subsidy cannot pay more than it received; requester, approver and payer are separated.
   const fund = await ok(treasurer, { action: 'fund.create', label: 'Subvention fictive', restriction: 'Matériel uniquement' });
   const subsidy = await ok(treasurer, { action: 'payment.declare', payer: 'Commune fictive', method: 'transfer',
@@ -170,6 +209,25 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   await ok(president, { action: 'expense.reverse', expenseId: expense });
   const budget = await ok(treasurer, { action: 'budget.propose', exerciseId: current, expenseAccountId: charges, amount: '100' });
   await ok(president, { action: 'budget.approve', budgetId: budget });
+  // ED-035: at 23:30 UTC on 31 December Algeria is already in the next exercise.
+  // Freeze only this DB connection's SQL clock, never the server or application clock.
+  const midnight = new Date(past + '-12-31T23:30:00.000Z');
+  assert.equal(civilToday(midnight), year + '-01-01');
+  const budgetClockDb = await pool.getConnection();
+  try {
+    await budgetClockDb.query('SET timestamp=?', [Math.floor(midnight.getTime() / 1000)]);
+    const [clock] = await budgetClockDb.execute<RowDataPacket[]>("SELECT DATE_FORMAT(UTC_DATE(),'%Y-%m-%d') AS day");
+    assert.equal(clock[0]!.day, past + '-12-31');
+    const [organisation] = await budgetClockDb.execute<RowDataPacket[]>('SELECT id,profile_code,profile_version FROM organisation');
+    const operation = { db: budgetClockDb, context: { organisationId: String(organisation[0]!.id),
+      profile: String(organisation[0]!.profile_code), version: Number(organisation[0]!.profile_version) } };
+    const overEnvelope = { expense_id: charges, section_id: null, amount: 10001 };
+    await assert.rejects(assertWithinBudget(operation, overEnvelope, midnight), /BUDGET_EXCEEDED/);
+    // One hour earlier the open exercise for the new budget was not yet applicable.
+    await assert.doesNotReject(assertWithinBudget(operation, overEnvelope, new Date(midnight.getTime() - 3_600_000)));
+  } finally {
+    budgetClockDb.destroy(); // discard the session-local clock, including on an assertion failure
+  }
   const plain = { ...request('90'), fundId: undefined };
   const overBudget = await ok(treasurer, plain);
   await refused(president, { action: 'expense.approve', expenseId: overBudget }, 'BUDGET_EXCEEDED');
@@ -214,6 +272,46 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   assert.match(csv.body, /"compte";"intitule"/);
   assert.equal((await h.call(statementsUrl, 'GET', undefined, payer.cookie)).statusCode, 403);
   assert.equal((await h.call(statementsUrl + '/ledger.csv', 'GET')).statusCode, 401);
+
+  // ED-039: hypotheses must neither post an entry nor affect budget authorisations.
+  const projectionUrl = statementsUrl + '/projection';
+  const assumptions = { additionalRevenue: '1234567890,01', additionalExpense: '67,89' };
+  assert.equal((await h.call(projectionUrl, 'GET')).statusCode, 401);
+  assert.equal((await h.call(projectionUrl, 'GET', undefined, payer.cookie)).statusCode, 403);
+  assert.equal((await h.call(projectionUrl, 'POST', assumptions, payer.cookie)).statusCode, 403);
+  const initialProjection = await h.call(projectionUrl, 'GET', undefined, auditor.cookie);
+  if (canRecover) {
+    assert.equal(initialProjection.statusCode, 200, initialProjection.body);
+    assert.match(initialProjection.body, /Scénarios financiers Pro/);
+    assert.match(initialProjection.body, /Enveloppes approuvées/);
+    assert.match(initialProjection.body, /Compte fictif 6000/);
+    assert.match(initialProjection.body, /100,00 DZD/);
+    assert.match(initialProjection.body, new RegExp(past + '-01-01'));
+    const [actual] = await rows(`SELECT COALESCE(SUM(CASE a.kind
+      WHEN 'revenue' THEN CAST(n.credit AS SIGNED)-CAST(n.debit AS SIGNED)
+      WHEN 'expense' THEN CAST(n.credit AS SIGNED)-CAST(n.debit AS SIGNED) ELSE 0 END),0) AS result
+      FROM finance_line n JOIN finance_entry e ON e.id=n.entry_id JOIN finance_account a ON a.id=n.ledger_id
+      WHERE e.exercise_id=?`, current);
+    const [before] = await rows('SELECT COUNT(*) AS count FROM finance_entry');
+    const budgetBefore = await rows('SELECT id,amount,state FROM finance_budget ORDER BY id');
+    const expenseBefore = await rows('SELECT id,amount,state FROM finance_expense ORDER BY id');
+    const scenario = await h.call(projectionUrl + '?lang=ar', 'POST', assumptions, auditor.cookie);
+    assert.equal(scenario.statusCode, 200, scenario.body);
+    assert.match(scenario.body, /dir="rtl"/);
+    assert.ok(scenario.body.includes(dinarsBigInt(BigInt(String(actual!.result)) + 123456789001n - 6789n)), scenario.body);
+    assert.equal((await h.call(projectionUrl, 'POST', { ...assumptions, additionalExpense: '-1' }, auditor.cookie)).statusCode, 422);
+    const openProjection = await h.call('/finance/statements/' + previous + '/projection', 'GET', undefined, auditor.cookie);
+    assert.equal(openProjection.statusCode, 200, openProjection.body);
+    assert.match(openProjection.body, /Exercice ouvert/);
+    assert.equal(String((await rows('SELECT COUNT(*) AS count FROM finance_entry'))[0]!.count), String(before!.count));
+    assert.deepEqual(await rows('SELECT id,amount,state FROM finance_budget ORDER BY id'), budgetBefore);
+    assert.deepEqual(await rows('SELECT id,amount,state FROM finance_expense ORDER BY id'), expenseBefore);
+    await balanced();
+  } else {
+    assert.equal(initialProjection.statusCode, 409, initialProjection.body);
+    assert.equal((await h.call(projectionUrl, 'POST', assumptions, auditor.cookie)).statusCode, 409);
+    assert.equal((await h.call(statementsUrl, 'GET', undefined, auditor.cookie)).statusCode, 200);
+  }
 
   // Two records nobody has told apart are one person: their accounts cannot validate each other, and a relation
   // carried by the duplicate of the decider still counts.
@@ -359,6 +457,11 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   // A closed exercise accepts nothing more.
   await refused(president, { action: 'exercise.close', exerciseId: current }, 'PAYMENTS_PENDING');
   await ok(president, { action: 'exercise.close', exerciseId: previous });
+  if (club) {
+    const closedProjection=await h.call('/finance/statements/' + previous + '/projection','GET',undefined,auditor.cookie);
+    assert.equal(closedProjection.statusCode,200,closedProjection.body);
+    assert.match(closedProjection.body,/Exercice clos/);
+  }
   await refused(treasurer, { ...fees, entryDate: past + '-03-01' }, 'PERIOD_CLOSED');
 
   // A family payer sees only the persons they are authorised for.
@@ -492,8 +595,19 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
   try {
     for (const lang of ['fr', 'ar']) {
+      if (canRecover) {
+        const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+        const [name, value] = auditor.cookie.split('=');
+        await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
+        const tab = await context.newPage();
+        assert.equal((await tab.goto(config.origin + projectionUrl + '?lang=' + lang))?.status(), 200);
+        const report = await new AxeBuilder({ page: tab }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
+        assert.deepEqual(report.violations.map((item) => item.id + ' ' + item.nodes[0]?.html), [], projectionUrl);
+        assert.ok(await tab.evaluate('document.documentElement.scrollWidth<=window.innerWidth'), 'overflow ' + projectionUrl);
+        await context.close();
+      }
       for (const [who, route] of [[president, '/finance'], [treasurer, '/finance'], [payer, '/finance/mine'], [payer, '/finance/receipt/' + paidStage],
-        [auditor, statementsUrl]] as const) {
+        [auditor, statementsUrl], ...(canRecover ? [[auditor, portfolioUrl] as const] : [])] as const) {
         const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
         const [name, value] = who.cookie.split('=');
         await context.addCookies([{ name: name!, value: value!, url: config.origin }]);

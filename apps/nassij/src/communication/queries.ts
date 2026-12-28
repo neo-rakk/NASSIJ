@@ -26,12 +26,13 @@ export async function markRead(pool: Pool, session: string | undefined, message:
 export async function senderRegister(pool: Pool, session: string | undefined) {
   await sender(pool, session);
   const [sent] = await pool.query<(RowDataPacket & {
-    id: string; subject_fr: string; created_at: string; unreached: number; total: number; seen: string; mailed: string; failed: string;
+    id: string; subject_fr: string; created_at: string; unreached: number; total: number; seen: string; mailed: string; failed: string; uncertain: string;
   })[]>(
     `SELECT m.id,m.subject_fr,m.created_at,m.unreached,COUNT(d.account_id) AS total,COALESCE(SUM(d.read_at IS NOT NULL),0) AS seen,
-       COALESCE(SUM(d.mail_state='sent'),0) AS mailed,COALESCE(SUM(d.mail_state='failed'),0) AS failed
+       COALESCE(SUM(d.mail_state='sent'),0) AS mailed,COALESCE(SUM(d.mail_state='failed'),0) AS failed,
+       COALESCE(SUM(d.mail_state='uncertain'),0) AS uncertain
      FROM communication_message m LEFT JOIN communication_delivery d ON d.message_id=m.id
-     GROUP BY m.id ORDER BY m.created_at DESC LIMIT 50`);
+     WHERE m.audience<>'business' GROUP BY m.id ORDER BY m.created_at DESC LIMIT 50`);
   const [contacts] = await pool.query<(RowDataPacket & {
     id: string; name: string; email: string; subject: string; body: string; created_at: string; handled_at: string | null;
   })[]>('SELECT * FROM contact_request ORDER BY handled_at IS NOT NULL,created_at DESC LIMIT 200');
