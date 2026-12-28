@@ -12,3 +12,9 @@ export function dinars(amount: number) {
   const absolute = Math.abs(amount);
   return (amount < 0 ? '-' : '') + Math.floor(absolute / 100) + ',' + String(absolute % 100).padStart(2, '0') + ' DZD';
 }
+
+/** Exact formatting for aggregates and scenarios beyond JavaScript's safe integer range. */
+export function dinarsBigInt(amount: bigint) {
+  const absolute = amount < 0n ? -amount : amount;
+  return (amount < 0n ? '-' : '') + String(absolute / 100n) + ',' + String(absolute % 100n).padStart(2, '0') + ' DZD';
+}

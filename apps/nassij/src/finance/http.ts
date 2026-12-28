@@ -12,9 +12,12 @@ import { attachDocument, readDocument } from './documents.ts';
 import { financeCommand } from './form.ts';
 import { dinars } from './money.ts';
 import { financeWorkspace, myAccount, receipt, statements, recoveryPortfolio, recoveryKinds, recoveryAges } from './queries.ts';
-import { financePage, myAccountPage, receiptPage, statementsPage, recoveryPage } from './view.ts';
+import { financePage, myAccountPage, receiptPage, statementsPage, recoveryPage, projectionPage } from './view.ts';
+import { financeProjection } from './projection.ts';
 
 const record = z.record(z.string(), z.string());
+const scenarioAmount = z.string().trim().regex(/^\d{1,10}(?:[.,]\d{1,2})?$/);
+const scenario = z.strictObject({ additionalRevenue: scenarioAmount, additionalExpense: scenarioAmount });
 
 // A text starting like a formula would be run by a spreadsheet: it is kept as text.
 const cell = (value: unknown) => '"' + String(value).replace(/^(?=[=+\-@\t\r])/, "'").replaceAll('"', '""') + '"';
@@ -56,8 +59,22 @@ export async function registerFinance(
   };
   app.get('/finance/receipt/:id', async (request, reply) => reply.type(html)
     .send(receiptPage(language(request.query), recette, await receipt(pool, session(request), identifier(request)))));
-  app.get('/finance/statements/:id', async (request, reply) => reply.type(html)
-    .send(statementsPage(language(request.query), recette, await statements(pool, session(request), identifier(request)))));
+  app.get('/finance/statements/:id', async (request, reply) => {
+    const data = await statements(pool, session(request), identifier(request));
+    const rights = (await installedEdition(pool, config)).rights;
+    return reply.type(html).send(statementsPage(language(request.query), recette, data, hasFeature(rights, 'ED-039')));
+  });
+  app.get('/finance/statements/:id/projection', async (request, reply) => {
+    const data = await financeProjection(pool, config, session(request), identifier(request),
+      { additionalRevenue: '0', additionalExpense: '0' });
+    return reply.type(html).send(projectionPage(language(request.query), recette, data));
+  });
+  app.post('/finance/statements/:id/projection', submit, async (request, reply) => {
+    const parsed = scenario.safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
+    const data = await financeProjection(pool, config, session(request), identifier(request), parsed.data);
+    return reply.type(html).send(projectionPage(language(request.query), recette, data));
+  });
   app.get('/finance/statements/:id/ledger.csv', async (request, reply) => {
     const id = identifier(request);
     const { lines } = await statements(pool, session(request), id);
