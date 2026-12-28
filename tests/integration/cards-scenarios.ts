@@ -9,6 +9,7 @@ import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { encodeCard } from '../../apps/nassij/src/cards/token.ts';
 import { civilMajority } from '../../apps/nassij/src/identity/civil.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
+import { membershipFees } from './membership-fee.ts';
 import { harness } from './identity-consolidation.ts';
 
 export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: AssociationConfig, expired: string, pro: boolean,
@@ -612,6 +613,13 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     assert.ok(scanHtml.body.includes('value="access:'+pointId+'" selected'));
     assert.match(scanHtml.body,/name="code"[^>]*autofocus/);
     assert.ok(!scanHtml.body.includes(code));
+    // Another family member's unpaid contribution is legitimate accounting data,
+    // not a reason to block this person's access or an otherwise free event.
+    await pool.execute("UPDATE card_access_point SET ends_at='24:00:00' WHERE id=?",[pointId]);
+    const fees=membershipFees(app,pool,config);
+    await fees.raise(minor.personId);
+    const unrestricted=await scanned(reactivated.cookie,'access',pointId);
+    assert.equal(unrestricted.json().allowed,true,unrestricted.body);
     const offer = await post(activity,clerk.cookie,{action:'offer.create',kind:'activity',titleFr:'Événement fictif',titleAr:'فعالية تجريبية',
       opensOn:civilToday(),closesOn:civilToday(new Date(Date.now()+86400000)),reference:'RECETTE'});
     assert.equal(offer.statusCode,200,offer.body);
@@ -630,6 +638,61 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
       VALUES (?,?,?,'confirmed','Membre fictif','1990-01-01','{}',?)`,[randomUUID(),offerId,household,member.personId]);
     assert.equal((await scanned(reactivated.cookie,'event',offerId)).json().allowed,true);
     assert.equal((await scanned(reactivated.cookie,'event',offerId)).json().reason,'already-entered');
+    // Charged activity: even a historical confirmed file cannot bypass its own
+    // expressly required, reconciled fee. Build the financial records through the real engine.
+    const chargeable=await post(activity,clerk.cookie,{action:'offer.create',kind:'activity',titleFr:'Événement payant fictif',
+      titleAr:'فعالية مدفوعة افتراضية',opensOn:civilToday(),closesOn:civilToday(new Date(Date.now()+86400000)),
+      feeRequired:true,reference:'RECETTE'});
+    assert.equal(chargeable.statusCode,200,chargeable.body);
+    const paidOffer=chargeable.json().id;
+    assert.equal((await post(activity,clerk.cookie,{action:'offer.publish',offerId:paidOffer,reference:'RECETTE'})).statusCode,200);
+    assert.equal((await scope(reactivated.id,'event',paidOffer)).statusCode,200);
+    const paidHousehold=randomUUID(),paidApplication=randomUUID();
+    await pool.execute('INSERT INTO registration_household (id,token_digest,email) VALUES (?,?,?)',[paidHousehold,randomBytes(32),'scan-payant@example.invalid']);
+    await pool.execute(`INSERT INTO registration_application(id,offer_id,household_id,state,applicant_name,birth_date,answers,person_id,member_at_acceptance)
+      VALUES (?,?,?,'accepted','Membre fictif','1990-01-01','{}',?,1)`,[paidApplication,paidOffer,paidHousehold,member.personId]);
+    const ledger=async(code:string)=>{
+      const [[row]]=await pool.execute<(RowDataPacket & {id:string})[]>('SELECT id FROM finance_account WHERE code=?',[code]);
+      assert.ok(row);
+      return row.id;
+    };
+    const due=await fees.command('record',{action:'application.invoice',applicationId:paidApplication,
+      amount:'1500',dueOn:civilToday(),receivableAccountId:await ledger('4119'),revenueAccountId:await ledger('7009')});
+    const [[amountState]]=await pool.execute<RowDataPacket[]>('SELECT amount_state FROM finance_receivable WHERE id=?',[due]);
+    if(amountState!.amount_state==='pending') await fees.command('approve',{action:'receivable.approve-amount',receivableId:due,note:'Montant de recette'});
+    // Explicit historical inconsistent-state fixture; normal confirmation is already
+    // guarded by the registration engine. It must not be accepted by the scanner.
+    await pool.execute("UPDATE registration_application SET state='confirmed' WHERE id=?",[paidApplication]);
+    const feePoint=await post(advanced,clerk.cookie,{action:'point.add',label:'Entrée payante fictive',zone:'Recette',
+      starts:'00:00',ends:'23:59',scope:'offer',target:paidOffer});
+    assert.equal(feePoint.statusCode,200,feePoint.body);
+    const feePointId=feePoint.json().id;
+    await pool.execute("UPDATE card_access_point SET ends_at='24:00:00' WHERE id=?",[feePointId]);
+    assert.equal((await scope(reactivated.id,'access',feePointId)).statusCode,200);
+    const paidAdmission=()=>scanned(reactivated.cookie,'event',paidOffer);
+    const paidAccess=()=>scanned(reactivated.cookie,'access',feePointId);
+    assert.equal((await paidAdmission()).statusCode,409);
+    const refusedFee=await paidAccess();
+    assert.equal(refusedFee.json().allowed,false,refusedFee.body);
+    assert.equal(refusedFee.json().reason,'not-eligible');
+    assert.doesNotMatch(refusedFee.body,/1500|PAYMENT|finance_receivable/);
+    const paymentId=await fees.command('record',{action:'payment.declare',payer:'Payeur fictif',method:'transfer',
+      externalReference:'RECETTE-CARTES-'+randomUUID(),receivedOn:civilToday(),bankAccountId:await ledger('5129'),
+      allocations:[{receivableId:due,amount:'1500'}]});
+    assert.equal((await paidAdmission()).statusCode,409);
+    assert.equal((await paidAccess()).json().allowed,false);
+    await fees.command('approve',{action:'payment.reconcile',paymentId});
+    const admittedPaid=await paidAdmission();
+    assert.equal(admittedPaid.json().allowed,true,admittedPaid.body);
+    assert.equal((await paidAccess()).json().allowed,true);
+    await fees.command('approve',{action:'payment.reverse',paymentId});
+    assert.equal((await paidAdmission()).statusCode,409);
+    assert.equal((await paidAccess()).json().allowed,false);
+    const manualFee=await post(advanced,clerk.cookie,{action:'access.manual',point:feePointId,person:member.personId,reference:'RECETTE'});
+    assert.equal(manualFee.json().allowed,false,manualFee.body);
+    assert.equal((await scanned(reactivated.cookie,'access',pointId)).json().allowed,true);
+    assert.equal((await scanned(reactivated.cookie,'event',offerId)).json().reason,'already-entered');
+
     assert.equal((await post(scannerAdmin,clerk.cookie,{action:'identify',account:reactivated.id,enabled:'no'})).statusCode,200);
     assert.equal((await post(scanRoute,reactivated.cookie,{code})).statusCode,403);
     assert.equal((await post(scannerAdmin,clerk.cookie,{action:'identify',account:reactivated.id,enabled:'yes'})).statusCode,200);
