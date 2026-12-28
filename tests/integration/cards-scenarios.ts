@@ -7,6 +7,7 @@ import sharp from 'sharp';
 import { createRequire } from 'node:module';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { encodeCard } from '../../apps/nassij/src/cards/token.ts';
+import { civilMajority } from '../../apps/nassij/src/identity/civil.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { harness } from './identity-consolidation.ts';
 
@@ -164,11 +165,11 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal(reactivated.id,first.id);
   assert.equal((await post(scanRoute,reactivated.cookie,{code})).json().state,'active');
 
-  const upload = async (buffer: Buffer,cookie: string) => {
+  const upload = async (buffer: Buffer,cookie: string,person=member.personId,remoteAddress?:string) => {
     const boundary = 'recette-card';
     const payload=Buffer.concat([Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="photo"; filename="photo.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'),
       buffer,Buffer.from('\r\n--'+boundary+'--\r\n')]);
-    return app.inject({method:'POST',url:'/cards/member/'+member.personId+'/photo',payload,
+    return app.inject({method:'POST',url:'/cards/member/'+person+'/photo',payload,...(remoteAddress?{remoteAddress}:{}),
       headers:{origin:config.origin,cookie,'content-type':'multipart/form-data; boundary='+boundary}});
   };
   const fake = await sharp({create:{width:400,height:320,channels:3,background:'#48734d'}})
@@ -208,6 +209,98 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal((await get('/cards/member/'+member.personId,parent.cookie)).statusCode,404);
   assert.match(String((await upload(fake,parent.cookie)).headers.location),/IDENTITY_ACCESS_DENIED/);
   assert.deepEqual((await get('/cards/photo/'+member.personId,member.cookie)).rawPayload,portrait.rawPayload);
+
+  // A minor's real card, independent of the adult scenario. Separate payer and
+  // representative. Expired authority must be re-checked on every direct route.
+  const minor=await user('carte-mineur-fictif');
+  const birth=new Date();
+  birth.setUTCFullYear(birth.getUTCFullYear()-10);
+  await pool.execute('INSERT INTO person_civil (person_id,birth_date,reference) VALUES (?,?,?)',
+    [minor.personId,civilToday(birth),'RECETTE-MINEUR']);
+  const minorMembership=randomUUID();
+  await pool.execute('INSERT INTO identity_membership (id,person_id,effective_from,reference) VALUES (?,?,UTC_TIMESTAMP(3)-INTERVAL 1 DAY,?)',
+    [minorMembership,minor.personId,'RECETTE-MINEUR']);
+  const minorRequest=randomUUID();
+  await pool.execute(`INSERT INTO family_request(id,version,person_id,submitted_by,to_family_id,state,reason_ref)
+    VALUES (?,1,?,?,?,'applied','RECETTE')`,[minorRequest,minor.personId,clerk.personId,family]);
+  await pool.execute(`INSERT INTO family_link(id,person_id,family_id,request_id,started_at)
+    VALUES (UUID(),?,?,?,UTC_TIMESTAMP(3))`,[minor.personId,family,minorRequest]);
+  const minorAuthority=await h.represent(minor.personId,parent.personId,family);
+  await h.represent(minor.personId,payer.personId,family,'pay');
+  const minorIssue={...issue,person:minor.personId};
+  const issueMinor=async()=>{
+    assert.equal((await post(route,clerk.cookie,minorIssue)).statusCode,200);
+    const [[row]]=await pool.execute<(RowDataPacket & {id:string})[]>("SELECT id FROM member_card WHERE person_id=? AND state='issued'",[minor.personId]);
+    assert.ok(row);
+    const url='/cards/show/'+row.id+'/qr.png';
+    const response=await get(url,minor.cookie);
+    assert.equal(response.statusCode,200,response.body);
+    return {id:row.id,code:await codeOf(response.rawPayload)};
+  };
+  const minorCard=await issueMinor();
+  const minorPage='/cards/member/'+minor.personId;
+  const minorShow='/cards/show/'+minorCard.id;
+  const minorPhoto='/cards/photo/'+minor.personId;
+  assert.match(String((await upload(fake,minor.cookie,minor.personId,'192.0.2.241')).headers.location),/IDENTITY_ACCESS_DENIED/);
+  const permitted=await upload(fake,parent.cookie,minor.personId,'192.0.2.242');
+  assert.equal(permitted.statusCode,303);
+  assert.doesNotMatch(String(permitted.headers.location),/error=/);
+  const [[minorPending]]=await pool.execute<(RowDataPacket & {version_id:string})[]>('SELECT version_id FROM member_card_photo WHERE person_id=?',[minor.personId]);
+  assert.ok(minorPending);
+  assert.equal((await post(route,clerk.cookie,{action:'photo-decision',person:minor.personId,version:minorPending.version_id,decision:'approved'})).statusCode,200);
+  for(const url of [minorPage,minorShow,minorShow+'/qr.png',minorPhoto]){
+    assert.equal((await get(url,parent.cookie)).statusCode,200,url);
+    assert.equal((await get(url,payer.cookie)).statusCode,404,url);
+  }
+  assert.match((await get('/cards',parent.cookie)).body,/carte-mineur-fictif/);
+  assert.equal((await post('/cards/print',parent.cookie,{ids:minorCard.id})).statusCode,403);
+  await pool.execute('UPDATE family_authority SET ends_at=starts_at+INTERVAL 1 SECOND WHERE id=?',[minorAuthority]);
+  for(const url of [minorPage,minorShow,minorShow+'/qr.png',minorPhoto]){
+    assert.equal((await get(url,parent.cookie)).statusCode,404,url);
+  }
+  assert.doesNotMatch((await get('/cards',parent.cookie)).body,/carte-mineur-fictif/);
+  assert.match(String((await upload(fake,parent.cookie,minor.personId,'192.0.2.242')).headers.location),/IDENTITY_ACCESS_DENIED/);
+  // A new, still valid representation recorded before majority also lapses at
+  // majority. The separate payer must never gain card/portrait visibility.
+  await h.represent(minor.personId,parent.personId,family);
+  assert.equal((await get(minorShow,parent.cookie)).statusCode,200);
+  const ageOfMajority=new Date();
+  ageOfMajority.setUTCFullYear(ageOfMajority.getUTCFullYear()-civilMajority);
+  ageOfMajority.setUTCDate(ageOfMajority.getUTCDate()-1);
+  await pool.execute('UPDATE person_civil SET birth_date=? WHERE person_id=?',[civilToday(ageOfMajority),minor.personId]);
+  // Record the fixture as granted during minority (before the birthday).
+  await pool.execute("UPDATE family_authority SET starts_at=UTC_TIMESTAMP(3)-INTERVAL 10 DAY WHERE person_id=? AND agent_id=? AND ends_at>UTC_TIMESTAMP(3)",
+    [minor.personId,parent.personId]);
+  assert.equal((await get(minorShow,parent.cookie)).statusCode,404);
+  assert.equal((await get(minorPhoto,parent.cookie)).statusCode,404);
+
+  const assertedState=async(card:{id:string;code:string},state:string)=>{
+    for(const [url,cookie] of [[verify,verifier.cookie],[scanRoute,reactivated.cookie]] as const){
+      const result=await post(url,cookie,{code:card.code});
+      assert.equal(result.statusCode,200,result.body);
+      assert.deepEqual(result.json(),{state});
+    }
+    assert.equal((await get('/cards/show/'+card.id+'/qr.png',minor.cookie)).statusCode,404);
+    const archive=await get('/cards/show/'+card.id+'?lang=ar',minor.cookie);
+    assert.equal(archive.statusCode,200);
+    assert.doesNotMatch(archive.body,/class="print-qr"/);
+  };
+  // Real authorized loss/revocation commands; a saved copy of a QR cannot
+  // regain validity. Repeat transitions fail closed.
+  const lost={action:'lost',person:minor.personId,card:minorCard.id,reason:'RECETTE-PERTE'};
+  assert.equal((await post(route,parent.cookie,lost)).statusCode,403);
+  assert.equal((await post(route,clerk.cookie,lost)).statusCode,200);
+  assert.equal((await post(route,clerk.cookie,lost)).statusCode,409);
+  await assertedState(minorCard,'lost');
+  const revokedCard=await issueMinor();
+  assert.equal((await post(route,clerk.cookie,{action:'revoke',person:minor.personId,card:revokedCard.id,reason:'RECETTE-RETRAIT'})).statusCode,200);
+  await assertedState(revokedCard,'revoked');
+  const expiredCopy=await issueMinor();
+  await pool.execute('UPDATE member_card SET expires_on=DATE(UTC_TIMESTAMP()+INTERVAL 1 HOUR)-INTERVAL 1 DAY WHERE id=?',[expiredCopy.id]);
+  await assertedState(expiredCopy,'expired');
+  const endedCard=await issueMinor();
+  await pool.execute('UPDATE identity_membership SET ended_at=UTC_TIMESTAMP(3) WHERE id=?',[minorMembership]);
+  await assertedState(endedCard,'membership-ended');
 
   const templateRoute='/api/v1/cards/template';
   const templateInput={subtitleFr:'Club fictif',subtitleAr:'نادي افتراضي',accent:'#234567',layout:'compact',showLogo:'no',showPhoto:'no'};
@@ -502,6 +595,11 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     // A dedicated scanner may operate only the explicitly assigned access point and event.
     assert.equal((await scanned(reactivated.cookie,'access',pointId)).statusCode,403);
     assert.equal((await scope(reactivated.id,'access',pointId)).statusCode,200);
+    for(const invalid of [minorCard,revokedCard,expiredCopy,endedCard]){
+      const result=await scanned(reactivated.cookie,'access',pointId,invalid.code);
+      assert.equal(result.statusCode,200,result.body);
+      assert.equal(result.json().allowed,false);
+    }
     const accessScan = await scanned(reactivated.cookie,'access',pointId);
     assert.equal(accessScan.statusCode,200,accessScan.body);
     assert.equal(accessScan.json().allowed,true);
@@ -521,6 +619,10 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     assert.equal((await post(activity,clerk.cookie,{action:'offer.publish',offerId,reference:'RECETTE'})).statusCode,200);
     assert.equal((await scope(reactivated.id,'event',offerId)).statusCode,200);
     assert.equal((await scanned(reactivated.cookie,'event',offerId)).statusCode,409);
+    for(const invalid of [minorCard,revokedCard,expiredCopy,endedCard]){
+      const result=await scanned(reactivated.cookie,'event',offerId,invalid.code);
+      assert.equal(result.statusCode,409,result.body);
+    }
     // A fictive confirmed registration; the registration engine is covered separately.
     const household = randomUUID();
     await pool.execute('INSERT INTO registration_household (id,token_digest,email) VALUES (?,?,?)',[household,randomBytes(32),'scan-evenement@example.invalid']);

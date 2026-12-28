@@ -8,7 +8,7 @@ type Representation = { id: string; family_id: string; kind: 'represent' | 'pay'
 // Representation and consultation recorded during minority lapse at majority; those recorded afterwards stand on their
 // own proof. Payment responsibility is a separate matter and is not ended by age.
 const lapsed = `EXISTS (SELECT 1 FROM person_civil c WHERE c.person_id=a.person_id AND a.kind IN ('represent','consult')
-  AND c.birth_date<=UTC_DATE()-INTERVAL ${civilMajority} YEAR AND a.starts_at<c.birth_date+INTERVAL ${civilMajority} YEAR)`;
+  AND c.birth_date<=DATE(UTC_TIMESTAMP()+INTERVAL 1 HOUR)-INTERVAL ${civilMajority} YEAR AND a.starts_at<c.birth_date+INTERVAL ${civilMajority} YEAR)`;
 const active = 'a.starts_at<=UTC_TIMESTAMP(3) AND a.ends_at>UTC_TIMESTAMP(3) AND a.revoked_at IS NULL AND NOT ' + lapsed;
 
 export function familyScopes(row: FamilyScope) {
