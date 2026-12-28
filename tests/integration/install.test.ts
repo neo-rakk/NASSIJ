@@ -59,10 +59,23 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
   await symlink(join(project, 'dist/releases/nassij/node_modules'), join(app, 'node_modules'));
 
   const envFile = join(folder, 'nassij.env');
-  const listener = createServer();
-  await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const appPort = (listener.address() as { port: number }).port;
-  await new Promise((resolve) => listener.close(resolve));
+  // Reserve each port with the OS until immediately before its server starts.
+  // An adjacent port is not guaranteed to be free, particularly when Node runs
+  // the independent integration suites concurrently.
+  const reservePort = async () => {
+    const listener = createServer();
+    const ready = once(listener, 'listening');
+    listener.listen(0, '127.0.0.1');
+    await ready;
+    const port = (listener.address() as { port: number }).port;
+    const release = async () => {
+      if (listener.listening) await new Promise<void>((resolve,reject) => listener.close(error=>error?reject(error):resolve()));
+    };
+    t.after(release);
+    return {port,release};
+  };
+  const appPortLease = await reservePort();
+  const appPort = appPortLease.port;
   const origin = 'http://127.0.0.1:' + appPort;
   const environment = { PATH: process.env.PATH, NASSIJ_ENV_FILE: envFile };
   await run(process.execPath, ['apps/nassij/src/install.js', 'prepare', envFile, join(folder, 'private'), 'https://club.example.dz'],
@@ -118,14 +131,20 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
     'https://editeur.example.dz/nassij'];
   await licenceRun(prepare);
   await assert.rejects(licenceRun(prepare), /ALREADY_PREPARED/);
-  const licencePort = appPort === 65535 ? appPort - 1 : appPort + 1;
+  const licencePortLease = await reservePort();
+  const licencePort = licencePortLease.port;
+  assert.notEqual(licencePort, appPort);
   await appendFile(licenceEnv, ['LICENCE_DB_HOST=' + host, 'LICENCE_DB_PORT=' + port, 'LICENCE_DB_NAME=' + licenceName,
     'LICENCE_DB_USER=' + user, 'LICENCE_DB_PASSWORD=' + password, 'LICENCE_PORT=' + licencePort, ''].join('\n'));
   await licenceRun(['--env-file=' + licenceEnv, 'apps/licence-server/src/migrate.js']);
+  await licencePortLease.release();
   const licenceServer = spawn(process.execPath, ['-e', "require('./app.cjs')"],
     { cwd: licences, env: { PATH: process.env.PATH, NASSIJ_ENV_FILE: licenceEnv } });
+  let licenceLog = '';
+  licenceServer.stdout.on('data',(chunk: Buffer) => { licenceLog += chunk.toString(); });
+  licenceServer.stderr.on('data',(chunk: Buffer) => { licenceLog += chunk.toString(); });
   t.after(async () => {
-    if (licenceServer.exitCode !== null) return;
+    if (licenceServer.exitCode !== null || licenceServer.signalCode !== null) return;
     const closed = once(licenceServer, 'close');
     licenceServer.kill();
     await closed;
@@ -133,12 +152,13 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
   const answers = async (url: string) => {
     for (let attempt = 0; attempt < 100; attempt++) {
       const status = await fetch(url).then((response) => response.status, () => 0);
-      if (status) return status;
+      if (status || licenceServer.exitCode !== null || licenceServer.signalCode !== null) return status;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     return 0;
   };
-  assert.equal(await answers('http://127.0.0.1:' + licencePort + '/nassij/health'), 200);
+  assert.equal(await answers('http://127.0.0.1:' + licencePort + '/nassij/health'), 200,
+    'Licence server exit: '+String(licenceServer.exitCode)+' / '+String(licenceServer.signalCode)+'\n'+licenceLog);
 
   const instanceEnv = join(folder, 'recette.env');
   await run(process.execPath, ['apps/nassij/src/install.js', 'prepare', instanceEnv, join(folder, 'recette-private'),
@@ -156,12 +176,13 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
     { cwd: app, env: { PATH: process.env.PATH, NASSIJ_MODE: 'production' } }), /RECETTE_REQUIRED/);
 
   // Passenger loads the entry file with require(); it must start from that.
+  await appPortLease.release();
   const server = spawn(process.execPath, ['-e', "require('./app.cjs')"], { cwd: app, env: environment });
   let log = '';
   server.stdout.on('data', (chunk: Buffer) => { log += chunk.toString(); });
   server.stderr.on('data', (chunk: Buffer) => { log += chunk.toString(); });
   t.after(async () => {
-    if (server.exitCode !== null) return;
+    if (server.exitCode !== null || server.signalCode !== null) return;
     const closed = once(server, 'close');
     server.kill();
     await closed;
