@@ -204,6 +204,26 @@ export async function operateProCard(pool: Pool, config: AssociationConfig, sess
   });
 }
 
+async function authenticatedTerminal(db:PoolConnection,organisation:string,authorization:string) {
+  const [terminals]=await db.execute<(RowDataPacket & {id:string;point_id:string})[]>(
+    `SELECT t.id,t.point_id FROM card_access_terminal t JOIN card_access_point p ON p.id=t.point_id
+     WHERE t.token_digest=? AND t.revoked_at IS NULL AND p.disabled_at IS NULL AND p.organisation_id=?`,[digest(authorization.slice(7)),organisation]);
+  if(!terminals[0]) throw denied();
+  return terminals[0];
+}
+export async function readerDiagnostic(pool:Pool,config:AssociationConfig,authorization:string|undefined,input:unknown) {
+  if(!authorization||!/^Bearer [A-Za-z0-9_-]{43}$/.test(authorization)) throw new RequestError(401,'SESSION_REQUIRED');
+  const parsed=z.strictObject({at:z.iso.datetime()}).safeParse(input);
+  if(!parsed.success||Math.abs(Date.now()-Date.parse(parsed.data.at))>90_000) throw new RequestError(422,'INVALID_INPUT');
+  return transaction(pool,async db=>{
+    const context=await requireMutationContext(db,config);
+    requireFeature(context,'ED-025');
+    const terminal=await authenticatedTerminal(db,context.organisationId,authorization);
+    await db.execute('UPDATE card_access_terminal SET diagnostic_at=UTC_TIMESTAMP(3) WHERE id=?',[terminal.id]);
+    // Never return a positive access decision or create a person/attendance record.
+    return {diagnostic:true,protocol:'nassij-reader-v1',allowed:false};
+  });
+}
 const readerRequest = z.strictObject({ requestId: id, at: z.iso.datetime(), code: qr });
 
 export async function readerAccess(pool: Pool, config: AssociationConfig, authorization: string | undefined, input: unknown) {
@@ -214,12 +234,7 @@ export async function readerAccess(pool: Pool, config: AssociationConfig, author
   return transaction(pool, async (db) => {
     const context = await requireMutationContext(db, config);
     requireFeature(context, 'ED-025');
-    const [terminals] = await db.execute<(RowDataPacket & { id: string; point_id: string })[]>(
-      `SELECT t.id,t.point_id FROM card_access_terminal t JOIN card_access_point p ON p.id=t.point_id
-       WHERE t.token_digest=? AND t.revoked_at IS NULL AND p.disabled_at IS NULL AND p.organisation_id=?`,
-      [digest(authorization.slice(7)), context.organisationId]);
-    const terminal = terminals[0];
-    if (!terminal) throw denied();
+    const terminal = await authenticatedTerminal(db,context.organisationId,authorization);
     const hash = digest(code);
     const [previous] = await db.execute<(RowDataPacket & { input_digest: Buffer; reason: string })[]>(
       'SELECT input_digest,reason FROM card_access_decision WHERE terminal_id=? AND request_id=?', [terminal.id, requestId]);

@@ -19,3 +19,6 @@ export function decodeCard(key: Buffer | undefined, installation: string, value:
   const supplied = Buffer.from(value);
   return expected.length === supplied.length && timingSafeEqual(expected, supplied) ? id : undefined;
 }
+
+// Harmless synthetic QR for reader input diagnostics; never accepted by decodeCard.
+export const diagnosticCode = 'NASSIJ-DIAG-V1';

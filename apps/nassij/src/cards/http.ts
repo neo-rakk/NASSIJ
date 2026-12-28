@@ -10,13 +10,15 @@ import type { AssociationConfig } from '../config.ts';
 import { currentSettings } from '../site/queries.ts';
 import { esc, language, page } from '../view.ts';
 import { cameraScript } from './camera.ts';
-import { operateProCard, proCardDesk, readerAccess } from './pro.ts';
+import { operateProCard, proCardDesk, readerAccess, readerDiagnostic } from './pro.ts';
+import { equipmentDesk, operateEquipment } from './equipment.ts';
+import { equipmentPage, equipmentTitle } from './equipment-view.ts';
 import { photoBytes } from './photo.ts';
 import { accessStatistics } from './statistics.ts';
 import { operateScanner, scannerAdvanced, scannerDesk, scannerRegister, scannerVerify } from './scanners.ts';
 import { scannerAdminPage, scannerAdminTitle, scannerPage, scannerTitle } from './scanner-view.ts';
 import { cardDesk, cardPeople, cardPerson, cardState, manageCard, memberId, readCard, readPhoto, submitPhoto, verifyCard } from './service.ts';
-import { encodeCard } from './token.ts';
+import { diagnosticCode, encodeCard } from './token.ts';
 import { deskPage, memberCardPage, printCards, proPage, statisticsPage, style, title } from './view.ts';
 
 const json = z.record(z.string(), z.string());
@@ -143,6 +145,42 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
   });
   app.post('/api/v1/cards/scanners', simple, async (request, reply) =>
     reply.header('Cache-Control', 'no-store').send(await operateScanner(pool, config, session(request), request.body)));
+  app.get('/cards/equipment',async (request,reply)=>{
+    const search=z.object({q:z.string().trim().max(120).default('')}).safeParse(request.query);
+    if(!search.success) throw new RequestError(422,'INVALID_INPUT');
+    const data=await equipmentDesk(pool,config,session(request),search.data.q);
+    return reply.header('Cache-Control','no-store').type(html).send(layout(request,equipmentTitle,equipmentPage(language(request.query),data),'/cards/equipment'));
+  });
+  app.get('/cards/equipment/diagnostic.png',async (request,reply)=>{
+    await equipmentDesk(pool,config,session(request));
+    return reply.header('Cache-Control','no-store').type('image/png').send(await QRCode.toBuffer(diagnosticCode));
+  });
+  app.post('/cards/equipment',simple,async (request,reply)=>{
+    await equipmentDesk(pool,config,session(request));
+    let error:string|undefined;
+    let result:{accepted:boolean}|undefined;
+    try{
+      const parsed=json.safeParse(request.body);
+      if(!parsed.success) throw new RequestError(422,'INVALID_INPUT');
+      const input=Object.fromEntries(Object.entries(parsed.data).filter(([,value])=>value!==''));
+      const outcome=await operateEquipment(pool,config,session(request),input);
+      if('accepted' in outcome&&typeof outcome.accepted==='boolean') result={accepted:outcome.accepted};
+    }catch(failure){
+      if(!(failure instanceof RequestError)) throw failure;
+      error=failure.code;
+    }
+    return reply.header('Cache-Control','no-store').type(html).send(layout(request,equipmentTitle,
+      equipmentPage(language(request.query),await equipmentDesk(pool,config,session(request)),error,result),'/cards/equipment'));
+  });
+  app.get('/api/v1/cards/equipment',async (request,reply)=>{
+    const search=z.object({q:z.string().trim().max(120).default('')}).safeParse(request.query);
+    if(!search.success) throw new RequestError(422,'INVALID_INPUT');
+    return reply.header('Cache-Control','no-store').send(await equipmentDesk(pool,config,session(request),search.data.q));
+  });
+  app.post('/api/v1/cards/equipment',simple,async (request,reply)=>
+    reply.header('Cache-Control','no-store').send(await operateEquipment(pool,config,session(request),request.body)));
+  app.post('/api/v1/cards/reader/diagnostic',{config:{rateLimit:{max:30,timeWindow:'1 minute'}}},async (request,reply)=>
+    reply.header('Cache-Control','no-store').send(await readerDiagnostic(pool,config,request.headers.authorization,request.body)));
   app.get('/cards/pro', async (request, reply) => {
     const data = await proCardDesk(pool, config, session(request));
     return reply.type(html).send(layout(request, ['Pointage et accès', 'الحضور والدخول'],
