@@ -152,7 +152,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     const disciplineId=await createSport(disciplineCommand);
     assert.match((await sportCommand(disciplineCommand)).body,/ALREADY_EXISTS/);
     const other=await createSport({...disciplineCommand,code:'autre-discipline',labelFr:'Autre discipline'});
-    const [organisation] = await rows('SELECT disciplines,profile_code FROM organisation');
+    const [organisation] = await rows('SELECT c.disciplines,o.profile_code FROM organisation o JOIN organisation_configuration c ON c.organisation_id=o.id');
     const declared = (typeof organisation!.disciplines==='string'?JSON.parse(organisation!.disciplines):organisation!.disciplines) as string[];
     assert.ok(declared.length);
     const activate={action:'discipline.activate',disciplineId,declaredLabel:declared[0]};
@@ -160,9 +160,9 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.match((await sportCommand({...activate,declaredLabel:'Discipline hors déclaration'})).body,/PROFILE_INCONSISTENT/);
     // An inconsistent legal profile cannot be widened simply by writing more labels in the local declaration.
     if (organisation!.profile_code==='csa-unisport') {
-      await pool.execute('UPDATE organisation SET disciplines=?',[JSON.stringify([...declared,'Discipline hors profil'])]);
+      await pool.execute('UPDATE organisation_configuration SET disciplines=?',[JSON.stringify([...declared,'Discipline hors profil'])]);
       try {assert.match((await sportCommand(activate)).body,/PROFILE_INCONSISTENT/);}
-      finally {await pool.execute('UPDATE organisation SET disciplines=?',[JSON.stringify(declared)]);}
+      finally {await pool.execute('UPDATE organisation_configuration SET disciplines=?',[JSON.stringify(declared)]);}
     }
     await createSport(activate);
     assert.match((await sportCommand({...activate,disciplineId:other})).body,/ALREADY_EXISTS/);

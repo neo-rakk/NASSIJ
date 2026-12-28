@@ -11,8 +11,8 @@ import { operateFinance } from './commands.ts';
 import { attachDocument, readDocument } from './documents.ts';
 import { financeCommand } from './form.ts';
 import { dinars } from './money.ts';
-import { financeWorkspace, myAccount, receipt, statements } from './queries.ts';
-import { financePage, myAccountPage, receiptPage, statementsPage } from './view.ts';
+import { financeWorkspace, myAccount, receipt, statements, recoveryPortfolio, recoveryKinds, recoveryAges } from './queries.ts';
+import { financePage, myAccountPage, receiptPage, statementsPage, recoveryPage } from './view.ts';
 
 const record = z.record(z.string(), z.string());
 
@@ -35,8 +35,17 @@ export async function registerFinance(
   const submit = { preHandler: origin, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
   app.get('/finance', async (request, reply) => {
     const error = z.object({ error: z.string().max(50) }).safeParse(request.query).data?.error;
-    return reply.type(html).send(financePage(language(request.query), recette, await financeWorkspace(pool, session(request)), error,
-      hasFeature((await installedEdition(pool, config)).rights, 'ED-053')));
+    const workspace = await financeWorkspace(pool, session(request));
+    const rights = (await installedEdition(pool, config)).rights;
+    return reply.type(html).send(financePage(language(request.query), recette, workspace, error,
+      hasFeature(rights, 'ED-053'), hasFeature(rights, 'ED-038')));
+  });
+  app.get('/finance/recovery', async (request, reply) => {
+    const filter = z.object({ kind: z.enum(recoveryKinds).default('all'), age: z.enum(recoveryAges).default('all'),
+      page: z.coerce.number().int().min(1).max(100000).default(1) }).safeParse(request.query);
+    if (!filter.success) throw new RequestError(422, 'INVALID_INPUT');
+    return reply.type(html).send(recoveryPage(language(request.query), recette,
+      await recoveryPortfolio(pool, config, session(request), filter.data)));
   });
   app.get('/finance/mine', async (request, reply) =>
     reply.type(html).send(myAccountPage(language(request.query), recette, await myAccount(pool, session(request)))));

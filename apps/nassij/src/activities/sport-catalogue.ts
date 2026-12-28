@@ -52,7 +52,7 @@ const disciplineColumns='id,code,label_fr,label_ar,archived_at,declared_label,de
 // Same identity comparison as installationInput.disciplines; the exact label remains on record.
 const declarationKey=(label:string)=>createHash('sha256').update(label.normalize('NFC').toLowerCase()).digest('hex');
 async function declarations(db:PoolConnection,organisation:string) {
-  const row=await one<Row & {disciplines:unknown}>(db,'SELECT id,disciplines FROM organisation WHERE id=?',[organisation]);
+  const row=await one<Row & {disciplines:unknown}>(db,'SELECT organisation_id AS id,disciplines FROM organisation_configuration WHERE organisation_id=?',[organisation]);
   let value:unknown;
   try {value=typeof row.disciplines==='string'?JSON.parse(row.disciplines):row.disciplines;}
   catch {throw new RequestError(409,'PROFILE_INCONSISTENT');}
