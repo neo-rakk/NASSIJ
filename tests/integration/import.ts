@@ -93,7 +93,7 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
   assert.match(template.body, /مرجع الإثبات/);
 
   await app.listen({ host: '127.0.0.1', port: Number(new URL(config.origin).port) });
-  await recording({ pool, config, record, finance, approve: president.cookie, secretary: secretary.cookie,
+  await recording({ app, pool, config, record, finance, approve: president.cookie, secretary: secretary.cookie,
     treasurer: treasurer.cookie, call: h.call, club, freeLicence, send });
 
   const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME, headless: true });
@@ -112,6 +112,9 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
       assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       assert.deepEqual((await new AxeBuilder({ page: tab }).analyze()).violations.map((entry) => entry.id), []);
       if (process.env.NASSIJ_SHOTS) await tab.screenshot({ path: `${process.env.NASSIJ_SHOTS}/import-${lang}.png`, fullPage: true });
+      await tab.goto(config.origin + '/archives?lang=' + lang);
+      assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+      assert.deepEqual((await new AxeBuilder({ page: tab }).analyze()).violations.map((entry) => entry.id), []);
       // The inventory, with its forms opened, on the same small screen.
       const [token, id] = treasurer.cookie.split('=');
       await context.clearCookies();
@@ -133,7 +136,7 @@ export async function importScenarios(app: FastifyInstance, pool: Pool, config: 
 }
 
 type Recorded = {
-  pool: Pool; config: AssociationConfig; club: boolean; freeLicence?: string | undefined; approve: string; secretary: string; treasurer: string;
+  app: FastifyInstance; pool: Pool; config: AssociationConfig; club: boolean; freeLicence?: string | undefined; approve: string; secretary: string; treasurer: string;
   record(domain: string, content: string, cookie: string, fields?: Record<string, string>): Promise<{ statusCode: number; body: string }>;
   send(path:string,fields:Record<string,string>,content:string,cookie?:string):Promise<{statusCode:number;body:string}>;
   finance(command: object, cookie?: string): Promise<void>;
@@ -141,7 +144,7 @@ type Recorded = {
 };
 
 // An organisation already at work, installed in the middle of a term and of a financial year.
-async function recording({ pool, config, club, freeLicence, record, finance, approve, secretary, treasurer, call, send }: Recorded) {
+async function recording({ app, pool, config, club, freeLicence, record, finance, approve, secretary, treasurer, call, send }: Recorded) {
   const rows = async (sql: string) => (await pool.query<RowDataPacket[]>(sql))[0];
   const done = async (domain: string, content: string, cookie: string, fields?: Record<string, string>) => {
     const response = await record(domain, content, cookie, fields);
@@ -337,7 +340,42 @@ async function recording({ pool, config, club, freeLicence, record, finance, app
   assert.equal((await call('/api/v1/archives/commands', 'POST', move, treasurer)).statusCode, 403);
   assert.equal((await call('/api/v1/archives/commands', 'POST', move, secretary)).statusCode, 200);
   assert.equal((await rows("SELECT id FROM takeover_record WHERE domain='documents'")).length, 1);
-  assert.match((await call('/archives?lang=ar', 'GET', undefined, secretary)).body, /PV fictif/);
+  // ED-005 / ED-016: private scanned copies attached to an archive document, access-controlled and exported.
+  const archiveUpload = (docId: string, payload: Buffer, mime: string, cookie?: string) => {
+    const boundary = 'recette-archive-file';
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="pv.pdf"\r\nContent-Type: ${mime}\r\n\r\n`),
+      payload, Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    return app.inject({ url: '/archives/files/' + docId + '?lang=fr', method: 'POST', payload: body,
+      headers: { origin: config.origin, 'content-type': 'multipart/form-data; boundary=' + boundary, ...(cookie ? { cookie } : {}) } });
+  };
+  const pdfSample = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
+  assert.equal((await archiveUpload(String(paper!.id), pdfSample, 'application/pdf')).statusCode, 401);
+  assert.equal((await archiveUpload(String(paper!.id), pdfSample, 'application/pdf', treasurer)).statusCode, 403);
+  const badMime = await archiveUpload(String(paper!.id), Buffer.from('plain text'), 'text/plain', secretary);
+  assert.equal(badMime.statusCode, 303);
+  assert.match(String(badMime.headers.location), /error=DOCUMENT_FORMAT/);
+  const attachedFile = await archiveUpload(String(paper!.id), pdfSample, 'application/pdf', secretary);
+  assert.equal(attachedFile.statusCode, 303);
+  assert.doesNotMatch(String(attachedFile.headers.location), /error=/);
+  const [[storedFile]] = await pool.execute<RowDataPacket[]>('SELECT id,mime,size,sha256 FROM archive_file WHERE document_id=?', [paper!.id]);
+  assert.equal(storedFile!.mime, 'application/pdf');
+  assert.equal(storedFile!.sha256, createHash('sha256').update(pdfSample).digest('hex'));
+  assert.equal((await call('/archives/files/' + storedFile!.id, 'GET', undefined, treasurer)).statusCode, 403);
+  const downloaded = await app.inject({ url: '/archives/files/' + storedFile!.id, method: 'GET', headers: { cookie: secretary } });
+  assert.equal(downloaded.statusCode, 200);
+  assert.equal(downloaded.headers['cache-control'], 'no-store');
+  assert.deepEqual(downloaded.rawPayload, pdfSample);
+  const archiveExport = await call('/api/v1/identity/archive', 'POST', {}, approve);
+  assert.equal(archiveExport.statusCode, 200, archiveExport.body);
+  const exportedActivities = JSON.parse(archiveExport.body).activities;
+  assert.equal(exportedActivities.archive_document.length, 1);
+  assert.equal(exportedActivities.archive_file.length, 1);
+  assert.equal(exportedActivities.archive_file[0].sha256, storedFile!.sha256);
+  const arArchives = await call('/archives?lang=ar', 'GET', undefined, secretary);
+  assert.match(arArchives.body, /PV fictif/);
+  assert.match(arArchives.body, /النسخ الرقمية/);
 
   const owed = 'Créancier;Objet;Reste dû (DZD);Échéance d’origine;Référence du justificatif\n';
   await done('debts', owed + 'Fournisseur fictif;Facture ancienne;2500,50;30/09/2025;Facture 12', treasurer);
