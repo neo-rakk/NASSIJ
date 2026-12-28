@@ -1299,4 +1299,43 @@ export async function governanceAudit(
   assert.equal((await rows('SELECT person_id FROM governance_elector WHERE meeting_id=?', excess)).length, 2);
   assert.deepEqual(await snapshot(), former);
   assert.equal((await rows('SELECT state FROM governance_meeting WHERE id=?', historic))[0]!.state, 'convened');
+
+  // ED-015 / ED-016: bilingual statutory templates, handover dossier, and idempotent internal obligation reminders.
+  assert.equal((await get(stranger, '/governance/templates')).statusCode, 403);
+  assert.equal((await get(stranger, '/api/v1/governance/templates')).statusCode, 403);
+  const templatesHtml = await get(manager, '/governance/templates?lang=ar');
+  assert.equal(templatesHtml.statusCode, 200, templatesHtml.body);
+  assert.match(templatesHtml.body, /dir="rtl"/);
+  assert.match(templatesHtml.body, /النماذج الأساسية والإجراءات/);
+  assert.match(templatesHtml.body, /نموذج محضر اجتماع/);
+  const templatesApi = await get(manager, '/api/v1/governance/templates');
+  assert.equal(templatesApi.statusCode, 200, templatesApi.body);
+  assert.deepEqual(templatesApi.json().templates,
+    ['minutes', 'moral-report', 'financial-report', 'correspondence', 'transmission-dossier']);
+
+  const [officeRow] = await rows('SELECT id FROM governance_office LIMIT 1');
+  if (officeRow) {
+    assert.equal((await get(stranger, '/governance/handover/' + officeRow.id)).statusCode, 403);
+    assert.equal((await get(stranger, '/api/v1/governance/handover/' + officeRow.id)).statusCode, 403);
+    const handoverHtml = await get(manager, '/governance/handover/' + officeRow.id + '?lang=ar');
+    assert.equal(handoverHtml.statusCode, 200, handoverHtml.body);
+    assert.match(handoverHtml.body, /ملف تسليم المهام/);
+    assert.equal((await get(manager, '/api/v1/governance/handover/' + officeRow.id)).statusCode, 200);
+  }
+
+  const [pendingObligation] = await rows("SELECT id FROM governance_obligation WHERE state='pending' LIMIT 1");
+  if (pendingObligation) {
+    const remindPath = '/api/v1/governance/obligations/' + pendingObligation.id + '/remind';
+    assert.equal((await h.call(remindPath, 'POST', {}, stranger.cookie)).statusCode, 403);
+    const firstRemind = await h.call(remindPath, 'POST', {}, manager.cookie);
+    assert.equal(firstRemind.statusCode, 200, firstRemind.body);
+    assert.equal(firstRemind.json().created, true);
+    const secondRemind = await h.call(remindPath, 'POST', {}, manager.cookie);
+    assert.equal(secondRemind.statusCode, 200, secondRemind.body);
+    assert.equal(secondRemind.json().created, false);
+    assert.equal(secondRemind.json().id, firstRemind.json().id);
+    const deliveries = await rows('SELECT mail_state FROM communication_delivery WHERE message_id=?', firstRemind.json().id);
+    assert.ok(deliveries.length >= 1);
+    assert.ok(deliveries.every((entry) => entry.mail_state === 'none'));
+  }
 }

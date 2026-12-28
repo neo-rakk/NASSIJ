@@ -11,6 +11,8 @@ import { formCommand } from './form.ts';
 import { frameworkHistory } from './history.ts';
 import { operateMeeting } from './meetings.ts';
 import { rulesPage } from './rules-view.ts';
+import { governanceTemplates, handoverDossier, remindObligation } from './templates.ts';
+import { handoverDossierPage, templatesPage } from './templates-view.ts';
 import { meetingPage, organPage, organsPage, workspacePage } from './view.ts';
 import { decisionDossier, meetingDetail, officerWorkspace, organDetail, organDirectory,
   ruleRegister } from './workspace.ts';
@@ -89,4 +91,26 @@ export function registerGovernance(
     if (!query.success) throw new RequestError(422, 'INVALID_INPUT');
     return decisionDossier(pool, session(request), param(request), query.data.version);
   });
+  app.get('/governance/templates', async (request, reply) =>
+    reply.header('Cache-Control', 'no-store').type(html).send(
+      templatesPage(language(request.query), recette, await governanceTemplates(pool, session(request)), err(request))));
+  app.get('/api/v1/governance/templates', async (request, reply) =>
+    reply.header('Cache-Control', 'no-store').send(await governanceTemplates(pool, session(request))));
+  app.get('/governance/handover/:id', async (request, reply) =>
+    reply.header('Cache-Control', 'no-store').type(html).send(
+      handoverDossierPage(language(request.query), recette, await handoverDossier(pool, session(request), param(request)))));
+  app.get('/api/v1/governance/handover/:id', async (request, reply) =>
+    reply.header('Cache-Control', 'no-store').send(await handoverDossier(pool, session(request), param(request))));
+  app.post('/governance/obligations/:id/remind', submit, async (request, reply) => {
+    let suffix = '';
+    try {
+      await remindObligation(pool, config, session(request), param(request));
+    } catch (error) {
+      if (!(error instanceof RequestError) || error.status === 401 || error.status === 403) throw error;
+      suffix = '&error=' + error.code;
+    }
+    return reply.redirect('/governance?lang=' + language(request.query) + suffix, 303);
+  });
+  app.post('/api/v1/governance/obligations/:id/remind', submit, async (request) =>
+    remindObligation(pool, config, session(request), param(request)));
 }
