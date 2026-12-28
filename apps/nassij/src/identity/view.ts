@@ -87,6 +87,12 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
   return page(lang, ['Mon dossier', 'ملفي'], notice(lang, error) +
     (data.person ? '<p><bdi>' + esc(data.person.name) + '</bdi></p>' : '') + '<div class="nj-grid">' +
     block(['Accès', 'الوصول'], links ? '<ul>' + links + '</ul>' : '') +
+    block(['Données personnelles', 'البيانات الشخصية'],
+      '<p>' + t(lang, ['Téléchargez vos données d’identité et d’adhésion, sans les données des autres personnes.',
+        'نزّلوا بيانات هويتكم وعضويتكم دون بيانات الأشخاص الآخرين.']) + '</p>' +
+      '<p><a href="/api/v1/identity/me/export">' + t(lang, ['Exporter mon identité (JSON)', 'تصدير بيانات هويتي (JSON)']) + '</a></p>' +
+      '<p>' + t(lang, ['Pour les autres données, pièces ou demandes de rectification, contactez votre organisation.',
+        'لبقية البيانات أو الوثائق أو طلبات التصحيح، اتصلوا بهيئتكم.']) + '</p>') +
     block(['Adhésions', 'العضويات'], enrolments ? '<ul>' + enrolments + '</ul>' : '') +
     block(['Famille', 'الأسرة'], family + (represented.length ? '<h3>' + t(lang, ['Dossiers représentés', 'الملفات الممثلة']) +
       '</h3><ul>' + household(represented) + '</ul>' : '')) +

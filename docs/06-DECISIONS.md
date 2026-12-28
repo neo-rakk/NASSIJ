@@ -518,3 +518,8 @@ La carte et la vérification simple relèvent d’ED-024. Le pointage par scan, 
 ## D-130 — Avis métier et canaux de notification
 
 28 décembre 2026 — ED-038/044, D-122. L'avis métier transactionnel est interne par défaut, y compris en présence d'un transport courriel configuré. Le producteur doit demander explicitement le canal courriel après qualification ; une configuration absente entraîne un refus. Le contenu est générique, les destinataires dérivés des droits métier, l'occurrence idempotente. Une remise incertaine n'est ni une livraison confirmée ni une autorisation de réémettre automatiquement. Aucun connecteur tiers ni relance programmée n'est livré par ce seul socle.
+
+
+## D-131 — Export personnel limité au sujet et conservation
+
+28 décembre 2026 — D-122 / ED-004. L'export d'identité individuel ne se substitue pas à la réversibilité d'organisation ni à l'exercice intégral des droits. Le sujet est dérivé exclusivement de la session individuelle, sans délégation de famille dans ce parcours ; les autres personnes, secrets, NIN et pièces brutes sont exclus. La lecture reste disponible sous licence expirée. Les durées de conservation restent des décisions qualifiées de chaque organisation, sans valeur légale inventée ; liste et purge due utilisent la date de clôture de l'état courant. Aucun nouvel effacement automatique.
