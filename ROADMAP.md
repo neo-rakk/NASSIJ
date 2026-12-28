@@ -327,7 +327,7 @@ Qualification juridique, comptable et données personnelles (E01 à E03), héber
 
 ### Migrations
 
-Instance : `001` à `019`, `021` à `026` et `028` à `035` (`020` et `027` inutilisées, à ne plus prendre) ; prochaine `036`. Serveur de licences : `001` à `008` ; prochaine `009`. Numéros attribués par le coordinateur d'intégration.
+Instance : `001` à `019`, `021` à `026` et `028` à `036` (`020` et `027` inutilisées, à ne plus prendre) ; prochaine `037`. Serveur de licences : `001` à `008` ; prochaine `009`. Numéros attribués par le coordinateur d'intégration.
 
 PR #24 à #31 du lot UI/UX (§14) intégrées ; CI verte sur `main` à `51ff0a8`. Elles n'ont pas eu d'audit indépendant.
 
@@ -355,7 +355,7 @@ Les PR #32 à #54 utiles sont intégrées (#36 et #37 remplacées par #38 et #42
 
 Licences (D-110 à D-115, PR #46) : expiration, suspension, révocation, renouvellement et examen des demandes gratuites en cas d’anomalie ; la vente reste fermée en production. Trois paquets de recette reproductibles (PR #48, [notice](docs/architecture/recette-distributions.md)) ; aucun essai sur cPanel ou VPS réel.
 
-Les décisions D-120 à D-122 sont utilisées (D-118 et D-119 réservées aux imports). D-123 attribuée à F1a et D-124 à F1b ; prochaine décision libre : D-125.
+Les décisions D-120 à D-122 sont utilisées (D-118 et D-119 réservées aux imports). D-123 attribuée à F1a et D-124 à F1b, D-125 à F1c ; prochaine décision libre : D-126.
 
 ## 16. Consolidation Gratuit et Pro V1
 
@@ -398,6 +398,30 @@ Les lots ne reportent aucune ligne obligatoire ; la matrice EDITIONS-001 conserv
 
 **Anomalie F1a-01 (P2, constat sur main de départ) :** l'ancien agrégat des sept jours n'appliquait pas explicitement la durée de conservation, alors que la purge se limite à 1000 lignes par opération. Remplacement du rapport par une lecture bornée à la politique et à la période ; validation de non-régression en CI #237 réussie. Ne change pas la politique de purge ni sa qualification réelle.
 
-**F1b — ED-026 (état initial N).** Base main après fusion #60 : `a624ca3c6d35d6bfb3257d1c5aa6db02b17e7192`. La lecture de `activities/commands.ts`, de la migration 012, du formulaire et de `activities.ts` établit la planification commune à répétition hebdomadaire ; pas de contrôle de chevauchement. Une nouvelle commande Pro réemploie le même writer et vérifie toutes les occurrences avant insertion dans la transaction existante. Intervalles de 1 à 90 jours, 52 occurrences maximum, horizon borné de deux ans ; conflit du groupe, lieu par libellé dans la même organisation ou encadrant affecté. Le formulaire FR/AR s'ajoute sans retirer la répétition commune. Tests : Gratuit refusé, tiers refusé, deuxième occurrence conflictuelle sans insertion de la première, conflit de lieu et d'encadrant, création sans conflit et interface RTL. CI à constater ; passage N→P, jamais T à ce stade. Restent catalogue des ressources, plages de disponibilité, substitutions, contraintes complexes et assistance de résolution. Aucun numéro de migration consommé.
+**F1b — ED-026 (état initial N).** Base main après fusion #60 : `a624ca3c6d35d6bfb3257d1c5aa6db02b17e7192`. La lecture de `activities/commands.ts`, de la migration 012, du formulaire et de `activities.ts` établit la planification commune à répétition hebdomadaire ; pas de contrôle de chevauchement. Une nouvelle commande Pro réemploie le même writer et vérifie toutes les occurrences avant insertion dans la transaction existante. Intervalles de 1 à 90 jours, 52 occurrences maximum, horizon borné de deux ans ; conflit du groupe, lieu par libellé dans la même organisation ou encadrant affecté. Le formulaire FR/AR s'ajoute sans retirer la répétition commune. Tests : Gratuit refusé, tiers refusé, deuxième occurrence conflictuelle sans insertion de la première, conflit de lieu et d'encadrant, création sans conflit et interface RTL. [PR #61](https://github.com/neo-rakk/NASSIJ/pull/61) / `ea13cc49` / fusion `b860cc37`, [CI verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52142677984), qualité et MariaDB/Chromium. Passage N→P, jamais T à ce stade. Restent catalogue des ressources, plages de disponibilité, substitutions, contraintes complexes et assistance de résolution. Aucun numéro de migration consommé.
 
 **Écart d'audit ED-030 (T→P).** Le registre de grades, le classement et les campagnes de passage existent. Le test `activities.ts` crée une campagne et attribue/retrait séparément un grade ; aucune preuve de résultat d'examen rattaché au dossier, ni de moteur de prérequis propres au passage. Corriger la matrice, préserver l'autorité attributive indépendante et compléter avec ED-028/029/031. Ni règle d'une discipline réelle ni compétence fédérale codée en dur. Les autres états documentaires ne sont pas requalifiés sans revue verticale.
+
+**F1c — ED-041 (état initial N).** Base main `b860cc37`. Migration additive 036 sur l'inventaire ED-040 : allocations de quantités pour prêt ou immobilisation d'entretien, référence et échéance facultative, retours partiels tracés, anti-répétition de l'identifiant d'opération, contrôle serveur et transaction sérialisée sur l'article. Une sortie d'inventaire est refusée tant qu'une allocation reste ouverte. L'historique reste consultable aux mêmes habilitations en Gratuit ou licence expirée ; restituer une allocation existante en Gratuit actif est une correction d'inventaire, pas un nouveau prêt. Aucun mouvement comptable. Scénario `import.ts` : inventaire repris, permission négative, licence Gratuit, concurrence, capacité, double envoi, retour excédentaire, restitution et interface arabe. D-125. CI à constater. ED-041 reste P : réservations futures complexes, alertes, statistiques, export exhaustif des retours et qualification des procédures restent à réaliser. La quantité non affectée ne certifie pas l'état physique.
+
+
+### Pilotage parallèle D-122 — reprise du 27 décembre 2026
+
+Base commune : `b860cc37ccf84d541703d2036572aff45bb4f026`. PR #60 et #61 fusionnées ; #62 CI initiale verte (52167180652), retenue pour correction métier. Les réservations de migrations sont provisoires ; seule la coordination peut affecter un numéro définitif. Aucune migration de production.
+
+| Responsable | ED | Branche / PR | Migration | État, dépendances et reste |
+| --- | --- | --- | --- | --- |
+| A — sport | 019, 026–031 | feat/multi-a-ed026-integrite / #63 ; feat/multi-a-ed028-01 / #67 | 037 / #67 | Correction des voies de planification et affectation ; tests de conflit, puis ressources/disponibilités et sport spécialisé. |
+| B — finances | 032–039, 042 | feat/multi-b-finance-01 / #65 ; feat/multi-b-ed039-01 / #68 | 038 réservée si besoin | Recouvrement, pilotage ; automatisations à coordonner avec D, convention paiement externe non qualifiée. |
+| Coordinateur — exploitation | 011,012,015–018,025,040,041,047,048 | feat/finalisation-ed041-materiel / #62 | 036 intégrée ; 040 / #66 | Quarantaine quantitative des retours, régularisation Gratuit ; CI de correction verte 52170483525, fusion d5f2758. Réservations, alertes, rapports et autres extensions restent ouverts. |
+| D — communication | 043–046,050,053,054 | feat/multi-d-communication-01 / #64 ; feat/multi-d-outbox-01 / #69 | 039 / #69 | Modèles CMS bilingues puis connecteurs/API ; preuve réelle de transmission requise. |
+
+Les autres ED communs restent sous revue explicite du coordinateur. Aucun lot n'est réputé terminé à partir du seul état CI.
+
+
+**F1c — preuve de correction #62.** [CI verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52170483525) (qualité et MariaDB/Chromium), GitGuardian vert, commit `7c22242d`, fusion `d5f2758`. Audit croisé A favorable sur capacité/quarantaine. Limite du test Pro→Gratuit : échange de jeton signé de recette, pas parcours commercial complet. Recette spécifique responsive/a11y du bureau d'allocations et retrait historiquement daté à vérifier. ED-041 demeure P.
+
+**F1b correctif — ED-026 (#63).** Le contrôle avancé est désormais invoqué par les deux commandes de planification en Pro ; une nouvelle affectation ou un transfert d'encadrant ne peut introduire de chevauchement pendant l'intervalle réel. Gratuit conserve la commande simple. Tests conflit groupe/lieu/encadrant, transfert atomique, annulation, Gratuit et Pro ; revue croisée D favorable ; [CI initiale verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52170492989) et GitGuardian vert sur `0da472d`. [CI resynchronisée verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52171392742), GitGuardian vert, fusion `2461b249`. Les conflits historiques ne sont pas effacés ; catalogue, ressources, disponibilité, substitutions et récurrences restent à terminer.
+
+
+**F1d — ED-045 (état initial N).** PR [#64](https://github.com/neo-rakk/NASSIJ/pull/64), commit initial `8a2af5e`, [CI verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52170596346), GitGuardian vert. Trois modèles de pages FR/AR génériques, création de brouillons réutilisant le moteur de pages, garde ED-045 et droit de rédaction, publication distincte. Tests licence Gratuit/Pro, droits, doublons, validation et accessibilité FR/AR. ED-045 passe N→P après fusion : mise en page avancée, campagnes segmentées programmées et statistiques restent ouvertes. CI après synchronisation requise.
