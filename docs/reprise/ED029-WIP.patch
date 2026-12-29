@@ -1,0 +1,652 @@
+diff --git a/apps/nassij/migrations/056-sport-dossiers.sql b/apps/nassij/migrations/056-sport-dossiers.sql
+new file mode 100644
+index 0000000..cd8cc0b
+--- /dev/null
++++ b/apps/nassij/migrations/056-sport-dossiers.sql
+@@ -0,0 +1,53 @@
++-- ED-029: external evidence, not issuance.
++CREATE TABLE IF NOT EXISTS sport_record (
++  id CHAR(36) PRIMARY KEY,
++  organisation_id CHAR(36) NOT NULL,
++  discipline_id CHAR(36) NOT NULL,
++  person_id CHAR(36),
++  subject_key CHAR(36) NOT NULL,
++  kind ENUM('affiliation','licence','club-insurance','person-insurance','aptitude') NOT NULL,
++  issuer VARCHAR(120) NOT NULL,
++  external_reference VARCHAR(120) NOT NULL,
++  valid_from DATE NOT NULL,
++  valid_until DATE,
++  evidence_location VARCHAR(160),
++  file_id CHAR(36) UNIQUE,
++  reference VARCHAR(120) NOT NULL,
++  recorded_by CHAR(36) NOT NULL,
++  recorded_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
++  verified_by CHAR(36),
++  verified_at DATETIME(3),
++  decision_reference VARCHAR(120),
++  withdrawn_by CHAR(36),
++  withdrawn_at DATETIME(3),
++  withdraw_reference VARCHAR(120),
++  UNIQUE (organisation_id,discipline_id,subject_key,kind,issuer,external_reference),
++  CHECK ((kind IN ('affiliation','club-insurance') AND person_id IS NULL AND subject_key=organisation_id)
++    OR (kind IN ('licence','person-insurance','aptitude') AND person_id IS NOT NULL AND subject_key=person_id)),
++  CHECK (valid_until IS NULL OR valid_until>=valid_from),
++  CHECK (file_id IS NOT NULL OR evidence_location IS NOT NULL),
++  CHECK ((verified_by IS NULL AND verified_at IS NULL AND decision_reference IS NULL)
++    OR (verified_by IS NOT NULL AND verified_at IS NOT NULL AND decision_reference IS NOT NULL AND verified_by<>recorded_by)),
++  CHECK ((withdrawn_by IS NULL AND withdrawn_at IS NULL AND withdraw_reference IS NULL)
++    OR (withdrawn_by IS NOT NULL AND withdrawn_at IS NOT NULL AND withdraw_reference IS NOT NULL)),
++  FOREIGN KEY (organisation_id) REFERENCES organisation(id),
++  FOREIGN KEY (discipline_id) REFERENCES sport_discipline(id),
++  FOREIGN KEY (person_id) REFERENCES identity_person(id),
++  FOREIGN KEY (file_id) REFERENCES archive_file(id),
++  FOREIGN KEY (recorded_by) REFERENCES account(id),
++  FOREIGN KEY (verified_by) REFERENCES account(id),
++  FOREIGN KEY (withdrawn_by) REFERENCES account(id),
++  INDEX (organisation_id, person_id, discipline_id, kind),
++  INDEX (organisation_id, valid_until)
++) ENGINE=InnoDB;
++CREATE TABLE IF NOT EXISTS sport_record_requirement (
++  discipline_id CHAR(36) NOT NULL,
++  kind ENUM('affiliation','licence','club-insurance','person-insurance','aptitude') NOT NULL,
++  is_required BOOLEAN NOT NULL,
++  reference VARCHAR(120) NOT NULL,
++  recorded_by CHAR(36) NOT NULL,
++  recorded_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
++  PRIMARY KEY (discipline_id,kind),
++  FOREIGN KEY (discipline_id) REFERENCES sport_discipline(id),
++  FOREIGN KEY (recorded_by) REFERENCES account(id)
++) ENGINE=InnoDB;
+diff --git a/apps/nassij/src/activities/sport-catalogue.ts b/apps/nassij/src/activities/sport-catalogue.ts
+index 1bbdc1f..283e264 100644
+--- a/apps/nassij/src/activities/sport-catalogue.ts
++++ b/apps/nassij/src/activities/sport-catalogue.ts
+@@ -40,7 +40,7 @@ type Section = Row & {label:string;discipline:string|null;discipline_id:string|n
+ type Group = Row & {section_id:string;label:string;season:string;discipline_id:string|null;category_id:string|null;season_id:string|null;
+   kind:'group'|'team'|null;archived_at:string|null;section_archived:string|null};
+ 
+-async function manager(db:PoolConnection,session:string|undefined) {
++export async function sportManager(db:PoolConnection,session:string|undefined) {
+   const actor=await individualActor(db,session);
+   const grants=await liveGrants(db,actor.personId);
+   if (!grants.some(grant=>grant.permission==='activities.manage'&&grant.family_id===null&&grant.organ_id===null)) {
+@@ -75,7 +75,7 @@ async function discipline(db:PoolConnection,organisation:string,disciplineId:str
+   if (row.archived_at&&!allowArchived) throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+   return row;
+ }
+-async function operationalDiscipline(db:PoolConnection,config:AssociationConfig,context:{organisationId:string;profile:string;version:number},disciplineId:string) {
++export async function operationalDiscipline(db:PoolConnection,config:AssociationConfig,context:{organisationId:string;profile:string;version:number},disciplineId:string) {
+   const row=await discipline(db,context.organisationId,disciplineId);
+   if (!row.declaration_key||!(await qualifiedDeclarations(db,config,context)).some(entry=>entry.key===row.declaration_key))
+     throw new RequestError(409,'PROFILE_INCONSISTENT');
+@@ -87,7 +87,7 @@ export async function operateSportCatalogue(pool:Pool,config:AssociationConfig,s
+   const command=parsed.data;
+   return transaction(pool,async db=>{
+     const context=await requireMutationContext(db,config);
+-    const actor=await manager(db,session);
++    const actor=await sportManager(db,session);
+     requireFeature(context,'ED-028');
+     const org=context.organisationId;
+     let subject:string=randomUUID();
+@@ -192,7 +192,7 @@ export async function operateSportCatalogue(pool:Pool,config:AssociationConfig,s
+ 
+ async function sportReadContext(db:PoolConnection,config:AssociationConfig,session:string|undefined) {
+   const context=await requireSecurityContext(db,config);
+-  await manager(db,session);
++  await sportManager(db,session);
+   const {rights,nature}=await installedEdition(db,config);
+   // No licence expiry may conceal a previously recorded sporting history.
+   if (!nature||!featureAvailable('ED-028','pro',nature)) throw new RequestError(409,'PROFILE_ACTIVITY_FORBIDDEN');
+diff --git a/apps/nassij/src/activities/sport-dossier-view.ts b/apps/nassij/src/activities/sport-dossier-view.ts
+new file mode 100644
+index 0000000..1df09f5
+--- /dev/null
++++ b/apps/nassij/src/activities/sport-dossier-view.ts
+@@ -0,0 +1,140 @@
++import { esc, field, notice, page, t } from '../view.ts';
++import type { Language, Text } from '../view.ts';
++
++type SportRecordKind='affiliation'|'licence'|'club-insurance'|'person-insurance'|'aptitude';
++type RecordState='recorded'|'verified'|'withdrawn';
++type RecordStatus='pending'|'future'|'valid'|'expired'|'withdrawn';
++type Scope={disciplineId?:string;personId?:string;q:string;kind?:SportRecordKind;page:number};
++type Discipline={id:string;label_fr:string;label_ar:string;operational:boolean};
++type Person={id:string;name:string};
++type SportRecord={id:string;discipline_id:string;discipline_fr:string;discipline_ar:string;person_id:string|null;person_name:string|null;
++  kind:SportRecordKind;issuer:string;external_reference:string;valid_from:string;valid_until:string|null;state:RecordState;status:RecordStatus;
++  evidence_location:string|null;has_file:boolean;recorded_by:string;recorded_at:string;verified_by:string|null;verified_at:string|null;
++  withdrawn_by:string|null;withdrawn_at:string|null;withdraw_reference:string|null;decision_reference:string|null;reference:string;
++  can_verify:boolean;can_withdraw:boolean;can_download:boolean};
++type Requirement={discipline_id:string;kind:SportRecordKind;required:boolean;reference:string;fulfilled:boolean|null};
++type Desk={scope:Scope;disciplines:Discipline[];persons:Person[];records:SportRecord[];requirements:Requirement[];
++  canWrite:boolean;canMedical:boolean;hasNext:boolean};
++const path='/activities/sport/dossiers';
++const heading:Text=['Dossiers sportifs','الملفات الرياضية'];
++const kinds:Record<SportRecordKind,Text>={affiliation:['Affiliation du club','انتساب النادي'],licence:['Licence individuelle','رخصة فردية'],
++  'club-insurance':['Assurance du club','تأمين النادي'],'person-insurance':['Assurance individuelle','تأمين فردي'],
++  aptitude:['Justificatif d’aptitude sportive','إثبات الأهلية الرياضية']};
++const statuses:Record<RecordStatus,Text>={pending:['À vérifier','بانتظار التحقق'],future:['Validité à venir','صالحة في المستقبل'],
++  valid:['En cours de validité','سارية'],expired:['Expiré','منتهية الصلاحية'],withdrawn:['Retiré','مسحوب']};
++const states:Record<RecordState,Text>={recorded:['Enregistré (non vérifié)','مسجل (غير متحقق منه)'],verified:['Vérifié','تم التحقق منه'],
++  withdrawn:['Retiré','مسحوب']};
++const messages:Record<string,Text>={SPORT_RECORD_KIND_FORBIDDEN:['Le justificatif ne correspond pas au titulaire choisi.','الوثيقة لا تتوافق مع صاحبها المحدد.'],
++  SPORT_EVIDENCE_REQUIRED:['Indiquez où le justificatif réel est conservé ou déposez sa copie.','حدد مكان حفظ الإثبات الفعلي أو أودع نسخة منه.']};
++const bodyNotice=(lang:Language,error?:string)=>error&&messages[error]
++  ?`<p class="error" role="alert">${t(lang,messages[error]!)}</p>`:notice(lang,error);
++const local=(lang:Language,d:Discipline)=>lang==='ar'?d.label_ar:d.label_fr;
++const bdi=(value:string)=>`<bdi>${esc(value)}</bdi>`;
++const hidden=(name:string,value:string)=>`<input type="hidden" name="${name}" value="${esc(value)}">`;
++const labelValue=(lang:Language,label:Text,value:string|null)=>value?`<dt>${t(lang,label)}</dt><dd>${bdi(value)}</dd>`:'';
++const selected=(value:string,current?:string)=>value===current?' selected':'';
++type Option={id:string;name:string};
++function select(lang:Language,name:string,title:Text,choices:Option[],value?:string,required=false,empty?:Text) {
++  return `<label>${t(lang,title)}<select name="${name}"${required?' required':''}>
++    <option value="">${t(lang,empty??(required?['Choisir','اختيار']:['Tous','الكل']))}</option>${choices.map(choice=>
++    `<option value="${esc(choice.id)}"${selected(choice.id,value)}>${esc(choice.name)}</option>`).join('')}</select></label>`;
++}
++const kindOptions=(lang:Language,options:SportRecordKind[]=Object.keys(kinds) as SportRecordKind[])=>
++  options.map(id=>({id,name:t(lang,kinds[id])}));
++const scoped=(base:string,lang:Language,scope?:Scope)=>base+'?'+new URLSearchParams({lang,
++  ...(scope?.disciplineId?{disciplineId:scope.disciplineId}:{}),...(scope?.personId?{personId:scope.personId}:{}),
++  ...(scope?.kind?{kind:scope.kind}:{}),...(scope?.q?{q:scope.q}:{}),...(scope?{page:String(scope.page)}:{})});
++const link=(url:string,label:string,extra='')=>`<a href="${esc(url)}">${label}${extra?`<span class="sr-only"> · ${esc(extra)}</span>`:''}</a>`;
++const button=(lang:Language,text:Text)=>`<button>${t(lang,text)}</button>`;
++const reference=(lang:Language,title:Text)=>field(lang,'reference',title,'required maxlength="120"');
++function recordTools(lang:Language,r:SportRecord,scope:Scope) {
++  const action=(type:'verify'|'withdraw',title:Text,ref:Text)=>`<form method="post" action="${esc(scoped(path+'/command',lang,scope))}">
++    ${hidden('action','record.'+type)}${hidden('recordId',r.id)}${reference(lang,ref)}${button(lang,title)}</form>`;
++  return (r.can_verify?action('verify',['Vérifier ce justificatif','التحقق من هذا الإثبات'],['Référence de vérification','مرجع التحقق']):'')+
++    (r.can_withdraw?action('withdraw',['Retirer ce justificatif','سحب هذا الإثبات'],['Référence ou motif de retrait','مرجع أو سبب السحب']):'');
++}
++function recordList(lang:Language,records:SportRecord[],scope?:Scope) {
++  if (!records.length) return `<p>${t(lang,['Aucun justificatif sportif correspondant à cette page.','لا يوجد إثبات رياضي مطابق في هذه الصفحة.'])}</p>`;
++  return '<ul>'+records.map(r=>{
++    const person=r.person_name??t(lang,['Club','النادي']);
++    const discipline=lang==='ar'?r.discipline_ar:r.discipline_fr;
++    const detail=person+' · '+discipline+' · '+r.external_reference;
++    const audit=scope?labelValue(lang,['Référence d’enregistrement','مرجع التسجيل'],r.reference)+
++      labelValue(lang,['Compte ayant enregistré','الحساب الذي قام بالتسجيل'],r.recorded_by)+labelValue(lang,['Enregistré le','تاريخ التسجيل'],r.recorded_at)+
++      labelValue(lang,['Référence de décision','مرجع القرار'],r.decision_reference)+labelValue(lang,['Compte ayant vérifié','الحساب الذي قام بالتحقق'],r.verified_by)+
++      labelValue(lang,['Vérifié le','تاريخ التحقق'],r.verified_at)+labelValue(lang,['Compte ayant retiré','الحساب الذي قام بالسحب'],r.withdrawn_by)+
++      labelValue(lang,['Retiré le','تاريخ السحب'],r.withdrawn_at)+labelValue(lang,['Référence de retrait','مرجع السحب'],r.withdraw_reference):'';
++    const scopeLinks=scope?`<p>${link(scoped(path,lang,{disciplineId:r.discipline_id,q:'',page:1}),t(lang,['Dossiers de cette discipline','ملفات هذا الاختصاص']),discipline)}
++      ${r.person_id?' · '+link(scoped(path,lang,{personId:r.person_id,q:'',page:1}),t(lang,['Dossiers de cette personne','ملفات هذا الشخص']),person):''}</p>`:'';
++    return `<li><article><h3>${t(lang,kinds[r.kind])} · ${bdi(person)} · ${bdi(discipline)}</h3>
++      <p><strong>${t(lang,statuses[r.status])}</strong> · ${t(lang,states[r.state])}</p>
++      <dl>${labelValue(lang,['Organisme émetteur','الجهة المصدرة'],r.issuer)}${labelValue(lang,['Référence externe','المرجع الخارجي'],r.external_reference)}
++      ${labelValue(lang,['Valide à partir du','سارية ابتداء من'],r.valid_from)}<dt>${t(lang,['Valide jusqu’au','سارية إلى غاية'])}</dt>
++      <dd>${r.valid_until?bdi(r.valid_until):t(lang,['Date de fin non renseignée','تاريخ الانتهاء غير مسجل'])}</dd>
++      ${scope?labelValue(lang,['Emplacement du justificatif','مكان حفظ الإثبات'],r.evidence_location):''}${audit}</dl>
++      ${r.can_download&&r.has_file?`<p>${link(path+'/files/'+encodeURIComponent(r.id),t(lang,['Télécharger le justificatif','تحميل الإثبات']),detail)}</p>`:''}
++      ${scopeLinks}${scope?recordTools(lang,r,scope):''}</article></li>`;
++  }).join('')+'</ul>';
++}
++function requirements(lang:Language,data:Desk) {
++  const names=new Map(data.disciplines.map(d=>[d.id,local(lang,d)]));
++  const items=data.requirements.map(r=>`<li>${bdi(names.get(r.discipline_id)??r.discipline_id)} · ${t(lang,kinds[r.kind])} ·
++    ${t(lang,r.required?['Requis','مطلوب']:['Non requis','غير مطلوب'])}${r.required?' · '+t(lang,r.fulfilled===null?['État non déterminé','الحالة غير محددة']:
++      r.fulfilled?['Justificatif valide vérifié','إثبات ساري تم التحقق منه']:['Justificatif valide vérifié manquant','إثبات ساري ومتحقق منه مفقود']):''}
++    · ${t(lang,['Référence','المرجع'])} : ${bdi(r.reference)}</li>`).join('');
++  const choices=data.disciplines.filter(d=>d.operational).map(d=>({id:d.id,name:local(lang,d)}));
++  const form=data.canWrite&&choices.length?`<form class="panel" method="post" action="${esc(scoped(path+'/command',lang,data.scope))}">
++    ${hidden('action','requirement.set')}${select(lang,'disciplineId',['Discipline','الاختصاص'],choices,data.scope.disciplineId,true)}
++    ${select(lang,'kind',['Type de justificatif','نوع الإثبات'],kindOptions(lang),undefined,true)}
++    ${select(lang,'required',['Exigence applicable','المتطلب المطبق'],[{id:'true',name:t(lang,['Requis','مطلوب'])},{id:'false',name:t(lang,['Non requis','غير مطلوب'])}],undefined,true)}
++    ${reference(lang,['Référence de la décision applicable','مرجع القرار المطبق'])}${button(lang,['Enregistrer l’exigence','حفظ المتطلب'])}</form>`:'';
++  return `<section><h2>${t(lang,['Exigences par discipline','المتطلبات حسب الاختصاص'])}</h2>
++    <p>${t(lang,['Les exigences proviennent des règles applicables documentées par la structure ; aucune obligation sportive n’est supposée automatiquement.','تستند المتطلبات إلى القواعد المطبقة التي وثقها الهيكل؛ لا يفترض النظام أي التزام رياضي تلقائيا.'])}</p>
++    ${items?`<ul>${items}</ul>`:`<p>${t(lang,['Aucune exigence enregistrée dans ce périmètre.','لا توجد متطلبات مسجلة في هذا النطاق.'])}</p>`}${form}</section>`;
++}
++function recordForm(lang:Language,data:Desk,individual:boolean) {
++  const choices=data.disciplines.filter(d=>d.operational).map(d=>({id:d.id,name:local(lang,d)}));
++  if (!data.canWrite||!choices.length||individual&&!data.persons.length) return '';
++  const allowed:SportRecordKind[]=individual?['licence','person-insurance',...(data.canMedical?['aptitude' as const]:[])]:['affiliation','club-insurance'];
++  return `<section><h2>${t(lang,individual?['Enregistrer un justificatif individuel','تسجيل إثبات فردي']:['Enregistrer un justificatif du club','تسجيل إثبات النادي'])}</h2>
++    <form class="panel" method="post" enctype="multipart/form-data" action="${esc(scoped(path+'/record',lang,data.scope))}">
++    ${select(lang,'disciplineId',['Discipline','الاختصاص'],choices,data.scope.disciplineId,true)}
++    ${individual?select(lang,'personId',['Titulaire du justificatif','صاحب الإثبات'],data.persons,data.scope.personId,true):''}
++    ${select(lang,'kind',['Type de justificatif','نوع الإثبات'],kindOptions(lang,allowed),undefined,true)}
++    ${field(lang,'issuer',['Organisme émetteur','الجهة المصدرة'],'required maxlength="120" dir="auto"')}
++    ${field(lang,'externalReference',['Référence externe du justificatif','المرجع الخارجي للإثبات'],'required maxlength="120" dir="auto"')}
++    ${field(lang,'validFrom',['Début de validité','بداية الصلاحية'],'required type="date"')}
++    ${field(lang,'validUntil',['Fin de validité (si connue)','نهاية الصلاحية (إن كانت معلومة)'],'type="date"')}
++    ${field(lang,'evidenceLocation',['Emplacement de conservation du justificatif réel (si pas de fichier)','مكان حفظ الإثبات الفعلي (إن لم يوجد ملف)'],'maxlength="120" dir="auto"')}
++    <label>${t(lang,['Copie du justificatif privé (PDF, PNG, JPEG · 2 Mo maximum)','نسخة الإثبات الخاص (PDF أو PNG أو JPEG · 2 ميغابايت كحد أقصى)'])}
++      <input type="file" name="doc_sport" accept="application/pdf,image/png,image/jpeg"></label>
++    ${reference(lang,['Référence de l’enregistrement','مرجع التسجيل'])}
++    <label><input type="checkbox" name="confirm" value="yes" required> ${t(lang,['Je confirme qu’il s’agit d’un justificatif réel concernant uniquement ce club ou ce titulaire. Je n’enregistre aucun diagnostic.','أؤكد أن الإثبات فعلي ويخص هذا النادي أو صاحبه فقط، ولا أسجل أي تشخيص طبي.'])}</label>
++    <p>${t(lang,['NASSIJ enregistre une preuve existante : il n’émet ni licence fédérale ni certificat médical.','يسجل نظام نسيج إثباتا موجودا؛ لا يصدر رخصة اتحادية أو شهادة طبية.'])}</p>
++    ${button(lang,['Enregistrer le justificatif','حفظ الإثبات'])}</form></section>`;
++}
++export function sportDossierPage(lang:Language,recette:boolean,data:Desk,error?:string) {
++  const {scope}=data;
++  const filters=`<form class="panel" action="${path}" method="get">${hidden('lang',lang)}
++    ${field(lang,'q',['Rechercher une personne ou une référence','البحث عن شخص أو مرجع'],`type="search" maxlength="100" dir="auto" value="${esc(scope.q)}"`)}
++    ${select(lang,'disciplineId',['Discipline','الاختصاص'],data.disciplines.map(d=>({id:d.id,name:local(lang,d)})),scope.disciplineId)}
++    ${select(lang,'personId',['Personne','الشخص'],data.persons,scope.personId)}
++    ${select(lang,'kind',['Type de justificatif','نوع الإثبات'],kindOptions(lang),scope.kind)}${button(lang,['Rechercher','بحث'])}</form>`;
++  const pagination=`<nav aria-label="${t(lang,['Pagination','ترقيم الصفحات'])}"><p>${scope.page>1?
++    link(scoped(path,lang,{...scope,page:scope.page-1}),t(lang,['Page précédente','الصفحة السابقة']))+' · ':''}
++    ${t(lang,['Page','الصفحة'])} ${scope.page}${data.hasNext?' · '+link(scoped(path,lang,{...scope,page:scope.page+1}),t(lang,['Page suivante','الصفحة التالية'])):''}</p></nav>`;
++  const body=bodyNotice(lang,error)+`<p>${link('/activities/sport?lang='+lang,t(lang,['Retour à la configuration sportive','العودة إلى الضبط الرياضي']))} ·
++    ${link(path+'?lang='+lang,t(lang,['Effacer les filtres','إزالة التصفيات']))}</p>
++    ${!data.canWrite?`<p>${t(lang,['Consultation uniquement : aucune modification autorisée.','للاطلاع فقط: لا يسمح بأي تعديل.'])}</p>`:''}
++    ${!data.canMedical?`<p>${t(lang,['L’accès aux justificatifs d’aptitude est réservé aux personnes habilitées.','يقتصر الوصول إلى إثباتات الأهلية على الأشخاص المخولين.'])}</p>`:''}
++    ${filters}<p>${link(scoped('/api/v1'+path+'/export',lang,scope),t(lang,['Exporter les dossiers filtrés (JSON)','تصدير الملفات المصفاة (JSON)']))}</p>
++    <section><h2>${t(lang,['Justificatifs et historique','الإثباتات والسجل'])}</h2>${recordList(lang,data.records,scope)}${pagination}</section>
++    ${requirements(lang,data)}${recordForm(lang,data,false)}${recordForm(lang,data,true)}
++    ${data.canWrite&&!data.persons.length?`<p>${t(lang,['Recherchez un titulaire existant pour enregistrer son justificatif individuel.','ابحث عن صاحب ملف موجود لتسجيل إثباته الفردي.'])}</p>`:''}`;
++  return page(lang,heading,body,recette,path);
++}
++export function sportDossierMinePage(lang:Language,recette:boolean,data:{records:SportRecord[]}) {
++  return page(lang,['Mes dossiers sportifs','ملفاتي الرياضية'],`<p>${link('/activities/mine?lang='+lang,t(lang,['Retour à mes activités','العودة إلى نشاطاتي']))}</p>
++    <p>${t(lang,['Justificatifs enregistrés pour vous et les personnes dont vous assurez actuellement la représentation autorisée.','الإثباتات المسجلة لك وللأشخاص الذين تمثلهم حاليا بصلاحية.'])}</p>
++    <section><h2>${t(lang,['Justificatifs et historique','الإثباتات والسجل'])}</h2>${recordList(lang,data.records)}</section>`,recette,path+'/mine');
++}
+diff --git a/apps/nassij/src/activities/sport-dossiers.ts b/apps/nassij/src/activities/sport-dossiers.ts
+new file mode 100644
+index 0000000..25c5da1
+--- /dev/null
++++ b/apps/nassij/src/activities/sport-dossiers.ts
+@@ -0,0 +1,66 @@
++// ED-029: documentary records; no medical diagnosis or federation issuance.
++import { randomUUID } from 'node:crypto';
++import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
++import { z } from 'zod';
++import { transaction } from '../../../../packages/shared/src/database.ts';
++import { RequestError } from '../../../../packages/shared/src/runtime.ts';
++import { featureAvailable } from '../../../../packages/contracts/src/editions.ts';
++import type { AssociationConfig } from '../config.ts';
++import { insertArchiveFile, insertDocument } from '../archives/commands.ts';
++import { coversOrgan, individualActor, liveGrants, reference } from '../identity/access.ts';
++import { interestSet } from '../identity/civil.ts';
++import { hasFeature, installedEdition, journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
++import { authorisedFamilyMembers } from '../identity/representation.ts';
++import { civilToday } from '../profile.ts';
++import { scanUploads } from './public.ts';
++import { operationalDiscipline, sportManager } from './sport-catalogue.ts';
++const kinds=['affiliation','licence','club-insurance','person-insurance','aptitude'] as const;
++type SportRecordKind=typeof kinds[number];
++const clubKind=(kind:SportRecordKind)=>kind==='affiliation'||kind==='club-insurance';
++const id=z.uuid();
++const text=(max:number)=>z.string().trim().min(1).max(max);
++const recordInput=z.strictObject({disciplineId:id,personId:id.optional(),kind:z.enum(kinds),issuer:text(120),
++  externalReference:text(120),validFrom:z.iso.date(),validUntil:z.iso.date().optional(),evidenceLocation:text(160).optional(),
++  reference,confirm:z.literal('yes')});
++const commandInput=z.discriminatedUnion('action',[
++  z.strictObject({action:z.literal('record.verify'),recordId:id,reference}),
++  z.strictObject({action:z.literal('record.withdraw'),recordId:id,reference}),
++  z.strictObject({action:z.literal('requirement.set'),disciplineId:id,kind:z.enum(kinds),
++    required:z.union([z.boolean(),z.enum(['true','false']).transform(s=>s==='true')]),reference}),
++]);
++const queryInput=z.object({disciplineId:id.optional(),personId:id.optional(),q:z.string().trim().max(100).default(''),
++  kind:z.enum(kinds).optional(),page:z.coerce.number().int().min(1).max(100000).default(1)});
++const pageSize=50;
++const withoutEmpty=(input:unknown):unknown=>typeof input==='object'&&input!==null&&!Array.isArray(input)
++  ?Object.fromEntries(Object.entries(input).filter(([,v])=>v!=='')):input;
++export function dossierScope(input:unknown) {
++  const parsed=queryInput.safeParse(withoutEmpty(input));
++  if(!parsed.success)throw new RequestError(422,'INVALID_INPUT');
++  return parsed.data;
++}
++type Row=RowDataPacket&{id:string};
++async function one<T extends Row>(db:PoolConnection,sql:string,values:(string|number|null)[]) {
++  const [rows]=await db.execute<T[]>(sql,values);
++  if(!rows[0])throw new RequestError(404,'NOT_FOUND');
++  return rows[0];
++}
++const list=async<T extends RowDataPacket>(db:PoolConnection,sql:string,values:(string|number|null)[])=>(await db.execute<T[]>(sql,values))[0];
++async function readContext(db:PoolConnection,config:AssociationConfig) {
++  const context=await requireSecurityContext(db,config);
++  const {nature,rights}=await installedEdition(db,config);
++  if(!nature||!featureAvailable('ED-029','pro',nature))throw new RequestError(409,'PROFILE_ACTIVITY_FORBIDDEN');
++  return {context,rights};
++}
++async function medicalRight(db:PoolConnection,person:string) {
++  return coversOrgan(await liveGrants(db,person),'people.manage');
++}
++async function assertMedical(db:PoolConnection,person:string,kind:SportRecordKind) {
++  if(kind==='aptitude'&&!await medicalRight(db,person))throw new RequestError(403,'IDENTITY_ACCESS_DENIED');
++}
++async function assertPerson(db:PoolConnection,org:string,person:string) {
++  await one(db,'SELECT id FROM identity_person WHERE id=? AND organisation_id=?',[person,org]);
++}
++async function noInterest(db:PoolConnection,org:string,actor:string,person:string|null|undefined) {
++  if(person&&(await interestSet(db,org,actor)).has(person))throw new RequestError(403,'DECIDER_CONFLICT');
++}
++type Stored=Row&{person_id:string|null;kind:SportRecordKind;recorded_by:string;verified_by:string|null;withdrawn_at:string|null};
+diff --git a/tests/integration/activities.ts b/tests/integration/activities.ts
+index 7c99f72..27fc96d 100644
+--- a/tests/integration/activities.ts
++++ b/tests/integration/activities.ts
+@@ -223,6 +223,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
+     assert.match((await sportCommand({action:'discipline.activate',disciplineId:section,declaredLabel:'Discipline fictive'})).body,/PROFILE_ACTIVITY_FORBIDDEN/);
+     assert.equal((await h.call('/api/v1/activities/sport','GET',undefined,manager.cookie)).statusCode,409);
+     assert.equal((await h.call('/api/v1/activities/sport/directory','GET',undefined,manager.cookie)).statusCode,409);
++    assert.equal((await h.call('/api/v1/activities/sport/dossiers','GET',undefined,manager.cookie)).statusCode,409);
++    assert.equal((await h.call('/api/v1/activities/sport/dossiers/export','GET',undefined,manager.cookie)).statusCode,409);
+     assert.equal((await h.call('/api/v1/activities/sport/groups/'+juniors+'/history','GET',undefined,manager.cookie)).statusCode,409);
+   }
+ 
+@@ -1386,9 +1388,9 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
+         await context.close();
+       };
+       await inspect(undefined, ['/login', '/inscriptions', '/inscriptions/' + children, '/inscriptions/suivi']);
+-      await inspect(coach.cookie, ['/dashboard']);
++      await inspect(coach.cookie, ['/dashboard', ...(sport ? ['/activities/sport/dossiers/mine'] : [])]);
+       await inspect(manager.cookie, ['/dashboard', '/activities', '/activities/groups/' + juniors, '/activities/offers',
+-        '/activities/mine', ...(sport ? ['/activities/grades','/activities/sport','/activities/sport/directory','/activities/sport/groups/'+juniors+'/history'] : [])]);
++        '/activities/mine', ...(sport ? ['/activities/grades','/activities/sport','/activities/sport/directory','/activities/sport/groups/'+juniors+'/history','/activities/sport/dossiers'] : [])]);
+       await inspect(registrar.cookie, ['/identity/identifiers', '/identity/management', '/identity/member/' + invitedPerson]);
+       await inspect(reader.cookie, ['/identity/management']);
+       await inspect(space.parent.cookie, ['/family', '/family/member/' + space.parent.personId, '/family/register/' + space.offerId]);
+diff --git a/tests/integration/database.test.ts b/tests/integration/database.test.ts
+index 8d0cf63..82c18a2 100644
+--- a/tests/integration/database.test.ts
++++ b/tests/integration/database.test.ts
+@@ -32,6 +32,7 @@ import { scheduledRuleUpgrade } from './configuration-migration.ts';
+ import { familyAndDecisionConsolidation, recoveryConsolidation } from './identity-consolidation.ts';
+ import { activityScenarios } from './activities.ts';
+ import { sportCatalogueScenarios } from './sport-catalogue.ts';
++import { sportDossierScenarios } from './sport-dossiers.ts';
+ import { financeUpgrade } from './finance-migration.ts';
+ import { financeScenarios } from './finance.ts';
+ import { importScenarios } from './import.ts';
+@@ -258,7 +259,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
+       '017-finance-controls.sql', '018-editions.sql', '019-identity-nin.sql', '021-mandatory-fees.sql',
+       '022-tariffs.sql', '023-site.sql', '024-communication.sql',
+       '025-site-events.sql', '026-takeover.sql', '028-section-perimeter.sql', '029-assets.sql', '030-archives.sql', '031-third-party-debts.sql',
+-      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql', '036-asset-use.sql', '037-sport-catalogue.sql', '039-business-notice-outbox.sql', '040-asset-reservations.sql', '042-import-mappings.sql', '043-archive-files.sql', '044-request-engine.sql', '045-scanner-accounts.sql', '046-scanner-scopes.sql', '047-scanner-periods.sql', '048-reader-equipment.sql', '049-card-template.sql', '050-activity-tickets.sql', '051-ticket-event-entry.sql', '052-session-offer-attendance.sql', '053-registration-claim.sql', '054-participant-invitation-context.sql', '055-participant-attestations.sql']) {
++      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql', '036-asset-use.sql', '037-sport-catalogue.sql', '039-business-notice-outbox.sql', '040-asset-reservations.sql', '042-import-mappings.sql', '043-archive-files.sql', '044-request-engine.sql', '045-scanner-accounts.sql', '046-scanner-scopes.sql', '047-scanner-periods.sql', '048-reader-equipment.sql', '049-card-template.sql', '050-activity-tickets.sql', '051-ticket-event-entry.sql', '052-session-offer-attendance.sql', '053-registration-claim.sql', '054-participant-invitation-context.sql', '055-participant-attestations.sql', '056-sport-dossiers.sql']) {
+       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
+     }
+     await writeFile(new URL(first, target), 'SELECT 1;');
+@@ -583,10 +584,10 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
+     });
+   }
+ 
+-  for (const [scenario, kind] of [...[scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const)), [scenarios[4]!, 'sport'] as const]) {
++  for (const [scenario, kind] of [...[scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const)), [scenarios[4]!, 'sport'] as const, [scenarios[4]!, 'sport-dossiers'] as const]) {
+     const sport = 'profile' in scenario;
+     const title = { gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ', fin: 'Lot 4 — finance — ',
+-      sport: 'S1 ED-028 — catalogue omnisport — ', imp: 'Reprise — vérification des fichiers importés — ', 'imp-pro': 'Reprise Pro puis Gratuit — ', 'fin-pro': 'Lot 4 — association Pro — ' }[kind];
++      sport: 'S1 ED-028 — catalogue omnisport — ', 'sport-dossiers': 'S2 ED-029 — dossiers sportifs omnisport — ', imp: 'Reprise — vérification des fichiers importés — ', 'imp-pro': 'Reprise Pro puis Gratuit — ', 'fin-pro': 'Lot 4 — association Pro — ' }[kind];
+     await t.test(title + scenario.legalName, async (sub) => {
+       const appDb = await provision(sub, (kind === 'audit' ? 'aud' : kind==='imp-pro'?'imppro':kind==='fin-pro'?'finpro':kind) + (sport ? 'csa' : 'asso'));
+       await migrate(appDb.pool, 'nassij', nassijMigrations);
+@@ -617,6 +618,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
+       else if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1),
+         sport ? undefined : await freeLicence(now + 3600));
+       else if (kind === 'sport') await sportCatalogueScenarios(app, appDb.pool, config, await sign(now - 1));
++      else if (kind === 'sport-dossiers') await sportDossierScenarios(app, appDb.pool, config, await sign(now - 1));
+       else if (kind === 'audit') await governanceAudit(app, appDb.pool, config, nature);
+       else await governanceScenarios(app, appDb.pool, config, nature, await sign(now - 1));
+     });
+diff --git a/tests/integration/sport-dossiers.ts b/tests/integration/sport-dossiers.ts
+new file mode 100644
+index 0000000..12f0047
+--- /dev/null
++++ b/tests/integration/sport-dossiers.ts
+@@ -0,0 +1,262 @@
++// S2 / ED-029 — isolated CSA omnisport; every proof is fictional, no external issuance.
++import assert from 'node:assert/strict';
++import { randomUUID } from 'node:crypto';
++import type { FastifyInstance } from 'fastify';
++import type { Pool, RowDataPacket } from 'mysql2/promise';
++import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
++import { civilToday } from '../../apps/nassij/src/profile.ts';
++import { harness } from './identity-consolidation.ts';
++
++const api='/api/v1/activities/sport/dossiers';
++const html='/activities/sport/dossiers';
++const reference='RECETTE-ED029';
++const day=86400000;
++const date=(offset:number)=>civilToday(new Date(Date.now()+day*offset));
++type RecordRow={id:string;discipline_id:string;person_id:string|null;kind:string;issuer:string;external_reference:string;
++  valid_from:string;valid_until:string|null;state:string;status:string;evidence_location:string|null;has_file:boolean;
++  recorded_by:string;verified_by:string|null;withdrawn_by:string|null;can_download:boolean};
++type Requirement={discipline_id:string;kind:string;required:boolean;reference:string;fulfilled:boolean|null};
++type Desk={records:RecordRow[];requirements:Requirement[];canWrite:boolean;canMedical:boolean;hasNext:boolean};
++
++export async function sportDossierScenarios(app:FastifyInstance,pool:Pool,config:AssociationConfig,expired:string) {
++  const h=harness(app,pool,config);
++  const user=async(name:string,...permissions:string[])=>{
++    const account=await h.actor(name);
++    for(const permission of permissions) await h.mandate(account.personId,permission);
++    return {...account,cookie:await h.fixtureSession(account.accountId)};
++  };
++  const manager=await user('sport-dossier-manager','activities.manage');
++  const verifier=await user('sport-dossier-verifier','activities.manage');
++  const medical=await user('sport-aptitude-depot','activities.manage','people.manage');
++  const medicalVerifier=await user('sport-aptitude-controle','activities.manage','people.manage');
++  const athlete=await user('sport-participant-externe');
++  const parent=await user('sport-representant');
++  const reader=await user('sport-consultation');
++  const payer=await user('sport-payeur');
++  const outsider=await user('sport-dossier-tiers');
++  const keeper=await user('sport-archive','governance.manage');
++  const family=await h.create('family.create','Famille fictive dossier sportif');
++  await h.mandate(outsider.personId,'activities.manage',family);
++  const legalRequest=randomUUID();
++  await pool.execute(`INSERT INTO family_request (id,version,person_id,submitted_by,to_family_id,state,reason_ref)
++    VALUES (?,1,?,?,?,'applied',?)`,[legalRequest,athlete.personId,athlete.personId,family,reference]);
++  await pool.execute('INSERT INTO family_link (id,person_id,family_id,request_id,started_at) VALUES (UUID(),?,?,?,UTC_TIMESTAMP(3))',
++    [athlete.personId,family,legalRequest]);
++  const represent=await h.represent(athlete.personId,parent.personId,family);
++  const consult=await h.represent(athlete.personId,reader.personId,family,'consult');
++  await h.represent(athlete.personId,payer.personId,family,'pay');
++  for(const who of [parent,reader,payer,outsider]) who.cookie=await h.fixtureSession(who.accountId);
++  const read=(path:string,cookie=manager.cookie)=>h.call(path,'GET',undefined,cookie);
++  const command=(payload:object,cookie=manager.cookie)=>h.call(api+'/command','POST',{reference,...payload},cookie);
++  const ok=async(payload:object,cookie=manager.cookie)=>{
++    const res=await command(payload,cookie);assert.equal(res.statusCode,200,res.body);
++  };
++  const sports=(payload:object)=>h.call('/api/v1/activities/sport/commands','POST',{reference,...payload},manager.cookie);
++  const discipline=async(code:string,fr:string,ar:string)=>{
++    const response=await sports({action:'discipline.create',code,labelFr:fr,labelAr:ar});
++    assert.equal(response.statusCode,200,response.body);
++    const id=response.json<{id:string}>().id;
++    const activate=await sports({action:'discipline.activate',disciplineId:id,declaredLabel:fr});
++    assert.equal(activate.statusCode,200,activate.body);
++    return id;
++  };
++  const football=await discipline('football','Football','كرة القدم');
++  const judo=await discipline('judo','Judo','جودو');
++  const application=await h.create('person.create','Autre sportif fictif');
++
++  const fields:Record<string,string>={disciplineId:football,kind:'affiliation',issuer:'Organisme fictif ED029',
++    externalReference:'AFF-ED029',validFrom:date(-2),validUntil:date(10),evidenceLocation:'Registre physique fictif',reference,confirm:'yes'};
++  const licenceFields={...fields,kind:'licence',personId:athlete.personId,externalReference:'LIC-ED029'};
++  const aptitudeFields={...licenceFields,kind:'aptitude',externalReference:'APT-ED029',evidenceLocation:''};
++  const pdf=Buffer.from('%PDF-1.4\n% aptitude sportive fictive, sans diagnostic\n%%EOF\n');
++  const licencePdf=Buffer.from('%PDF-1.4\n% licence sportive fictive\n%%EOF\n');
++  let ip=0;
++  const upload=(form:Record<string,string>,cookie?:string,file?:Buffer)=>{
++    const boundary='recette-dossier-'+randomUUID();
++    const pieces:Buffer[]=Object.entries(form).flatMap(([name,value])=>[Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`)]);
++    if(file) pieces.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="doc_sport"; filename="preuve.pdf"\r\nContent-Type: application/pdf\r\n\r\n`),file,Buffer.from('\r\n'));
++    pieces.push(Buffer.from(`--${boundary}--\r\n`));
++    return app.inject({url:api+'/record',method:'POST',payload:Buffer.concat(pieces),remoteAddress:'203.0.113.'+(++ip%250+1),
++      headers:{origin:config.origin,'content-type':'multipart/form-data; boundary='+boundary,...(cookie?{cookie}:{})}});
++  };
++  const record=async(form:Record<string,string>,cookie=manager.cookie,file?:Buffer)=>{
++    const res=await upload(form,cookie,file);
++    assert.equal(res.statusCode,200,res.body);
++    assert.match(String(res.headers['cache-control']),/no-store/);
++    const id=res.json<{id:string}>().id;assert.match(id,/^[a-f0-9-]{36}$/);return id;
++  };
++  const desk=async(query='',cookie=manager.cookie)=>{
++    const res=await read(api+query,cookie);assert.equal(res.statusCode,200,res.body);
++    assert.match(String(res.headers['cache-control']),/no-store/);return res.json<Desk>();
++  };
++  const mine=async(cookie:string)=>{
++    const res=await read(api+'/mine',cookie);assert.equal(res.statusCode,200,res.body);
++    assert.match(String(res.headers['cache-control']),/no-store/);return res.json<{records:RecordRow[]}>().records;
++  };
++  const single=(s:Desk,id:string)=>{const row=s.records.find(r=>r.id===id);assert.ok(row,id);return row;};
++  const req=(s:Desk,kind:string,d=football)=>{
++    const r=s.requirements.find(x=>x.kind===kind&&x.discipline_id===d);assert.ok(r,kind);return r.fulfilled;
++  };
++  const scope='?disciplineId='+football;
++  const person=scope+'&personId='+athlete.personId;
++  const filePath=(id:string)=>html+'/files/'+id;
++  const verify=(id:string,cookie=verifier.cookie)=>ok({action:'record.verify',recordId:id},cookie);
++
++  assert.equal((await h.call(api,'GET')).statusCode,401);
++  assert.equal((await read(api,outsider.cookie)).statusCode,403);
++  assert.equal((await read(api+'/export',athlete.cookie)).statusCode,403);
++  assert.equal((await upload(fields,outsider.cookie)).statusCode,403);
++  assert.equal((await upload(fields)).statusCode,401);
++  for(const query of ['?kind=bogus','?page=0','?page=1.5','?q='+'x'.repeat(101),'?disciplineId=invalid','?personId=bad']){
++    assert.equal((await read(api+query)).statusCode,422,query);
++  }
++  for(const query of ['?disciplineId='+randomUUID(),'?personId='+randomUUID()]){
++    assert.equal((await read(api+query)).statusCode,404,query);
++  }
++  for(const invalid of [
++    {...fields,confirm:'no'}, {...fields,validFrom:date(3),validUntil:date(-3)}, {...fields,validFrom:'invalid'},
++    {...fields,personId:athlete.personId}, {...fields,kind:'licence'}, {...fields,kind:'unknown'},
++    {...fields,evidenceLocation:''}, {...fields,disciplineId:'broken'}, {...fields,issuer:''}
++  ]) assert.equal((await upload(invalid,manager.cookie)).statusCode,422,JSON.stringify(invalid));
++  assert.equal((await upload({...fields,disciplineId:randomUUID()},manager.cookie)).statusCode,404);
++  assert.equal((await upload({...licenceFields,personId:randomUUID()},manager.cookie)).statusCode,404);
++  assert.equal((await upload(aptitudeFields,manager.cookie,pdf)).statusCode,403);
++  assert.equal((await upload(aptitudeFields,medical.cookie,Buffer.from('not PDF'))).statusCode,422);
++
++  // Requirements are explicit by discipline and independent of any universal assumption.
++  for(const kind of ['affiliation','licence','aptitude','person-insurance']) {
++    await ok({action:'requirement.set',disciplineId:football,kind,required:true});
++  }
++  await ok({action:'requirement.set',disciplineId:judo,kind:'licence',required:true});
++  let view=await desk(scope);
++  assert.equal(view.canWrite,true);assert.equal(view.canMedical,false);
++  assert.equal(req(view,'affiliation'),false);
++  assert.equal(req(view,'licence'),null);
++  assert.equal(req(await desk(person),'licence'),false);
++  assert.equal((await desk(scope,medical.cookie)).canMedical,true);
++  const aff=await record(fields);
++  assert.equal((await upload(fields,manager.cookie)).statusCode,409);
++  const lic=await record(licenceFields,manager.cookie,licencePdf);
++  view=await desk(person);
++  const pending=single(view,lic);
++  assert.equal(pending.state,'recorded');assert.equal(pending.status,'pending');
++  assert.equal(pending.recorded_by,manager.accountId);
++  assert.equal(req(view,'licence'),false);
++  assert.equal((await command({action:'record.verify',recordId:lic})).statusCode,403);
++  await verify(aff);await verify(lic);
++  view=await desk(person);
++  const validated=single(view,lic);
++  assert.equal(validated.state,'verified');assert.equal(validated.status,'valid');
++  assert.equal(validated.verified_by,verifier.accountId);
++  assert.equal(validated.has_file,true);assert.equal(validated.can_download,true);
++  assert.deepEqual((await read(filePath(lic),manager.cookie)).rawPayload,licencePdf);
++  assert.equal(req(view,'licence'),true);
++  assert.equal(req(await desk(scope),'affiliation'),true);
++  assert.equal(req(await desk('?disciplineId='+judo+'&personId='+athlete.personId),'licence',judo),false);
++  assert.equal(req(await desk(scope+'&personId='+application),'licence'),false);
++
++  // Dates are evaluated at the civil date, without changing recorded declarations.
++  const future=await record({...licenceFields,externalReference:'LIC-FUTUR',validFrom:date(2),validUntil:date(5)});
++  const past=await record({...licenceFields,externalReference:'LIC-ECHEU',validFrom:date(-20),validUntil:date(-1)});
++  const indefinite=await record({...fields,kind:'club-insurance',validUntil:'',externalReference:'ASSURANCE-CLUB'});
++  for(const id of [future,past,indefinite]) await verify(id);
++  view=await desk(person);
++  assert.equal(single(view,future).status,'future');assert.equal(single(view,past).status,'expired');
++  assert.equal(single(await desk(scope),indefinite).status,'valid');
++  assert.equal(single(await desk(scope),indefinite).valid_until,null);
++  const aptitude=await record(aptitudeFields,medical.cookie,pdf);
++  assert.equal((await command({action:'record.verify',recordId:aptitude},verifier.cookie)).statusCode,403);
++  assert.equal((await command({action:'record.verify',recordId:aptitude},medical.cookie)).statusCode,403);
++  await verify(aptitude,medicalVerifier.cookie);
++  assert.equal(req(await desk(person),'aptitude'),true);
++  assert.equal(single(await desk(person),aptitude).can_download,false);
++  assert.equal(single(await desk(person,medical.cookie),aptitude).can_download,true);
++  const download=await read(filePath(aptitude),medical.cookie);
++  assert.equal(download.statusCode,200,download.body);
++  assert.match(String(download.headers['cache-control']),/no-store/);
++  assert.match(String(download.headers['content-disposition']),/attachment/);
++  assert.deepEqual(download.rawPayload,pdf);
++
++  // Personal proof access is independent of payer, membership and global staff roles.
++  for(const who of [athlete,parent,reader]) {
++    assert.ok((await mine(who.cookie)).some(r=>r.id===aptitude));
++    assert.ok(!(await mine(who.cookie)).some(r=>r.id===aff));
++    const res=await read(filePath(aptitude),who.cookie);
++    assert.equal(res.statusCode,200,res.body);assert.deepEqual(res.rawPayload,pdf);
++  }
++  for(const who of [payer,outsider]) {
++    assert.ok(!(await mine(who.cookie)).some(r=>r.id===aptitude));
++    assert.equal((await read(filePath(aptitude),who.cookie)).statusCode,404);
++  }
++  assert.ok([403,404].includes((await read(filePath(aptitude),manager.cookie)).statusCode));
++  assert.equal((await h.call(filePath(aptitude),'GET')).statusCode,401);
++  assert.equal((await pool.execute<RowDataPacket[]>('SELECT id FROM identity_membership WHERE person_id=?',[athlete.personId]))[0].length,0);
++  assert.equal((await pool.execute<RowDataPacket[]>('SELECT account_id FROM account_person WHERE person_id=?',[athlete.personId]))[0].length,1);
++  assert.equal((await pool.execute<RowDataPacket[]>('SELECT id FROM identity_person WHERE id=?',[athlete.personId]))[0].length,1);
++
++  // The generic archive register cannot bypass the linked evidence's narrower permissions.
++  const [[archived]]=await pool.execute<RowDataPacket[]>('SELECT f.id,f.document_id FROM archive_file f JOIN sport_record r ON r.file_id=f.id WHERE r.id=?',[aptitude]);
++  assert.ok(archived);
++  const register=await read('/api/v1/archives',keeper.cookie);
++  assert.equal(register.statusCode,200,register.body);
++  assert.ok(!register.json().files.some((file:{id:string})=>file.id===archived!.id));
++  assert.ok(!register.json().documents.some((doc:{id:string})=>doc.id===archived!.document_id));
++  assert.equal((await read('/archives/files/'+archived!.id,keeper.cookie)).statusCode,404);
++  assert.equal((await h.call('/api/v1/archives/commands','POST',{action:'archive.move',documentId:archived!.document_id,
++    location:'Lieu fictif interdit',reference},keeper.cookie)).statusCode,404);
++
++  const scoped=await desk(person+'&kind=licence&q=LIC-');
++  assert.deepEqual(new Set(scoped.records.map(r=>r.id)),new Set([lic,past,future]));
++  const exported=await read(api+'/export'+person+'&kind=licence&q=LIC-');
++  assert.equal(exported.statusCode,200,exported.body);
++  assert.match(String(exported.headers['cache-control']),/no-store/);
++  assert.match(String(exported.headers['content-disposition']),/attachment/);
++  assert.deepEqual(new Set(exported.json().records.map((r:RecordRow)=>r.id)),new Set([lic,past,future]));
++  assert.ok(Array.isArray(exported.json().requirements));
++  assert.doesNotMatch(exported.body,/%PDF|content_base64/);
++  for(const lang of ['fr','ar']){
++    const page=await read(html+person+'&lang='+lang,medical.cookie);
++    assert.equal(page.statusCode,200,page.body);
++    assert.match(page.body,lang==='ar'?/lang="ar" dir="rtl"/:/lang="fr"/);
++    assert.match(page.body,/LIC-ED029/);
++  }
++
++  // Immediate loss of representation; licence expiry retains historical reads, never mutations.
++  await h.local({action:'authority.withdraw',authorityId:represent,reference});
++  await h.local({action:'authority.withdraw',authorityId:consult,reference});
++  for(const who of [parent,reader]){
++    who.cookie=await h.fixtureSession(who.accountId);
++    assert.ok(!(await mine(who.cookie)).some(r=>r.id===aptitude));
++    assert.equal((await read(filePath(aptitude),who.cookie)).statusCode,404);
++  }
++  const [[installation]]=await pool.query<RowDataPacket[]>('SELECT licence_token FROM installation');
++  await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[expired]);
++  try{
++    assert.equal((await desk(person)).canWrite,false);
++    assert.ok((await mine(athlete.cookie)).some(r=>r.id===aptitude));
++    assert.equal((await read(filePath(aptitude),athlete.cookie)).statusCode,200);
++    assert.equal((await command({action:'record.withdraw',recordId:lic},verifier.cookie)).statusCode,409);
++    assert.equal((await upload({...fields,externalReference:'REFUS-ECHEU'},manager.cookie)).statusCode,409);
++  }finally{await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[String(installation!.licence_token)]);}
++  await ok({action:'record.withdraw',recordId:lic},verifier.cookie);
++  await ok({action:'record.withdraw',recordId:aptitude},medicalVerifier.cookie);
++  view=await desk(person);
++  assert.equal(single(view,lic).status,'withdrawn');
++  assert.equal(single(view,lic).withdrawn_by,verifier.accountId);
++  assert.equal(single(view,lic).external_reference,licenceFields.externalReference);
++  assert.equal(req(view,'licence'),false);assert.equal(req(view,'aptitude'),false);
++  assert.equal((await read(filePath(lic),manager.cookie)).statusCode,404);
++  assert.equal((await read(filePath(aptitude),athlete.cookie)).statusCode,404);
++  assert.ok((await mine(athlete.cookie)).some(r=>r.id===aptitude&&r.status==='withdrawn'));
++  assert.equal((await command({action:'record.verify',recordId:lic},verifier.cookie)).statusCode,409);
++  assert.equal((await command({action:'record.withdraw',recordId:lic},verifier.cookie)).statusCode,409);
++
++  // Renewal is another record; withdrawal does not permit an in-place duplicate replacement.
++  assert.equal((await upload(licenceFields,manager.cookie)).statusCode,409);
++  const renewed=await record({...licenceFields,externalReference:'LIC-RENOUVELEE'});
++  await verify(renewed);
++  view=await desk(person);
++  assert.equal(req(view,'licence'),true);
++  assert.equal(single(view,lic).status,'withdrawn');
++  assert.equal(single(view,renewed).status,'valid');
++}
