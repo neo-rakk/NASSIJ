@@ -574,18 +574,32 @@ export function claimsPage(lang:Language,recette:boolean,data:Data<typeof claimD
 }
 
 export function minePage(lang: Language, recette: boolean, data: Data<typeof myActivities>, error?: string) {
+  const sessionName=(session:Record<string,unknown>)=>session.title_fr?title(lang,session):esc(String(session.label));
+  const cancelled=(value:unknown)=>value?' · '+t(lang,['Annulée','ملغاة']):'';
   const content = data.map((person) => `<section class="panel"><h2>${esc(person.name)}</h2>` +
     list(person.groups.map((group) => esc(`${group.section} · ${group.label} · ${group.season}`) + ' · ' +
       label(lang, states, group.role) + (group.role === 'coach' && person.id === data[0]?.id
       ? ' · ' + link(lang, '/activities/groups/' + group.id, t(lang, ['Faire l’appel', 'تسجيل الحضور'])) : '')), empty(lang)) +
-    (person.sessions.length ? '<h3>' + t(lang, ['Prochaines séances', 'الحصص القادمة']) + '</h3>' +
-      list(person.sessions.map((session) => local(session.starts_at) + ' · ' + esc(`${session.label} · ${session.place}`) +
-        (session.cancelled_at ? ' · ' + t(lang, ['Annulée', 'ملغاة']) : ''))) : '') +
+    (person.applications.length?'<h3>'+t(lang,['Mes inscriptions aux activités','تسجيلاتي في النشاطات'])+'</h3>'+
+      list(person.applications.map(a=>title(lang,a)+' · '+label(lang,kinds,a.kind)+' · '+label(lang,states,a.state)+
+        ' · <bdi>'+esc(String(a.id))+'</bdi>'+
+        (a.starts_on&&a.state==='confirmed'?' · '+day(lang,String(a.starts_on))+' – '+day(lang,String(a.ends_on))+
+          ' · '+esc(String(a[lang==='ar'?'venue_ar':'venue_fr']))+' · '+esc(String(a[lang==='ar'?'formula_ar':'formula_fr'])): '')+
+        cancelled(a.cancelled_at))):'')+
+    (person.sessions.length ? '<h3>' + t(lang, ['Prochaines séances (20 au maximum)', 'الحصص القادمة (20 على الأكثر)']) + '</h3>' +
+      list(person.sessions.map(session=>local(session.starts_at)+' – '+local(session.ends_at)+' · '+sessionName(session)+' · '+esc(String(session.place))+
+        cancelled(session.cancelled_at||session.event_cancelled_at))) : '') +
     (person.recorded ? `<p>${t(lang, ['Présences', 'الحضور'])} · ${person.present}/${person.recorded}</p>` : '') +
+    (person.attendance.length?'<h3>'+t(lang,['Derniers pointages (100 au maximum)','آخر سجلات الحضور (100 على الأكثر)'])+'</h3>'+
+      list(person.attendance.map(a=>local(a.starts_at)+' · '+sessionName(a)+' · '+esc(String(a.place))+' · '+label(lang,states,a.status)+cancelled(a.cancelled_at||a.event_cancelled_at))):'')+
+    (person.entries.length?'<h3>'+t(lang,['Dernières entrées événementielles (100 au maximum)','آخر عمليات الدخول للفعاليات (100 على الأكثر)'])+'</h3>'+
+      list(person.entries.map(e=>local(e.entered_at)+' · '+title(lang,e)+cancelled(e.cancelled_at))):'')+
     (person.grades.length ? '<h3>' + t(lang, ['Grades', 'الدرجات']) + '</h3>' + list(person.grades.map((grade) =>
       esc(`${grade.discipline} · ${grade.grade} · ${grade.authority}`) + ' · ' + dateLine(String(grade.awarded_on)))) : '') +
     '</section>').join('');
   return page(lang, ['Mes activités', 'نشاطاتي'], notice(lang, error) +
+    '<p>'+t(lang,['Programme et historique personnels, y compris les 200 derniers dossiers d’activités. L’affichage ne vaut pas autorisation d’accès ; le billet, le règlement et les droits sont contrôlés au moment de l’entrée.',
+      'البرنامج والسجل الشخصيان، بما في ذلك آخر 200 ملف نشاط. لا يعد العرض إذنا بالدخول؛ يتم التحقق من التذكرة والدفع والحقوق عند الدخول.'])+'</p>'+
     '<p>' + link(lang, '/identity', t(lang, ['Retour à mon dossier', 'العودة إلى ملفي'])) + ' · '+link(lang,'/cards/tickets/mine',t(lang,['Mes billets','تذاكري']))+' · '+link(lang,'/activities/claims',t(lang,['Rattacher un dossier public','ربط ملف عام']))+'</p>' + content,
   recette, '/activities/mine');
 }

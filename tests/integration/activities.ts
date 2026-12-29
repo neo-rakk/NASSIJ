@@ -814,6 +814,9 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const [[claimIdentity]]=await pool.execute<(RowDataPacket&{name:string})[]>('SELECT name FROM identity_person WHERE id=?',[claimant.personId]);
   await pool.execute('INSERT INTO person_civil(person_id,birth_date,reference) VALUES (?,?,?)',[claimant.personId,born(39),reference]);
   const claimOffer=await offer({kind:'training',titleFr:'Formation rattachement fictive',audience:{kind:'external'}});
+  const claimPolicy={action:'policy.set',offer:claimOffer,startsOn:dayOf(-day),endsOn:dayOf(day),venueFr:'Lieu rattachement',venueAr:'مكان الربط',
+    formulaFr:'Parcours fictif',formulaAr:'مسار افتراضي',reference};
+  assert.equal((await h.call('/api/v1/cards/tickets','POST',claimPolicy,manager.cookie)).statusCode,200);
   await ok(manager,{action:'offer.publish',offerId:claimOffer,reference});
   const claimSubmitted=await submit('/inscriptions/'+claimOffer,{name:claimIdentity!.name,birthDate:born(39),email:claimant.email,consent:'yes'});
   assert.equal(claimSubmitted.statusCode,201,claimSubmitted.body);
@@ -834,6 +837,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal(received[1]!.json().id,claimId);
   assert.equal((await rows('SELECT person_id FROM registration_application WHERE id=?',claimFile.id))[0]!.person_id,null);
   assert.ok(!(await familyLink(claimant)).body.includes(claimFile.id));
+  const programme=(who:User,lang='fr')=>h.call('/activities/mine?lang='+lang,'GET',undefined,who.cookie);
+  assert.doesNotMatch((await programme(claimant)).body,/Formation rattachement fictive/);
   const claimPage=await h.call('/activities/claims?lang=ar','GET',undefined,claimant.cookie);
   assert.equal(claimPage.statusCode,200,claimPage.body);
   assert.match(claimPage.body,/dir="rtl"/);
@@ -856,6 +861,35 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal((await rows('SELECT id FROM identity_membership WHERE person_id=?',claimant.personId)).length,0);
   assert.equal((await rows('SELECT account_id FROM account_person WHERE person_id=?',claimant.personId)).length,1);
   assert.equal((await app.inject({method:'POST',url:'/inscriptions/suivi',payload:{token:claimToken},headers:{origin:config.origin}})).statusCode,200);
+  // An external participant sees the explicit programme and their own recorded attendance, without group assignment.
+  const claimGroup=await groupOf('Planning rattachement fictif');
+  const claimSession=(await ok(manager,{action:'session.plan',groupId:claimGroup,startsAt:at(-60_000),endsAt:at(3600_000),
+    place:'Salle personnelle fictive',reference})).id;
+  await ok(manager,{action:'session.offer',sessionId:claimSession,offerId:claimOffer,reference});
+  const [claimTicket]=await rows('SELECT id FROM activity_ticket WHERE active_application=?',claimFile.id);
+  assert.ok(claimTicket);
+  const claimQr=encodeTicket(config.identityKey,config.installationId,claimTicket.id);
+  assert.equal((await h.call('/api/v1/cards/pro','POST',{action:'admit-event',target:claimOffer,code:claimQr},secretary.cookie)).statusCode,200);
+  assert.equal((await h.call('/api/v1/cards/pro','POST',{action:'scan-session',target:claimSession,code:claimQr},manager.cookie)).statusCode,200);
+  assert.equal((await rows('SELECT id FROM activity_assignment WHERE person_id=? AND group_id=?',claimant.personId,claimGroup)).length,0);
+  const participantPage=await programme(claimant);
+  assert.equal(participantPage.statusCode,200,participantPage.body);
+  assert.equal(participantPage.headers['cache-control'],'no-store');
+  assert.match(participantPage.body,/Formation rattachement fictive/);
+  assert.match(participantPage.body,/Prochaines séances[\s\S]*Salle personnelle fictive/);
+  assert.match(participantPage.body,/Derniers pointages[\s\S]*Salle personnelle fictive · Présent/);
+  assert.match(participantPage.body,/Dernières entrées événementielles[\s\S]*Formation rattachement fictive/);
+  assert.doesNotMatch(participantPage.body,new RegExp(claimToken));
+  const arProgramme=await programme(claimant,'ar');
+  assert.equal(arProgramme.statusCode,200,arProgramme.body);
+  assert.match(arProgramme.body,/dir="rtl"/);
+  assert.match(arProgramme.body,/آخر سجلات الحضور/);
+  const outsiderProgramme=await programme(stranger);
+  assert.equal(outsiderProgramme.statusCode,200,outsiderProgramme.body);
+  assert.doesNotMatch(outsiderProgramme.body,/Formation rattachement fictive|Salle personnelle fictive/);
+  assert.equal((await h.call('/api/v1/cards/tickets','POST',{action:'policy.cancel',offer:claimOffer,reference},manager.cookie)).statusCode,200);
+  assert.match((await programme(claimant)).body,/Salle personnelle fictive · Annulée/);
+  assert.match((await programme(claimant)).body,/Derniers pointages[\s\S]*Salle personnelle fictive/);
 
   const invitation = 'Recette-invitation-fictive-53';
   const invited = await offer({ kind: 'training', titleFr: 'Formation sur invitation', audience: { kind: 'invited', code: invitation } });
@@ -1103,6 +1137,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[freeLicence]);
     assert.equal((await requestLink(claimant)).statusCode,409);
     assert.equal((await h.call(claimRoute,'GET',undefined,claimant.cookie)).json().available,false);
+    assert.match((await programme(claimant)).body,/Derniers pointages[\s\S]*Salle personnelle fictive/);
     const renewal = await offer({ kind:'membership', renewal:true, titleFr:'Renouvellement de recette' });
     await ok(manager,{action:'offer.publish',offerId:renewal,reference});
     const fields = multipart({ personId:enrolled.personId,consent:'yes' });

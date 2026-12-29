@@ -278,7 +278,8 @@ export async function gradeAdmin(pool: Pool, session: string | undefined) {
   });
 }
 
-// A member sees their own schedule and that of the people they are authorised to represent or consult.
+// An individual (member or external participant) sees only their own schedule and that of people
+// they may currently represent or consult. A confirmed campaign is not a group assignment.
 export async function myActivities(pool: Pool, session: string | undefined) {
   return transaction(pool, async (db) => {
     const actor = await individualActor(db, session);
@@ -294,15 +295,37 @@ export async function myActivities(pool: Pool, session: string | undefined) {
          JOIN activity_group g ON g.id=a.group_id JOIN activity_section s ON s.id=g.section_id
          WHERE a.person_id=? AND a.ended_at IS NULL ORDER BY s.label,g.label`, [person.id]);
       const sessions = await rows(db,
-        `SELECT x.starts_at,x.ends_at,x.place,x.cancelled_at,g.label FROM activity_session x
-         JOIN activity_group g ON g.id=x.group_id JOIN activity_assignment a ON a.group_id=g.id
-         WHERE a.person_id=? AND a.ended_at IS NULL AND x.ends_at>UTC_TIMESTAMP(3) ORDER BY x.starts_at LIMIT 20`, [person.id]);
+        `SELECT x.starts_at,x.ends_at,x.place,x.cancelled_at,g.label,o.title_fr,o.title_ar,b.cancelled_at AS event_cancelled_at
+         FROM activity_session x JOIN activity_group g ON g.id=x.group_id
+         LEFT JOIN activity_session_offer l ON l.session_id=x.id LEFT JOIN activity_offer o ON o.id=l.offer_id
+         LEFT JOIN ticket_policy b ON b.offer_id=o.id
+         WHERE x.ends_at>UTC_TIMESTAMP(3) AND (
+           EXISTS(SELECT 1 FROM activity_assignment a WHERE a.group_id=g.id AND a.person_id=? AND a.ended_at IS NULL
+             AND (l.session_id IS NULL OR a.role='coach'))
+           OR EXISTS(SELECT 1 FROM registration_application a WHERE a.offer_id=l.offer_id AND a.person_id=? AND a.state='confirmed')
+         ) ORDER BY x.starts_at,x.id LIMIT 20`, [person.id,person.id]);
+      const applications=await rows(db,
+        `SELECT a.id,a.state,a.submitted_at,o.kind,o.title_fr,o.title_ar,b.starts_on,b.ends_on,b.cancelled_at,
+          b.venue_fr,b.venue_ar,b.formula_fr,b.formula_ar
+         FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
+         LEFT JOIN ticket_policy b ON b.offer_id=o.id
+         WHERE a.person_id=? AND o.kind<>'membership' ORDER BY a.submitted_at DESC,a.id LIMIT 200`,[person.id]);
+      const attendance=await rows(db,
+        `SELECT x.starts_at,x.place,g.label,o.title_fr,o.title_ar,a.status,x.cancelled_at,b.cancelled_at AS event_cancelled_at
+         FROM activity_attendance a JOIN activity_session x ON x.id=a.session_id JOIN activity_group g ON g.id=x.group_id
+         LEFT JOIN activity_session_offer l ON l.session_id=x.id LEFT JOIN activity_offer o ON o.id=l.offer_id
+         LEFT JOIN ticket_policy b ON b.offer_id=o.id
+         WHERE a.person_id=? ORDER BY x.starts_at DESC,x.id LIMIT 100`,[person.id]);
+      const entries=await rows(db,
+        `SELECT o.title_fr,o.title_ar,e.entered_at,b.cancelled_at FROM ticket_event_entry e
+         JOIN activity_offer o ON o.id=e.offer_id JOIN ticket_policy b ON b.offer_id=o.id
+         WHERE e.person_id=? ORDER BY e.entered_at DESC,e.offer_id,e.slot_key LIMIT 100`,[person.id]);
       const [presence] = await rows(db,
         `SELECT COUNT(*) AS recorded, SUM(status='present') AS present FROM activity_attendance WHERE person_id=?`, [person.id]);
       const grades = await rows(db,
         `SELECT discipline,grade,awarded_on,authority FROM activity_grade WHERE person_id=? AND withdrawn_at IS NULL
          ORDER BY awarded_on DESC`, [person.id]);
-      result.push({ ...person, groups, sessions, grades,
+      result.push({ ...person, groups, sessions, applications, attendance, entries, grades,
         recorded: Number(presence?.recorded ?? 0), present: Number(presence?.present ?? 0) });
     }
     return result;

@@ -196,7 +196,7 @@ export async function registerActivities(
   app.get('/api/v1/activities/claims',async(request,reply)=>reply.header('Cache-Control','no-store')
     .send(await claimDesk(pool,config,session(request))));
   app.get('/activities/mine', async (request, reply) =>
-    show(reply, minePage(language(request.query), recette, await myActivities(pool, session(request)), err(request))));
+    show(reply.header('Cache-Control','no-store'), minePage(language(request.query), recette, await myActivities(pool, session(request)), err(request))));
 
   const submit = { preHandler: origin, bodyLimit: 64 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
   app.get('/activities/sport', async (request,reply) => {
