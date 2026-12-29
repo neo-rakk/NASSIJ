@@ -1002,7 +1002,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal(trained.statusCode, 201, trained.body);
   const [trainingFile] = await rows('SELECT id FROM registration_application WHERE offer_id=?', paidTraining);
   await ok(secretary, { action: 'application.accept', applicationId: trainingFile!.id, personId: invitedPerson, reference });
-  const { treasurer, controller, money, debtors, revenue, year } = books ??= await openBooks();
+  const { treasurer, controller, money, bank, debtors, revenue, year } = books ??= await openBooks();
   for (const [participantRate, amount] of [['member', '1000'], ['external', '2000']]) {
     const tariffId = await money(treasurer, { action: 'tariff.propose', kind: 'training', offerId: paidTraining,
       participantRate, amount });
@@ -1117,6 +1117,18 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal(invitedTickets.statusCode, 200, invitedTickets.body);
   assert.match(invitedTickets.body, /Participant Externe Fictif/);
   // Continuity when external participant later becomes a member: same person, same account, history preserved.
+  if (sport) {
+    const feeId = await money(treasurer, { action: 'receivable.create', personId: invitedPerson, kind: 'membership',
+      label: 'Cotisation adhésion B17', amount: '1500', dueOn: year + '-12-31', receivableAccountId: debtors, revenueAccountId: revenue });
+    const [feeRow] = await rows('SELECT amount_state FROM finance_receivable WHERE id=?', feeId);
+    if (feeRow?.amount_state !== 'tariff') {
+      await money(controller, { action: 'receivable.approve-amount', receivableId: feeId, note: 'Barème CSA B17' });
+    }
+    const payId = await money(treasurer, { action: 'payment.declare', payer: 'Participant Externe Fictif', method: 'ccp',
+      externalReference: 'CCP-B17-' + invitedPerson.slice(0, 8), receivedOn: civilToday(), bankAccountId: bank,
+      allocations: [{ receivableId: feeId, amount: '1500' }] });
+    await money(controller, { action: 'payment.reconcile', paymentId: payId });
+  }
   const admitted = await h.call('/api/v1/identity/administration', 'POST', {
     action: 'membership.admit', personId: invitedPerson, reference,
   }, secretary.cookie);
