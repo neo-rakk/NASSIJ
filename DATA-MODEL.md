@@ -180,3 +180,8 @@ Migration 049 : `card_print_template` contient les réglages de présentation co
 ### B13 — Entrées événementielles
 
 Migration 051 additive : `ticket_policy.entry_mode` (once/daily), `cancelled_at` (invalidation des titres et entrées). `ticket_event_entry` : clé unique offre/personne/créneau (once ou jour civil algérien ISO), exactement une référence de carte ou billet, compte de contrôle et instant UTC. Les anciennes admissions sont conservées et consultées pour exclure un second accès ; aucun historique réécrit. Les références bloquent la purge d'une carte liée, exportées via le moteur commun.
+
+
+### B14 — Rattachement de campagne à une séance
+
+Migration 052 : `activity_session_offer` conserve une liaison unique et explicite séance/offre, référence, compte et instant. Le lien ne remplace pas le groupe de planification ni les inscriptions ; aucun nouveau registre de présence. `activity_attendance` garde sa clé séance/personne, le compte ayant enregistré ou rectifié le statut et le journal transversal. Les liens et preuves sont exportés sans QR ni secrets.

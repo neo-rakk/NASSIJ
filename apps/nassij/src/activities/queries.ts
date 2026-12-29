@@ -97,13 +97,16 @@ export async function groupDetail(pool: Pool, session: string | undefined, group
     const coach = assignments.some((item) => item.person_id === actor.personId && item.role === 'coach' && !item.ended_at);
     if (!actor.manage && !actor.read && !coach && !actor.readSections.includes(String(detail.section_id))) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     const sessions = await rows(db,
-      `SELECT x.id,x.starts_at,x.ends_at,x.place,x.cancelled_at,x.starts_at<=UTC_TIMESTAMP(3) AS started,
+      `SELECT x.id,x.starts_at,x.ends_at,x.place,x.cancelled_at,l.offer_id,o.title_fr,o.title_ar,
+         DATE(x.starts_at+INTERVAL 1 HOUR) AS civil_start,DATE(x.ends_at+INTERVAL 1 HOUR) AS civil_end,x.starts_at<=UTC_TIMESTAMP(3) AS started,
          (SELECT COUNT(*) FROM activity_attendance t WHERE t.session_id=x.id AND t.status='present') AS present,
          (SELECT COUNT(*) FROM activity_attendance t WHERE t.session_id=x.id) AS recorded
-       FROM activity_session x WHERE x.group_id=? AND x.starts_at>UTC_TIMESTAMP(3)-INTERVAL 60 DAY
+       FROM activity_session x LEFT JOIN activity_session_offer l ON l.session_id=x.id LEFT JOIN activity_offer o ON o.id=l.offer_id
+       WHERE x.group_id=? AND x.starts_at>UTC_TIMESTAMP(3)-INTERVAL 60 DAY
        ORDER BY x.starts_at LIMIT 120`, [group]);
     const attendance = await rows(db,
-      `SELECT t.session_id,t.person_id,t.status FROM activity_attendance t JOIN activity_session x ON x.id=t.session_id
+      `SELECT t.session_id,t.person_id,t.status,p.name FROM activity_attendance t JOIN activity_session x ON x.id=t.session_id
+       JOIN identity_person p ON p.id=t.person_id
        WHERE x.group_id=?`, [group]);
     const persons = actor.manage ? await rows(db,
       'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000', [org.id]) : [];
@@ -121,7 +124,17 @@ export async function groupDetail(pool: Pool, session: string | undefined, group
       `SELECT q.id,q.kind,q.label,q.valid_until,p.name FROM activity_qualification q JOIN identity_person p ON p.id=q.person_id
        WHERE p.organisation_id=? AND q.withdrawn_at IS NULL ORDER BY p.name,q.kind,q.label LIMIT 500`, [org.id]) : [];
     const { rights, edition } = await installedEdition(db, config);
-    return { actor, coach, club, edition, advancedPlanning: hasFeature(rights, 'ED-026'), group: detail, conditions: conditionList(detail.required_conditions), unmet, qualifications,
+    const campaignBinding=hasFeature(rights,'ED-025')&&hasFeature(rights,'ED-053');
+    const neutral=!detail.members_required&&!detail.enrolment_required&&detail.capacity===null&&detail.min_age===null&&detail.max_age===null&&
+      !detail.required_grade&&!detail.required_category&&!detail.required_level&&!conditionList(detail.required_conditions).length;
+    const campaigns=actor.manage&&campaignBinding?await rows(db,`SELECT o.id,o.title_fr,o.title_ar,b.starts_on,b.ends_on FROM activity_offer o
+      JOIN ticket_policy b ON b.offer_id=o.id WHERE o.organisation_id=? AND o.kind<>'membership' AND o.state<>'draft'
+      AND b.cancelled_at IS NULL AND (o.group_id=? OR (? AND o.group_id IS NULL)) ORDER BY o.title_fr`,[org.id,group,neutral?1:0]):[];
+    const linked=[...new Set(sessions.flatMap(s=>s.offer_id?[String(s.offer_id)]:[]))];
+    const campaignParticipants=(actor.manage||coach)&&linked.length?await rows(db,`SELECT DISTINCT a.offer_id,a.person_id,p.name
+      FROM registration_application a JOIN identity_person p ON p.id=a.person_id
+      WHERE a.state='confirmed' AND p.organisation_id=? AND a.offer_id IN (${linked.map(()=>'?').join(',')}) ORDER BY p.name`,[org.id,...linked]):[];
+    return { actor, coach, club, edition, campaignBinding,campaigns,campaignParticipants,advancedPlanning: hasFeature(rights, 'ED-026'), group: detail, conditions: conditionList(detail.required_conditions), unmet, qualifications,
       assignments, sessions, attendance: actor.manage || coach ? attendance : [], persons: persons as unknown as Named[], groups };
   });
 }

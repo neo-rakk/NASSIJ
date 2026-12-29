@@ -667,6 +667,21 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     const [[count]]=await pool.execute<(RowDataPacket & {n:number})[]>('SELECT COUNT(*) AS n FROM ticket_event_entry WHERE offer_id=?',[dailyOffer]);
     assert.equal(Number(count?.n),2);
     assert.equal((await post(tickets,clerk.cookie,{...dailyPolicy,entryMode:'once'})).statusCode,409);
+    // The same dedicated operator needs a separate explicit session scope.
+    const eventGroup=(await post(activity,clerk.cookie,{action:'group.create',sectionId:section,label:'Programme événementiel',season:'Recette',reference:'RECETTE'})).json().id;
+    const eventPlan=await post(activity,clerk.cookie,{action:'session.plan',groupId:eventGroup,place:'Salle événementielle distincte',reference:'RECETTE',
+      startsAt:new Date(Date.now()-60_000).toISOString(),endsAt:new Date(Date.now()+3600_000).toISOString()});
+    assert.equal(eventPlan.statusCode,200,eventPlan.body);
+    const eventSession=eventPlan.json().id;
+    assert.equal((await post(activity,clerk.cookie,{action:'session.offer',sessionId:eventSession,offerId:dailyOffer,reference:'RECETTE'})).statusCode,200);
+    assert.equal((await scanned(reactivated.cookie,'session',eventSession,dailyCode)).statusCode,403);
+    assert.equal((await scope(reactivated.id,'session',eventSession)).statusCode,200);
+    const eventAttendance=await scanned(reactivated.cookie,'session',eventSession,dailyCode);
+    assert.equal(eventAttendance.statusCode,200,eventAttendance.body);
+    assert.equal((await scanned(reactivated.cookie,'session',eventSession)).json().alreadyRecorded,true);
+    assert.equal((await scanned(reactivated.cookie,'session',eventSession,dailyCode)).json().alreadyRecorded,true);
+    assert.equal((await post(activity,reactivated.cookie,{action:'attendance.record',sessionId:eventSession,entries:[{personId:member.personId,status:'absent'}]})).statusCode,403);
+    assert.equal((await post(activity,clerk.cookie,{action:'session.offer',sessionId:eventSession,offerId:dailyOffer,reference:'RECETTE'})).statusCode,409);
     // Charged activity: even a historical confirmed file cannot bypass its own
     // expressly required, reconciled fee. Build the financial records through the real engine.
     const chargeable=await post(activity,clerk.cookie,{action:'offer.create',kind:'activity',titleFr:'Événement payant fictif',
@@ -701,6 +716,14 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     assert.equal((await scope(reactivated.id,'access',feePointId)).statusCode,200);
     const paidIssue=()=>post(tickets,clerk.cookie,{action:'issue',application:paidApplication,reference:'RECETTE'});
     assert.equal((await paidIssue()).statusCode,409);
+    const paidGroup=(await post(activity,clerk.cookie,{action:'group.create',sectionId:section,label:'Programme payant',season:'Recette',reference:'RECETTE'})).json().id;
+    const paidPlan=await post(activity,clerk.cookie,{action:'session.plan',groupId:paidGroup,place:'Salle payante distincte',reference:'RECETTE',
+      startsAt:new Date(Date.now()-60_000).toISOString(),endsAt:new Date(Date.now()+3600_000).toISOString()});
+    assert.equal(paidPlan.statusCode,200,paidPlan.body);
+    const paidSession=paidPlan.json().id;
+    assert.equal((await post(activity,clerk.cookie,{action:'session.offer',sessionId:paidSession,offerId:paidOffer,reference:'RECETTE'})).statusCode,200);
+    assert.equal((await scope(reactivated.id,'session',paidSession)).statusCode,200);
+    assert.equal((await scanned(reactivated.cookie,'session',paidSession)).statusCode,409);
     const paidAdmission=()=>scanned(reactivated.cookie,'event',paidOffer);
     const paidAccess=()=>scanned(reactivated.cookie,'access',feePointId);
     assert.equal((await paidAdmission()).statusCode,409);
@@ -717,12 +740,16 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     const paidTicket=await paidIssue();
     assert.equal(paidTicket.statusCode,200,paidTicket.body);
     const paidCode=encodeTicket(config.identityKey,config.installationId,paidTicket.json().id);
+    assert.equal((await scanned(reactivated.cookie,'session',paidSession,paidCode)).statusCode,200);
+    assert.equal((await scanned(reactivated.cookie,'session',paidSession)).json().alreadyRecorded,true);
     const admittedPaid=await paidAdmission();
     assert.equal(admittedPaid.json().allowed,true,admittedPaid.body);
     assert.equal((await paidAccess()).json().allowed,true);
     assert.equal((await scanned(reactivated.cookie,'event',paidOffer,paidCode)).json().reason,'already-entered');
     await fees.command('approve',{action:'payment.reverse',paymentId});
     assert.equal((await scanned(reactivated.cookie,'event',paidOffer,paidCode)).statusCode,409);
+    assert.equal((await scanned(reactivated.cookie,'session',paidSession,paidCode)).statusCode,409);
+    assert.equal((await scanned(reactivated.cookie,'session',paidSession)).statusCode,409);
     assert.equal((await paidAdmission()).statusCode,409);
     assert.equal((await paidAccess()).json().allowed,false);
     const manualFee=await post(advanced,clerk.cookie,{action:'access.manual',point:feePointId,person:member.personId,reference:'RECETTE'});

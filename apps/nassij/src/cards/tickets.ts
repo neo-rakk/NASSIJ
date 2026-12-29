@@ -45,6 +45,16 @@ async function settled(db:PoolConnection,application:string){
   try{await assertApplicationSettled(db,application);return true;}
   catch(error){if(error instanceof RequestError&&error.status===409&&['PAYMENT_REQUIRED','PAYMENT_NOT_VERIFIED','AMOUNT_NOT_APPROVED'].includes(error.code))return false;throw error;}
 }
+// Shared entitlement: never use another person's or another offer's debt.
+export async function belongsToOffer(db:PoolConnection,organisation:string,offer:string,person:string){
+  const [files]=await db.execute<(RowDataPacket&{id:string;fee_required:number})[]>(`SELECT a.id,o.fee_required
+    FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
+    WHERE a.offer_id=? AND a.person_id=? AND a.state='confirmed' AND o.organisation_id=? AND o.kind<>'membership'
+    AND (o.members_only=0 OR EXISTS(SELECT 1 FROM identity_membership m WHERE m.active_person=a.person_id AND m.effective_from<=UTC_TIMESTAMP(3)))
+    ORDER BY a.id`,[offer,person,organisation]);
+  for(const file of files)if(!file.fee_required||await settled(db,file.id))return true;
+  return false;
+}
 export async function ticketState(db:PoolConnection,ticket:Ticket){
   if(ticket.revoked_at)return 'revoked';
   if(ticket.cancelled_at||ticket.state!=='confirmed'||ticket.members_only&&!ticket.member_active)return 'invalid';
@@ -79,7 +89,7 @@ export async function ticketAdmin(pool:Pool,config:AssociationConfig,token?:stri
     const {manage,decide}=await permissions(db,token);
     if(!manage&&!decide)throw denied();
     const available=permitted((await installedEdition(db,config)).rights);
-    const [offers]=await db.execute<Offer[]>(`SELECT o.id,o.kind,o.title_fr,o.title_ar,o.state,b.starts_on,b.ends_on,b.venue_fr,b.venue_ar,b.formula_fr,b.formula_ar,b.entry_mode,b.cancelled_at,(EXISTS(SELECT 1 FROM activity_ticket t JOIN registration_application a ON a.id=t.application_id WHERE a.offer_id=o.id) OR EXISTS(SELECT 1 FROM ticket_event_entry e WHERE e.offer_id=o.id)) AS locked
+    const [offers]=await db.execute<Offer[]>(`SELECT o.id,o.kind,o.title_fr,o.title_ar,o.state,b.starts_on,b.ends_on,b.venue_fr,b.venue_ar,b.formula_fr,b.formula_ar,b.entry_mode,b.cancelled_at,(EXISTS(SELECT 1 FROM activity_ticket t JOIN registration_application a ON a.id=t.application_id WHERE a.offer_id=o.id) OR EXISTS(SELECT 1 FROM ticket_event_entry e WHERE e.offer_id=o.id) OR EXISTS(SELECT 1 FROM activity_session_offer s WHERE s.offer_id=o.id)) AS locked
       FROM activity_offer o LEFT JOIN ticket_policy b ON b.offer_id=o.id WHERE o.organisation_id=? AND o.kind<>'membership' ORDER BY o.created_at DESC LIMIT 200`,[context.organisationId]);
     if(offer&&!offers.some(o=>o.id===offer))throw notFound();
     const [files]=decide&&offer?await db.execute<(RowDataPacket&{id:string;name:string;ticket_id:string|null})[]>(
@@ -113,7 +123,8 @@ export async function operateTicket(pool:Pool,config:AssociationConfig,token:str
       const [[used]]=await db.execute<RowDataPacket[]>('SELECT t.id FROM activity_ticket t JOIN registration_application a ON a.id=t.application_id WHERE a.offer_id=? LIMIT 1',[c.offer]);
       const [[cancelled]]=await db.execute<RowDataPacket[]>('SELECT offer_id FROM ticket_policy WHERE offer_id=? AND cancelled_at IS NOT NULL',[c.offer]);
       const [[entry]]=await db.execute<RowDataPacket[]>('SELECT person_id FROM ticket_event_entry WHERE offer_id=? LIMIT 1',[c.offer]);
-      if(used||cancelled||entry)throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+      const [[session]]=await db.execute<RowDataPacket[]>('SELECT session_id FROM activity_session_offer WHERE offer_id=? LIMIT 1',[c.offer]);
+      if(used||cancelled||entry||session)throw new RequestError(409,'REQUEST_STATE_CONFLICT');
       await db.execute(`INSERT INTO ticket_policy(offer_id,starts_on,ends_on,venue_fr,venue_ar,formula_fr,formula_ar,entry_mode,reference,account_id)
         VALUES (?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE starts_on=VALUES(starts_on),ends_on=VALUES(ends_on),venue_fr=VALUES(venue_fr),
         venue_ar=VALUES(venue_ar),formula_fr=VALUES(formula_fr),formula_ar=VALUES(formula_ar),entry_mode=VALUES(entry_mode),reference=VALUES(reference),account_id=VALUES(account_id)`,

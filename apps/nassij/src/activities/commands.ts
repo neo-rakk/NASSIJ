@@ -12,13 +12,13 @@ import { hasFeature, journalIdentity, requireFeature, requireMutationContext, re
 import type { Context, Rights } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
 import { assertApplicationSettled, assertGroupFee } from '../finance/fees.ts';
-import { issueConfiguredTicket } from '../cards/tickets.ts';
+import { belongsToOffer,eventOpen,eventPolicy,issueConfiguredTicket,ticketFromToken,ticketState } from '../cards/tickets.ts';
 import { requireScannedCard } from '../cards/service.ts';
 import { authorizeScannerScope } from '../cards/scanner-auth.ts';
 import { civilToday } from '../profile.ts';
 import { campaignAudience, checkCampaignPerson, storedAudience } from './audience.ts';
 import type { AudienceRow } from './audience.ts';
-import { ageRefusals, documentCategory, documentList, fieldList, isSportsClub, offerKind, requireRegistration, seatsTaken, unmetCriteria } from './rules.ts';
+import { ageRefusals, conditionList, documentCategory, documentList, fieldList, isSportsClub, offerKind, requireRegistration, seatsTaken, unmetCriteria } from './rules.ts';
 import type { ApplicationState, GroupCriteria } from './rules.ts';
 import { declare, holderOf, numberOf } from '../identity/nin.ts';
 import { open, requireKeys } from '../identity/nin-vault.ts';
@@ -58,6 +58,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('session.plan-advanced'), groupId: id, startsAt: z.iso.datetime(), endsAt: z.iso.datetime(),
     place: z.string().trim().min(1).max(160), occurrences: z.number().int().min(1).max(52),
     intervalDays: z.number().int().min(1).max(90), reference }),
+  z.strictObject({ action: z.literal('session.offer'), sessionId: id, offerId: id, reference }),
   z.strictObject({ action: z.literal('session.cancel'), sessionId: id, reference }),
   z.strictObject({ action: z.literal('attendance.scan'), sessionId: id, code: z.string().trim().max(100) }),
   z.strictObject({ action: z.literal('attendance.record'), sessionId: id,
@@ -323,12 +324,41 @@ export async function insertSessions(operation: Pick<Operation, 'db' | 'context'
 }
 
 // A coach of the group records its attendance; activity managers can record any.
-async function recordAttendance(operation: Operation, command: Of<'attendance.record'>, fromCard = false) {
+type AttendanceSession=RowDataPacket&{group_id:string;starts_at:string;ends_at:string;cancelled_at:string|null;offer_id:string|null;offer_group:string|null};
+const attendanceSession=(operation:Operation,id:string)=>one<AttendanceSession>(operation.db,
+  `SELECT x.group_id,x.starts_at,x.ends_at,x.cancelled_at,l.offer_id,o.group_id AS offer_group
+    FROM activity_session x JOIN activity_group g ON g.id=x.group_id JOIN activity_section s ON s.id=g.section_id
+    LEFT JOIN activity_session_offer l ON l.session_id=x.id LEFT JOIN activity_offer o ON o.id=l.offer_id
+    WHERE x.id=? AND s.organisation_id=? FOR UPDATE`,[id,operation.context.organisationId]);
+const civilDateOfSql=(value:string)=>civilToday(new Date(value.replace(' ','T')+'Z'));
+const neutralCampaignGroup=(group:Group)=>!group.members_required&&!group.enrolment_required&&group.capacity===null&&
+  group.min_age===null&&group.max_age===null&&!group.required_grade&&!group.required_category&&!group.required_level&&!conditionList(group.required_conditions).length;
+async function linkSessionOffer(operation:Operation,command:Of<'session.offer'>){
+  const {db,context}=operation;
+  requireFeature(context,'ED-025');requireFeature(context,'ED-053');
+  const session=await attendanceSession(operation,command.sessionId);
+  const offer=await one<RowDataPacket&{group_id:string|null}>(db,`SELECT group_id FROM activity_offer
+    WHERE id=? AND organisation_id=? AND kind<>'membership' AND state<>'draft' FOR UPDATE`,[command.offerId,context.organisationId]);
+  const policy=await eventPolicy(db,context.organisationId,command.offerId);
+  if(session.cancelled_at||session.offer_id||!policy||policy.cancelled_at||
+    civilDateOfSql(session.starts_at)<policy.starts_on||civilDateOfSql(session.ends_at)>policy.ends_on||
+    offer.group_id&&offer.group_id!==session.group_id)throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+  const group=await requireGroup(operation,session.group_id);
+  if(group.archived_at||group.section_archived)throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+  // An ungrouped campaign can use a neutral timetable group, never evade a restricted group's placement rules.
+  if(!offer.group_id&&!neutralCampaignGroup(group))
+    throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+  const [[prior]]=await db.execute<RowDataPacket[]>('SELECT person_id FROM activity_attendance WHERE session_id=? LIMIT 1',[command.sessionId]);
+  if(prior)throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+  await db.execute('INSERT INTO activity_session_offer(session_id,offer_id,reference,account_id) VALUES (?,?,?,?)',
+    [command.sessionId,command.offerId,command.reference,operation.accountId]);
+  await operation.log(command.sessionId,command.reference);
+  return {done:true};
+}
+
+async function recordAttendance(operation: Operation, command: Of<'attendance.record'>, fromCard = false,ticketOffer?:string) {
   const { db, context } = operation;
-  const session = await one<RowDataPacket & { group_id: string; starts_at: string; cancelled_at: string | null }>(db,
-    `SELECT x.group_id,x.starts_at,x.cancelled_at FROM activity_session x JOIN activity_group g ON g.id=x.group_id
-     JOIN activity_section s ON s.id=g.section_id WHERE x.id=? AND s.organisation_id=? FOR UPDATE`,
-    [command.sessionId, context.organisationId]);
+  const session=await attendanceSession(operation,command.sessionId);
   if (!(fromCard && operation.scannerSession === command.sessionId) && !await operation.holds('activities.manage')) {
     const [coach] = await db.execute<RowDataPacket[]>(
       "SELECT id FROM activity_assignment WHERE group_id=? AND person_id=? AND role='coach' AND ended_at IS NULL",
@@ -338,17 +368,35 @@ async function recordAttendance(operation: Operation, command: Of<'attendance.re
   if (session.cancelled_at || session.starts_at > sqlTime(new Date().toISOString())) {
     throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   }
+  if(ticketOffer&&session.offer_id!==ticketOffer)throw new RequestError(409,'NOT_ENTITLED');
+  const policy=session.offer_id?await eventPolicy(db,context.organisationId,session.offer_id):undefined;
+  if(fromCard&&session.offer_id){
+    requireFeature(context,'ED-053');
+    if(!policy||!eventOpen(policy)||session.ends_at<=sqlTime(new Date().toISOString()))
+      throw new RequestError(409,'NOT_ENTITLED');
+  }
   for (const entry of command.entries) {
-    // Only people who belonged to the group when the session took place.
+    // Ordinary sessions retain historical group membership; linked sessions have explicit campaign entitlement.
     const [member] = await db.execute<RowDataPacket[]>(
       `SELECT id FROM activity_assignment WHERE group_id=? AND person_id=? AND role='member' AND starts_at<=?
        AND (ended_at IS NULL OR ended_at>=?)`, [session.group_id, entry.personId, session.starts_at, session.starts_at]);
-    if (!member.length) throw new RequestError(409, 'NOT_IN_GROUP');
-    if (fromCard) {
-      const [existing] = await db.execute<RowDataPacket[]>(
-        'SELECT status FROM activity_attendance WHERE session_id=? AND person_id=?', [command.sessionId, entry.personId]);
-      if (existing.length) return { done: true, alreadyRecorded: true };
-    }
+    const [existing]=await db.execute<RowDataPacket[]>('SELECT status FROM activity_attendance WHERE session_id=? AND person_id=?',[command.sessionId,entry.personId]);
+    if(session.offer_id){
+      // Existing manual corrections remain possible; scans always re-check today's entitlement.
+      if(fromCard||!existing.length){
+        if(!policy||policy.cancelled_at||civilDateOfSql(session.starts_at)<policy.starts_on||civilDateOfSql(session.ends_at)>policy.ends_on)
+          throw new RequestError(409,'NOT_ENTITLED');
+        if(session.offer_group&&!member.length)throw new RequestError(409,'NOT_IN_GROUP');
+        if(!await belongsToOffer(db,context.organisationId,session.offer_id,entry.personId))throw new RequestError(409,'NOT_ENTITLED');
+        const group=await requireGroup(operation,session.group_id);
+        if(!session.offer_group&&!neutralCampaignGroup(group))throw new RequestError(409,'NOT_IN_GROUP');
+        if(group.members_required){
+          const [[active]]=await db.execute<RowDataPacket[]>('SELECT id FROM identity_membership WHERE active_person=? AND effective_from<=UTC_TIMESTAMP(3)',[entry.personId]);
+          if(!active)throw new RequestError(409,'NOT_ENTITLED');
+        }
+      }
+    }else if(!member.length)throw new RequestError(409,'NOT_IN_GROUP');
+    if(fromCard&&existing.length)return {done:true,alreadyRecorded:true};
     await db.execute(
       `INSERT INTO activity_attendance (session_id,person_id,status,account_id) VALUES (?,?,?,?)
        ON DUPLICATE KEY UPDATE status=VALUES(status),account_id=VALUES(account_id),recorded_at=UTC_TIMESTAMP(3)`,
@@ -729,6 +777,7 @@ async function run(operation: Operation, command: ActivityCommand, config: Assoc
     }
     case 'session.plan':
     case 'session.plan-advanced': return planSessions(operation, command);
+    case 'session.offer': return linkSessionOffer(operation,command);
     case 'session.cancel': {
       const [result] = await db.execute<ResultSetHeader>(
         `UPDATE activity_session x JOIN activity_group g ON g.id=x.group_id JOIN activity_section s ON s.id=g.section_id
@@ -741,6 +790,14 @@ async function run(operation: Operation, command: ActivityCommand, config: Assoc
     case 'attendance.record': return recordAttendance(operation, command);
     case 'attendance.scan': {
       requireFeature(context, 'ED-025');
+      if(command.code.startsWith('NASSIJT1:')){
+        requireFeature(context,'ED-053');
+        const ticket=await ticketFromToken(db,config,command.code);
+        if(!ticket||ticket.organisation_id!==context.organisationId||await ticketState(db,ticket)!=='active')
+          throw new RequestError(409,'NOT_ENTITLED');
+        return recordAttendance(operation,{action:'attendance.record',sessionId:command.sessionId,
+          entries:[{personId:ticket.person_id,status:'present'}]},true,ticket.offer_id);
+      }
       const card = await requireScannedCard(db, config, context.organisationId, command.code);
       return recordAttendance(operation, { action: 'attendance.record', sessionId: command.sessionId,
         entries: [{ personId: card.person_id, status: 'present' }] }, true);

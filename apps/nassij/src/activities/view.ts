@@ -296,26 +296,37 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
       reference(lang, 'qualify'), ['Enregistrer la vérification', 'حفظ التحقق']) : '';
   const sessions = list(data.sessions.map((session) => {
     const id = String(session.id);
+    const eligibleCampaigns=data.campaigns.filter(o=>String(o.starts_on)<=String(session.civil_start)&&String(o.ends_on)>=String(session.civil_end));
+    const binding=manage&&data.campaignBinding&&!session.offer_id&&!Number(session.recorded)&&eligibleCampaigns.length?
+      `<details><summary>${t(lang,['Rattacher une campagne à cette séance','ربط حملة بهذه الحصة'])}</summary>`+
+      command(lang,'session.offer',back,hidden('sessionId',id)+select(lang,'offerId',['Campagne avec E-billets','حملة بالتذاكر الإلكترونية'],
+        eligibleCampaigns.map(o=>({id:String(o.id),label:String(lang==='ar'?o.title_ar:o.title_fr)})),undefined,'campaign-'+id)+
+        reference(lang,'campaign-'+id),['Confirmer le rattachement définitif','تأكيد الربط النهائي'])+'</details>':'';
     const line = local(session.starts_at) + ' – ' + local(session.ends_at) + ' · ' + esc(String(session.place)) +
       (session.cancelled_at ? ' · ' + t(lang, ['Annulée', 'ملغاة']) : '') +
-      (Number(session.recorded) ? ` · ${t(lang, ['présents', 'الحاضرون'])} ${session.present}/${session.recorded}` : '');
+      (Number(session.recorded) ? ` · ${t(lang, ['présents', 'الحاضرون'])} ${session.present}/${session.recorded}` : '')+
+      (session.offer_id?' · '+t(lang,['Campagne : ','الحملة: '])+title(lang,session):'');
     if (session.cancelled_at) return line;
     if (!session.started) {
-      return line + (manage ? `<details><summary>${t(lang, ['Annuler cette séance', 'إلغاء الحصة'])}</summary>` +
+      return line + binding + (manage ? `<details><summary>${t(lang, ['Annuler cette séance', 'إلغاء الحصة'])}</summary>` +
         command(lang, 'session.cancel', back, hidden('sessionId', id) + reference(lang, 'cancel-' + id),
           ['Confirmer l’annulation', 'تأكيد الإلغاء']) + '</details>' : '');
     }
-    const present = data.assignments.filter((item) => item.role === 'member' && String(item.starts_at) <= String(session.starts_at) &&
+    const assigned = data.assignments.filter((item) => item.role === 'member' && String(item.starts_at) <= String(session.starts_at) &&
       (!item.ended_at || String(item.ended_at) >= String(session.starts_at)));
+    const present=session.offer_id?[...new Map([...data.campaignParticipants.filter(p=>p.offer_id===session.offer_id),
+      ...data.attendance.filter(p=>p.session_id===id)].map(p=>[p.person_id,p])).values()]:assigned;
     const choices = present.map((item) => {
       const current = data.attendance.find((row) => row.session_id === id && row.person_id === item.person_id)?.status;
       const name = 'status_' + item.person_id;
       return `<div class="field"><label for="${name}_${id}">${esc(String(item.name))}</label><select id="${name}_${id}" name="${name}">
+        ${session.offer_id&&!current?'<option value="">'+t(lang,['Non pointé','لم يسجل'])+'</option>':''}
         ${['present', 'absent', 'excused'].map((value) => `<option value="${value}"${value === current ? ' selected' : ''}>${t(lang, states[value]!)}</option>`).join('')}
         </select></div>`;
-    }).join('');
-    return line + ((data.actor.manage || data.coach) && present.length ? `<details><summary>${t(lang, ['Faire l’appel', 'تسجيل الحضور'])} · ${local(session.starts_at)}</summary>` +
-      command(lang, 'attendance.record', back, hidden('sessionId', id) + choices, ['Enregistrer les présences', 'حفظ الحضور']) +
+    });
+    const batches=Array.from({length:Math.ceil(choices.length/500)},(_,i)=>choices.slice(i*500,(i+1)*500).join(''));
+    return line + binding + ((data.actor.manage || data.coach) && present.length ? `<details><summary>${t(lang, ['Faire l’appel', 'تسجيل الحضور'])} · ${local(session.starts_at)}</summary>` +
+      batches.map(batch=>command(lang, 'attendance.record', back, hidden('sessionId', id) + batch, ['Enregistrer les présences', 'حفظ الحضور'])).join('') +
       '</details>' : '');
   }), empty(lang));
   const plan = manage ? command(lang, 'session.plan', back, hidden('groupId', String(data.group.id)) +
