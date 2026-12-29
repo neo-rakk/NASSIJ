@@ -356,7 +356,7 @@ async function requireHousehold(db: PoolConnection, token: string) {
 
 export type Followed = {
   id: string; name: string; offer: { fr: string; ar: string }; state: string; documents: { code: string; fr: string; ar: string }[];
-  consented: ('applicant' | 'representative')[]; lapsed: boolean;
+  consented: ('applicant' | 'representative')[]; lapsed: boolean; ticket?:boolean;
   events: { state: string; message: string | null; at: string }[];
 };
 
@@ -364,9 +364,9 @@ export async function followHousehold(pool: Pool, token: string): Promise<Follow
   return transaction(pool, async (db) => {
     const household = await requireHousehold(db, token);
     const [files] = await db.execute<(RowDataPacket & {
-      id: string; applicant_name: string; state: string; title_fr: string; title_ar: string; documents: unknown;
+      id: string; applicant_name: string; state: string; title_fr: string; title_ar: string; documents: unknown; ticket:number;
     })[]>(
-      `SELECT a.id,a.applicant_name,a.state,o.title_fr,o.title_ar,o.documents FROM registration_application a
+      `SELECT a.id,a.applicant_name,a.state,o.title_fr,o.title_ar,o.documents,EXISTS(SELECT 1 FROM activity_ticket t WHERE t.application_id=a.id) AS ticket FROM registration_application a
        JOIN activity_offer o ON o.id=a.offer_id WHERE a.household_id=? ORDER BY a.submitted_at`, [household.id]);
     const followed: Followed[] = [];
     for (const file of files) {
@@ -376,7 +376,7 @@ export async function followHousehold(pool: Pool, token: string): Promise<Follow
         `SELECT DISTINCT subject FROM identity_consent
          WHERE application_id=? AND basis='consent' AND withdrawn_at IS NULL ORDER BY subject`, [file.id]);
       const lapsed = !await codeStillRepresents(db, file.id);
-      followed.push({ lapsed, consented: consents.map((row) => row.subject), id: file.id, name: file.applicant_name, offer: { fr: file.title_fr, ar: file.title_ar },
+      followed.push({ lapsed, ...(file.ticket?{ticket:true}:{}), consented: consents.map((row) => row.subject), id: file.id, name: file.applicant_name, offer: { fr: file.title_fr, ar: file.title_ar },
         state: file.state, documents: documentList.parse(json(file.documents)),
         events: (lapsed ? [] : events).map((event) => ({ state: event.state, message: event.message, at: event.occurred_at })) });
     }
@@ -386,7 +386,7 @@ export async function followHousehold(pool: Pool, token: string): Promise<Follow
 
 // Whoever acts on a file proves it by the household code, or by a session that represents the person today.
 export type Holder = string | { session: string | undefined };
-async function heldFile(db: PoolConnection, holder: Holder, applicationId: string) {
+export async function heldFile(db: PoolConnection, holder: Holder, applicationId: string) {
   const select = `SELECT a.id,a.state,a.person_id,o.documents,o.kind FROM registration_application a
     JOIN activity_offer o ON o.id=a.offer_id WHERE a.id=?`;
   type Held = RowDataPacket & { id: string; state: string; person_id: string | null; documents: unknown; kind: string };

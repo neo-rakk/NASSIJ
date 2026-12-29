@@ -36,7 +36,7 @@ const activityRecords = [
   ['identity_nin', `SELECT person_id,state,policy_version,evidence_reference,verified_by,verified_at,recorded_at
      FROM identity_nin ORDER BY person_id`],
   ['registration_household', 'SELECT id,email,phone,created_at FROM registration_household ORDER BY id'],
-  table('registration_application'), table('registration_event'),
+  table('registration_application'), table('registration_event'), table('ticket_policy','offer_id'), table('activity_ticket'),
   ['registration_document',
     'SELECT id,application_id,code,category,mime,size,sha256,uploaded_at FROM registration_document ORDER BY id'],
   table('finance_account'), table('finance_exercise'), table('finance_fund'), table('finance_entry'),

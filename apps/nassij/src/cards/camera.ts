@@ -47,7 +47,7 @@ for (const area of root.querySelectorAll('[data-camera]')) {
     ctx.drawImage(image, 0, 0, imageFrame.width, imageFrame.height);
     const pixels = ctx.getImageData(0, 0, imageFrame.width, imageFrame.height);
     const found = window.jsQR(pixels.data, pixels.width, pixels.height);
-    if (mode === 'diagnostic' ? found?.data !== '${diagnosticCode}' : !found?.data.startsWith('NASSIJ1:')) return false;
+    if (mode === 'diagnostic' ? found?.data !== '${diagnosticCode}' : !found?.data.startsWith('NASSIJ1:') && !found?.data.startsWith('NASSIJT1:')) return false;
     code.value = found.data;
     close();
     message('Code lu. Vérifiez la carte pour continuer.', 'تمت قراءة الرمز. تحققوا من البطاقة للمتابعة.');

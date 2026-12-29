@@ -8,6 +8,8 @@ import { publicFrame } from '../site/http.ts';
 import { language } from '../view.ts';
 import { currentFrame } from '../shell/context.ts';
 import { editionSuggestion } from '../edition.ts';
+import { ticketForDisplay } from '../cards/tickets.ts';
+import { printTicket } from '../cards/ticket-view.ts';
 import { operateActivities } from './commands.ts';
 import { activityCommand } from './form.ts';
 import { operateSportCatalogue, sportCatalogue } from './sport-catalogue.ts';
@@ -101,6 +103,12 @@ export async function registerActivities(
       const failure = refused(error);
       return show(reply, await offersView(request, reply, failure.code), failure.status);
     }
+  });
+  app.post('/inscriptions/suivi/billet',limited,async(request,reply)=>{
+    const input=z.strictObject({token:z.string().max(22),applicationId:z.uuid()}).safeParse(request.body);
+    if(!input.success)throw new RequestError(422,'INVALID_INPUT');
+    return reply.header('Cache-Control','no-store').type(html).send(await printTicket(language(request.query),
+      await ticketForDisplay(pool,config,input.data.token,input.data.applicationId,true)));
   });
   app.get('/inscriptions/suivi', async (request, reply) => show(reply, await followView(request, reply)));
   // The code travels in request bodies only, never in an address or a log.
