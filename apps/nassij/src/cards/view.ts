@@ -155,7 +155,7 @@ export function proScanOutcome(lang: Language, result?: Awaited<ReturnType<typeo
     'outside-hours': ['Hors créneau','خارج الوقت المحدد'], 'not-eligible': ['Conditions non remplies','الشروط غير مستوفاة'],
   };
   return !result ? '' : 'secret' in result ? `<p role="status">${t(lang, ['Jeton du terminal à copier maintenant.',
-    'انسخوا رمز الجهاز الآن.'])} <code dir="ltr">${esc(result.secret ?? '')}</code></p>` :
+    'انسخوا رمز الجهاز الآن.'])} <code dir="ltr">${esc(typeof result.secret === 'string' ? result.secret : '')}</code></p>` :
     'reason' in result && result.reason ? `<p role="status" data-scan-verdict="${'allowed' in result && result.allowed ? 'ok' : 'denied'}">${t(lang,messages[result.reason] ?? messages['invalid-card']!)}</p>` :
     `<p role="status" data-scan-verdict="${'alreadyRecorded' in result && result.alreadyRecorded ? 'repeat' : 'ok'}">${'provisional' in result && result.provisional
       ? t(lang,['Arrivée en attente de pointage statutaire.','الوصول قيد تثبيت الحضور القانوني.'])
