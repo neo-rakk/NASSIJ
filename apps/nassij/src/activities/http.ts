@@ -174,8 +174,31 @@ export async function registerActivities(
   });
   app.get('/activities/applications', async (request, reply) =>
     show(reply, queuePage(language(request.query), recette, await applicationQueue(pool, session(request)), err(request))));
-  app.get('/activities/applications/:id', async (request, reply) => show(reply, applicationPage(language(request.query),
-    recette, await applicationDetail(pool, config, session(request), param(request)), err(request))));
+  app.get('/activities/applications/:id', async (request, reply) => show(reply.header('Cache-Control', 'no-store'),
+    applicationPage(language(request.query), recette, await applicationDetail(pool, config, session(request), param(request)), err(request))));
+  app.post('/activities/applications/:id/invite', limited, async (request, reply) => {
+    const id = param(request);
+    const fields = body(request);
+    let invitation: { accountId: string; invitation: string } | undefined;
+    let error: string | undefined;
+    let status = 200;
+    try {
+      const result = await operateActivities(pool, config, {
+        action: 'application.invite-participant', applicationId: id,
+        ...(fields.email?.trim() ? { email: fields.email.trim() } : {}), reference: fields.reference ?? '',
+      }, session(request));
+      if (result && typeof result === 'object' && 'invitation' in result && 'accountId' in result) {
+        invitation = result as { accountId: string; invitation: string };
+      }
+    } catch (failure) {
+      const r = refused(failure);
+      error = r.code;
+      status = r.status;
+    }
+    return show(reply.header('Cache-Control', 'no-store'),
+      applicationPage(language(request.query), recette, await applicationDetail(pool, config, session(request), id), error, invitation),
+      status);
+  });
   app.get('/activities/documents/:id', async (request, reply) => {
     const file = await applicationDocument(pool, config, session(request), param(request));
     return reply.type(file.mime).header('content-disposition',

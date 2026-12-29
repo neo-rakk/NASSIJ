@@ -8,6 +8,8 @@ import type { AssociationConfig } from '../config.ts';
 import { individualActor, liveGrants, reference, requirePerson, sqlTime } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
 import { admitMember, latestMembership } from '../identity/admission.ts';
+import { issueInvitation } from '../identity/enrol.ts';
+import { assertSingleAccount } from '../identity/people.ts';
 import { hasFeature, journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import type { Context, Rights } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
@@ -83,6 +85,8 @@ const commands = z.discriminatedUnion('action', [
     representationReference: reference, authorizationReference: reference }),
   z.strictObject({ action: z.literal('application.confirm'), applicationId: id,
     derogationReference: reference.optional(), reference }),
+  z.strictObject({ action: z.literal('application.invite-participant'), applicationId: id,
+    email: z.email().max(254).transform((value) => value.toLowerCase()).optional(), reference }),
   z.strictObject({ action: z.literal('application.purge-documents'), applicationId: id,
     scope: z.enum(['all', 'due']).default('all'), reference }),
   z.strictObject({ action: z.literal('retention.set'), category: documentCategory,
@@ -439,13 +443,13 @@ async function createOffer(operation: Operation, command: Of<'offer.create'>) {
 }
 
 type Application = RowDataPacket & AudienceRow & {
-  id: string; offer_id: string; state: ApplicationState; applicant_name: string; birth_date: string;
+  id: string; offer_id: string; household_id: string; state: ApplicationState; applicant_name: string; birth_date: string;
   person_id: string | null; decision_reference: string | null; kind: string; capacity: number | null;
   group_id: string | null; members_only: number; fee_required: number; documents: unknown;
   representation_verified_at: string | null; renewal: number; renewal_membership_id: string | null;
 };
 const requireApplication = (operation: Operation, application: string) => one<Application>(operation.db,
-  `SELECT a.id,a.offer_id,a.state,a.applicant_name,a.birth_date,a.person_id,a.decision_reference,o.kind,o.capacity,
+  `SELECT a.id,a.offer_id,a.household_id,a.state,a.applicant_name,a.birth_date,a.person_id,a.decision_reference,o.kind,o.capacity,
      o.group_id,o.members_only,o.fee_required,o.documents,o.audience_kind,o.audience_value
    ,a.representation_verified_at,a.renewal_membership_id,o.renewal FROM registration_application a JOIN activity_offer o ON o.id=a.offer_id
    WHERE a.id=? AND o.organisation_id=? FOR UPDATE`, [application, operation.context.organisationId]);
@@ -737,6 +741,53 @@ async function decide(
   return transition(operation, application, 'waitlisted', undefined, command.reference);
 }
 
+// Guided account invitation for an adult external participant whose dossier already designates their unique person record.
+// Never creates a duplicate person/account or an implicit membership; minors remain accessed via their legal representative.
+async function inviteParticipant(
+  operation: Operation, command: Of<'application.invite-participant'>, config: AssociationConfig,
+) {
+  const { db, context } = operation;
+  await operation.demand('people.manage');
+  requireFeature(context, 'ED-053');
+  if (!config.identityKey) throw new RequestError(409, 'IDENTITY_KEY_REQUIRED');
+  const application = await requireApplication(operation, command.applicationId);
+  if (application.kind === 'membership') throw new RequestError(404, 'NOT_FOUND');
+  if (!application.person_id || !['accepted', 'confirmed'].includes(application.state)) {
+    throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  }
+  await assertNoInterest(operation, application.person_id);
+  const [[person]] = await db.execute<(RowDataPacket & { name: string; birth_date: string | null })[]>(
+    `SELECT p.name,c.birth_date FROM identity_person p LEFT JOIN person_civil c ON c.person_id=p.id
+     WHERE p.id=? AND p.organisation_id=? FOR UPDATE`, [application.person_id, context.organisationId]);
+  if (!person) throw new RequestError(404, 'NOT_FOUND');
+  const birth = person.birth_date ?? application.birth_date;
+  if (ageOn(birth, civilToday()) < civilMajority) throw new RequestError(409, 'MINOR_ACCOUNT_FORBIDDEN');
+  await assertSingleAccount(db, context.organisationId, application.person_id);
+  const [[existing]] = await db.execute<(RowDataPacket & {
+    id: string; enabled: number; password_hash: string; role: string; email: string;
+  })[]>(
+    `SELECT a.id,a.enabled,a.password_hash,a.role,a.email FROM account_person ap JOIN account a ON a.id=ap.account_id
+     WHERE ap.person_id=? FOR UPDATE`, [application.person_id]);
+  let invitation: { accountId: string; invitation: string };
+  if (existing) {
+    if (existing.enabled || existing.password_hash !== 'pending-enrolment' || existing.role !== 'individual') {
+      throw new RequestError(409, 'ACCOUNT_EXISTS');
+    }
+    if (command.email && command.email !== existing.email) throw new RequestError(409, 'ACCOUNT_EXISTS');
+    invitation = await issueInvitation(db, { accountId: existing.id });
+  } else {
+    const [[household]] = await db.execute<(RowDataPacket & { email: string })[]>(
+      'SELECT email FROM registration_household WHERE id=?', [application.household_id]);
+    const email = (command.email ?? household?.email ?? '').trim().toLowerCase();
+    if (!z.email().max(254).safeParse(email).success) throw new RequestError(422, 'INVALID_INPUT');
+    invitation = await issueInvitation(db, {
+      installationId: config.installationId, personId: application.person_id, name: person.name, email,
+    });
+  }
+  await operation.log(application.person_id, command.reference);
+  return invitation;
+}
+
 async function run(operation: Operation, command: ActivityCommand, config: AssociationConfig) {
   const { db, context } = operation;
   switch (command.action) {
@@ -874,6 +925,7 @@ async function run(operation: Operation, command: ActivityCommand, config: Assoc
     case 'application.purge-documents': return purgeDocuments(operation, command);
     case 'retention.set': return setRetention(operation, command);
     case 'application.confirm': return confirm(operation, command);
+    case 'application.invite-participant': return inviteParticipant(operation, command, config);
     case 'application.request-info':
     case 'application.reject':
     case 'application.waitlist': return decide(operation, command);
