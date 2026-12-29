@@ -163,7 +163,7 @@ export function trackingPage(lang: Language, recette: boolean, data?: { token: s
     const lapsed = file.lapsed ? '<p>' + t(lang, ['Ce code ne prouve plus la représentation de cette personne. Elle agit depuis son compte, ou auprès de la structure.',
       'هذا الرمز لم يعد يثبت تمثيل هذا الشخص. يتصرف من حسابه أو لدى الهيكل.']) + '</p>' : '';
     return `<section class="panel"><h2>${esc(file.name)} · ${esc(t(lang, [file.offer.fr, file.offer.ar]))}</h2>
-      <p><strong>${label(lang, states, file.state)}</strong></p>${lapsed}${history}${file.lapsed ? '' : complement + withdraw}${revoke}</section>`;
+      <p><strong>${label(lang, states, file.state)}</strong></p>${lapsed}${history}${file.lapsed ? '' : complement + withdraw}${revoke}${file.ticket&&!file.lapsed?'<form method="post" action="/inscriptions/suivi/billet?lang='+lang+'">'+hidden('token',data.token)+hidden('applicationId',file.id)+button(lang,['Voir le billet','عرض التذكرة'])+'</form>':''}</section>`;
   }).join('') ?? '';
   return frame(['Suivi des dossiers', 'متابعة الملفات'], notice(lang, error) + files + enter +
     '<p>' + link(lang, '/inscriptions', t(lang, ['Voir les inscriptions ouvertes', 'التسجيلات المفتوحة'])) + '</p>',
@@ -403,7 +403,7 @@ export function offersAdminPage(lang: Language, recette: boolean, data: Data<typ
     'dir="ltr"') +
     reference(lang, 'create'), ['Enregistrer le brouillon', 'حفظ المسودة']);
   return page(lang, ['Campagnes d’inscription', 'حملات التسجيل'], notice(lang, error) +
-    menu(lang, true, false, data.club) + offers + suggestion + heading(lang, ['Nouvelle campagne', 'حملة جديدة']) + create, recette, back);
+    menu(lang, true, false, data.club) + '<p>'+link(lang,'/cards/tickets',t(lang,['E-billets','التذاكر الإلكترونية']))+'</p>' + offers + suggestion + heading(lang, ['Nouvelle campagne', 'حملة جديدة']) + create, recette, back);
 }
 
 export function queuePage(lang: Language, recette: boolean, data: Data<typeof applicationQueue>, error?: string) {
@@ -425,7 +425,7 @@ export function queuePage(lang: Language, recette: boolean, data: Data<typeof ap
     esc(String(file.applicant_name)) + ' · ' + title(lang, file)) + ' · ' + label(lang, states, file.state) + ' · ' +
     local(file.submitted_at)), empty(lang));
   return page(lang, ['Dossiers reçus', 'الملفات المستلمة'], sections(lang, notice(lang, error) +
-    '<p>' + link(lang, '/activities', t(lang, ['Retour aux activités', 'العودة إلى النشاطات'])) + '</p>' + altered + items +
+    '<p>' + link(lang, '/activities', t(lang, ['Retour aux activités', 'العودة إلى النشاطات'])) + ' · '+link(lang,'/cards/tickets',t(lang,['E-billets','التذاكر الإلكترونية']))+'</p>' + altered + items +
     retention),
   recette, '/activities/applications');
 }
@@ -544,6 +544,6 @@ export function minePage(lang: Language, recette: boolean, data: Data<typeof myA
       esc(`${grade.discipline} · ${grade.grade} · ${grade.authority}`) + ' · ' + dateLine(String(grade.awarded_on)))) : '') +
     '</section>').join('');
   return page(lang, ['Mes activités', 'نشاطاتي'], notice(lang, error) +
-    '<p>' + link(lang, '/identity', t(lang, ['Retour à mon dossier', 'العودة إلى ملفي'])) + '</p>' + content,
+    '<p>' + link(lang, '/identity', t(lang, ['Retour à mon dossier', 'العودة إلى ملفي'])) + ' · '+link(lang,'/cards/tickets/mine',t(lang,['Mes billets','تذاكري']))+'</p>' + content,
   recette, '/activities/mine');
 }

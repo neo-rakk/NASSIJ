@@ -43,7 +43,7 @@ if (desk) {
   content.addEventListener('keydown', (event) => {
     if (suffix.value !== 'Tab' || event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
     const input = event.target;
-    if (!(input instanceof HTMLInputElement) || input.name !== 'code' || !/^NASSIJ1:[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/.test(input.value)) return;
+    if (!(input instanceof HTMLInputElement) || input.name !== 'code' || !/^NASSIJT?1:[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/.test(input.value)) return;
     event.preventDefault();
     input.form?.requestSubmit();
   });

@@ -14,6 +14,7 @@ import { contestedIdentities, membershipIndicators, pendingFamilyRequests, secti
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
 import { authorisedFamilyMembers } from '../../apps/nassij/src/identity/representation.ts';
+import { encodeTicket,decodeCard } from '../../apps/nassij/src/cards/token.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { admissionScenarios } from './admission.ts';
 import { familySpaceScenarios } from './family-space.ts';
@@ -810,6 +811,14 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const read = async (route: string) => h.call(route, 'GET', undefined, reader.cookie);
   const invitation = 'Recette-invitation-fictive-53';
   const invited = await offer({ kind: 'training', titleFr: 'Formation sur invitation', audience: { kind: 'invited', code: invitation } });
+  const ticketRoute='/api/v1/cards/tickets';
+  const ticketPolicy={action:'policy.set',offer:invited,startsOn:dayOf(0),endsOn:dayOf(day),venueFr:'Salle fictive',venueAr:'قاعة افتراضية',
+    formulaFr:'Formation externe',formulaAr:'تكوين خارجي',reference};
+  const ticketCommand=(who:User,command:Body)=>h.call(ticketRoute,'POST',command,who.cookie);
+  assert.equal((await ticketCommand(stranger,ticketPolicy)).statusCode,403);
+  assert.equal((await ticketCommand(manager,{...ticketPolicy,endsOn:dayOf(-day)})).statusCode,422);
+  const setTicketPolicy=await ticketCommand(manager,ticketPolicy);
+  assert.equal(setTicketPolicy.statusCode,200,setTicketPolicy.body);
   await ok(manager, { action: 'offer.publish', offerId: invited, reference });
   assert.doesNotMatch((await app.inject({ url: '/inscriptions' })).body, /Formation sur invitation/);
   const external = { name: 'Participant Externe Fictif', email: 'invitation@example.invalid', birthDate: born(42), consent: 'yes' };
@@ -819,7 +828,41 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const [invitedFile] = await rows('SELECT id FROM registration_application WHERE offer_id=?', invited);
   const invitedPerson = (await ok(secretary, { action: 'application.accept', applicationId: invitedFile!.id,
     personId: 'new', reference })).personId;
+  assert.equal((await ticketCommand(secretary,{action:'issue',application:invitedFile!.id,reference})).statusCode,409);
   await ok(secretary, { action: 'application.confirm', applicationId: invitedFile!.id, reference });
+  const [issuedTicket]=await rows('SELECT id FROM activity_ticket WHERE active_application=?',invitedFile!.id);
+  assert.ok(issuedTicket);
+  const sameTicket=await ticketCommand(secretary,{action:'issue',application:invitedFile!.id,reference});
+  assert.equal(sameTicket.json().id,issuedTicket.id);
+  assert.equal((await ticketCommand(manager,ticketPolicy)).statusCode,409);
+  const ticketCode=encodeTicket(config.identityKey,config.installationId,issuedTicket.id);
+  assert.equal(decodeCard(config.identityKey,config.installationId,ticketCode),undefined);
+  const ticketView='/cards/tickets/show/'+issuedTicket.id;
+  assert.equal((await h.call(ticketView,'GET',undefined,stranger.cookie)).statusCode,404);
+  const shown=await h.call(ticketView+'?lang=ar','GET',undefined,secretary.cookie);
+  assert.equal(shown.statusCode,200,shown.body);
+  assert.match(shown.body,/dir="rtl"/);
+  assert.match(shown.body,/قاعة افتراضية/);
+  assert.match(shown.body,/<svg/);
+  assert.doesNotMatch(shown.body,/invitation@example.invalid|NIN|birth_date/);
+  const householdTicket=codeIn(invitedSubmission.body);
+  assert.ok(householdTicket);
+  const publicTicket=await app.inject({method:'POST',url:'/inscriptions/suivi/billet?lang=fr',headers:{origin:config.origin},
+    payload:{token:householdTicket,applicationId:invitedFile!.id}});
+  assert.equal(publicTicket.statusCode,200,publicTicket.body);
+  assert.match(publicTicket.body,/Salle fictive/);
+  assert.equal((await app.inject({method:'POST',url:'/inscriptions/suivi/billet',headers:{origin:config.origin},
+    payload:{token:'A'.repeat(22),applicationId:invitedFile!.id}})).statusCode,404);
+  const verifiedTicket=await h.call('/api/v1/cards/verify','POST',{code:ticketCode},secretary.cookie);
+  assert.equal(verifiedTicket.json().kind,'ticket');
+  assert.equal(verifiedTicket.json().state,'active');
+  // A ticket never opens the general membership scanner or confers membership.
+  assert.equal((await ticketCommand(secretary,{action:'revoke',ticket:issuedTicket.id,reference})).statusCode,200);
+  assert.equal((await h.call('/api/v1/cards/verify','POST',{code:ticketCode},secretary.cookie)).json().state,'revoked');
+  assert.doesNotMatch((await h.call(ticketView,'GET',undefined,secretary.cookie)).body,/<svg/);
+  const renewedTicket=await ticketCommand(secretary,{action:'issue',application:invitedFile!.id,reference});
+  assert.equal(renewedTicket.statusCode,200,renewedTicket.body);
+  assert.notEqual(renewedTicket.json().id,issuedTicket.id);
   assert.equal((await rows('SELECT id FROM identity_membership WHERE person_id=?', invitedPerson)).length, 0);
   const latestArchive = await identityArchive(pool, archivist.cookie.split('=')[1]);
   const archivedOffers = latestArchive.activities.activity_offer as { id: string; audience_value: string | null }[];

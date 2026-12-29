@@ -19,6 +19,8 @@ import { operateScanner, scannerAdvanced, scannerDesk, scannerRegister, scannerV
 import { currentTemplate, templateAdministrator, updateTemplate } from './template.ts';
 import { cardRetentionDesk, operateCardRetention } from './retention.ts';
 import { retentionPage, retentionTitle } from './retention-view.ts';
+import { ticketAdmin,operateTicket,myTickets,ticketForDisplay } from './tickets.ts';
+import { ticketAdminPage,myTicketPage,printTicket,ticketStyle,ticketTitle } from './ticket-view.ts';
 import { templatePage, templateTitle } from './template-view.ts';
 import type { Card } from './service.ts';
 import { hasFeature, installedEdition } from '../identity/context.ts';
@@ -300,6 +302,30 @@ export async function registerCards(app: FastifyInstance, pool: Pool, config: As
     reply.header('Cache-Control','no-store').send(await cardRetentionDesk(pool,config,session(request))));
   app.post('/api/v1/cards/retention',simple,async(request,reply)=>
     reply.header('Cache-Control','no-store').send(await operateCardRetention(pool,config,session(request),request.body)));
+  app.get('/cards/ticket.css',async(_request,reply)=>reply.type('text/css; charset=utf-8').send(ticketStyle));
+  app.get('/cards/tickets',async(request,reply)=>{
+    const offer=z.object({offer:z.uuid().optional()}).safeParse(request.query);
+    if(!offer.success)throw new RequestError(422,'INVALID_INPUT');
+    const data=await ticketAdmin(pool,config,session(request),offer.data.offer);
+    return reply.header('Cache-Control','no-store').type(html).send(layout(request,ticketTitle,ticketAdminPage(language(request.query),data),'/cards/tickets'));
+  });
+  app.post('/cards/tickets',simple,async(request,reply)=>{
+    const parsed=json.safeParse(request.body);if(!parsed.success)throw new RequestError(422,'INVALID_INPUT');
+    const {backOffer,...payload}=parsed.data;
+    if(!z.uuid().safeParse(backOffer).success)throw new RequestError(422,'INVALID_INPUT');
+    let error:string|undefined,status=200;
+    try{await operateTicket(pool,config,session(request),payload);}
+    catch(failure){if(!(failure instanceof RequestError))throw failure;error=failure.code;status=failure.status;}
+    const data=await ticketAdmin(pool,config,session(request),backOffer);
+    return reply.code(status).header('Cache-Control','no-store').type(html).send(layout(request,ticketTitle,ticketAdminPage(language(request.query),data,error),'/cards/tickets'));
+  });
+  app.post('/api/v1/cards/tickets',simple,async(request,reply)=>
+    reply.header('Cache-Control','no-store').send(await operateTicket(pool,config,session(request),request.body)));
+  app.get('/cards/tickets/mine',async(request,reply)=>
+    reply.header('Cache-Control','no-store').type(html).send(layout(request,ticketTitle,myTicketPage(language(request.query),await myTickets(pool,config,session(request))),'/cards/tickets/mine')));
+  app.get('/cards/tickets/show/:id',async(request,reply)=>
+    reply.header('Cache-Control','no-store').type(html).send(await printTicket(language(request.query),
+      await ticketForDisplay(pool,config,{session:session(request)},idOf(request)))));
   app.get('/cards/template',async(request,reply)=>{
     await templateAdministrator(pool,session(request));
     const available=hasFeature((await installedEdition(pool,config)).rights,'ED-024');

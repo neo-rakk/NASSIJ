@@ -12,6 +12,7 @@ import { hasFeature, journalIdentity, requireFeature, requireMutationContext, re
 import type { Context, Rights } from '../identity/context.ts';
 import { admissionBlock, ageOn, civilMajority, identityIndex, interestSet, nameKey } from '../identity/civil.ts';
 import { assertApplicationSettled, assertGroupFee } from '../finance/fees.ts';
+import { issueConfiguredTicket } from '../cards/tickets.ts';
 import { requireScannedCard } from '../cards/service.ts';
 import { authorizeScannerScope } from '../cards/scanner-auth.ts';
 import { civilToday } from '../profile.ts';
@@ -618,7 +619,9 @@ async function confirm(operation: Operation, command: Of<'application.confirm'>)
         { derogation: command.derogationReference, enrolled: true });
     }
   }
-  return transition(operation, application, 'confirmed', undefined, command.reference);
+  const result=await transition(operation, application, 'confirmed', undefined, command.reference);
+  if(application.kind!=='membership')await issueConfiguredTicket(db,context,application.id,operation.accountId,command.reference);
+  return result;
 }
 
 async function decide(

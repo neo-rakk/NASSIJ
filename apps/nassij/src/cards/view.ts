@@ -10,7 +10,7 @@ export const title: Text = ['Cartes d’adhérent', 'بطاقات المنخرط
 const field = (lang: Language, name: string, label: Text, attrs: string) =>
   `<label>${t(lang, label)}<input name="${name}" ${attrs}></label>`;
 const states: Record<string, Text> = {
-  active: ['Active', 'سارية'], expired: ['Expirée', 'منتهية'], replaced: ['Remplacée', 'مستبدلة'],
+  scheduled: ['À venir','قادمة'], active: ['Active', 'سارية'], expired: ['Expirée', 'منتهية'], replaced: ['Remplacée', 'مستبدلة'],
   lost: ['Perdue', 'مفقودة'], revoked: ['Révoquée', 'ملغاة'],
   'membership-ended': ['Adhésion inactive', 'الانخراط غير سارٍ'], invalid: ['Carte non reconnue', 'البطاقة غير معروفة'],
   pending: ['Photo à examiner', 'صورة قيد المراجعة'], approved: ['Photo approuvée', 'صورة معتمدة'],
@@ -22,10 +22,10 @@ const path = (id: string) => '/cards/member/' + id;
 const label = (lang: Language, state: string) => t(lang, states[state] ?? states.invalid!);
 const link = (lang: Language, href: string, text: string) => `<a href="${href}?lang=${lang}">${text}</a>`;
 
-export function verificationPanel(lang: Language, route: string, result?: { state: string; name?: string; expiresOn?: string }, options?: { fields?: string; heading?: Text; focus?: boolean }) {
-  const verified = result ? `<p role="status" data-scan-verdict="${result.state === 'active' ? 'ok' : 'denied'}"><strong>${label(lang, result.state)}</strong>
+export function verificationPanel(lang: Language, route: string, result?: { state: string; name?: string; expiresOn?: string; kind?:string }, options?: { fields?: string; heading?: Text; focus?: boolean }) {
+  const verified = result ? `<p role="status" data-scan-verdict="${result.state === 'active' ? 'ok' : 'denied'}"><strong>${result.kind==='ticket'?t(lang,['E-billet · identification','تذكرة إلكترونية · تحقق'])+' · ':''}${label(lang, result.state)}</strong>
     ${result.name ? ' · <bdi>' + esc(result.name) + '</bdi>' : ''} ${result.expiresOn ? ' · ' + date(result.expiresOn) : ''}</p>` : '';
-  return `<section><h2>${t(lang, options?.heading ?? ['Vérifier une carte', 'التحقق من بطاقة'])}</h2>
+  return `<section><h2>${t(lang, options?.heading ?? ['Vérifier un titre', 'التحقق من بطاقة أو تذكرة'])}</h2>
     <p>${t(lang, ['Comparez le résultat avec la personne présente. Une copie du QR peut être présentée par un tiers.',
       'قارنوا النتيجة بالشخص الحاضر. يمكن لشخص آخر تقديم نسخة من الرمز.'])}</p>${verified}
     <p>${t(lang, ['Lecteur USB ou Bluetooth en mode clavier : placez le curseur dans le champ Code lu, puis scannez. Entrée valide le formulaire.', 'قارئ USB أو بلوتوث في وضع لوحة المفاتيح: ضعوا المؤشر في حقل الرمز المقروء ثم امسحوا الرمز. يؤكد مفتاح الإدخال النموذج.'])}</p>
@@ -38,7 +38,7 @@ export function verificationPanel(lang: Language, route: string, result?: { stat
 }
 
 export function deskPage(lang: Language, desk: Awaited<ReturnType<typeof cardDesk>>,
-  people: Awaited<ReturnType<typeof cardPeople>>, result?: { state: string; name?: string; expiresOn?: string }, advanced = false) {
+  people: Awaited<ReturnType<typeof cardPeople>>, result?: { state: string; name?: string; expiresOn?: string; kind?:string }, advanced = false) {
   const entries = people.map((person) => `<li>${link(lang, path(person.id), esc(person.name))}
     ${person.pending ? ' · ' + label(lang, 'pending') : ''}</li>`).join('');
   const verify = desk.verify ? verificationPanel(lang, '/cards/verify', result) : '';
@@ -267,3 +267,4 @@ export function statisticsPage(lang: Language, data: Awaited<ReturnType<typeof i
       <ul>${data.reasons.map((row) => `<li>${t(lang,reasons[row.reason] ?? reasons.other!)} : ${row.count}</li>`).join('')}</ul>
     </section>`;
 }
+

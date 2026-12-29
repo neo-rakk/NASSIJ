@@ -170,3 +170,8 @@ Migration 049 : `card_print_template` contient les réglages de présentation co
 ### B9 — Historique des cartes
 
 `document_retention.category='member-card'` : décision de conservation propre à l’organisation, sans valeur par défaut, distincte des catégories de pièces d’inscription. Le moteur commun d’écriture est partagé. Échéance calculée depuis `member_card.ended_at` ou la fin du jour civil d’expiration ; `card_event_admission.card_id` interdit l’effacement de preuves liées. Purge explicite sous verrou, journalisée ; aucune nouvelle table ni migration.
+
+
+### B12 — Titres d'activité
+
+`ticket_policy` : politique explicite par offre, période réelle, lieu/formule FR/AR, référence et opérateur. `activity_ticket` : titre distinct lié au dossier d'inscription, identifiant opaque, émission/révocation et référence, unicité du titre non révoqué via colonne générée; aucun identifiant de membre dupliqué ni jeton en clair. Les critères de dossier, règlement et profil sont contrôlés en lecture dynamique. Migration 050.

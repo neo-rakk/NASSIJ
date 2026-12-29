@@ -12,6 +12,7 @@ import type { Context } from '../identity/context.ts';
 import { authorisedFamilyMembers } from '../identity/representation.ts';
 import { civilToday } from '../profile.ts';
 import { enablePhotos, normalisePhoto } from './photo.ts';
+import { ticketFromToken,ticketState } from './tickets.ts';
 import { decodeCard } from './token.ts';
 
 const notFound = () => new RequestError(404, 'NOT_FOUND');
@@ -208,6 +209,13 @@ export async function verifyCard(pool: Pool, config: AssociationConfig, token: s
 // or name may reach the audit journal, even when identification succeeds.
 export async function verifyAndJournal(db:PoolConnection,config:AssociationConfig,context:Context,account:string,
   source:'ordinary'|'dedicated',value:string) {
+  if(value.startsWith('NASSIJT1:')){
+    const rights=(await installedEdition(db,config)).rights;
+    const ticket=hasFeature(rights,'ED-025')&&hasFeature(rights,'ED-053')?await ticketFromToken(db,config,value):undefined;
+    const state=ticket?.organisation_id===context.organisationId?await ticketState(db,ticket):'invalid';
+    await journalIdentity(db,context,{actor:account,action:'ticket.simple-verified',reference:source+':'+state});
+    return state==='active'&&ticket?{state,kind:'ticket' as const,name:ticket.name,expiresOn:ticket.ends_on}:{state,kind:'ticket' as const};
+  }
   const presented=await cardFromToken(db,config,value);
   const card=presented?.organisation_id===context.organisationId ? presented : undefined;
   const state=card ? cardState(card) : 'invalid';
