@@ -123,6 +123,17 @@ export async function familySpaceScenarios(tools: Tools) {
   assert.match(paying, /Aînée Espace/);
   assert.doesNotMatch(paying, /Note réservée|action="\/family\/files|Certificat médical/);
   assert.doesNotMatch(await space(outsider), /Aînée Espace|Cadet Espace/);
+  const programme=async(who:User)=>{
+    const response=await h.call('/activities/mine','GET',undefined,who.cookie);
+    assert.equal(response.statusCode,200,response.body);
+    return response.body;
+  };
+  for(const who of [parent,reader]){
+    assert.match(await programme(who),/Atelier familial/);
+    assert.match(await programme(who),/Salle fictive/);
+    assert.doesNotMatch(await programme(who),/Note réservée au représentant/);
+  }
+  for(const who of [payer,outsider])assert.doesNotMatch(await programme(who),/Atelier familial|Salle fictive/);
 
   const answer = (who: User, action: 'reply' | 'withdraw') => post(who, '/family/files',
     { applicationId: file, action, ...(action === 'reply' ? { message: 'Pièce revue' } : {}) });
@@ -141,6 +152,7 @@ export async function familySpaceScenarios(tools: Tools) {
   await pool.execute("UPDATE family_authority SET revoked_at=UTC_TIMESTAMP(3) WHERE person_id=? AND kind<>'represent'", [younger]);
   parent.cookie = await h.fixtureSession(parent.accountId);
   assert.doesNotMatch(await space(parent), /Cadet Espace/);
+  assert.doesNotMatch(await programme(parent), /Cadet Espace/);
   assert.equal(await sheet(parent, younger), '');
   const other = String(files.find((item) => item.person_id === younger)!.id);
   assert.equal((await post(parent, '/family/files', { applicationId: other, action: 'withdraw' })).statusCode, 404);
