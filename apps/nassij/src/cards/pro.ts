@@ -9,6 +9,7 @@ import { hasFeature, installedEdition, journalIdentity, requireFeature, requireM
 import { operateActivities, scanFromDedicatedAccount } from '../activities/commands.ts';
 import { assertApplicationSettled } from '../finance/fees.ts';
 import { authorizeScannerScope } from './scanner-auth.ts';
+import { configuredEventEntry,eventOpen,eventPolicy,ticketFromToken,ticketState } from './tickets.ts';
 import { cardFromToken, cardState, requireScannedCard } from './service.ts';
 
 const id = z.uuid();
@@ -122,7 +123,23 @@ export async function operateProCard(pool: Pool, config: AssociationConfig, sess
     switch (command.action) {
       case 'admit-event': {
         if (!scanner) await requireGrant(db, actor.personId, 'registration.decide');
+        const policy=await eventPolicy(db,organisation,command.target);
+        if(command.code.startsWith('NASSIJT1:')){
+          requireFeature(context,'ED-053');
+          const ticket=await ticketFromToken(db,config,command.code);
+          if(!ticket||ticket.organisation_id!==organisation||ticket.offer_id!==command.target||!policy||
+            await ticketState(db,ticket)!=='active')throw new RequestError(409,'NOT_ENTITLED');
+          const result=await configuredEventEntry(db,policy,command.target,ticket.person_id,actor.accountId,{ticket:ticket.id});
+          if(result.allowed)await log(command.target);
+          return result;
+        }
         const card = await requireScannedCard(db, config, organisation, command.code);
+        if(policy){
+          if(!eventOpen(policy)||!await belongsToOffer(db,organisation,command.target,card.person_id))throw new RequestError(409,'NOT_ENTITLED');
+          const result=await configuredEventEntry(db,policy,command.target,card.person_id,actor.accountId,{card:card.id});
+          if(result.allowed)await log(command.target);
+          return result;
+        }
         const event = await where(`SELECT id,state,closes_on FROM activity_offer WHERE id=? AND organisation_id=?
           AND kind<>'membership' AND state='published' AND DATE(UTC_TIMESTAMP()+INTERVAL 1 HOUR) BETWEEN opens_on AND closes_on`, db, [command.target, organisation]);
         if (!event || !await belongsToOffer(db, organisation, command.target, card.person_id)) {
@@ -292,7 +309,7 @@ export async function proCardDesk(pool: Pool, config: AssociationConfig, session
       AND a.person_id=? AND a.role='coach' AND a.ended_at IS NULL))
     ORDER BY x.starts_at DESC LIMIT 100`, [activities,actor.personId]))[0] : [];
   const events = admissions || manage ? (await pool.query<Choice[]>(`SELECT id,title_fr AS label FROM activity_offer
-    WHERE kind<>'membership' AND state='published' ORDER BY closes_on DESC,title_fr LIMIT 150`))[0] : [];
+    WHERE kind<>'membership' AND (state='published' OR (state='closed' AND EXISTS(SELECT 1 FROM ticket_policy b WHERE b.offer_id=activity_offer.id AND b.cancelled_at IS NULL))) ORDER BY closes_on DESC,title_fr LIMIT 150`))[0] : [];
   const groups = manage ? (await pool.query<Choice[]>(`SELECT g.id,CONCAT(s.label,' · ',g.label) AS label
     FROM activity_group g JOIN activity_section s ON s.id=g.section_id
     WHERE g.archived_at IS NULL AND s.archived_at IS NULL ORDER BY s.label,g.label LIMIT 200`))[0] : [];

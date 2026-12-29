@@ -24,7 +24,7 @@ const closure = `CASE WHEN k.state='issued' AND k.expires_on<DATE(UTC_TIMESTAMP(
   THEN TIMESTAMP(DATE_ADD(k.expires_on,INTERVAL 1 DAY))-INTERVAL 1 HOUR
   WHEN k.state<>'issued' THEN k.ended_at ELSE NULL END`;
 const candidates = `SELECT k.id,k.state,(${closure}) AS closed_at,
-  EXISTS(SELECT 1 FROM card_event_admission e WHERE e.card_id=k.id) AS held,
+  (EXISTS(SELECT 1 FROM card_event_admission e WHERE e.card_id=k.id) OR EXISTS(SELECT 1 FROM ticket_event_entry e WHERE e.card_id=k.id)) AS held,
   COALESCE(DATE_ADD((${closure}),INTERVAL r.days DAY)<=UTC_TIMESTAMP(3),0) AS due
   FROM member_card k JOIN identity_person p ON p.id=k.person_id
   LEFT JOIN document_retention r ON r.organisation_id=p.organisation_id AND r.category='member-card'

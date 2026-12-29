@@ -175,3 +175,8 @@ Migration 049 : `card_print_template` contient les réglages de présentation co
 ### B12 — Titres d'activité
 
 `ticket_policy` : politique explicite par offre, période réelle, lieu/formule FR/AR, référence et opérateur. `activity_ticket` : titre distinct lié au dossier d'inscription, identifiant opaque, émission/révocation et référence, unicité du titre non révoqué via colonne générée; aucun identifiant de membre dupliqué ni jeton en clair. Les critères de dossier, règlement et profil sont contrôlés en lecture dynamique. Migration 050.
+
+
+### B13 — Entrées événementielles
+
+Migration 051 additive : `ticket_policy.entry_mode` (once/daily), `cancelled_at` (invalidation des titres et entrées). `ticket_event_entry` : clé unique offre/personne/créneau (once ou jour civil algérien ISO), exactement une référence de carte ou billet, compte de contrôle et instant UTC. Les anciennes admissions sont conservées et consultées pour exclure un second accès ; aucun historique réécrit. Les références bloquent la purge d'une carte liée, exportées via le moteur commun.

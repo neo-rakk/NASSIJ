@@ -856,6 +856,15 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const verifiedTicket=await h.call('/api/v1/cards/verify','POST',{code:ticketCode},secretary.cookie);
   assert.equal(verifiedTicket.json().kind,'ticket');
   assert.equal(verifiedTicket.json().state,'active');
+  // Registration may close before actual event entry; permission and offer remain exact.
+  await ok(manager,{action:'offer.close',offerId:invited,reference});
+  const enter=(code:string,cookie=secretary.cookie,target=invited)=>h.call('/api/v1/cards/pro','POST',{action:'admit-event',target,code},cookie);
+  assert.equal((await enter(ticketCode,stranger.cookie)).statusCode,403);
+  assert.equal((await enter(ticketCode,secretary.cookie,children)).statusCode,409);
+  const simultaneous=await Promise.all([enter(ticketCode),enter(ticketCode)]);
+  assert.ok(simultaneous.every(r=>r.statusCode===200),simultaneous.map(r=>r.body).join(' '));
+  assert.equal(simultaneous.filter(r=>r.json().allowed===true).length,1);
+  assert.equal(simultaneous.filter(r=>r.json().reason==='already-entered').length,1);
   // A ticket never opens the general membership scanner or confers membership.
   assert.equal((await ticketCommand(secretary,{action:'revoke',ticket:issuedTicket.id,reference})).statusCode,200);
   assert.equal((await h.call('/api/v1/cards/verify','POST',{code:ticketCode},secretary.cookie)).json().state,'revoked');
@@ -863,6 +872,16 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const renewedTicket=await ticketCommand(secretary,{action:'issue',application:invitedFile!.id,reference});
   assert.equal(renewedTicket.statusCode,200,renewedTicket.body);
   assert.notEqual(renewedTicket.json().id,issuedTicket.id);
+  const replacementCode=encodeTicket(config.identityKey,config.installationId,renewedTicket.json().id);
+  assert.equal((await enter(ticketCode)).statusCode,409);
+  assert.equal((await enter(replacementCode)).json().reason,'already-entered');
+  assert.equal((await rows('SELECT person_id FROM ticket_event_entry WHERE offer_id=?',invited)).length,1);
+  assert.equal((await ticketCommand(stranger,{action:'policy.cancel',offer:invited,reference})).statusCode,403);
+  assert.equal((await ticketCommand(manager,{action:'policy.cancel',offer:invited,reference})).statusCode,200);
+  assert.equal((await enter(replacementCode)).statusCode,409);
+  assert.equal((await h.call('/api/v1/cards/verify','POST',{code:replacementCode},secretary.cookie)).json().state,'invalid');
+  assert.equal((await ticketCommand(manager,ticketPolicy)).statusCode,409);
+  assert.equal((await ticketCommand(secretary,{action:'issue',application:invitedFile!.id,reference})).statusCode,409);
   assert.equal((await rows('SELECT id FROM identity_membership WHERE person_id=?', invitedPerson)).length, 0);
   const latestArchive = await identityArchive(pool, archivist.cookie.split('=')[1]);
   const archivedOffers = latestArchive.activities.activity_offer as { id: string; audience_value: string | null }[];
