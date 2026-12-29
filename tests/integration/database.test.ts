@@ -257,7 +257,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       '017-finance-controls.sql', '018-editions.sql', '019-identity-nin.sql', '021-mandatory-fees.sql',
       '022-tariffs.sql', '023-site.sql', '024-communication.sql',
       '025-site-events.sql', '026-takeover.sql', '028-section-perimeter.sql', '029-assets.sql', '030-archives.sql', '031-third-party-debts.sql',
-      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql', '036-asset-use.sql', '037-sport-catalogue.sql', '039-business-notice-outbox.sql', '040-asset-reservations.sql', '042-import-mappings.sql', '043-archive-files.sql', '044-request-engine.sql', '045-scanner-accounts.sql', '046-scanner-scopes.sql', '047-scanner-periods.sql', '048-reader-equipment.sql', '049-card-template.sql', '050-activity-tickets.sql', '051-ticket-event-entry.sql']) {
+      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql', '036-asset-use.sql', '037-sport-catalogue.sql', '039-business-notice-outbox.sql', '040-asset-reservations.sql', '042-import-mappings.sql', '043-archive-files.sql', '044-request-engine.sql', '045-scanner-accounts.sql', '046-scanner-scopes.sql', '047-scanner-periods.sql', '048-reader-equipment.sql', '049-card-template.sql', '050-activity-tickets.sql', '051-ticket-event-entry.sql', '052-session-offer-attendance.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');

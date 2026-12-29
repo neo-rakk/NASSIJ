@@ -24,7 +24,7 @@ export function ticketAdminPage(lang:Language,data:Awaited<ReturnType<typeof tic
     hidden('action','issue')+hidden('application',f.id)+ref(lang)+button(lang,['Émettre le billet','إصدار التذكرة'])):''}</li>`).join(''):'';
   const cancel=offer&&data.manage&&offer.starts_on&&!offer.cancelled_at?action(lang,'/cards/tickets',
     hidden('backOffer',offer.id)+hidden('action','policy.cancel')+hidden('offer',offer.id)+ref(lang)+button(lang,['Invalider définitivement les billets et entrées','إبطال التذاكر والدخول نهائيا'])):'';
-  return notice(lang,error)+`<p>${t(lang,['Configurez la période réelle de l’activité, distincte des dates d’inscription. Les conditions sont figées dès la première émission ou entrée.','حددوا مدة النشاط الفعلية، وهي منفصلة عن فترة التسجيل. تثبت الشروط عند أول إصدار أو دخول.'])}</p>
+  return notice(lang,error)+`<p>${t(lang,['Configurez la période réelle de l’activité, distincte des dates d’inscription. Les conditions sont figées dès la première émission, entrée ou liaison à une séance.','حددوا مدة النشاط الفعلية، وهي منفصلة عن فترة التسجيل. تثبت الشروط عند أول إصدار أو دخول أو ربط بحصة.'])}</p>
     ${data.available?'':'<p>'+t(lang,['Émission réservée à Pro ; historique conservé.','الإصدار مخصص للنسخة الاحترافية؛ السجل محفوظ.'])+'</p>'}<ul>${list}</ul>${form}${cancel}
     ${offer?.cancelled_at?'<p>'+t(lang,['Billets et entrées invalidés','التذاكر والدخول مبطلة'])+'</p>':''}${offer?.locked?'<p>'+t(lang,['Conditions figées.','الشروط ثابتة.'])+'</p>':''}<ul>${files}</ul>`;
 }

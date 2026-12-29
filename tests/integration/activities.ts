@@ -812,7 +812,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const invitation = 'Recette-invitation-fictive-53';
   const invited = await offer({ kind: 'training', titleFr: 'Formation sur invitation', audience: { kind: 'invited', code: invitation } });
   const ticketRoute='/api/v1/cards/tickets';
-  const ticketPolicy={action:'policy.set',offer:invited,startsOn:dayOf(0),endsOn:dayOf(day),venueFr:'Salle fictive',venueAr:'قاعة افتراضية',
+  const ticketPolicy={action:'policy.set',offer:invited,startsOn:dayOf(-day),endsOn:dayOf(day),venueFr:'Salle fictive',venueAr:'قاعة افتراضية',
     formulaFr:'Formation externe',formulaAr:'تكوين خارجي',reference};
   const ticketCommand=(who:User,command:Body)=>h.call(ticketRoute,'POST',command,who.cookie);
   assert.equal((await ticketCommand(stranger,ticketPolicy)).statusCode,403);
@@ -865,6 +865,29 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.ok(simultaneous.every(r=>r.statusCode===200),simultaneous.map(r=>r.body).join(' '));
   assert.equal(simultaneous.filter(r=>r.json().allowed===true).length,1);
   assert.equal(simultaneous.filter(r=>r.json().reason==='already-entered').length,1);
+  // Explicit campaign session: no group membership or adhesion is manufactured.
+  const timetable=await groupOf('Programme événementiel fictif');
+  const live=(await ok(manager,{action:'session.plan',groupId:timetable,startsAt:at(-60_000),endsAt:at(3600_000),place:'Salle de formation fictive',reference})).id;
+  const futureSession=(await ok(manager,{action:'session.plan',groupId:timetable,startsAt:at(7200_000),endsAt:at(10800_000),place:'Salle de formation fictive',reference})).id;
+  const bind=(sessionId:string)=>({action:'session.offer',sessionId,offerId:invited,reference});
+  const scanSession=(sessionId:string,code:string,cookie=manager.cookie)=>h.call('/api/v1/cards/pro','POST',{action:'scan-session',target:sessionId,code},cookie);
+  assert.equal((await scanSession(live,ticketCode)).statusCode,409);
+  assert.equal((await h.call('/api/v1/activities/commands','POST',bind(live),stranger.cookie)).statusCode,403);
+  await ok(manager,bind(live));
+  await ok(manager,bind(futureSession));
+  assert.equal((await scanSession(live,ticketCode,stranger.cookie)).statusCode,403);
+  assert.equal((await scanSession(futureSession,ticketCode)).statusCode,409);
+  const sessionScans=await Promise.all([scanSession(live,ticketCode),scanSession(live,ticketCode)]);
+  assert.ok(sessionScans.every(r=>r.statusCode===200),sessionScans.map(r=>r.body).join(' '));
+  assert.equal(sessionScans.filter(r=>r.json().alreadyRecorded===true).length,1);
+  assert.equal((await rows('SELECT person_id FROM activity_attendance WHERE session_id=?',live)).length,1);
+  assert.equal((await rows('SELECT id FROM activity_assignment WHERE group_id=? AND person_id=?',timetable,invitedPerson)).length,0);
+  const rollCall=await h.call('/activities/groups/'+timetable+'?lang=ar','GET',undefined,manager.cookie);
+  assert.equal(rollCall.statusCode,200,rollCall.body);
+  assert.match(rollCall.body,/Participant Externe Fictif/);
+  await ok(manager,{action:'attendance.record',sessionId:live,entries:[{personId:invitedPerson,status:'excused'}]});
+  assert.equal((await scanSession(live,ticketCode)).json().alreadyRecorded,true);
+  assert.equal((await rows('SELECT status FROM activity_attendance WHERE session_id=? AND person_id=?',live,invitedPerson))[0]!.status,'excused');
   // A ticket never opens the general membership scanner or confers membership.
   assert.equal((await ticketCommand(secretary,{action:'revoke',ticket:issuedTicket.id,reference})).statusCode,200);
   assert.equal((await h.call('/api/v1/cards/verify','POST',{code:ticketCode},secretary.cookie)).json().state,'revoked');
@@ -875,10 +898,13 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const replacementCode=encodeTicket(config.identityKey,config.installationId,renewedTicket.json().id);
   assert.equal((await enter(ticketCode)).statusCode,409);
   assert.equal((await enter(replacementCode)).json().reason,'already-entered');
+  assert.equal((await scanSession(live,ticketCode)).statusCode,409);
+  assert.equal((await scanSession(live,replacementCode)).json().alreadyRecorded,true);
   assert.equal((await rows('SELECT person_id FROM ticket_event_entry WHERE offer_id=?',invited)).length,1);
   assert.equal((await ticketCommand(stranger,{action:'policy.cancel',offer:invited,reference})).statusCode,403);
   assert.equal((await ticketCommand(manager,{action:'policy.cancel',offer:invited,reference})).statusCode,200);
   assert.equal((await enter(replacementCode)).statusCode,409);
+  assert.equal((await scanSession(live,replacementCode)).statusCode,409);
   assert.equal((await h.call('/api/v1/cards/verify','POST',{code:replacementCode},secretary.cookie)).json().state,'invalid');
   assert.equal((await ticketCommand(manager,ticketPolicy)).statusCode,409);
   assert.equal((await ticketCommand(secretary,{action:'issue',application:invitedFile!.id,reference})).statusCode,409);

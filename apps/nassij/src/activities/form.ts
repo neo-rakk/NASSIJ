@@ -31,7 +31,7 @@ export function activityCommand(form: Record<string, string>) {
   for (const [key, raw] of Object.entries(form)) {
     const value = raw.trim();
     if (key === 'returnTo') continue;
-    if (key.startsWith('status_')) entries.push({ personId: key.slice(7), status: value });
+    if (key.startsWith('status_')) { if(value)entries.push({ personId: key.slice(7), status: value }); }
     else if (!value) continue;
     else if (key === 'fields' || key === 'documents') command[key] = definitions(value, key === 'fields');
     else if (key === 'requiredConditions') command[key] = lines(value);
