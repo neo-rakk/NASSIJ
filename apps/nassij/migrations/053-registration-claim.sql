@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS registration_claim (
   decided_at DATETIME(3),
   decided_by CHAR(36),
   reference VARCHAR(120),
-  pending_person CHAR(36) GENERATED ALWAYS AS (IF(state='pending',person_id,NULL)) STORED,
+  pending_person VARCHAR(36) GENERATED ALWAYS AS (CASE WHEN state='pending' THEN RTRIM(person_id) ELSE NULL END) STORED,
   UNIQUE (application_id,requester_account_id,requester_person_id,pending_person),
   FOREIGN KEY (application_id) REFERENCES registration_application(id),
   FOREIGN KEY (requester_account_id) REFERENCES account(id),
