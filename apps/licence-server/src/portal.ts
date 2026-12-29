@@ -33,19 +33,25 @@ import type { AccountSettings } from './account.ts';
 
 type Owner = Awaited<ReturnType<typeof customerAccount>>;
 type Shield = Parameters<typeof securityPage>[2];
+const destinations = { telechargements: '/compte/telechargements', commandes: '/compte/commandes' } as const;
+type Destination = keyof typeof destinations;
+const loginQuery = z.object({ destination: z.enum(['telechargements', 'commandes']).optional() }).catch({});
+const destinationOf = (request: FastifyRequest) => loginQuery.parse(request.query).destination;
 
 export function registerPortal(app: FastifyInstance, pool: Pool,
   site: { origin?: string; basePath?: string; distributionDirectory?: string }, sale: Sale, accounts: AccountSettings) {
   const { cookie, session, to, html, submit, attempt: refusal, form, id: itemId, language, notice, source, remember } =
     web(site, 'nassij_portal', '');
   // An ended session sends back to the login page.
-  const attempt = (request: FastifyRequest, reply: FastifyReply, back: string, work: () => Promise<unknown>) =>
+  const attempt = (request: FastifyRequest, reply: FastifyReply, back: string, work: () => Promise<unknown>,
+    loginDestination?: Destination) =>
     refusal(request, reply, back, async () => {
       try {
         return await work();
       } catch (error) {
         if (!back.startsWith('/compte') || !(error instanceof RequestError) || error.code !== 'LOGIN_DENIED') throw error;
-        return to(reply, request, '/connexion', { erreur: error.code });
+        return to(reply, request, '/connexion', { erreur: error.code,
+          ...(loginDestination && { destination: loginDestination }) });
       }
     });
   const signedIn = (request: FastifyRequest) => requireCustomer(pool, 'Bearer ' + session(request));
@@ -76,38 +82,47 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   app.get('/inscription', async (request, reply) =>
     html(reply, registrationForm(language(request), notice(request).erreur)));
   app.get('/connexion', async (request, reply) =>
-    html(reply, loginForm(language(request), notice(request))));
+    html(reply, loginForm(language(request), notice(request), destinationOf(request))));
   app.post('/inscription', submit, async (request, reply) => attempt(request, reply, '/inscription', async () => {
     await greet(pool, accounts, (await registerCustomer(pool, form(request))).id);
     return to(reply, request, '/connexion', { info: 'compte' });
   }));
   app.post('/connexion', { ...submit, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
-    async (request, reply) => attempt(request, reply, '/connexion', async () => {
-      const { token } = await loginCustomer(pool, fields(form(request), 'email', 'password', 'code'), source(request),
-        accounts.factorKey);
-      const device = await rememberDevice(pool, 'customer', form(request).email ?? '');
-      return to(reply.header('set-cookie', cookie(token, 3600)).header('set-cookie', remember(device)), request, '/compte');
-    }));
+    async (request, reply) => {
+      const destination = destinationOf(request);
+      try {
+        const { token } = await loginCustomer(pool, fields(form(request), 'email', 'password', 'code'), source(request),
+          accounts.factorKey);
+        const device = await rememberDevice(pool, 'customer', form(request).email ?? '');
+        return to(reply.header('set-cookie', cookie(token, 3600)).header('set-cookie', remember(device)), request,
+          destination ? destinations[destination] : '/compte');
+      } catch (error) {
+        if (!(error instanceof RequestError)) throw error;
+        return to(reply, request, '/connexion', { erreur: error.code,
+          ...(destination && { destination }) });
+      }
+    });
   app.post('/deconnexion', submit, async (request, reply) => {
     await endSession(pool, session(request));
     return to(reply.header('set-cookie', cookie('', 0)), request, '/connexion');
   });
   // Every page of the customer space: before enrolment, only the account's security is shown.
   function space(path: string, view: (request: FastifyRequest, customer: string, owner: Owner, shield: Shield) => Promise<string>) {
+    const destination = (Object.keys(destinations) as Destination[]).find((key) => destinations[key] === path);
     app.get(path, async (request, reply) => attempt(request, reply, '/compte', async () => {
       const customer = await signedIn(request);
       const shield = await security(customer);
       const owner = await customerAccount(pool, customer);
       if (!shield.factor) return html(reply, enrolmentAccount(language(request), owner, shield, notice(request)));
       return html(reply, await view(request, customer, owner, shield));
-    }));
+    }, destination));
   }
   const released = site.distributionDirectory;
   space('/compte', async (request, customer, owner) => overviewPage(language(request), owner,
     await customerHistory(pool, customer), await supportThreads(pool, customer), notice(request)));
   space('/compte/licences', async (request, customer, owner) => licencesPage(language(request), owner,
     await customerHistory(pool, customer), sale, await customerTransfers(pool, customer), notice(request)));
-  space('/compte/commandes', async (request, customer, owner) =>
+  space(destinations.commandes, async (request, customer, owner) =>
     ordersPage(language(request), owner, await customerHistory(pool, customer), sale, notice(request)));
   space('/compte/commandes/:id', async (request, customer, owner) => {
     // Looked up among the customer's own orders: another one's is simply not found.
@@ -115,7 +130,7 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     if (!order) throw new RequestError(404, 'NOT_FOUND');
     return orderPage(language(request), owner, order);
   });
-  space('/compte/telechargements', async (request, customer, owner) =>
+  space(destinations.telechargements, async (request, customer, owner) =>
     downloadsPage(language(request), owner, released ? await availableDistributions(pool, customer) : []));
   space('/compte/assistance', async (request, customer, owner) =>
     supportPage(language(request), owner, await supportThreads(pool, customer), notice(request)));

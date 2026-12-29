@@ -70,7 +70,7 @@ const informations: Record<NonNullable<Notice['info']>, Text> = {
   sessions: ['Autres sessions fermées.', 'تم إغلاق الجلسات الأخرى.'],
 };
 
-export const link = (lang: Language, path: string) => path + (lang === 'ar' ? '?lang=ar' : '');
+export const link = (lang: Language, path: string) => path + (lang === 'ar' ? (path.includes('?') ? '&amp;' : '?') + 'lang=ar' : '');
 export const day = (value: unknown) => '<bdi>' + esc(String(value).slice(0, 10)) + '</bdi>';
 export const price = (lang: Language, value: number) =>
   '<bdi>' + value.toLocaleString('fr-FR') + ' ' + t(lang, ['DZD', 'دج']) + '</bdi>';
@@ -112,24 +112,37 @@ const menu: [string, Text][] = [
   ['/fonctionnalites', ['Fonctionnalités', 'المزايا']],
   ['/tarifs', ['Tarifs', 'الأسعار']],
   ['/documentation', ['Documentation', 'الوثائق']],
-  ['/aide', ['Assistance', 'المساعدة']],
   ['/connexion', ['Espace client', 'فضاء الزبون']],
 ];
 
 // Public site and sign-in forms. `wide` is for presentation pages, forms keep a narrow column.
 export function publicPage(lang: Language, path: string, title: Text, body: string,
-  options: { notice?: Notice; wide?: boolean } = {}) {
+  options: { notice?: Notice; wide?: boolean; hero?: { copy: string; figure: string } } = {}) {
   const other = lang === 'fr' ? 'ar' as const : 'fr' as const;
   const items = menu.map(([address, label]) =>
-    `<a href="${link(lang, address)}"${address === path ? ' aria-current="page"' : ''}>${t(lang, label)}</a>`).join('');
+    `<a href="${link(lang, address)}"${address === path.split('?')[0] ? ' aria-current="page"' : ''}${address === '/connexion' ? ' data-account' : ''}>${t(lang, label)}</a>`).join('');
+  const heading = `<h1>${t(lang, title)}</h1>`;
+  const intro = options.hero
+    ? `<div class="nj-site-hero"><div>${heading}${options.hero.copy}</div>${options.hero.figure}</div>`
+    : heading;
+  const resources: [string, Text][] = [
+    ['/aide', ['Assistance', 'المساعدة']],
+    ['/compte/telechargements', ['Téléchargements', 'التنزيلات']],
+    ['/editeur/connexion', ['Espace éditeur', 'فضاء الناشر']],
+  ];
   return htmlDocument(lang, {
-    title: t(lang, title) + ' - ' + t(lang, ['NASSIJ', 'نسيج']), bodyClass: options.wide ? 'nj-site' : 'nj-plain',
+    title: t(lang, title) + ' - ' + t(lang, ['NASSIJ', 'نسيج']),
+    bodyClass: options.wide ? 'nj-site' : 'nj-plain nj-licence',
     body: `<a class="nj-skip" href="#main">${t(lang, ['Aller au contenu', 'انتقل إلى المحتوى'])}</a>
-<header class="bar"><a class="brand nj-brand" href="${link(lang, '/')}">${wordmark(lang)}</a>
+<header class="bar nj-licence-bar"><a class="brand nj-brand" href="${link(lang, '/')}">${wordmark(lang)}</a>
 <nav aria-label="${t(lang, ['Menu principal', 'القائمة الرئيسية'])}" class="nj-site-menu">${items}
 <a href="${link(other, path)}" lang="${other}">${other === 'ar' ? 'العربية' : 'Français'}</a></nav></header>
 <div class="nj-weave" aria-hidden="true"></div>
-<main id="main" tabindex="-1"><h1>${t(lang, title)}</h1>${messages(lang, options.notice ?? {})}${body}</main>`,
+<main id="main" tabindex="-1">${intro}${messages(lang, options.notice ?? {})}${body}</main>
+<footer class="nj-licence-footer"><a class="nj-brand" href="${link(lang, '/')}">${wordmark(lang)}</a>
+<nav aria-label="${t(lang, ['Ressources et accès', 'الموارد والدخول'])}">
+${resources.map(([address, label]) => `<a href="${link(lang, address)}">${t(lang, label)}</a>`).join('')}
+</nav></footer>`,
   });
 }
 
@@ -137,7 +150,7 @@ export type Space = { home: string; logout: string; organisation: string; user: 
 
 export function spacePage(lang: Language, space: Space, path: string, title: Text, body: string, notice: Notice = {}) {
   return htmlDocument(lang, {
-    title: t(lang, title) + ' - ' + t(lang, ['NASSIJ', 'نسيج']),
+    title: t(lang, title) + ' - ' + t(lang, ['NASSIJ', 'نسيج']), bodyClass: 'nj-licence',
     body: frame(lang, space, path, `<h1>${t(lang, title)}</h1>${messages(lang, notice)}${body}`),
   });
 }
