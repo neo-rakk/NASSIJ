@@ -167,7 +167,7 @@ const scopeSource = {
   session: { query: `SELECT x.id,CONCAT(g.label,' · ',DATE_FORMAT(x.starts_at+INTERVAL 1 HOUR,'%Y-%m-%d %H:%i')) AS label,CONCAT(g.label,' · ',DATE_FORMAT(x.starts_at+INTERVAL 1 HOUR,'%Y-%m-%d %H:%i')) AS label_ar
     FROM activity_session x JOIN activity_group g ON g.id=x.group_id JOIN activity_section s ON s.id=g.section_id
     WHERE s.organisation_id=? AND x.cancelled_at IS NULL`, id:'x.id' },
-  event: { query: "SELECT o.id,o.title_fr AS label,o.title_ar AS label_ar FROM activity_offer o WHERE o.organisation_id=? AND o.kind<>'membership' AND o.state<>'closed'", id:'o.id' },
+  event: { query: "SELECT o.id,o.title_fr AS label,o.title_ar AS label_ar FROM activity_offer o WHERE o.organisation_id=? AND o.kind<>'membership' AND (o.state<>'closed' OR EXISTS(SELECT 1 FROM ticket_policy b WHERE b.offer_id=o.id AND b.cancelled_at IS NULL))", id:'o.id' },
 } as const;
 type Choice = { kind: ScannerKind; id: string; label: string; labelAr: string };
 async function validateScope(db: PoolConnection, organisation: string, kind: ScannerKind, target: string) {

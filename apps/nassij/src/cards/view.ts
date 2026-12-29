@@ -197,7 +197,7 @@ export function proPage(lang: Language, data: Awaited<ReturnType<typeof import('
     scanner('scan-meeting','target',['Relever les arrivées en réunion','تسجيل الوصول إلى اجتماع'],data.openMeetings) +
     (arrivals ? `<details><summary>${t(lang,['Arrivées à vérifier pour le pointage statutaire','وصول ينتظر تحقق الحضور القانوني'])}</summary>
     <ul>${arrivals}</ul></details>` : '') +
-    (data.admissions ? scanner('admit-event','target',['Contrôler une entrée à usage unique','التحقق من دخول يستخدم مرة واحدة'],data.events) : '') +
+    (data.admissions ? scanner('admit-event','target',['Contrôler une entrée à l’événement','التحقق من دخول الفعالية'],data.events) : '') +
     (data.check ? scanner('access.scan','point',['Contrôler l’accès à un poste','التحقق من الدخول عبر نقطة'],points) : '');
   const manual = data.check && points.length ? form('access.manual',
     select('point',['Poste','نقطة الدخول'],points) + select('person',['Adhérent vérifié','منخرط تم التحقق منه'],data.people) +

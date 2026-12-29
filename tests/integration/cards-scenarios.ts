@@ -6,7 +6,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import sharp from 'sharp';
 import { createRequire } from 'node:module';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
-import { encodeCard } from '../../apps/nassij/src/cards/token.ts';
+import { encodeCard, encodeTicket } from '../../apps/nassij/src/cards/token.ts';
 import { civilMajority } from '../../apps/nassij/src/identity/civil.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { membershipFees } from './membership-fee.ts';
@@ -638,6 +638,35 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
       VALUES (?,?,?,'confirmed','Membre fictif','1990-01-01','{}',?)`,[randomUUID(),offerId,household,member.personId]);
     assert.equal((await scanned(reactivated.cookie,'event',offerId)).json().allowed,true);
     assert.equal((await scanned(reactivated.cookie,'event',offerId)).json().reason,'already-entered');
+    // A configured daily event shares one entry ledger across a card and e-ticket.
+    const daily=await post(activity,clerk.cookie,{action:'offer.create',kind:'activity',titleFr:'Événement quotidien fictif',
+      titleAr:'فعالية يومية افتراضية',opensOn:civilToday(),closesOn:civilToday(new Date(Date.now()+86400000)),reference:'RECETTE'});
+    assert.equal(daily.statusCode,200,daily.body);
+    const dailyOffer=daily.json().id,dailyApplication=randomUUID();
+    const tickets='/api/v1/cards/tickets';
+    const yesterday=civilToday(new Date(Date.now()-86400000));
+    const tomorrow=civilToday(new Date(Date.now()+86400000));
+    const dailyPolicy={action:'policy.set',offer:dailyOffer,startsOn:yesterday,endsOn:tomorrow,venueFr:'Salle fictive',
+      venueAr:'قاعة افتراضية',formulaFr:'Journée',formulaAr:'يوم',entryMode:'daily',reference:'RECETTE'};
+    assert.equal((await post(tickets,clerk.cookie,dailyPolicy)).statusCode,200);
+    assert.equal((await post(activity,clerk.cookie,{action:'offer.publish',offerId:dailyOffer,reference:'RECETTE'})).statusCode,200);
+    await pool.execute(`INSERT INTO registration_application (id,offer_id,household_id,state,applicant_name,birth_date,answers,person_id)
+      VALUES (?,?,?,'confirmed','Membre fictif','1990-01-01','{}',?)`,[dailyApplication,dailyOffer,household,member.personId]);
+    const issued=await post(tickets,clerk.cookie,{action:'issue',application:dailyApplication,reference:'RECETTE'});
+    assert.equal(issued.statusCode,200,issued.body);
+    const dailyCode=encodeTicket(config.identityKey,config.installationId,issued.json().id);
+    assert.equal((await scanned(reactivated.cookie,'event',dailyOffer,dailyCode)).statusCode,403);
+    assert.equal((await scope(reactivated.id,'event',dailyOffer)).statusCode,200);
+    assert.equal((await scanned(reactivated.cookie,'access',pointId,dailyCode)).json().allowed,false);
+    assert.equal((await scanned(reactivated.cookie,'event',dailyOffer,dailyCode)).json().allowed,true);
+    assert.equal((await scanned(reactivated.cookie,'event',dailyOffer)).json().reason,'already-entered');
+    // Simulate yesterday's recorded slot. Today's entry must be allowed once again.
+    await pool.execute('UPDATE ticket_event_entry SET slot_key=?,entered_at=UTC_TIMESTAMP(3)-INTERVAL 1 DAY WHERE offer_id=?',[yesterday,dailyOffer]);
+    assert.equal((await scanned(reactivated.cookie,'event',dailyOffer)).json().allowed,true);
+    assert.equal((await scanned(reactivated.cookie,'event',dailyOffer,dailyCode)).json().reason,'already-entered');
+    const [[count]]=await pool.execute<(RowDataPacket & {n:number})[]>('SELECT COUNT(*) AS n FROM ticket_event_entry WHERE offer_id=?',[dailyOffer]);
+    assert.equal(Number(count?.n),2);
+    assert.equal((await post(tickets,clerk.cookie,{...dailyPolicy,entryMode:'once'})).statusCode,409);
     // Charged activity: even a historical confirmed file cannot bypass its own
     // expressly required, reconciled fee. Build the financial records through the real engine.
     const chargeable=await post(activity,clerk.cookie,{action:'offer.create',kind:'activity',titleFr:'Événement payant fictif',
@@ -645,6 +674,7 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
       feeRequired:true,reference:'RECETTE'});
     assert.equal(chargeable.statusCode,200,chargeable.body);
     const paidOffer=chargeable.json().id;
+    assert.equal((await post(tickets,clerk.cookie,{...dailyPolicy,offer:paidOffer,entryMode:'once'})).statusCode,200);
     assert.equal((await post(activity,clerk.cookie,{action:'offer.publish',offerId:paidOffer,reference:'RECETTE'})).statusCode,200);
     assert.equal((await scope(reactivated.id,'event',paidOffer)).statusCode,200);
     const paidHousehold=randomUUID(),paidApplication=randomUUID();
@@ -669,6 +699,8 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     const feePointId=feePoint.json().id;
     await pool.execute("UPDATE card_access_point SET ends_at='24:00:00' WHERE id=?",[feePointId]);
     assert.equal((await scope(reactivated.id,'access',feePointId)).statusCode,200);
+    const paidIssue=()=>post(tickets,clerk.cookie,{action:'issue',application:paidApplication,reference:'RECETTE'});
+    assert.equal((await paidIssue()).statusCode,409);
     const paidAdmission=()=>scanned(reactivated.cookie,'event',paidOffer);
     const paidAccess=()=>scanned(reactivated.cookie,'access',feePointId);
     assert.equal((await paidAdmission()).statusCode,409);
@@ -682,10 +714,15 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     assert.equal((await paidAdmission()).statusCode,409);
     assert.equal((await paidAccess()).json().allowed,false);
     await fees.command('approve',{action:'payment.reconcile',paymentId});
+    const paidTicket=await paidIssue();
+    assert.equal(paidTicket.statusCode,200,paidTicket.body);
+    const paidCode=encodeTicket(config.identityKey,config.installationId,paidTicket.json().id);
     const admittedPaid=await paidAdmission();
     assert.equal(admittedPaid.json().allowed,true,admittedPaid.body);
     assert.equal((await paidAccess()).json().allowed,true);
+    assert.equal((await scanned(reactivated.cookie,'event',paidOffer,paidCode)).json().reason,'already-entered');
     await fees.command('approve',{action:'payment.reverse',paymentId});
+    assert.equal((await scanned(reactivated.cookie,'event',paidOffer,paidCode)).statusCode,409);
     assert.equal((await paidAdmission()).statusCode,409);
     assert.equal((await paidAccess()).json().allowed,false);
     const manualFee=await post(advanced,clerk.cookie,{action:'access.manual',point:feePointId,person:member.personId,reference:'RECETTE'});
