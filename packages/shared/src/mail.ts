@@ -1,7 +1,7 @@
 // Mail leaves through the server's own sendmail-compatible command: no paid service and no SMTP library.
 import { spawn } from 'node:child_process';
 
-export type Mail = { command: string; from: string };
+export type Mail = { command: string; from: string; envelopeFrom?: string };
 
 const encoded = (value: string) => Buffer.from(value, 'utf8').toString('base64');
 
@@ -10,7 +10,8 @@ export type MailSubmission = 'accepted' | 'failed' | 'uncertain';
 
 export function deliverWithStatus(mail: Mail, to: string, subject: string, body: string) {
   return new Promise<MailSubmission>((resolve) => {
-    const child = spawn(mail.command, ['-t', '-i'], { stdio: ['pipe', 'ignore', 'ignore'], timeout: 30_000 });
+    const args = mail.envelopeFrom ? ['-t', '-i', '-f', mail.envelopeFrom] : ['-t', '-i'];
+    const child = spawn(mail.command, args, { stdio: ['pipe', 'ignore', 'ignore'], timeout: 30_000 });
     let started = false;
     let inputFailed = false;
     child.on('spawn', () => { started = true; });

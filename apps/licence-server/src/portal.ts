@@ -14,14 +14,14 @@ import {
   registerCustomer, renewTitle, requireCustomer,
 } from './register.ts';
 import type { Sale } from './register.ts';
-import { registerUiAssets } from '../../../packages/ui/src/assets.ts';
 import { web } from './web.ts';
+import { registerPublicSite } from './public-site.ts';
 import {
   downloadsPage, enrolmentAccount, factorEnrolment, licencesPage, orderPage, ordersPage, overviewPage, recoveryCodes,
   securityPage, shownKey, supportPage,
 } from './portal-view.ts';
 import {
-  documentationPage, featuresPage, helpPage, home, loginForm, pricingPage, recoveryForm, registrationForm, resetForm,
+  loginForm, recoveryForm, registrationForm, resetForm,
   verificationForm,
 } from './site-view.ts';
 import { customerTransfers } from './insights.ts';
@@ -39,7 +39,8 @@ const loginQuery = z.object({ destination: z.enum(['telechargements', 'commandes
 const destinationOf = (request: FastifyRequest) => loginQuery.parse(request.query).destination;
 
 export function registerPortal(app: FastifyInstance, pool: Pool,
-  site: { origin?: string; basePath?: string; distributionDirectory?: string }, sale: Sale, accounts: AccountSettings) {
+  site: { origin?: string; basePath?: string; distributionDirectory?: string }, sale: Sale, accounts: AccountSettings,
+  preinscription: boolean) {
   const { cookie, session, to, html, submit, attempt: refusal, form, id: itemId, language, notice, source, remember } =
     web(site, 'nassij_portal', '');
   // An ended session sends back to the login page.
@@ -74,11 +75,7 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     Object.fromEntries(names.filter((name) => values[name]).map((name) => [name, values[name]!]));
   registerAccountPages();
 
-  registerUiAssets(app);
-  for (const [path, view] of [['/', home], ['/fonctionnalites', featuresPage], ['/tarifs', pricingPage],
-    ['/documentation', documentationPage], ['/aide', helpPage]] as const) {
-    app.get(path, async (request, reply) => html(reply, view(language(request))));
-  }
+  registerPublicSite(app, { portal: true, preinscription });
   app.get('/inscription', async (request, reply) =>
     html(reply, registrationForm(language(request), notice(request).erreur)));
   app.get('/connexion', async (request, reply) =>

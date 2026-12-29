@@ -1,4 +1,5 @@
 // The one stylesheet of NASSIJ. Every address in it is relative to the sheet, so it serves under any sub-folder.
+import { vitrine } from './vitrine.ts';
 const tokens = `
 :root{
 --nj-green-900:#073633;--nj-green-700:#134c46;--nj-green-100:#dcebe6;--nj-gold:#cc9848;--nj-gold-100:#f8eeda;
@@ -206,15 +207,6 @@ padding:clamp(1.2rem,4vw,4.25rem);background:linear-gradient(135deg,#073633,#134
 .nj-site-hero .nj-btn:not(.is-secondary){background:#f3d598;border-color:#f3d598;color:var(--nj-green-900)}
 .nj-site-hero .nj-btn:not(.is-secondary):hover{background:#fff0cf}
 .nj-site-hero :focus-visible{outline-color:#fff}
-.nj-site-preview{margin:0;padding:clamp(.8rem,2.45vw,2.3rem);border:1px solid #88a69b;border-radius:1.1rem;
-background:repeating-linear-gradient(135deg,#1c5750 0 1px,#164d46 1px 12px)}
-.nj-site-preview figcaption{margin-block-end:1rem;color:#fff;font-weight:600}
-.nj-site-preview ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem;list-style:none;padding:0;margin:0}
-.nj-site-preview a{display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:.7rem;
-min-height:5.25rem;height:100%;padding:clamp(.65rem,1.4vw,1.2rem);background:#fafbf7;color:var(--nj-green-900);
-border-radius:.6rem;font-weight:600;text-decoration:none}
-.nj-site-preview a:hover{background:#f8eeda}
-.nj-site-preview .nj-icon{color:var(--nj-green-700);width:1.5rem;height:1.5rem}
 .nj-site-section{margin-block-start:clamp(2.5rem,6vw,5.5rem);scroll-margin-block:1rem}
 .nj-site-section>h2,.nj-site-download h2{font-size:clamp(1.5rem,3vw,2.5rem);margin-block:0 1.1rem;text-wrap:wrap}
 .nj-site-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem}
@@ -225,7 +217,6 @@ padding:clamp(1rem,2.4vw,1.8rem);min-width:0;scroll-margin-block:1rem}
 .nj-site-card p:last-child{margin-block-end:0}
 .nj-site-icon{display:inline-grid;place-items:center;width:2.65rem;aspect-ratio:1;border-radius:.6rem;
 background:var(--nj-green-100);color:var(--nj-green-900)}
-.nj-site-audiences .nj-site-card{background:#eff5f0}
 .nj-site-pricing .nj-site-card{display:flex;flex-direction:column;border-block-start:3px solid var(--nj-gold)}
 .nj-site-pricing :is(h2,h3){margin-block-start:0}
 .nj-site-pricing .nj-btn{align-self:flex-start;margin-block-start:auto}
@@ -244,7 +235,6 @@ padding:clamp(1.15rem,3vw,2.5rem);background:#eaf2ec;border-radius:1rem}
 @media(max-width:42rem){.nj-licence-bar{gap:.35rem}
 .nj-licence-bar .nj-site-menu{column-gap:.2rem}
 .nj-licence-bar .nj-site-menu a{padding-inline:.45rem}
-.nj-site-preview a{overflow-wrap:anywhere}
 .nj-licence .nj-top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;
 grid-template-areas:"toggle organisation account" ". language ." ;gap:0 .55rem}
 .nj-licence .nj-menu-button{grid-area:toggle}
@@ -267,4 +257,4 @@ grid-template-areas:"toggle organisation account" ". language ." ;gap:0 .55rem}
 @media (max-width:40rem){.nj-setup .nj-steps{gap:var(--nj-space-1)}.nj-setup .nj-steps li:not([aria-current=step]){font-size:0;margin:0}}
 output{display:block;font-family:monospace;font-size:1.1rem;padding:var(--nj-space-3);background:var(--nj-green-100);direction:ltr;overflow-wrap:anywhere;margin-block-end:var(--nj-space-4)}`;
 
-export const stylesheet = (fontPath = 'ui/fonts/') => fonts(fontPath) + tokens + base + controls + components + shell + site;
+export const stylesheet = (fontPath = 'ui/fonts/') => fonts(fontPath) + tokens + base + controls + components + shell + site + vitrine;
