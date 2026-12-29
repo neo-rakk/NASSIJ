@@ -117,3 +117,42 @@ Depuis « Mes activités », le compte individuel accède à ses titres d'entré
 Le reçu n'existe qu'après rapprochement effectif. Le payeur explicitement identifié et le personnel financier autorisé disposent du reçu comptable complet ; les autres bénéficiaires ou mandataires voient uniquement leur ventilation autorisée, sans référence bancaire ni identité du tiers payeur. La contrepassation est signalée sur toute copie ; impression et enregistrement PDF via le navigateur. Pas de rapprochement déduit d'un billet.
 
 Le décideur indépendant des inscriptions ouvre le dossier confirmé hors adhésion et dépose le PDF nominatif déjà délivré par l'autorité compétente (date réelle, intitulés FR/AR, référence et confirmation explicite). Le fichier est soumis aux contrôles de type, volume et antivirus du moteur existant. Il est conservé dans l'archive privée, inaccessible par le registre documentaire courant ; les preuves de dépôt, lecture et retrait sont journalisées. Le retrait n'efface pas l'historique mais bloque tout téléchargement personnel et au guichet. Ni inscription, ni paiement, ni présence ne valent délivrance automatique ou signature. Migration additive 055. La consultation historique reste possible sans licence active ; l'enregistrement et le retrait exigent l'édition et les droits applicables. Les pratiques réelles de délivrance et de qualification restent dans #86.
+
+## B19–B20 — Guide d'administration et d'utilisation V1.1
+
+### Parcours selon les droits
+
+| Acteur | Action et parcours | Limites |
+|---|---|---|
+| Adhérent majeur ou représentant actuel | Menu Cartes : déposer/importer ou capturer une photo, recadrer, attendre la décision du bureau, choisir la carte numérique et imprimer/enregistrer PDF | Jamais la photo d'une personne hors droits ; payeur seul exclu ; ancienne photo approuvée conservée tant que la proposition n'est pas acceptée. |
+| Responsable des adhésions (`membership.manage`) | Dossier carte : vérifier la proposition, régler la date de fin, émettre/remplacer/révoquer/déclarer perdue ; modèle et aperçu CR80 ; choisir plusieurs cartes pour A4 | Le remplacement invalide l'ancienne carte. L'aperçu est fictif, sans titre exploitable. À l'impression CR80 sélectionner 100 %, sans mise à l'échelle ; dimensions physiques à qualifier. |
+| Responsable des comptes scanner (adhésions + délégation) | Ouvrir le registre opérateurs, inviter nominativement, transmettre le code temporaire hors des journaux, faire activer le compte individuellement (MFA), désigner le seul opérateur Gratuit ; en Pro configurer périodes, modes et cibles explicites | Compte scanner sans autres droits ; aucune attribution statutaire. Révoquer dès fin de mission ; historique conservé. |
+| Opérateur de scan | Bureau Scan : sélectionner la cible si Pro, choisir clavier Entrée/Tabulation, caméra ou image. Vérifier le texte du verdict et la personne présentée, attendre l'état prêt, présenter le titre suivant | Aucun scan n'autorise en soi l'accès physique. Une panne ou réponse HTTP non confirmée efface le verdict précédent ; ne pas réémettre automatiquement. Une répétition garde sa décision séparée. |
+| Décideur inscriptions | Configurer la vraie période du billet, lieu et formule FR/AR, règle unique ou quotidienne ; confirmer le dossier après rapprochement si exigé ; émettre/révoquer/remplacer le billet et annuler les droits de l'événement si nécessaire | Aucune adhésion implicite. Un remplacement n'ouvre pas un second droit. Une annulation n'est pas un remboursement : traiter la correction et la contrepassation dans le moteur financier. |
+| Participant externe ou adhérent | « Mes activités » : programme, séances et historique, « Mes billets », « Mes reçus », « Mes attestations », rattachement du dossier public par preuve et décision indépendante | Pas de nouveau compte si la personne dispose déjà d'un compte. Le QR ne révèle pas le dossier. Téléchargement/impression des seuls titres réellement acquis ; reçu intégral pour le payeur identifié, copie limitée pour le bénéficiaire ou mandataire. |
+| Décideur d'inscription indépendant | Dossier confirmé : « Attestations délivrées », déposer le PDF nominatif réellement délivré, renseigner date, intitulés bilingues et référence, confirmer ; le retirer avec référence si nécessaire | Le PDF doit provenir de l'autorité compétente ; aucune signature ni attestation automatique ; retrait bloque le téléchargement mais conserve la preuve. |
+| Responsable accès Pro | Créer le poste et sa zone, plage civile DZ, cible personne/groupe/offre ou adhérents ; créer le terminal API si besoin, administrer lecteur et diagnostic ; consulter les statistiques et régler la conservation | Ne confondre ni poste, lecteur et compte, ni décision d'accès et passage physique. Les terminaux utilisent HTTPS et le jeton propre au poste ; aucune ouverture sur réponse invalide, rejouée ou indisponible. |
+
+En cas d'expiration de licence, ne pas réinstaller ni recréer les cartes : les historiques et exports autorisés demeurent accessibles. Le scan et les nouvelles opérations Pro sont refusés ; le déclassement autorisé vers Gratuit ne supprime ni titres ni comptes, garde un compte scanner désigné, conserve les présences manuelles communes. Les CSA ne disposent pas d'édition Gratuit. Le retour à une licence valide rétablit seulement les modes expressément attribués et les droits toujours en vigueur.
+
+### Catalogue de compatibilité logiciel v1, à la fin de B19
+
+| Profil enregistré | Capacités logicielles vérifiées | Qualification matérielle |
+|---|---|---|
+| `hid-generic` | Flux de clavier navigateur, jeton complet, suffixes Entrée/Tabulation, focus, enchaînement, refus des doubles soumissions et pannes simulées | Non testée ; USB/Bluetooth/récepteur selon le périphérique réel. |
+| `camera-generic` | Caméra navigateur HTTPS, lecture d'image QR et formulaire de secours ; UI FR/AR et adaptation mobile | Non testée sur les appareils physiques. |
+| `mac-tech-mt-lbc4500` | Candidat d'inventaire, protocole et capacités non confirmés | Non testé ; aucune affirmation de compatibilité. |
+| Terminal API v1 | Contrat Bearer/poste et horodatage, idempotence, révocation, diagnostic synthétique sans ouverture, refus en cas de panne | Équipement/contrôleur et sortie de sécurité à qualifier. |
+
+Les profils inventoriables correspondent au catalogue versionné dans `apps/nassij/src/cards/equipment.ts`. Le terminal API reste une identité technique distincte. La mise à jour documentaire ne change pas le protocole ni les appareils pris en charge. Voir Q07/Q08 de [#86](https://github.com/neo-rakk/NASSIJ/issues/86) pour mesures physiques et qualification d'un modèle.
+
+### Preuves automatisées et périmètre de clôture
+
+| Bloc #47 | Recettes et preuve |
+|---|---|
+| Carte, photo, impression et QR communs, états et représentation | `tests/integration/cards-scenarios.ts` : B7–B10, rendu Chromium CR80/A4/PDF, QR décodé, WebP, droits et fin des droits, copie/révocation, rétention sans effacement de preuve. |
+| Comptes, cibles, présence et accès avancés | B1–B6, B11, B13–B14 ; `cards-scenarios.ts` et `activities.ts` : permissions, périmètre, période, contrôle financier individualisé, refus et concurrence. |
+| Titres et parcours participants | B12–B18, `activities.ts`, `family-space.ts` : externe/adhérent, mineur, rattachement, invitation MFA et distinction récupération, reçu, PDF délivré, retrait, annulation/contrepassation, continuité identité/licence. |
+| Recette transversale | B19, `site.test.ts` : association Gratuit/Pro et CSA Pro ; `backup.test.ts` : données et preuves à l'identique, carte/billet, paiement, attestation, contexte d'invitation, aucun rejeu ni session restaurée ; axe et clavier FR/AR, réponse 503 trompeuse, panne réseau. |
+
+[PR #104](https://github.com/neo-rakk/NASSIJ/pull/104) fusionnée `bf6dcca4` ; [CI PR verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52469447955), 103 tests d'intégration sans échec ni ignoré, GitGuardian vert ; [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52470284103). Les autres preuves par tranche sont dans [ROADMAP](../../ROADMAP.md). D-133 : les résultats sont exclusivement logiciels ; appareil, impression, procédures humaines, charge et hébergement réel restent dans #86. Le transport SMTP, répertoire de fidélisation et partage avancé propre à #53 ne font pas partie de cette clôture.
