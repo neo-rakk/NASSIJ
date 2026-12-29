@@ -244,7 +244,16 @@ padding:clamp(1.15rem,3vw,2.5rem);background:#eaf2ec;border-radius:1rem}
 @media(max-width:42rem){.nj-licence-bar{gap:.35rem}
 .nj-licence-bar .nj-site-menu{column-gap:.2rem}
 .nj-licence-bar .nj-site-menu a{padding-inline:.45rem}
-.nj-site-preview a{overflow-wrap:anywhere}}
+.nj-site-preview a{overflow-wrap:anywhere}
+.nj-licence .nj-top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+grid-template-areas:"toggle organisation account" ". language ." ;gap:0 .55rem}
+.nj-licence .nj-menu-button{grid-area:toggle}
+.nj-licence .nj-org{grid-area:organisation;margin:0}
+.nj-licence .nj-top .nj-menu{grid-area:account;justify-self:end}
+.nj-licence .nj-lang{grid-area:language}}
+@media(min-width:22rem) and (max-width:42rem){
+.nj-licence .nj-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+.nj-licence .nj-stat{overflow-wrap:anywhere}}
 .nj-lead{font-size:1.2rem;max-width:42rem;color:var(--nj-muted)}
 .nj-actions{display:flex;flex-wrap:wrap;gap:var(--nj-space-3);margin-block:var(--nj-space-5) var(--nj-space-6)}
 .nj-price{font-size:1.75rem;font-weight:600;color:var(--nj-green-900);margin:0 0 var(--nj-space-2)}
