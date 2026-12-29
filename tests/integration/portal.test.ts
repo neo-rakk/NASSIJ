@@ -67,6 +67,12 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
   const context = await browser.newContext({ viewport: { width: 375, height: 800 } });
   const page = await context.newPage();
   const text = () => page.locator('main').innerText();
+  async function capture(name: string) {
+    const directory = process.env.NASSIJ_TEST_SCREENSHOTS;
+    if (!directory) return;
+    await mkdir(directory, { recursive: true });
+    await page.screenshot({ path: join(directory, name + '.png'), fullPage: true, animations: 'disabled' });
+  }
   async function accessible() {
     const result = await new AxeBuilder({ page }).analyze();
     assert.deepEqual(result.violations.map((violation) => violation.id + ' ' + violation.nodes[0]?.target), []);
@@ -99,8 +105,8 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.getByRole('button', { name: 'Activer' }).click();
     await page.goto(site + '/compte');
   }
-  async function login(email: string) {
-    await page.goto(site + '/connexion');
+  async function login(email: string, entry = '/connexion') {
+    await page.goto(site + entry);
     await page.getByLabel('Courriel').fill(email);
     await page.getByLabel('Mot de passe').fill(password);
     if (seeds.has(email)) await page.getByLabel(/Code à usage unique/).fill(await code(email));
@@ -126,6 +132,76 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.goto(site);
     await page.getByRole('link', { name: 'Inscrire mon organisation' }).first().click();
     assert.equal(new URL(page.url()).pathname, '/nassij/inscription');
+  });
+
+  await t.test('vitrine bilingue, clavier, comparateur et orientation vers les espaces protégés', async (t) => {
+    const viewports = [
+      { width: 1440, height: 900 }, { width: 820, height: 1180 },
+      { width: 375, height: 800 }, { width: 667, height: 375 },
+    ];
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      for (const language of ['fr', 'ar'] as const) {
+        await page.goto(site + '/?lang=' + language);
+        assert.equal(await page.locator('html').getAttribute('lang'), language);
+        assert.equal(await page.locator('html').getAttribute('dir'), language === 'ar' ? 'rtl' : 'ltr');
+        assert.ok(await page.locator('header .nj-logo').evaluate((logo: HTMLImageElement) => logo.naturalWidth > 0));
+        assert.equal(await page.getByRole('link', { name: /Essayer NASSIJ Pro|جرّبوا نسيج المحترف/ }).count(), 0);
+        await accessible();
+        if (viewport.width === 1440 && language === 'fr') {
+          const metrics = await page.evaluate(async () => {
+            await document.fonts.ready;
+            const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
+            const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+            return {
+              requests: 1 + resources.length,
+              external: resources.filter((entry) => new URL(entry.name).origin !== location.origin).length,
+              bytes: navigation.transferSize + resources.reduce((total, entry) => total + entry.transferSize, 0),
+              loadMs: Math.round(navigation.loadEventEnd),
+            };
+          });
+          assert.equal(metrics.external, 0);
+          t.diagnostic(`Vitrine FR, Chromium local : ${metrics.requests} requêtes, ${metrics.bytes} octets transférés, chargement ${metrics.loadMs} ms`);
+          await capture('vitrine-fr-1440');
+        }
+        if (viewport.width === 375 && language === 'ar') await capture('vitrine-ar-375');
+      }
+    }
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto(site + '/');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator(':focus').getAttribute('href'), '#main');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator(':focus').getAttribute('id'), 'main');
+    const faq = page.getByText('L’hébergement est-il inclus ?', { exact: true });
+    await faq.focus();
+    await page.keyboard.press('Space');
+    assert.ok(await page.getByText(/Les tarifs concernent le logiciel/).isVisible());
+    await page.getByRole('link', { name: 'Comparer Gratuit et Pro' }).click();
+    assert.equal(new URL(page.url()).hash, '#comparateur');
+    assert.match(await page.getByRole('main').innerText(), /250\s000\sDZD/);
+    assert.equal(await page.getByRole('table').count(), 1);
+    await page.getByRole('link', { name: 'Voir les commandes' }).click();
+    assert.equal(new URL(page.url()).searchParams.get('destination'), 'commandes');
+    await page.getByRole('link', { name: 'Documentation', exact: true }).click();
+    await page.getByText('cPanel avec Node.js / Passenger', { exact: true }).click();
+    assert.ok(await page.getByText(/Déclarez app.cjs/).isVisible());
+    await page.getByText('VPS Linux', { exact: true }).click();
+    assert.ok(await page.getByText(/guide fourni pour le service systemd/).isVisible());
+    await page.getByRole('link', { name: 'Accéder aux téléchargements' }).click();
+    assert.equal(new URL(page.url()).searchParams.get('destination'), 'telechargements');
+    await page.getByLabel('Courriel').fill('inconnu@example.invalid');
+    await page.getByLabel('Mot de passe', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Se connecter' }).click();
+    assert.match(await page.getByRole('alert').innerText(), /Courriel ou mot de passe incorrect/);
+    assert.equal(new URL(page.url()).searchParams.get('destination'), 'telechargements');
+    await page.getByRole('link', { name: 'العربية', exact: true }).click();
+    assert.equal(new URL(page.url()).searchParams.get('destination'), 'telechargements');
+    await accessible();
+    await page.goto(site + '/');
+    await page.getByRole('link', { name: 'Espace éditeur', exact: true }).click();
+    assert.equal(new URL(page.url()).pathname, '/nassij/editeur/connexion');
+    await accessible();
   });
 
   await t.test('inscription, offre gratuite, commande Pro en attente puis délivrée', async () => {
@@ -224,9 +300,10 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await assert.rejects(publishDistribution(pool, { privateKey, keyId: config.keyId }, distributions,
       { file: source, version: '../0.2.0', offered: true, operator: 'operateur fictif' }), /INVALID_REQUEST/);
 
-    await login('portail@example.invalid');
-    await page.goto(site + '/compte/telechargements');
+    await login('portail@example.invalid', '/connexion?destination=telechargements');
+    await page.waitForURL(site + '/compte/telechargements');
     assert.match(await text(), new RegExp(published.sha256));
+    await capture('client-telechargements-fr-375');
     const download = page.waitForEvent('download');
     await page.getByRole('link', { name: 'Télécharger la version 0.1.0' }).click();
     const file = await (await download).path();
@@ -300,6 +377,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await enter(code);
     assert.match(await text(), /Commandes à rapprocher/);
     await accessible();
+    await capture('editeur-fr-375');
     // A code serves once.
     await context.clearCookies();
     await enter(code);
