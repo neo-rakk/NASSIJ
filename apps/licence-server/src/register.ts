@@ -218,11 +218,15 @@ export async function confirmPayment(pool: Pool, input: { orderId: string; refer
 // The publisher examined the documents of a held request and decides, with its motive (D-113, D-115).
 function review(approve: boolean) {
   return (pool: Pool, input: { orderId: string; operator: string; reason: string }) => transaction(pool, async (db) => {
-    const [rows] = await db.execute<Order[]>(
-      'SELECT id,customer_id,offer,state FROM purchase_order WHERE id=? FOR UPDATE', [input.orderId]);
+    const [rows] = await db.execute<(Order & { nature: Nature })[]>(
+      `SELECT o.id,o.customer_id,o.offer,o.state,c.nature FROM purchase_order o
+       JOIN customer c ON c.id=o.customer_id WHERE o.id=? FOR UPDATE`, [input.orderId]);
     const order = rows[0];
     if (!order) throw new RequestError(404, 'NOT_FOUND');
     if (order.state !== 'pending-review') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    if (approve && !editionServes(catalogue.offers[order.offer].edition, order.nature)) {
+      throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
+    }
     await record(db, order.id, approve ? 'order.review-approved' : 'order.review-refused', input.operator,
       { reason: input.reason });
     if (approve) return { titleId: await fulfil(db, order, input.operator) };
@@ -323,4 +327,13 @@ export async function customerHistory(pool: Pool, customer: string) {
      LEFT JOIN activation a ON a.title_id=t.id AND a.state<>'pending' WHERE t.customer_id=? ORDER BY t.issued_at,a.activated_at`,
     [customer]);
   return { orders, titles };
+}
+
+export async function customerOrder(pool: Pool, customer: string, id: string) {
+  const [orders] = await pool.execute<RowDataPacket[]>(
+    `SELECT id,offer,price_dzd,state,created_at,fulfilled_at,
+       FIND_IN_SET('csa-name-v1',COALESCE(review_reasons,''))>0 AS eligibility_review
+     FROM purchase_order WHERE customer_id=? AND id=?`, [customer, id]);
+  if (!orders[0]) throw new RequestError(404, 'NOT_FOUND');
+  return orders[0];
 }

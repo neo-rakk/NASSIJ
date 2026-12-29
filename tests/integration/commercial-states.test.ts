@@ -94,6 +94,31 @@ test('états commerciaux : montée 007 vers 008, révocation, suspension, renouv
     assert.ok(await ends(oldTitle!) > Date.now() + 360 * 86_400_000);
   });
 
+  await t.test('dénomination évocatrice d’un CSA : examen motivé, puis contrôle du profil réel', async () => {
+    const names = ['C.S.A. fictif', 'ＣＳＡ fictif des Ormes', 'Clüb de sport amateur fictif', 'Club omnisport amateur fictif',
+      'النَّادِي الرِّيَاضِي الهَاوِي التجريبي', 'نادي رياضي للهواة تجريبي'];
+    for (const [index, name] of names.entries()) {
+      const customer = await register(name, 'CSA-TEST-' + index, `sport-name-${index}@example.invalid`);
+      const orderId = await held(customer, 'csa-name-v1');
+      const [titles] = await pool.query<RowDataPacket[]>('SELECT id FROM title WHERE customer_id=?', [customer]);
+      assert.equal(titles.length, 0);
+      if (index === 0) {
+        const granted = await approveReview(pool, decision(orderId));
+        assert.ok(granted.titleId);
+        assert.equal((await events(orderId)).at(-1)?.action, 'order.review-approved');
+      } else if (index === 1) {
+        // The editor has identified the actual legal category after the request was held.
+        await pool.execute("UPDATE customer SET nature='csa-unisport' WHERE id=?", [customer]);
+        await assert.rejects(approveReview(pool, decision(orderId)), /OFFER_NOT_ELIGIBLE/);
+        await assert.rejects(order(customer, 'essentiel'), /OFFER_NOT_ELIGIBLE/);
+      }
+    }
+    for (const [index, name] of ['Association fictive ACSA Club Sport', 'جمعية نشاط رياضي تجريبية'].entries()) {
+      const customer = await register(name, 'SPORT-ASSO-' + index, `sport-asso-${index}@example.invalid`);
+      assert.ok(await free(customer));
+    }
+  });
+
   const amis = await register('Association fictive Les Amis de l’Étoile', 'W16-000 123', 'amis@example.invalid');
   const revoked = await free(amis);
 

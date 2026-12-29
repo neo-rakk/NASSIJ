@@ -162,9 +162,13 @@ export function orderPage(lang: Language, owner: Owner, order: History['orders']
     [['État', 'الحالة'], orderState(lang, String(order.state))],
     ...order.fulfilled_at ? [[['Délivrée le', 'تاريخ التسليم'], day(order.fulfilled_at)] as [Text, string]] : [],
   ];
+  const eligibility = order.state === 'pending-review' && order.eligibility_review
+    ? `<p class="notice">${t(lang, ['L’éditeur doit vérifier le statut juridique de votre organisation avant de délivrer la licence gratuite. Les associations peuvent contacter l’assistance au sujet des justificatifs. Un club sportif amateur relève de Pro.',
+      'يتحقق الناشر من الصفة القانونية لهيئتكم قبل إصدار الرخصة المجانية. يمكن للجمعيات الاتصال بالمساعدة بخصوص الوثائق. تحتاج النوادي الرياضية الهاوية إلى النسخة المحترفة.'])}</p>
+<p><a href="${link(lang, '/compte/assistance')}">${t(lang, ['Contacter l’assistance', 'الاتصال بالمساعدة'])}</a></p>` : '';
   return clientPage(lang, owner, 'orders', ['Récapitulatif de commande', 'ملخص الطلب'],
     '<div class="panel"><dl class="nj-facts">' + lines.map(([label, value]) => `<dt>${t(lang, label)}</dt><dd>${value}</dd>`).join('') +
-    `</dl><p>${t(lang, ['Ce récapitulatif ne vaut pas facture.', 'هذا الملخص لا يعد فاتورة.'])}</p></div>`);
+    `</dl>${eligibility}<p>${t(lang, ['Ce récapitulatif ne vaut pas facture.', 'هذا الملخص لا يعد فاتورة.'])}</p></div>`);
 }
 
 const basisText = {

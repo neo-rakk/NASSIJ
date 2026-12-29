@@ -48,7 +48,16 @@ async function withdrawn(db: PoolConnection, asking: Organisation) {
   return rows.filter((held) => held.customer_id === asking.customer_id || sameName(held, asking) || sameReference(held, asking));
 }
 
-type ReviewReason = 'revoked-before' | 'duplicate' | 'flagged';
+// A name is an indication for review, never proof of legal status. Keep word boundaries.
+const csaNameV1 = /(?:^| )(?:csa|c s a|clubs? (?:sportifs?|omnisports?|de sport) amateurs?|(?:ال)?ناد(?:ي)? (?:ال)?رياضي (?:(?:ال)?هاوي|للهواه))(?= |$)/u;
+
+function suggestsCsa(name: string) {
+  const words = name.normalize('NFKD').replace(/[\p{M}\p{Cf}\u0640]/gu, '').toLowerCase()
+    .replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return csaNameV1.test(words);
+}
+
+type ReviewReason = 'revoked-before' | 'duplicate' | 'flagged' | 'csa-name-v1';
 
 // What keeps a free request from being granted automatically: a person then examines the supporting documents.
 export async function reviewReasons(db: PoolConnection, customer: string) {
@@ -62,6 +71,7 @@ export async function reviewReasons(db: PoolConnection, customer: string) {
   if (others.some((held) => sameReference(held, asking) || sameName(held, asking) && (!held.registration_wilaya ||
     !asking.registration_wilaya || held.registration_wilaya === asking.registration_wilaya))) reasons.push('duplicate');
   if (asking.review_flagged_at) reasons.push('flagged');
+  if (suggestsCsa(asking.organisation_name)) reasons.push('csa-name-v1');
   return reasons;
 }
 
