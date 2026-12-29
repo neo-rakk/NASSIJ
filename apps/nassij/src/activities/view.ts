@@ -6,6 +6,7 @@ import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { action, button, dateLine, hidden, ref, select } from '../identity/view.ts';
 import type { Followed } from './public.ts';
+import type { claimDesk } from './claims.ts';
 import type { Policy } from '../identity/nin.ts';
 import type {
   activityHome, applicationDetail, applicationQueue, gradeAdmin, groupDetail, myActivities, offerAdmin, PublicOffer,
@@ -16,6 +17,7 @@ const kinds: Record<string, Text> = {
   membership: ['Adhésion', 'انخراط'], activity: ['Activité', 'نشاط'], workshop: ['Atelier', 'ورشة'],
   stage: ['Stage', 'تربص'], training: ['Formation', 'تكوين'], 'grade-exam': ['Examen de grade', 'امتحان الدرجة'],
 };
+const claimStates:Record<string,Text>={pending:['À vérifier','قيد التحقق'],approved:['Rattaché','تم الربط'],rejected:['Refusé','مرفوض'],superseded:['Sans objet','انتهى موضوعه']};
 const states: Record<string, Text> = {
   submitted: ['Déposé, en attente d’examen', 'مودع في انتظار الدراسة'], 'needs-info': ['Complément demandé', 'مطلوب استكمال'],
   waitlisted: ['Liste d’attente', 'قائمة الانتظار'], accepted: ['Accepté, à confirmer', 'مقبول في انتظار التأكيد'],
@@ -163,10 +165,10 @@ export function trackingPage(lang: Language, recette: boolean, data?: { token: s
     const lapsed = file.lapsed ? '<p>' + t(lang, ['Ce code ne prouve plus la représentation de cette personne. Elle agit depuis son compte, ou auprès de la structure.',
       'هذا الرمز لم يعد يثبت تمثيل هذا الشخص. يتصرف من حسابه أو لدى الهيكل.']) + '</p>' : '';
     return `<section class="panel"><h2>${esc(file.name)} · ${esc(t(lang, [file.offer.fr, file.offer.ar]))}</h2>
-      <p><strong>${label(lang, states, file.state)}</strong></p>${lapsed}${history}${file.lapsed ? '' : complement + withdraw}${revoke}${file.ticket&&!file.lapsed?'<form method="post" action="/inscriptions/suivi/billet?lang='+lang+'">'+hidden('token',data.token)+hidden('applicationId',file.id)+button(lang,['Voir le billet','عرض التذكرة'])+'</form>':''}</section>`;
+      <p><strong>${label(lang, states, file.state)}</strong></p>${file.lapsed?'':'<p>'+t(lang,['Référence du dossier','مرجع الملف'])+' : <bdi>'+esc(file.id)+'</bdi></p>'}${lapsed}${history}${file.lapsed ? '' : complement + withdraw}${revoke}${file.ticket&&!file.lapsed?'<form method="post" action="/inscriptions/suivi/billet?lang='+lang+'">'+hidden('token',data.token)+hidden('applicationId',file.id)+button(lang,['Voir le billet','عرض التذكرة'])+'</form>':''}</section>`;
   }).join('') ?? '';
   return frame(['Suivi des dossiers', 'متابعة الملفات'], notice(lang, error) + files + enter +
-    '<p>' + link(lang, '/inscriptions', t(lang, ['Voir les inscriptions ouvertes', 'التسجيلات المفتوحة'])) + '</p>',
+    '<p>' + link(lang, '/inscriptions', t(lang, ['Voir les inscriptions ouvertes', 'التسجيلات المفتوحة'])) + ' · '+link(lang,'/activities/claims',t(lang,['Compte existant : rattacher un dossier d’activité (Pro)','حساب موجود: ربط ملف نشاط (المحترف)']))+'</p>',
   '/inscriptions/suivi');
 }
 
@@ -496,6 +498,18 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
         input(lang, 'representationReference', ['Preuve de représentation', 'إثبات التمثيل'], 'required maxlength="120"') +
         input(lang, 'authorizationReference', ['Autorisation parentale ou du représentant', 'ترخيص الولي أو الممثل'],
           'required maxlength="120"'), ['Enregistrer la vérification', 'حفظ التحقق']));
+  const claims=data.claims.length?heading(lang,['Demandes de rattachement','طلبات الربط'])+list(data.claims.map(claim=>{
+    const pending=claim.state==='pending';
+    const claimId=String(claim.id);
+    return esc(String(claim.name))+' · '+t(lang,['Demandeur : ','الطالب: '])+esc(String(claim.requester_name))+' · '+label(lang,claimStates,claim.state)+
+      (claim.reference?' · '+esc(String(claim.reference)):'')+
+      (pending&&data.canProcess&&awaitingDecision&&!file.person_id?
+        command(lang,'application.claim.approve',back,hiddenId+hidden('claimId',claimId)+
+          input(lang,'distinctReference',['Vérification d’homonymie si nécessaire','التحقق من تشابه الأسماء عند الحاجة'],'maxlength="120"')+
+          reference(lang,'claim-'+claimId),['Confirmer la concordance et rattacher','تأكيد المطابقة والربط']):'')+
+      (pending?command(lang,'application.claim.reject',back,hiddenId+hidden('claimId',claimId)+reference(lang,'reject-claim-'+claimId),
+        ['Refuser le rattachement','رفض الربط']):'');
+  })): '';
   const purge = ['rejected', 'withdrawn'].includes(String(file.state)) && data.documents.some((item) => !item.purged_at)
     ? `<details><summary>${t(lang, ['Purger les pièces', 'حذف محتوى الوثائق'])}</summary>` +
       command(lang, 'application.purge-documents', back, hiddenId + select(lang, 'scope', ['Pièces visées', 'الوثائق المعنية'],
@@ -520,7 +534,7 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
     '<p>' + link(lang, '/activities/applications', t(lang, ['Retour aux dossiers', 'العودة إلى الملفات'])) + '</p>' +
     `<p>${title(lang, file)} · <strong>${label(lang, states, file.state)}</strong></p>` + facts +
     numbers + heading(lang, ['Pièces', 'الوثائق']) + documents + purge + heading(lang, ['Historique', 'السجل']) + history + verification +
-    decisions + reject + confirm + release),
+    claims + decisions + reject + confirm + release),
   recette, back);
 }
 
@@ -542,6 +556,23 @@ export function gradesPage(lang: Language, recette: boolean, data: Data<typeof g
       'النجاح في الامتحان لا يمنح الدرجة: سجل قرار الجهة المؤهلة.']) + '</p>' + grades + record, recette, back);
 }
 
+export function claimsPage(lang:Language,recette:boolean,data:Data<typeof claimDesk>,error?:string,success=false){
+  const path='/activities/claims';
+  const form=data.available&&data.people.length?'<p>'+t(lang,
+    ['Indiquez la référence et le code de suivi de votre dossier public. La demande sera contrôlée par un responsable indépendant ; elle ne vaut ni acceptation ni adhésion.',
+     'أدخل مرجع الملف العام ورمز متابعته. يتحقق مسؤول مستقل من الطلب ولا يعد ذلك قبولا أو انخراطا.'])+'</p>'+
+    action(lang,path,select(lang,'personId',['Personne concernée','المعني'],data.people.map(p=>({id:p.id,label:p.name})))+
+      input(lang,'applicationId',['Référence du dossier','مرجع الملف'],'required maxlength="36" autocomplete="off" dir="ltr"')+
+      input(lang,'token',['Code de suivi','رمز المتابعة'],'required maxlength="22" autocomplete="off" dir="ltr"')+
+      button(lang,['Demander le rattachement','طلب الربط'])):
+    '<p>'+t(lang,data.available?['Une fiche avec date de naissance vérifiée par la structure est nécessaire.','يلزم وجود بطاقة بتاريخ ميلاد تحقق منه الهيكل.']:
+      ['Nouvelles demandes réservées à Pro ; historique conservé.','الطلبات الجديدة مخصصة للنسخة الاحترافية والسجل محفوظ.'])+'</p>';
+  const history=list(data.claims.map(c=>esc(data.people.find(p=>p.id===c.person_id)?.name??'')+' · <bdi>'+esc(c.application_id)+'</bdi> · '+label(lang,claimStates,c.state)+' · '+local(c.requested_at)),empty(lang));
+  return page(lang,['Rattacher un dossier public','ربط ملف عام'],notice(lang,error)+(success?'<p role="status">'+t(lang,
+    ['Demande enregistrée ou dossier déjà rattaché.','تم تسجيل الطلب أو سبق ربط الملف.'])+'</p>':'')+
+    '<p>'+link(lang,'/activities/mine',t(lang,['Mes activités','نشاطاتي']))+'</p>'+form+heading(lang,['Mes demandes','طلباتي'])+history,recette,path);
+}
+
 export function minePage(lang: Language, recette: boolean, data: Data<typeof myActivities>, error?: string) {
   const content = data.map((person) => `<section class="panel"><h2>${esc(person.name)}</h2>` +
     list(person.groups.map((group) => esc(`${group.section} · ${group.label} · ${group.season}`) + ' · ' +
@@ -555,6 +586,6 @@ export function minePage(lang: Language, recette: boolean, data: Data<typeof myA
       esc(`${grade.discipline} · ${grade.grade} · ${grade.authority}`) + ' · ' + dateLine(String(grade.awarded_on)))) : '') +
     '</section>').join('');
   return page(lang, ['Mes activités', 'نشاطاتي'], notice(lang, error) +
-    '<p>' + link(lang, '/identity', t(lang, ['Retour à mon dossier', 'العودة إلى ملفي'])) + ' · '+link(lang,'/cards/tickets/mine',t(lang,['Mes billets','تذاكري']))+'</p>' + content,
+    '<p>' + link(lang, '/identity', t(lang, ['Retour à mon dossier', 'العودة إلى ملفي'])) + ' · '+link(lang,'/cards/tickets/mine',t(lang,['Mes billets','تذاكري']))+' · '+link(lang,'/activities/claims',t(lang,['Rattacher un dossier public','ربط ملف عام']))+'</p>' + content,
   recette, '/activities/mine');
 }

@@ -240,7 +240,9 @@ export async function applicationDetail(pool: Pool, config: AssociationConfig, s
       ? 'SELECT id,name AS label FROM identity_person WHERE organisation_id=? AND id=?'
       : 'SELECT id,name AS label FROM identity_person WHERE organisation_id=? ORDER BY name LIMIT 1000',
     file.person_id ? [org.id, String(file.person_id)] : [org.id]) : [];
-    return { club: org.club, file, canProcess, identifiers, documents, events, persons: persons as unknown as Named[],
+    const claims=await rows(db,`SELECT c.id,c.state,c.requested_at,c.reference,p.name,requester.name AS requester_name
+      FROM registration_claim c JOIN identity_person p ON p.id=c.person_id JOIN identity_person requester ON requester.id=c.requester_person_id WHERE c.application_id=? ORDER BY c.requested_at DESC`,[application]);
+    return { club: org.club, file, canProcess, claims, identifiers, documents, events, persons: persons as unknown as Named[],
       answers: json(file.answers) as Record<string, string>, fields: fieldList.parse(json(file.fields)),
       pieces: documentList.parse(json(file.documents)) };
   });

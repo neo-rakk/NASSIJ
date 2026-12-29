@@ -294,7 +294,7 @@ async function storeIdentifiers(db: PoolConnection, config: AssociationConfig, o
 }
 
 // A family code proves who filed, not who represents the person today.
-async function codeStillRepresents(db: PoolConnection, application: string) {
+export async function codeStillRepresents(db: PoolConnection, application: string) {
   const [rows] = await db.execute<(RowDataPacket & { birth_date: string; submitted_at: string; person_id: string | null })[]>(
     `SELECT COALESCE(c.birth_date,a.birth_date) AS birth_date,a.submitted_at,a.person_id FROM registration_application a
      LEFT JOIN person_civil c ON c.person_id=a.person_id WHERE a.id=?`, [application]);
@@ -433,6 +433,7 @@ export async function completeApplication(
     }
     const state = input.action === 'reply' ? 'submitted' : 'withdrawn';
     await db.execute('UPDATE registration_application SET state=? WHERE id=?', [state, file.id]);
+    if(state==='withdrawn')await db.execute("UPDATE registration_claim SET state='superseded',decided_at=UTC_TIMESTAMP(3),decided_by=? WHERE application_id=? AND state='pending'",[account??null,file.id]);
     await db.execute('INSERT INTO registration_event (application_id,state,account_id,message) VALUES (?,?,?,?)',
       [file.id, state, account ?? null, message || null]);
     await journalIdentity(db, context, { actor: account, action: 'application.' + input.action, subject: file.id });

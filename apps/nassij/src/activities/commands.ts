@@ -16,6 +16,8 @@ import { belongsToOffer,eventOpen,eventPolicy,issueConfiguredTicket,ticketFromTo
 import { requireScannedCard } from '../cards/service.ts';
 import { authorizeScannerScope } from '../cards/scanner-auth.ts';
 import { civilToday } from '../profile.ts';
+import { claimPerson,sameClaimPerson } from './claims.ts';
+import { codeStillRepresents } from './public.ts';
 import { campaignAudience, checkCampaignPerson, storedAudience } from './audience.ts';
 import type { AudienceRow } from './audience.ts';
 import { ageRefusals, conditionList, documentCategory, documentList, fieldList, isSportsClub, offerKind, requireRegistration, seatsTaken, unmetCriteria } from './rules.ts';
@@ -73,6 +75,8 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('application.reject'), applicationId: id, message: z.string().trim().min(1).max(1000),
     reference }),
   z.strictObject({ action: z.literal('application.waitlist'), applicationId: id, reference }),
+  z.strictObject({ action: z.literal('application.claim.approve'), applicationId:id,claimId:id,distinctReference:reference.optional(),reference }),
+  z.strictObject({ action: z.literal('application.claim.reject'), applicationId:id,claimId:id,reference }),
   z.strictObject({ action: z.literal('application.accept'), applicationId: id, personId: z.union([id, z.literal('new')]),
     distinctReference: reference.optional(), reference }),
   z.strictObject({ action: z.literal('application.verify-representation'), applicationId: id,
@@ -452,6 +456,8 @@ async function transition(
   operation: Operation, application: Application, state: ApplicationState, message?: string, proof?: string,
 ) {
   await operation.db.execute('UPDATE registration_application SET state=? WHERE id=?', [state, application.id]);
+  if(state==='rejected')await operation.db.execute("UPDATE registration_claim SET state='superseded',decided_at=UTC_TIMESTAMP(3),decided_by=?,reference=? WHERE application_id=? AND state='pending'",
+    [operation.accountId,proof??null,application.id]);
   await operation.db.execute('INSERT INTO registration_event (application_id,state,account_id,message) VALUES (?,?,?,?)',
     [application.id, state, operation.accountId, message ?? null]);
   await operation.log(application.id, proof);
@@ -521,6 +527,47 @@ async function setRetention(operation: Operation, command: Of<'retention.set'>) 
   await recordRetention(operation.db, organisation, operation.accountId, command.category, command.reference, command.days);
   await operation.log(organisation, command.reference);
   return { done: true };
+}
+
+async function decideClaim(operation:Operation,command:Of<'application.claim.approve'>|Of<'application.claim.reject'>){
+  const {db,context}=operation,application=await requireApplication(operation,command.applicationId);
+  if(application.kind==='membership')throw new RequestError(404,'NOT_FOUND');
+  const claim=await one<RowDataPacket&{requester_account_id:string;person_id:string;state:string;requester_person:string}>(db,
+    `SELECT c.requester_account_id,c.person_id,c.state,c.requester_person_id AS requester_person FROM registration_claim c
+    WHERE c.id=? AND c.application_id=? FOR UPDATE`,[command.claimId,application.id]);
+  if(claim.state!=='pending')throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+  await assertNoInterest(operation,claim.person_id,claim.requester_person);
+  const similar=await candidatesOf(operation,application);
+  if(command.action==='application.claim.approve'){
+    requireFeature(context,'ED-053');requireRegistration(context,application.kind);
+    if(application.person_id||!undecided.includes(application.state)||!await codeStillRepresents(db,application.id))
+      throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+    const [[account]]=await db.execute<RowDataPacket[]>('SELECT a.id FROM account a JOIN account_person p ON p.account_id=a.id WHERE a.id=? AND a.role=\'individual\' AND a.enabled=1 AND p.person_id=?',[claim.requester_account_id,claim.requester_person]);
+    const person=await claimPerson(db,context.organisationId,claim.requester_person,claim.person_id);
+    if(!account||!person||!sameClaimPerson(person,application))throw new RequestError(409,'REQUEST_STATE_CONFLICT');
+    if(ageOn(application.birth_date,civilToday())<civilMajority&&!application.representation_verified_at)
+      throw new RequestError(409,'REPRESENTATION_UNVERIFIED');
+    await assertRepresentationCurrent(operation,application,person.id);
+    const identifier=await applicantNumber(operation,application.id);
+    if(identifier){
+      const holder=await holderOf(db,identifier.keys,context.organisationId,identifier.nin);
+      const held=await numberOf(db,identifier.keys,person.id);
+      if(holder&&holder!==person.id||held&&held.nin!==identifier.nin)throw new RequestError(409,'NIN_MISMATCH');
+    }
+    if(similar.some(candidate=>candidate!==person.id)&&!command.distinctReference)throw new RequestError(409,'DUPLICATE_SUSPECTED');
+    const [[twin]]=await db.execute<RowDataPacket[]>(`SELECT id FROM registration_application WHERE offer_id=? AND person_id=? AND id<>?
+      AND state NOT IN ('rejected','withdrawn')`,[application.offer_id,person.id,application.id]);
+    if(twin)throw new RequestError(409,'ALREADY_REGISTERED');
+    await db.execute('UPDATE registration_application SET person_id=? WHERE id=?',[person.id,application.id]);
+    // Alternative pending claims no longer have any effect; preserve decisions and the reference.
+    await db.execute(`UPDATE registration_claim SET state='superseded',decided_at=UTC_TIMESTAMP(3),decided_by=?,reference=?
+      WHERE application_id=? AND id<>? AND state='pending'`,[operation.accountId,command.reference,application.id,command.claimId]);
+    if(command.distinctReference)await journalIdentity(db,context,{actor:operation.accountId,action:'application.claim-distinct',subject:command.claimId,reference:command.distinctReference});
+  }
+  await db.execute('UPDATE registration_claim SET state=?,decided_at=UTC_TIMESTAMP(3),decided_by=?,reference=? WHERE id=?',
+    [command.action==='application.claim.approve'?'approved':'rejected',operation.accountId,command.reference,command.claimId]);
+  await operation.log(command.claimId,command.reference);
+  return {done:true};
 }
 
 async function accept(operation: Operation, command: Of<'application.accept'>) {
@@ -597,6 +644,8 @@ async function accept(operation: Operation, command: Of<'application.accept'>) {
       member_at_acceptance=?,renewal_membership_id=? WHERE id=?`,
     [person, command.reference, command.distinctReference ?? null,
       application.kind === 'membership' ? null : Boolean(membership.length), previous?.id ?? null, application.id]);
+  await db.execute("UPDATE registration_claim SET state='superseded',decided_at=UTC_TIMESTAMP(3),decided_by=?,reference=? WHERE application_id=? AND state='pending'",
+    [operation.accountId,command.reference,application.id]);
   return { ...await transition(operation, application, 'accepted', undefined, command.reference), personId: person };
 }
 
@@ -818,6 +867,8 @@ async function run(operation: Operation, command: ActivityCommand, config: Assoc
       await operation.log(command.offerId, command.reference);
       return { done: true };
     }
+    case 'application.claim.approve':
+    case 'application.claim.reject': return decideClaim(operation,command);
     case 'application.accept': return accept(operation, command);
     case 'application.verify-representation': return verifyRepresentation(operation, command);
     case 'application.purge-documents': return purgeDocuments(operation, command);
@@ -874,7 +925,7 @@ export async function operateActivities(pool: Pool, config: AssociationConfig, i
   const command = parsed.data;
   return transaction(pool, async (db) => {
     // Deleting what has reached its term does not depend on the licence; the same authorities are required.
-    const context = command.action === 'application.purge-documents' || command.action === 'retention.set'
+    const context = command.action === 'application.purge-documents' || command.action === 'retention.set' || command.action === 'application.claim.reject'
       ? await requireSecurityContext(db, config) : await requireMutationContext(db, config);
     const actor = await individualActor(db, session);
     const grants = await liveGrants(db, actor.personId);
