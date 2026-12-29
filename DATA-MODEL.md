@@ -185,3 +185,8 @@ Migration 051 additive : `ticket_policy.entry_mode` (once/daily), `cancelled_at`
 ### B14 — Rattachement de campagne à une séance
 
 Migration 052 : `activity_session_offer` conserve une liaison unique et explicite séance/offre, référence, compte et instant. Le lien ne remplace pas le groupe de planification ni les inscriptions ; aucun nouveau registre de présence. `activity_attendance` garde sa clé séance/personne, le compte ayant enregistré ou rectifié le statut et le journal transversal. Les liens et preuves sont exportés sans QR ni secrets.
+
+
+### B15 — Demandes de rattachement public au compte
+
+Migration 053 : `registration_claim` associe une candidature publique, compte demandeur et identité du demandeur à l'instant de la preuve, personne candidate existante, état et instant de la demande/décision, auteur et référence. Une unicité conditionnelle empêche les demandes pendantes concurrentes identiques ; les états terminaux sont historiques. Le code de suivi n'est jamais stocké dans les demandes. Une décision indépendante peut renseigner `registration_application.person_id` sans changer son état ni créer de personne/compte/adhésion ; aucune réaffectation d'identité désignée. Les demandes et preuves sont incluses dans la réversibilité.

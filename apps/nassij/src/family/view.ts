@@ -148,7 +148,7 @@ export function familyPage(lang: Language, recette: boolean, data: Space, offers
     `<a href="/family/register/${offer.id}?lang=${lang}">${esc(lang === 'ar' ? offer.title_ar : offer.title_fr)}</a>`));
   return page(lang, ['Espace famille', 'فضاء الأسرة'], notice(lang, error) +
     `<p><a href="/identity?lang=${lang}">${t(lang, ['Mon dossier et changement de famille', 'ملفي وتغيير الأسرة'])}</a> · ` +
-    `<a href="/identity/identifiers?lang=${lang}">${t(lang, ['Numéro d’identification national', 'رقم التعريف الوطني'])}</a></p>` +
+    `<a href="/identity/identifiers?lang=${lang}">${t(lang, ['Numéro d’identification national', 'رقم التعريف الوطني'])}</a> · <a href="/activities/claims?lang=${lang}">${t(lang,['Rattacher un dossier d’activité (Pro)','ربط ملف نشاط (المحترف)'])}</a></p>` +
     '<div class="nj-grid">' + pending(lang, data) + '</div>' +
     '<div class="nj-grid">' + data.people.map((person) => summary(lang, data, person)).join('') + '</div>' +
     paying.map((account) => `<section class="panel"><h2>${esc(account.name)}</h2><p>${t(lang, ['Paiement pour cette personne',

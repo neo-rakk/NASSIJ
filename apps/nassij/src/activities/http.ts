@@ -11,6 +11,7 @@ import { editionSuggestion } from '../edition.ts';
 import { ticketForDisplay } from '../cards/tickets.ts';
 import { printTicket } from '../cards/ticket-view.ts';
 import { operateActivities } from './commands.ts';
+import { claimDesk,requestClaim } from './claims.ts';
 import { activityCommand } from './form.ts';
 import { operateSportCatalogue, sportCatalogue } from './sport-catalogue.ts';
 import { sportCataloguePage } from './sport-view.ts';
@@ -25,7 +26,7 @@ import {
 } from './queries.ts';
 import type { PublicOffer } from './queries.ts';
 import {
-  applicationPage, gradesPage, groupPage, homePage, minePage, offerPage, offersAdminPage, offersPage, queuePage,
+  applicationPage, claimsPage, gradesPage, groupPage, homePage, minePage, offerPage, offersAdminPage, offersPage, queuePage,
   submittedPage, trackingPage,
 } from './view.ts';
 
@@ -182,6 +183,18 @@ export async function registerActivities(
   });
   app.get('/activities/grades', async (request, reply) =>
     show(reply, gradesPage(language(request.query), recette, await gradeAdmin(pool, session(request)), err(request))));
+  app.get('/activities/claims',async(request,reply)=>show(reply.header('Cache-Control','no-store'),
+    claimsPage(language(request.query),recette,await claimDesk(pool,config,session(request)))));
+  app.post('/activities/claims',limited,async(request,reply)=>{
+    let error:string|undefined,status=200;
+    try{await requestClaim(pool,config,session(request),body(request));}
+    catch(failure){const r=refused(failure);error=r.code;status=r.status;}
+    return show(reply.header('Cache-Control','no-store'),claimsPage(language(request.query),recette,await claimDesk(pool,config,session(request)),error,!error),status);
+  });
+  app.post('/api/v1/activities/claims',limited,async(request,reply)=>reply.header('Cache-Control','no-store')
+    .send(await requestClaim(pool,config,session(request),request.body)));
+  app.get('/api/v1/activities/claims',async(request,reply)=>reply.header('Cache-Control','no-store')
+    .send(await claimDesk(pool,config,session(request))));
   app.get('/activities/mine', async (request, reply) =>
     show(reply, minePage(language(request.query), recette, await myActivities(pool, session(request)), err(request))));
 
