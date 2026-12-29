@@ -1382,7 +1382,9 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
       await inspect(reader.cookie, ['/identity/management']);
       await inspect(space.parent.cookie, ['/family', '/family/member/' + space.parent.personId, '/family/register/' + space.offerId]);
       await inspect(secretary.cookie, ['/dashboard', '/activities/applications', '/activities/applications/' + one,
-        '/activities/applications/' + candidate]);
+        '/activities/applications/' + candidate, '/activities/attestations/' + trainingFile!.id]);
+      await inspect(treasurer.cookie, ['/finance/mine', '/finance/receipt/' + documentPay]);
+      await inspect(space.parent.cookie, ['/activities/attestations/mine', '/finance/mine']);
     }
     // The public form works as a person uses it, file included.
     const context = await browser.newContext({ viewport: { width: 360, height: 800 } });

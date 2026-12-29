@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { chromium } from 'playwright-core';
+import AxeBuilder from '@axe-core/playwright';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import sharp from 'sharp';
@@ -27,6 +28,7 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   const clerk = await user('carte-agent','membership.manage','activities.manage','registration.decide',
     'cards.access.manage','cards.access.check','access.delegate');
   const verifier = await user('carte-controle','cards.verify');
+  const archivist = await user('carte-archives','archives.read');
   const [memberships] = await pool.execute('INSERT INTO identity_membership (id,person_id,effective_from,reference) VALUES (?, ?, UTC_TIMESTAMP(3), ?)',
     [randomUUID(),member.personId,'RECETTE-CARTES']);
   assert.ok(memberships);
@@ -128,6 +130,16 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal((await get('/cards/scanners',first.cookie)).statusCode,403);
   assert.equal((await post(verify,first.cookie,{code})).statusCode,403);
   assert.equal((await post(advanced,first.cookie,{action:'point.add',label:'Interdit',zone:'Interdit',starts:'10:00',ends:'11:00',scope:'members'})).statusCode,pro ? 403 : 409);
+  // API and resource reads: a scanner principal is never an ordinary individual.
+  for (const path of ['/api/v1/identity/me','/api/v1/identity/review','/finance/mine',
+    '/activities/mine','/api/v1/activities/attestations/mine','/cards/tickets/mine',
+    '/cards/member/'+member.personId,'/cards/show/'+original,'/cards/show/'+original+'/qr.png',
+    '/cards/photo/'+member.personId,'/cards/template','/cards/retention','/api/v1/cards/retention']) {
+    const denied=await get(path,first.cookie);
+    assert.ok([401,403,404,409].includes(denied.statusCode),path+' '+denied.statusCode);
+    assert.doesNotMatch(denied.body,/carte-membre|NASSIJ1:/);
+  }
+  assert.equal((await post('/api/v1/identity/archive',first.cookie,{})).statusCode,403);
   let other: { id: string; cookie: string } | undefined;
   if (pro) {
     other = await enrollScanner(secondScan,'scanner-deux');
@@ -436,7 +448,49 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     await operator.locator('[data-scan-verdict="ok"]').waitFor({state:'visible'});
     assert.equal(requests,3);
     assert.equal(await operator.locator('html').getAttribute('data-test-tone'),'260');
+    // A response not confirmed by the server must clear a previous positive result,
+    // never replay automatically and leave the operator ready to retry manually.
+    const staleHtml=await operator.content();
+    const scanUrl='**/scan?lang=ar';
+    const feedback=operator.locator('[data-scan-feedback]');
+    const beforeFailure=(await simpleAudit()).length;
+    await operator.route(scanUrl,async(route)=>route.fulfill({status:503,contentType:'text/html',body:staleHtml}));
+    await codeInput.fill(code);
+    await codeInput.press('Enter');
+    await operator.waitForFunction(()=>document.querySelector('[data-scan-feedback]')?.textContent?.includes('لم يؤكد التحقق'));
+    assert.equal(await operator.locator('[data-scan-verdict]').count(),0);
+    assert.equal(await codeInput.inputValue(),'');
+    assert.equal(await codeInput.evaluate((node)=>node===node.ownerDocument.activeElement),true);
+    await operator.unroute(scanUrl);
+    await operator.route(scanUrl,async(route)=>route.abort('failed'));
+    await codeInput.fill(code);
+    await codeInput.press('Enter');
+    await operator.waitForFunction(()=>document.querySelector('[data-scan-feedback]')?.textContent?.includes('النتيجة غير مؤكدة'));
+    assert.equal(await operator.locator('[data-scan-verdict]').count(),0);
+    assert.equal(await codeInput.inputValue(),'');
+    assert.equal(await codeInput.isEnabled(),true);
+    assert.equal(await codeInput.evaluate((node)=>node===node.ownerDocument.activeElement),true);
+    assert.equal(requests,5);
+    assert.equal((await simpleAudit()).length,beforeFailure);
+    assert.match(await feedback.getAttribute('role')??'',/^status$/);
+    await operator.unroute(scanUrl);
+    await codeInput.fill(code);
+    await codeInput.press('Enter');
+    await operator.locator('[data-scan-verdict="ok"]').waitFor({state:'visible'});
+    assert.equal(requests,6);
+    assert.equal((await simpleAudit()).length,beforeFailure+1);
     if (await operator.evaluate(()=>document.fullscreenElement!==null)) await operator.locator('[data-scan-fullscreen]').click();
+    await operator.setViewportSize({width:375,height:800});
+    for (const lang of ['fr','ar']) {
+      await operator.goto(config.origin+'/scan?lang='+lang);
+      const scanReport=await new AxeBuilder({page:operator}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
+      assert.deepEqual(scanReport.violations.map((item)=>item.id),[],'A11Y scan '+lang);
+      const skip=operator.locator('a[href="#main"]');
+      await skip.focus(); await operator.keyboard.press('Enter');
+      assert.equal(await operator.evaluate(()=>document.activeElement?.id),'main');
+      assert.equal(await operator.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    }
+
     await operatorContext.close();
   } finally { await browser.close(); }
 
@@ -762,6 +816,47 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
     assert.equal((await post(scannerAdmin,clerk.cookie,{action:'identify',account:reactivated.id,enabled:'yes'})).statusCode,200);
     assert.equal((await scope(reactivated.id,'access',pointId,'scope.remove')).statusCode,200);
     assert.equal((await scanned(reactivated.cookie,'access',pointId)).statusCode,403);
+    // Person/group/clock scopes must not fall back to a global membership check.
+    const scopedAccess=async (scopeKind:'person'|'group',target:string)=>{
+      const result=await post(advanced,clerk.cookie,{...command,scope:scopeKind,target});
+      assert.equal(result.statusCode,200,result.body);
+      const scopedId=result.json().id;
+      await pool.execute("UPDATE card_access_point SET ends_at='24:00:00' WHERE id=?",[scopedId]);
+      return (await post(advanced,clerk.cookie,{action:'access.scan',point:scopedId,code})).json();
+    };
+    assert.equal((await scopedAccess('person',member.personId)).allowed,true);
+    assert.equal((await scopedAccess('person',unknown.personId)).allowed,false);
+    assert.equal((await scopedAccess('group',group)).allowed,true);
+    assert.equal((await scopedAccess('group',paidGroup)).allowed,false);
+    const midnightNow=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Algiers',hour:'2-digit',hourCycle:'h23'}).format();
+    const hours=midnightNow==='00'?{starts:'12:00',ends:'12:01'}:{starts:'00:00',ends:'00:01'};
+    const limited=await post(advanced,clerk.cookie,{...command,...hours});
+    assert.equal(limited.statusCode,200,limited.body);
+    const limitedScan={action:'access.scan',point:limited.json().id,code};
+    assert.equal((await post(advanced,clerk.cookie,limitedScan)).json().reason,'outside-hours');
+    assert.equal((await post(advanced,clerk.cookie,{action:'point.close',point:limited.json().id})).statusCode,200);
+    assert.equal((await post(advanced,clerk.cookie,limitedScan)).json().reason,'point-closed');
+
+    // Across a Pro licence expiry, all mutation APIs must refuse, including the
+    // independent terminal credentials and dedicated scanner. Historical data
+    // remains intact and the same credentials can resume after licence renewal.
+    const [[validInstallation]]=await pool.execute<(RowDataPacket&{licence_token:string})[]>(
+      'SELECT licence_token FROM installation WHERE singleton=1');
+    assert.ok(validInstallation);
+    const logCount=async()=>Number((await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM card_access_decision'))[0][0]!.n);
+    const logBefore=await logCount();
+    await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[expired]);
+    assert.equal((await reader(secret,code,randomUUID())).statusCode,409);
+    assert.equal((await diagnoseTerminal(secret)).statusCode,409);
+    assert.equal((await scanned(reactivated.cookie,'event',offerId)).statusCode,409);
+    assert.equal((await scanned(reactivated.cookie,'session',paidSession,paidCode)).statusCode,409);
+    assert.equal((await post(advanced,clerk.cookie,limitedScan)).statusCode,409);
+    assert.equal((await post(equipmentRoute,clerk.cookie,equipmentInput)).statusCode,409);
+    assert.equal((await paidIssue()).statusCode,409);
+    assert.equal((await get('/cards/tickets/show/'+paidTicket.json().id,member.cookie)).statusCode,200);
+    assert.equal(await logCount(),logBefore);
+    await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[validInstallation.licence_token]);
+    assert.equal((await reader(secret,code,randomUUID())).json().allowed,true);
     assert.equal((await post(advanced,clerk.cookie,{action:'terminal.revoke',terminal:id})).statusCode,200);
     assert.equal((await reader(secret,code,randomUUID())).statusCode,403);
     assert.equal((await diagnoseTerminal(secret)).statusCode,403);
@@ -848,6 +943,13 @@ export async function cardsScenarios(app: FastifyInstance, pool: Pool, config: A
   assert.equal((await post(scanRoute,reactivated.cookie,{code:latest})).statusCode,401);
   assert.equal((await get('/scan',reactivated.cookie)).statusCode,401);
   assert.equal((await get('/cards/show/'+replacement,member.cookie)).statusCode,200);
+  const exportAfterExpiry=await post('/api/v1/identity/archive',archivist.cookie,{});
+  assert.equal(exportAfterExpiry.statusCode,200,exportAfterExpiry.body);
+  assert.equal(exportAfterExpiry.headers['cache-control'],'no-store');
+  assert.ok(exportAfterExpiry.json().activities.member_card.some((c:{id:string})=>c.id===replacement));
+  assert.ok(exportAfterExpiry.json().events.some((e:{action:string})=>e.action==='card.simple-verified'));
+  assert.ok(!exportAfterExpiry.body.includes(latest));
+  assert.equal((await post('/api/v1/identity/archive',unknown.cookie,{})).statusCode,403);
   assert.equal((await get(statistics,clerk.cookie)).statusCode,409);
   assert.equal((await post(retention,clerk.cookie,policy)).statusCode,200);
   assert.equal((await purge(afterExpiryId)).statusCode,200);

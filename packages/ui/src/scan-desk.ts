@@ -70,6 +70,9 @@ if (desk) {
       const parsed = new DOMParser().parseFromString(await response.text(), 'text/html');
       const next = parsed.querySelector('[data-scan-content]');
       if (!next || !response.headers.get('content-type')?.includes('text/html')) throw new Error('unexpected response');
+      // A non-2xx response cannot confirm a scan, even if a proxy returns a stale
+      // positive HTML body. Keep the server error/form but never show its verdict.
+      if (!response.ok) next.querySelectorAll('[data-scan-verdict]').forEach((node) => node.remove());
       content.replaceChildren(...next.childNodes);
       cleanupCameras = initializeCameras(content);
       const verdict = content.querySelector('[data-scan-verdict]')?.dataset.scanVerdict;
