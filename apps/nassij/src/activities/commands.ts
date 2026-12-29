@@ -774,14 +774,14 @@ async function inviteParticipant(
       throw new RequestError(409, 'ACCOUNT_EXISTS');
     }
     if (command.email && command.email !== existing.email) throw new RequestError(409, 'ACCOUNT_EXISTS');
-    invitation = await issueInvitation(db, { accountId: existing.id });
+    invitation = await issueInvitation(db, { accountId: existing.id, participantApplicationId: application.id });
   } else {
     const [[household]] = await db.execute<(RowDataPacket & { email: string })[]>(
       'SELECT email FROM registration_household WHERE id=?', [application.household_id]);
     const email = (command.email ?? household?.email ?? '').trim().toLowerCase();
     if (!z.email().max(254).safeParse(email).success) throw new RequestError(422, 'INVALID_INPUT');
     invitation = await issueInvitation(db, {
-      installationId: config.installationId, personId: application.person_id, name: person.name, email,
+      installationId: config.installationId, personId: application.person_id, name: person.name, email, participantApplicationId: application.id,
     });
   }
   await operation.log(application.person_id, command.reference);

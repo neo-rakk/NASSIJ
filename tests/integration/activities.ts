@@ -16,6 +16,7 @@ import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { identityArchive } from '../../apps/nassij/src/identity/archive.ts';
 import { authorisedFamilyMembers } from '../../apps/nassij/src/identity/representation.ts';
 import { encodeTicket,decodeCard } from '../../apps/nassij/src/cards/token.ts';
+import { tokenDigest } from '../../apps/nassij/src/session.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { admissionScenarios } from './admission.ts';
 import { familySpaceScenarios } from './family-space.ts';
@@ -1091,10 +1092,28 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal(auditLeak, undefined);
   // Re-invitation while still pending replaces the token; changing email on pending account is refused.
   await refused(coordinator, inviteCmd(invitedFile!.id, { email: 'autre-b17@example.invalid' }), 'ACCOUNT_EXISTS');
-  const reInvited = await h.call('/api/v1/activities/commands', 'POST', inviteCmd(invitedFile!.id), coordinator.cookie);
-  assert.equal(reInvited.statusCode, 200, reInvited.body);
-  const { accountId: invitedAccountId, invitation: activeCode } = reInvited.json() as { accountId: string; invitation: string };
+  // The same person on a second accepted dossier cannot replace the first invitation.
+  await refused(coordinator, inviteCmd(trainingFile!.id), 'ACCOUNT_EXISTS');
+  const pendingAccount = (await rows('SELECT account_id FROM account_person WHERE person_id=?', invitedPerson))[0]!;
+  const accountId = String(pendingAccount.account_id);
+  assert.equal((await rows('SELECT HEX(invitation_digest) AS digest FROM identity_credential WHERE account_id=?', accountId))[0]!.digest,
+    tokenDigest(firstCode).toString('hex').toUpperCase());
+  // Two concurrent reissues serialize on the installation lock: same account, only the last digest is valid.
+  const renewed = await Promise.all([send(coordinator, inviteCmd(invitedFile!.id)), send(coordinator, inviteCmd(invitedFile!.id))]);
+  for (const response of renewed) {
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(response.headers['cache-control'], 'no-store');
+  }
+  const tokens = renewed.map(r => r.json() as { accountId: string; invitation: string });
+  assert.ok(tokens.every(t => t.accountId === accountId));
+  assert.notEqual(tokens[0]!.invitation, tokens[1]!.invitation);
+  const [credential] = await rows('SELECT HEX(invitation_digest) AS digest,participant_application_id FROM identity_credential WHERE account_id=?', accountId);
+  assert.equal(credential!.participant_application_id, invitedFile!.id);
+  const currentInvitation = tokens.filter(t => tokenDigest(t.invitation).toString('hex').toUpperCase() === credential!.digest);
+  assert.equal(currentInvitation.length, 1);
+  const { accountId: invitedAccountId, invitation: activeCode } = currentInvitation[0]!;
   assert.notEqual(activeCode, firstCode);
+  assert.equal((await rows('SELECT account_id FROM account_person WHERE person_id=?', invitedPerson)).length, 1);
   // Old invitation code is invalidated; new code completes real MFA enrolment.
   assert.equal((await h.call('/api/v1/identity/enrol/start', 'POST', { invitation: firstCode })).statusCode, 403);
   const started = await h.call('/api/v1/identity/enrol/start', 'POST', { invitation: activeCode });
@@ -1138,6 +1157,55 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const postMemberCookie = await h.fixtureSession(invitedAccountId);
   assert.match((await h.call('/activities/mine', 'GET', undefined, postMemberCookie)).body, /Dernières entrées événementielles/);
   assert.match((await h.call('/cards/tickets/mine', 'GET', undefined, postMemberCookie)).body, /Participant Externe Fictif/);
+  // An active account placed in secured local recovery cannot be reset via participant invitations.
+  const recovery = await h.local({ action: 'account.recover', accountId: invitedAccountId, reference });
+  assert.ok('invitation' in recovery);
+  const recoveryDigest = tokenDigest(recovery.invitation).toString('hex').toUpperCase();
+  await refused(coordinator, inviteCmd(invitedFile!.id), 'ACCOUNT_EXISTS');
+  await refused(coordinator, inviteCmd(trainingFile!.id), 'ACCOUNT_EXISTS');
+  const [recoveryRow] = await rows('SELECT HEX(invitation_digest) AS digest,reference FROM identity_recovery WHERE account_id=?', invitedAccountId);
+  assert.equal(recoveryRow!.digest, recoveryDigest);
+  assert.equal(recoveryRow!.reference, reference);
+  const unavailable = await h.call('/activities/applications/' + invitedFile!.id, 'GET', undefined, coordinator.cookie);
+  assert.doesNotMatch(unavailable.body, /\/invite\?/);
+  assert.doesNotMatch(unavailable.body, new RegExp(recovery.invitation));
+  // A deliberately disabled account, including a previously pending enrolment, stays disabled.
+  await h.local({ action: 'account.disable', accountId: invitedAccountId, reference });
+  await refused(coordinator, inviteCmd(invitedFile!.id), 'ACCOUNT_EXISTS');
+  await assert.rejects(h.local({ action: 'account.recover', accountId: invitedAccountId, reference }), /RECOVERY_ACCOUNT_UNAVAILABLE/);
+  const pendingPerson = (await ok(secretary, { action: 'application.accept', applicationId: pendingApp!.id, personId: 'new', reference })).personId;
+  const newPending = await send(coordinator, inviteCmd(pendingApp!.id));
+  assert.equal(newPending.statusCode, 200, newPending.body);
+  const pending = newPending.json() as { accountId: string; invitation: string };
+  // Pre-migration provenance is unknown: no remote renewal, only the existing verified local recovery path.
+  await pool.execute('UPDATE identity_credential SET participant_application_id=NULL WHERE account_id=?', [pending.accountId]);
+  await refused(coordinator, inviteCmd(pendingApp!.id), 'ACCOUNT_EXISTS');
+  const legacy = await h.local({ action: 'account.recover', accountId: pending.accountId, reference });
+  assert.ok('invitation' in legacy);
+  await refused(coordinator, inviteCmd(pendingApp!.id), 'ACCOUNT_EXISTS');
+  await h.local({ action: 'account.disable', accountId: pending.accountId, reference });
+  await refused(coordinator, inviteCmd(pendingApp!.id), 'ACCOUNT_EXISTS');
+  await assert.rejects(h.local({ action: 'account.recover', accountId: pending.accountId, reference }), /RECOVERY_ACCOUNT_UNAVAILABLE/);
+  assert.equal((await rows('SELECT account_id FROM account_person WHERE person_id=?', pendingPerson)).length, 1);
+  // Cancellation of the original pending dossier blocks activation/reissue; verified local recovery
+  // can nevertheless recover the identity without restoring that dossier or any access rights.
+  const cancelledSubmit = await submit('/inscriptions/' + paidTraining, {
+    name: 'Participant Annule B17', birthDate: born(32), email: 'annule-b17@example.invalid', consent: 'yes',
+  });
+  assert.equal(cancelledSubmit.statusCode, 201, cancelledSubmit.body);
+  const [cancelled] = await rows('SELECT id FROM registration_application WHERE applicant_name=?', 'Participant Annule B17');
+  await ok(secretary, { action: 'application.accept', applicationId: cancelled!.id, personId: 'new', reference });
+  const invitationResponse = await send(coordinator, inviteCmd(cancelled!.id));
+  assert.equal(invitationResponse.statusCode, 200, invitationResponse.body);
+  const cancellationAccount = invitationResponse.json() as { accountId: string; invitation: string };
+  await ok(secretary, { action: 'application.reject', applicationId: cancelled!.id, message: 'Annulation de recette', reference });
+  await refused(coordinator, inviteCmd(cancelled!.id), 'REQUEST_STATE_CONFLICT');
+  assert.equal((await h.call('/api/v1/identity/enrol/start', 'POST', { invitation: cancellationAccount.invitation })).statusCode, 403);
+  const cancellationRecovery = await h.local({ action: 'account.recover', accountId: cancellationAccount.accountId, reference });
+  assert.ok('invitation' in cancellationRecovery);
+  assert.equal((await rows('SELECT state FROM registration_application WHERE id=?', cancelled!.id))[0]!.state, 'rejected');
+  await h.local({ action: 'account.disable', accountId: cancellationAccount.accountId, reference });
+
   for (const route of ['/activities', '/activities/groups/' + juniors, '/identity/management']) {
     const screen = await read(route);
     assert.equal(screen.statusCode, 200, route + screen.body);

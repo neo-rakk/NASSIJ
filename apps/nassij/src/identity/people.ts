@@ -193,7 +193,7 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
         if (actor?.personId === subject) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
         await db.execute('UPDATE account SET enabled=0 WHERE id=?', [command.accountId]);
         await db.execute('DELETE FROM identity_recovery WHERE account_id=?', [command.accountId]);
-        await db.execute('UPDATE identity_credential SET invitation_digest=NULL,invitation_until=NULL,factor=NULL,last_step=NULL WHERE account_id=?',
+        await db.execute('UPDATE identity_credential SET invitation_digest=NULL,invitation_until=NULL,factor=NULL,last_step=NULL,participant_application_id=NULL WHERE account_id=?',
           [command.accountId]);
         await revokePersonSessions(db, subject);
         await log(subject);
