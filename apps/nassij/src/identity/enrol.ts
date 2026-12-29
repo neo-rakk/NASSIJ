@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig, SecuritySettings } from '../config.ts';
-import { journalIdentity, requireMutationContext, requireSecurityContext } from './context.ts';
+import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from './context.ts';
 import { hashPassword, loginAttempt, tokenDigest } from '../session.ts';
 import { reference } from './access.ts';
 import { authenticator, consumeSecondFactor, encryptFactor, readFactor } from './factor.ts';
@@ -21,11 +21,11 @@ const recoveryInput = z.strictObject({ accountId: z.uuid(), reference });
 type EnrolmentChannel = { kind: 'application'; config: AssociationConfig } |
   { kind: 'local-recovery'; config: SecuritySettings };
 
-type Entry = RowDataPacket & { account_id: string; email: string; role: string; factor: Buffer | null; recovery_reference: string | null };
+type Entry = RowDataPacket & { account_id: string; email: string; role: string; factor: Buffer | null; recovery_reference: string | null; participant_application_id: string | null };
 
 async function invitationAccount(db: PoolConnection | Pool, token: string, lock: boolean) {
   const [rows] = await db.execute<Entry[]>(
-    `SELECT c.account_id,a.email,a.role,c.factor,r.reference AS recovery_reference
+    `SELECT c.account_id,a.email,a.role,c.factor,r.reference AS recovery_reference,c.participant_application_id
      FROM identity_credential c JOIN account a ON a.id=c.account_id
      LEFT JOIN identity_recovery r ON r.account_id=c.account_id AND r.invitation_digest=c.invitation_digest
      WHERE c.invitation_digest=? AND c.invitation_until > UTC_TIMESTAMP(3) AND a.enabled=0
@@ -40,6 +40,14 @@ async function enrolmentContext(db: PoolConnection, expected: Entry, channel: En
   if (expected.recovery_reference) return requireSecurityContext(db, channel.config);
   if (channel.kind !== 'application') throw new RequestError(403, 'INVITATION_INVALID');
   const context = await requireMutationContext(db, channel.config);
+  if (expected.participant_application_id) {
+    requireFeature(context, 'ED-053');
+    const [applications] = await db.execute<RowDataPacket[]>(`SELECT a.id FROM registration_application a
+      JOIN activity_offer o ON o.id=a.offer_id JOIN account_person p ON p.person_id=a.person_id
+      WHERE a.id=? AND p.account_id=? AND o.organisation_id=? AND o.kind<>'membership'
+        AND a.state IN ('accepted','confirmed')`, [expected.participant_application_id, expected.account_id, context.organisationId]);
+    if (!applications.length) throw new RequestError(403, 'INVITATION_INVALID');
+  }
   if (expected.role === 'scanner') {
     const [rows] = await db.execute<(RowDataPacket & { primary_slot: number | null })[]>(
       'SELECT primary_slot FROM scanner_account WHERE account_id=? AND organisation_id=? AND revoked_at IS NULL',
@@ -50,8 +58,8 @@ async function enrolmentContext(db: PoolConnection, expected: Entry, channel: En
   return context;
 }
 
-export async function issueInvitation(db: PoolConnection, record: { installationId: string; personId: string; name: string; email: string } | {
-  accountId: string; technical?: boolean; scanner?: boolean;
+export async function issueInvitation(db: PoolConnection, record: { installationId: string; personId: string; name: string; email: string; participantApplicationId?: string } | {
+  accountId: string; technical?: boolean; scanner?: boolean; participantApplicationId?: string;
 }) {
   const token = randomBytes(32).toString('base64url');
   let accountId: string;
@@ -60,9 +68,18 @@ export async function issueInvitation(db: PoolConnection, record: { installation
     const [accounts] = await db.execute<RowDataPacket[]>('SELECT id FROM account WHERE id=? AND role=? FOR UPDATE',
       [accountId, record.scanner ? 'scanner' : record.technical ? 'technical-admin' : 'individual']);
     if (!accounts.length) throw new RequestError(404, 'NOT_FOUND');
+    if (record.participantApplicationId) {
+      const [pending] = await db.execute<RowDataPacket[]>(`SELECT a.id FROM account a
+        JOIN identity_credential c ON c.account_id=a.id
+        LEFT JOIN identity_recovery r ON r.account_id=a.id
+        WHERE a.id=? AND a.role='individual' AND a.enabled=0 AND a.password_hash='pending-enrolment'
+          AND c.invitation_digest IS NOT NULL AND c.participant_application_id=? AND r.account_id IS NULL
+        FOR UPDATE`, [accountId, record.participantApplicationId]);
+      if (!pending.length) throw new RequestError(409, 'ACCOUNT_EXISTS');
+    }
     await db.execute("UPDATE account SET enabled=0,password_hash='pending-enrolment' WHERE id=?", [accountId]);
     await db.execute('DELETE FROM session WHERE account_id=?', [accountId]);
-    await db.execute('DELETE FROM identity_recovery WHERE account_id=?', [accountId]);
+    if (!record.participantApplicationId) await db.execute('DELETE FROM identity_recovery WHERE account_id=?', [accountId]);
   } else {
     accountId = randomUUID();
     const [existing] = await db.execute<RowDataPacket[]>(
@@ -78,10 +95,10 @@ export async function issueInvitation(db: PoolConnection, record: { installation
     await db.execute('INSERT INTO account_person VALUES (?,?)', [accountId, record.personId]);
   }
   await db.execute(
-    `INSERT INTO identity_credential (account_id,invitation_digest,invitation_until)
-      VALUES (?,?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)
+    `INSERT INTO identity_credential (account_id,invitation_digest,invitation_until,participant_application_id)
+      VALUES (?,?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR,?)
      ON DUPLICATE KEY UPDATE invitation_digest=VALUES(invitation_digest),invitation_until=VALUES(invitation_until),
-       factor=NULL,last_step=NULL`, [accountId, tokenDigest(token)],
+       factor=NULL,last_step=NULL,participant_application_id=VALUES(participant_application_id)`, [accountId, tokenDigest(token), record.participantApplicationId ?? null],
   );
   return { accountId, invitation: token };
 }
@@ -102,7 +119,11 @@ export async function recoverAccount(pool: Pool, config: SecuritySettings, body:
        LEFT JOIN identity_recovery r ON r.account_id=a.id AND r.invitation_digest=c.invitation_digest
        WHERE a.id=? AND a.installation_id=?
          AND ((a.role='individual' AND i.organisation_id=?) OR (a.role='technical-admin' AND p.account_id IS NULL))
-         AND ((a.enabled=1 AND c.factor IS NOT NULL) OR (a.enabled=0 AND r.account_id IS NOT NULL))
+         AND ((a.enabled=1 AND c.factor IS NOT NULL) OR (a.enabled=0 AND r.account_id IS NOT NULL)
+           OR (a.enabled=0 AND a.role='individual' AND a.password_hash='pending-enrolment'
+             AND c.invitation_digest IS NOT NULL AND c.participant_application_id IS NULL
+             AND EXISTS (SELECT 1 FROM identity_event e WHERE e.subject_id=p.person_id
+               AND e.action='application.invite-participant')))
        FOR UPDATE`,
       [accountId, config.installationId, context.organisationId],
     );
@@ -144,7 +165,7 @@ export async function completeEnrolment(pool: Pool, key: Buffer, body: unknown, 
     const state = await invitationAccount(db, input.data.invitation, true);
     await consumeSecondFactor(db, state.account_id, key, input.data.otp);
     await db.execute('DELETE FROM identity_recovery WHERE account_id=?', [state.account_id]);
-    await db.execute('UPDATE identity_credential SET invitation_digest=NULL,invitation_until=NULL WHERE account_id=?',
+    await db.execute('UPDATE identity_credential SET invitation_digest=NULL,invitation_until=NULL,participant_application_id=NULL WHERE account_id=?',
       [state.account_id]);
     await db.execute('UPDATE account SET enabled=1,password_hash=? WHERE id=?', [password,state.account_id]);
     await journalIdentity(db, context, { actor: state.account_id, subject: state.account_id,

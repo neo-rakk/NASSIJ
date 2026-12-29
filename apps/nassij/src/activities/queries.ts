@@ -243,14 +243,18 @@ export async function applicationDetail(pool: Pool, config: AssociationConfig, s
     file.person_id ? [org.id, String(file.person_id)] : [org.id]) : [];
     const claims=await rows(db,`SELECT c.id,c.state,c.requested_at,c.reference,p.name,requester.name AS requester_name
       FROM registration_claim c JOIN identity_person p ON p.id=c.person_id JOIN identity_person requester ON requester.id=c.requester_person_id WHERE c.application_id=? ORDER BY c.requested_at DESC`,[application]);
-    let participantAccount: 'none' | 'pending' | 'active' = 'none';
+    let participantAccount: 'none' | 'pending' | 'active' | 'unavailable' = 'none';
     if (file.person_id && file.kind !== 'membership') {
       const [existing] = await rows(db,
-        `SELECT a.enabled,a.password_hash,a.role FROM account_person ap JOIN account a ON a.id=ap.account_id
+        `SELECT a.enabled,a.password_hash,a.role,c.participant_application_id,
+         c.invitation_digest IS NOT NULL AS has_invitation,r.account_id AS recovery
+         FROM account_person ap JOIN account a ON a.id=ap.account_id
+         LEFT JOIN identity_credential c ON c.account_id=a.id LEFT JOIN identity_recovery r ON r.account_id=a.id
          WHERE ap.person_id=?`, [String(file.person_id)]);
       if (existing) {
-        participantAccount = !Number(existing.enabled) && existing.password_hash === 'pending-enrolment' && existing.role === 'individual'
-          ? 'pending' : 'active';
+        participantAccount = Number(existing.enabled) ? 'active' : existing.password_hash === 'pending-enrolment' && existing.role === 'individual'
+          && Number(existing.has_invitation) && existing.participant_application_id === application && !existing.recovery
+          ? 'pending' : 'unavailable';
       }
     }
     return { club: org.club, file, canProcess, canInvite: actor.invite, participantAccount, claims, identifiers, documents, events, persons: persons as unknown as Named[],

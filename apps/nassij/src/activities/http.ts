@@ -248,6 +248,8 @@ export async function registerActivities(
     }
     return reply.redirect(target + '?lang=' + language(request.query) + suffix, 303);
   });
-  app.post('/api/v1/activities/commands', submit, async (request) =>
-    operateActivities(pool, config, request.body, session(request)));
+  app.post('/api/v1/activities/commands', submit, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return operateActivities(pool, config, request.body, session(request));
+  });
 }

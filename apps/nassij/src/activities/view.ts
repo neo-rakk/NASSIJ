@@ -546,6 +546,8 @@ export function applicationPage(
         'شخص قاصر: لا يفتح له حساب فردي مباشر؛ يتم الوصول إلى الملف والتذكرة عبر حساب الممثل الشرعي المؤهل.']) + '</p>'
       : data.participantAccount === 'active'
         ? '<p>' + t(lang, ['Compte individuel actif sur la fiche unique.', 'الحساب الفردي نشط على البطاقة الموحدة.']) + '</p>'
+        : data.participantAccount === 'unavailable'
+        ? '<p>' + t(lang, ['Compte existant non réinvitable depuis ce dossier. Utilisez la procédure d’identité autorisée.', 'الحساب موجود ولا يمكن إعادة دعوته من هذا الملف. استخدموا إجراء الهوية المصرح به.']) + '</p>'
         : data.canProcess && data.canInvite
           ? '<p>' + t(lang, [
             data.participantAccount === 'pending'
