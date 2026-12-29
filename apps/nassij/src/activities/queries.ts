@@ -59,6 +59,7 @@ async function staff(db: PoolConnection, session: string | undefined) {
   const holds = (permission: string) => grants.some((grant) => grant.permission === permission &&
     grant.family_id === null && grant.organ_id === null);
   return { ...actor, manage: holds('activities.manage'), decide: holds('registration.decide'),
+    invite: holds('people.manage'),
     read: holds('activities.read'), readSections: await sectionScope(db, grants, 'activities.read') };
 }
 
@@ -242,7 +243,17 @@ export async function applicationDetail(pool: Pool, config: AssociationConfig, s
     file.person_id ? [org.id, String(file.person_id)] : [org.id]) : [];
     const claims=await rows(db,`SELECT c.id,c.state,c.requested_at,c.reference,p.name,requester.name AS requester_name
       FROM registration_claim c JOIN identity_person p ON p.id=c.person_id JOIN identity_person requester ON requester.id=c.requester_person_id WHERE c.application_id=? ORDER BY c.requested_at DESC`,[application]);
-    return { club: org.club, file, canProcess, claims, identifiers, documents, events, persons: persons as unknown as Named[],
+    let participantAccount: 'none' | 'pending' | 'active' = 'none';
+    if (file.person_id && file.kind !== 'membership') {
+      const [existing] = await rows(db,
+        `SELECT a.enabled,a.password_hash,a.role FROM account_person ap JOIN account a ON a.id=ap.account_id
+         WHERE ap.person_id=?`, [String(file.person_id)]);
+      if (existing) {
+        participantAccount = !Number(existing.enabled) && existing.password_hash === 'pending-enrolment' && existing.role === 'individual'
+          ? 'pending' : 'active';
+      }
+    }
+    return { club: org.club, file, canProcess, canInvite: actor.invite, participantAccount, claims, identifiers, documents, events, persons: persons as unknown as Named[],
       answers: json(file.answers) as Record<string, string>, fields: fieldList.parse(json(file.fields)),
       pieces: documentList.parse(json(file.documents)) };
   });

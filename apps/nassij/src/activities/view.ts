@@ -443,7 +443,10 @@ export function queuePage(lang: Language, recette: boolean, data: Data<typeof ap
   recette, '/activities/applications');
 }
 
-export function applicationPage(lang: Language, recette: boolean, data: Data<typeof applicationDetail>, error?: string) {
+export function applicationPage(
+  lang: Language, recette: boolean, data: Data<typeof applicationDetail>, error?: string,
+  invitation?: { accountId: string; invitation: string },
+) {
   const file = data.file;
   const id = String(file.id);
   const back = '/activities/applications/' + id;
@@ -530,11 +533,45 @@ export function applicationPage(lang: Language, recette: boolean, data: Data<typ
       command(lang, 'application.confirm', back, hiddenId +
         reference(lang, 'confirm'), ['Confirmer l’inscription', 'تأكيد التسجيل'])
     : '';
+  const inviteBanner = invitation
+    ? `<section class="panel" role="status"><p>${t(lang, [
+      'Code d’invitation nominatif (affiché une seule fois, valable 1 heure, ne confère aucune adhésion) : ',
+      'رمز الدعوة الاسمي (يعرض مرة واحدة، صالح لساعة واحدة ولا يمنح أي عضوية): '])}<code>${esc(invitation.invitation)}</code></p>` +
+      `<p>${link(lang, '/identity/enrol', t(lang, ['Page d’activation du compte', 'صفحة تفعيل الحساب']))}</p></section>`
+    : '';
+  const participantAccess = file.kind !== 'membership' && file.person_id && ['accepted', 'confirmed'].includes(String(file.state))
+    ? heading(lang, ['Accès espace participant', 'دخول فضاء المشارك']) + inviteBanner + (minor
+      ? '<p>' + t(lang, [
+        'Personne mineure : aucun compte individuel direct n’est ouvert ; l’accès au dossier et au billet passe par le compte du représentant légal habilité.',
+        'شخص قاصر: لا يفتح له حساب فردي مباشر؛ يتم الوصول إلى الملف والتذكرة عبر حساب الممثل الشرعي المؤهل.']) + '</p>'
+      : data.participantAccount === 'active'
+        ? '<p>' + t(lang, ['Compte individuel actif sur la fiche unique.', 'الحساب الفردي نشط على البطاقة الموحدة.']) + '</p>'
+        : data.canProcess && data.canInvite
+          ? '<p>' + t(lang, [
+            data.participantAccount === 'pending'
+              ? 'Une invitation est déjà en attente pour cette fiche. Vous pouvez réémettre un code temporaire.'
+              : 'Inviter ce participant à activer un compte individuel sur sa fiche unique, sans créer d’adhésion.',
+            data.participantAccount === 'pending'
+              ? 'توجد دعوة قيد الانتظار لهذه البطاقة. يمكن إعادة إصدار رمز مؤقت.'
+              : 'دعوة هذا المشارك لتفعيل حساب فردي على بطاقته الموحدة دون إنشاء عضوية.']) + '</p>' +
+            action(lang, back + '/invite',
+              (data.participantAccount === 'none'
+                ? field(lang, 'email', ['Adresse courriel du compte', 'البريد الإلكتروني للحساب'],
+                  `type="email" required maxlength="254" dir="ltr" value="${esc(String(file.email))}"`)
+                : '') +
+              reference(lang, 'invite-participant') +
+              button(lang, data.participantAccount === 'pending'
+                ? ['Réémettre l’invitation', 'إعادة إصدار الدعوة']
+                : ['Inviter le participant', 'دعوة المشارك']))
+          : '<p>' + t(lang, [
+            data.participantAccount === 'pending' ? 'Invitation de compte en attente d’activation.' : 'Aucun compte individuel ouvert.',
+            data.participantAccount === 'pending' ? 'دعوة الحساب في انتظار التفعيل.' : 'لا يوجد حساب فردي مفتوح.']) + '</p>')
+    : '';
   return page(lang, [esc(String(file.applicant_name)), esc(String(file.applicant_name))], sections(lang, notice(lang, error) +
     '<p>' + link(lang, '/activities/applications', t(lang, ['Retour aux dossiers', 'العودة إلى الملفات'])) + '</p>' +
     `<p>${title(lang, file)} · <strong>${label(lang, states, file.state)}</strong></p>` + facts +
     numbers + heading(lang, ['Pièces', 'الوثائق']) + documents + purge + heading(lang, ['Historique', 'السجل']) + history + verification +
-    claims + decisions + reject + confirm + release),
+    claims + decisions + reject + confirm + participantAccess + release),
   recette, back);
 }
 

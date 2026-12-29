@@ -107,7 +107,7 @@ async function matchRecords(db: PoolConnection, organisation: string, command: {
 }
 
 // One person, one access: none is opened beside the one another record of theirs may already have.
-async function assertSingleAccount(db: PoolConnection, organisation: string, person: string) {
+export async function assertSingleAccount(db: PoolConnection, organisation: string, person: string) {
   for (const other of (await identityIndex(db, organisation)).expand([person])) {
     if (other === person) continue;
     const [held] = await db.execute<RowDataPacket[]>('SELECT account_id FROM account_person WHERE person_id=?', [other]);

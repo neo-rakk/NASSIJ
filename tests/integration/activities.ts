@@ -7,6 +7,7 @@ import { join as joinPath } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
+import { Secret, TOTP } from 'otpauth';
 import { chromium } from 'playwright-core';
 import { sectionAggregates } from '../../apps/nassij/src/dashboard/aggregates.ts';
 import { contestedIdentities, membershipIndicators, pendingFamilyRequests, sectionIndicators }
@@ -1013,6 +1014,118 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     JOIN finance_tariff t ON t.id=r.tariff_id WHERE r.id=?`, trainingDebt);
   assert.equal(pricing?.amount_state, 'tariff');
   assert.equal(pricing?.participant_rate, 'external');
+
+  // B17: guided nominative invitation for an adult external participant without duplicating identity or creating membership.
+  const coordinator = await user('coordinateur-participants');
+  await h.mandate(coordinator.personId, 'registration.decide');
+  await h.mandate(coordinator.personId, 'people.manage');
+  coordinator.cookie = await h.fixtureSession(coordinator.accountId);
+  const inviteCmd = (applicationId: string, extra: Body = {}) => ({
+    action: 'application.invite-participant', applicationId, reference, ...extra,
+  });
+  // Permissions: requires both registration.decide and people.manage; never available to a single role or outsider.
+  const deciderOnly = await user('decideur-seul-b17');
+  await h.mandate(deciderOnly.personId, 'registration.decide');
+  deciderOnly.cookie = await h.fixtureSession(deciderOnly.accountId);
+  const peopleOnly = await user('fiches-seul-b17');
+  await h.mandate(peopleOnly.personId, 'people.manage');
+  peopleOnly.cookie = await h.fixtureSession(peopleOnly.accountId);
+  await refused(deciderOnly, inviteCmd(invitedFile!.id), 'IDENTITY_ACCESS_DENIED');
+  await refused(peopleOnly, inviteCmd(invitedFile!.id), 'IDENTITY_ACCESS_DENIED');
+  await refused(stranger, inviteCmd(invitedFile!.id), 'IDENTITY_ACCESS_DENIED');
+  // Refused on membership dossiers and on undecided applications.
+  const pendingPublic = await submit('/inscriptions/' + paidTraining, {
+    name: 'Participant En Attente B17', birthDate: born(29), email: 'attente-b17@example.invalid', consent: 'yes',
+  });
+  assert.equal(pendingPublic.statusCode, 201, pendingPublic.body);
+  const [pendingApp] = await rows('SELECT id FROM registration_application WHERE applicant_name=?', 'Participant En Attente B17');
+  await refused(coordinator, inviteCmd(pendingApp!.id), 'REQUEST_STATE_CONFLICT');
+  await refused(coordinator, inviteCmd(candidate), 'NOT_FOUND');
+  // Minor external participant: direct account invitation is refused; verified legal representative keeps access without implicit membership.
+  const minorExternalOffer = await offer({ kind: 'workshop', audience: { kind: 'external' } });
+  await ok(manager, { action: 'offer.publish', offerId: minorExternalOffer, reference });
+  const minorSubmit = await submit('/inscriptions/' + minorExternalOffer, {
+    name: 'Mineur Externe B17', birthDate: born(11), representativeName: 'Parent B17', representativeRelation: 'père',
+    email: 'mineur-b17@example.invalid', consent: 'yes',
+  });
+  assert.equal(minorSubmit.statusCode, 201, minorSubmit.body);
+  const [minorApp] = await rows('SELECT id FROM registration_application WHERE applicant_name=?', 'Mineur Externe B17');
+  await ok(secretary, { action: 'application.verify-representation', applicationId: minorApp!.id,
+    representationReference: reference, authorizationReference: reference });
+  const minorPerson = (await ok(secretary, { action: 'application.accept', applicationId: minorApp!.id, personId: 'new', reference })).personId;
+  await ok(secretary, { action: 'application.confirm', applicationId: minorApp!.id, reference });
+  await refused(coordinator, inviteCmd(minorApp!.id), 'MINOR_ACCOUNT_FORBIDDEN');
+  assert.equal((await rows('SELECT id FROM identity_membership WHERE person_id=?', minorPerson)).length, 0);
+  // HTML detail shows minor guidance and no invite form for a minor.
+  const minorDetail = await h.call('/activities/applications/' + minorApp!.id, 'GET', undefined, coordinator.cookie);
+  assert.equal(minorDetail.statusCode, 200);
+  assert.equal(minorDetail.headers['cache-control'], 'no-store');
+  assert.match(minorDetail.body, /Personne mineure/);
+  assert.doesNotMatch(minorDetail.body, /\/invite\?/);
+  // Duplicate guard: a person matched as 'same' to an existing account holder cannot receive a second account.
+  const dupAppSubmit = await submit('/inscriptions/' + paidTraining, {
+    name: 'Doublon Compte B17', birthDate: born(34), email: 'doublon-b17@example.invalid', consent: 'yes',
+  });
+  assert.equal(dupAppSubmit.statusCode, 201, dupAppSubmit.body);
+  const [dupApp] = await rows('SELECT id FROM registration_application WHERE applicant_name=?', 'Doublon Compte B17');
+  const dupPerson = (await ok(secretary, { action: 'application.accept', applicationId: dupApp!.id, personId: 'new', reference })).personId;
+  const existingHolder = await user('titulaire-existant-b17');
+  const matchRes = await h.call('/api/v1/identity/administration', 'POST', {
+    action: 'identity.match', personId: dupPerson, otherPersonId: existingHolder.personId, verdict: 'same', reference,
+  }, registrar.cookie);
+  assert.equal(matchRes.statusCode, 200, matchRes.body);
+  await refused(coordinator, inviteCmd(dupApp!.id), 'DUPLICATE_SUSPECTED');
+  // Email already used by another account is refused.
+  const [strangerAcc] = await rows('SELECT email FROM account WHERE id=?', stranger.accountId);
+  await refused(coordinator, inviteCmd(invitedFile!.id, { email: String(strangerAcc!.email) }), 'ACCOUNT_EXISTS');
+  // Positive HTML invitation on confirmed adult external participant: one-time code, no-store, not logged, zero membership.
+  const htmlInvite = await h.call('/activities/applications/' + invitedFile!.id + '/invite', 'POST', {
+    email: 'externe-b17@example.invalid', reference,
+  }, coordinator.cookie);
+  assert.equal(htmlInvite.statusCode, 200, htmlInvite.body);
+  assert.equal(htmlInvite.headers['cache-control'], 'no-store');
+  const firstCode = htmlInvite.body.match(/<code>([A-Za-z0-9_-]{43})<\/code>/)?.[1];
+  assert.ok(firstCode, 'expected one-time invitation code in HTML response');
+  assert.equal((await rows('SELECT id FROM identity_membership WHERE person_id=?', invitedPerson)).length, 0);
+  const [auditLeak] = await rows('SELECT id FROM identity_event WHERE reference LIKE ?', '%' + firstCode + '%');
+  assert.equal(auditLeak, undefined);
+  // Re-invitation while still pending replaces the token; changing email on pending account is refused.
+  await refused(coordinator, inviteCmd(invitedFile!.id, { email: 'autre-b17@example.invalid' }), 'ACCOUNT_EXISTS');
+  const reInvited = await h.call('/api/v1/activities/commands', 'POST', inviteCmd(invitedFile!.id), coordinator.cookie);
+  assert.equal(reInvited.statusCode, 200, reInvited.body);
+  const { accountId: invitedAccountId, invitation: activeCode } = reInvited.json() as { accountId: string; invitation: string };
+  assert.notEqual(activeCode, firstCode);
+  // Old invitation code is invalidated; new code completes real MFA enrolment.
+  assert.equal((await h.call('/api/v1/identity/enrol/start', 'POST', { invitation: firstCode })).statusCode, 403);
+  const started = await h.call('/api/v1/identity/enrol/start', 'POST', { invitation: activeCode });
+  assert.equal(started.statusCode, 200, started.body);
+  const { setupKey } = started.json() as { setupKey: string };
+  const otp = new TOTP({ secret: Secret.fromBase32(setupKey), digits: 6, period: 30 }).generate();
+  const completed = await h.call('/api/v1/identity/enrol/complete', 'POST', {
+    invitation: activeCode, password: 'MotDePasseExterneB17!', otp,
+  });
+  assert.equal(completed.statusCode, 204, completed.body);
+  // Once activated, re-inviting is refused; still zero implicit membership.
+  await refused(coordinator, inviteCmd(invitedFile!.id), 'ACCOUNT_EXISTS');
+  assert.equal((await rows('SELECT id FROM identity_membership WHERE person_id=?', invitedPerson)).length, 0);
+  const invitedCookie = await h.fixtureSession(invitedAccountId);
+  const invitedMine = await h.call('/activities/mine', 'GET', undefined, invitedCookie);
+  assert.equal(invitedMine.statusCode, 200, invitedMine.body);
+  assert.match(invitedMine.body, /Participant Externe Fictif/);
+  assert.match(invitedMine.body, /Dernières entrées événementielles/);
+  const invitedTickets = await h.call('/cards/tickets/mine', 'GET', undefined, invitedCookie);
+  assert.equal(invitedTickets.statusCode, 200, invitedTickets.body);
+  assert.match(invitedTickets.body, /Participant Externe Fictif/);
+  // Continuity when external participant later becomes a member: same person, same account, history preserved.
+  const admitted = await h.call('/api/v1/identity/administration', 'POST', {
+    action: 'membership.admit', personId: invitedPerson, reference,
+  }, secretary.cookie);
+  assert.equal(admitted.statusCode, 200, admitted.body);
+  assert.equal((await rows('SELECT id FROM identity_membership WHERE active_person=?', invitedPerson)).length, 1);
+  assert.equal((await rows('SELECT account_id FROM account_person WHERE person_id=?', invitedPerson)).length, 1);
+  const postMemberCookie = await h.fixtureSession(invitedAccountId);
+  assert.match((await h.call('/activities/mine', 'GET', undefined, postMemberCookie)).body, /Dernières entrées événementielles/);
+  assert.match((await h.call('/cards/tickets/mine', 'GET', undefined, postMemberCookie)).body, /Participant Externe Fictif/);
   for (const route of ['/activities', '/activities/groups/' + juniors, '/identity/management']) {
     const screen = await read(route);
     assert.equal(screen.statusCode, 200, route + screen.body);
@@ -1137,6 +1250,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[freeLicence]);
     assert.equal((await requestLink(claimant)).statusCode,409);
     assert.equal((await h.call(claimRoute,'GET',undefined,claimant.cookie)).json().available,false);
+    await refused(coordinator, inviteCmd(invitedFile!.id), 'PRO_FEATURE_REQUIRED');
     assert.match((await programme(claimant)).body,/Derniers pointages[\s\S]*Salle personnelle fictive/);
     const renewal = await offer({ kind:'membership', renewal:true, titleFr:'Renouvellement de recette' });
     await ok(manager,{action:'offer.publish',offerId:renewal,reference});
