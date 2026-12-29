@@ -434,15 +434,26 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.match(await title.innerText(), /Nouvelle délivrance autorisée/);
     await decide('Réactiver la licence', 'Réactiver');
     assert.doesNotMatch(await title.innerText(), /Licence révoquée/);
-    const asking = await registerCustomer(pool, { organisationName: 'Organisation sans titre', registrationNumber: 'FICTIF-EXAMEN',
+    const asking = await registerCustomer(pool, { organisationName: 'Organisation C.S.A. fictive', registrationNumber: 'FICTIF-EXAMEN',
       registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature: 'association',
-      email: 'examen@example.invalid', password: 'mot de passe fictif long' });
+      email: 'examen@example.invalid', password });
     await flagCustomer(pool, { customerId: asking.id, operator: 'operateur fictif', reason: 'motif fictif' });
-    await orderOffer(pool, asking.id, { offer: 'essentiel', acceptedTerms: 'recette-1' },
+    const askingOrder = await orderOffer(pool, asking.id, { offer: 'essentiel', acceptedTerms: 'recette-1' },
       { termsVersion: 'recette-1', offerUnqualified: true });
+    assert.equal(askingOrder.state, 'pending-review');
+    await login('examen@example.invalid');
+    await enrol('examen@example.invalid');
+    const recap = site + '/compte/commandes/' + askingOrder.orderId;
+    await page.goto(recap);
+    assert.match(await text(), /Un club sportif amateur relève de Pro/);
+    await accessible();
+    await page.goto(recap + '?lang=ar');
+    assert.match(await text(), /تحتاج النوادي الرياضية الهاوية إلى النسخة المحترفة/);
+    await accessible();
     await page.goto(site + '/editeur/commandes');
     const held = page.locator('article', { hasText: 'Licence gratuite à examiner' });
     assert.match(await held.innerText(), /Déclaré, non vérifié/);
+    assert.match(await held.innerText(), /La dénomination évoque un CSA/);
     await accessible();
     await held.locator('summary', { hasText: 'Accorder' }).click();
     await held.getByLabel('Pièces examinées et motif').first().fill('Récépissé fictif examiné');

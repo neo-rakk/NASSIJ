@@ -10,7 +10,7 @@ import { releaseTitle } from './activation.ts';
 import { availableDistributions, customerDistribution, obtainDistribution } from './distribution.ts';
 import { openSupport, replySupport, supportThreads } from './support.ts';
 import {
-  customerAccount, customerHistory, endSession, issueKey, loginCustomer, orderOffer,
+  customerAccount, customerHistory, customerOrder, endSession, issueKey, loginCustomer, orderOffer,
   registerCustomer, renewTitle, requireCustomer,
 } from './register.ts';
 import type { Sale } from './register.ts';
@@ -124,12 +124,8 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     await customerHistory(pool, customer), sale, await customerTransfers(pool, customer), notice(request)));
   space(destinations.commandes, async (request, customer, owner) =>
     ordersPage(language(request), owner, await customerHistory(pool, customer), sale, notice(request)));
-  space('/compte/commandes/:id', async (request, customer, owner) => {
-    // Looked up among the customer's own orders: another one's is simply not found.
-    const order = (await customerHistory(pool, customer)).orders.find((row) => row.id === itemId(request));
-    if (!order) throw new RequestError(404, 'NOT_FOUND');
-    return orderPage(language(request), owner, order);
-  });
+  space('/compte/commandes/:id', async (request, customer, owner) =>
+    orderPage(language(request), owner, await customerOrder(pool, customer, itemId(request))));
   space(destinations.telechargements, async (request, customer, owner) =>
     downloadsPage(language(request), owner, released ? await availableDistributions(pool, customer) : []));
   space('/compte/assistance', async (request, customer, owner) =>

@@ -88,12 +88,15 @@ const reviewReason: Record<string, Text> = {
   'revoked-before': ['Licence suspendue ou révoquée pour cette organisation', 'رخصة معلقة أو ملغاة لهذه الهيئة'],
   duplicate: ['Organisation peut-être déjà titulaire d’une licence', 'قد تكون الهيئة حائزة على رخصة'],
   flagged: ['Organisation signalée par l’éditeur', 'هيئة أبلغ عنها الناشر'],
+  'csa-name-v1': ['La dénomination évoque un CSA. Vérifiez la nature juridique sur pièces.',
+    'توحي التسمية بنادٍ رياضي هاوٍ. تحققوا من الصفة القانونية بالوثائق.'],
 };
 
 // A held free request: what was declared, why it is held, and the publisher's decision with its motive.
 function reviewCard(lang: Language, order: Overview['orders'][number]) {
   const id = esc(String(order.id));
-  const reasons = String(order.review_reasons).split(',').map((reason) => `<li>${t(lang, reviewReason[reason]!)}</li>`).join('');
+  const reasons = String(order.review_reasons).split(',').map((reason) => `<li>${t(lang, reviewReason[reason] ??
+    ['Vérification par l’éditeur requise', 'يلزم تحقق الناشر'])}</li>`).join('');
   const declared = [order.registration_number, order.registration_authority,
     t(lang, scopes[String(order.registration_scope)] ?? ['—', '—']),
     t(lang, ['wilaya ', 'ولاية ']) + String(order.registration_wilaya)]
