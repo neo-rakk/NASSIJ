@@ -10,7 +10,7 @@ import { installedEdition, journalIdentity, requireFeature, requireMutationConte
 export const catalogueVersion = 1;
 // Software protocol coverage and physical qualification are deliberately separate.
 export const readerCatalogue = {
-  'hid-generic': { mode:'hid', vendor:'', model:'', label:['Lecteur 2D HID générique','قارئ HID ثنائي الأبعاد عام'], software:'keyboard', physical:'not-tested', protocol:'HID keyboard', environment:'browser', connections:['usb','bluetooth','wireless-receiver','other'], capabilities:['qr','enter','tab'], softwareRecipe:'2026-12-28 / PR 83, 88' },
+  'hid-generic': { mode:'hid', vendor:'', model:'', label:['Lecteur 2D HID générique','قارئ HID ثنائي الأبعاد عام'], software:'keyboard', physical:'not-tested', protocol:'HID keyboard', environment:'browser', connections:['usb','bluetooth','wireless-receiver','other'], capabilities:['qr','enter','tab'], softwareRecipe:'2026-12-29 / PR 83, 88, 104' },
   'camera-generic': { mode:'camera', vendor:'', model:'', label:['Caméra navigateur générique','كاميرا متصفح عامة'], software:'camera', physical:'not-tested', protocol:'browser camera / image', environment:'HTTPS browser', connections:['usb','integrated','other'], capabilities:['qr','image'], softwareRecipe:'2026-12-28 / PR 57, 88' },
   'mac-tech-mt-lbc4500': { mode:'hid', vendor:'Mac Tech', model:'MT-LBC4500', label:['Mac Tech MT-LBC4500 (candidat, HID à vérifier)','Mac Tech MT-LBC4500 (مرشح، يلزم التحقق من HID)'], software:'candidate', physical:'not-tested', protocol:'unverified', environment:'unverified', connections:[], capabilities:[], softwareRecipe:null },
 } as const;
@@ -50,7 +50,7 @@ export async function equipmentDesk(pool:Pool,config:AssociationConfig,session?:
   const [points] = await pool.execute<Point[]>(`SELECT p.id,CONCAT(p.zone,' · ',p.label) AS label FROM card_access_point p
     JOIN organisation o ON o.id=p.organisation_id WHERE o.installation_id=? AND p.disabled_at IS NULL ORDER BY p.label,p.id LIMIT 501`,
     [config.installationId]);
-  return {catalogueVersion,catalogue:readerCatalogue,terminalProtocol:{protocol:'nassij-reader-v1',environment:'HTTPS client',physical:'not-tested',softwareRecipe:'2026-12-28 / PR 57, 60'},equipment:equipment.slice(0,100),terminals:terminals.slice(0,100),points:points.slice(0,500),search,
+  return {catalogueVersion,catalogue:readerCatalogue,terminalProtocol:{protocol:'nassij-reader-v1',environment:'HTTPS client',physical:'not-tested',softwareRecipe:'2026-12-29 / PR 57, 60, 104'},equipment:equipment.slice(0,100),terminals:terminals.slice(0,100),points:points.slice(0,500),search,
     limited:equipment.length>100||terminals.length>100,pointsLimited:points.length>500};
 }
 export async function operateEquipment(pool:Pool,config:AssociationConfig,session:string|undefined,input:unknown) {

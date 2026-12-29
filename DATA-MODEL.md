@@ -190,3 +190,9 @@ Migration 052 : `activity_session_offer` conserve une liaison unique et explicit
 ### B15 — Demandes de rattachement public au compte
 
 Migration 053 : `registration_claim` associe une candidature publique, compte demandeur et identité du demandeur à l'instant de la preuve, personne candidate existante, état et instant de la demande/décision, auteur et référence. Une unicité conditionnelle empêche les demandes pendantes concurrentes identiques ; les états terminaux sont historiques. Le code de suivi n'est jamais stocké dans les demandes. Une décision indépendante peut renseigner `registration_application.person_id` sans changer son état ni créer de personne/compte/adhésion ; aucune réaffectation d'identité désignée. Les demandes et preuves sont incluses dans la réversibilité.
+
+### B17–B18 — Invitation nominative et documents délivrés
+
+Migration 054 additive : `identity_credential.participant_application_id` individualise le contexte de première activation d'un compte participant en attente ; les anciennes invitations n'ont pas de provenance inférée. Réémission sous verrou sur le dossier exact, avec digest existant et aucune récupération ; activation et désactivation effacent la provenance. La récupération sécurisée locale conserve son registre distinct. Aucun nouveau référentiel d'identité.
+
+Migration 055 : `activity_attestation` désigne l'organisation, le dossier d'activité confirmé, la personne bénéficiaire et un `archive_file` unique dans l'archive privée ; intitulés FR/AR, date et référence de la délivrance, compte/instant de dépôt, compte/instant/référence de retrait. Le fichier n'est pas publiable via le registre courant ; journal et métadonnées exportés sans contenu brut, sauvegarde chiffrée avec contenu. `finance_payment.payer_person_id` (migration 017) distingue le payeur prouvé par identité de son libellé libre ; `finance_allocation` conserve la ventilation en centimes. Aucun document ou paiement synthétique en exploitation.
