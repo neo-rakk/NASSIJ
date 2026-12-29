@@ -1187,6 +1187,24 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   await refused(coordinator, inviteCmd(pendingApp!.id), 'ACCOUNT_EXISTS');
   await assert.rejects(h.local({ action: 'account.recover', accountId: pending.accountId, reference }), /RECOVERY_ACCOUNT_UNAVAILABLE/);
   assert.equal((await rows('SELECT account_id FROM account_person WHERE person_id=?', pendingPerson)).length, 1);
+  // Cancellation of the original pending dossier blocks activation/reissue; verified local recovery
+  // can nevertheless recover the identity without restoring that dossier or any access rights.
+  const cancelledSubmit = await submit('/inscriptions/' + paidTraining, {
+    name: 'Participant Annule B17', birthDate: born(32), email: 'annule-b17@example.invalid', consent: 'yes',
+  });
+  assert.equal(cancelledSubmit.statusCode, 201, cancelledSubmit.body);
+  const [cancelled] = await rows('SELECT id FROM registration_application WHERE applicant_name=?', 'Participant Annule B17');
+  await ok(secretary, { action: 'application.accept', applicationId: cancelled!.id, personId: 'new', reference });
+  const invitationResponse = await send(coordinator, inviteCmd(cancelled!.id));
+  assert.equal(invitationResponse.statusCode, 200, invitationResponse.body);
+  const cancellationAccount = invitationResponse.json() as { accountId: string; invitation: string };
+  await ok(secretary, { action: 'application.reject', applicationId: cancelled!.id, message: 'Annulation de recette', reference });
+  await refused(coordinator, inviteCmd(cancelled!.id), 'REQUEST_STATE_CONFLICT');
+  assert.equal((await h.call('/api/v1/identity/enrol/start', 'POST', { invitation: cancellationAccount.invitation })).statusCode, 403);
+  const cancellationRecovery = await h.local({ action: 'account.recover', accountId: cancellationAccount.accountId, reference });
+  assert.ok('invitation' in cancellationRecovery);
+  assert.equal((await rows('SELECT state FROM registration_application WHERE id=?', cancelled!.id))[0]!.state, 'rejected');
+  await h.local({ action: 'account.disable', accountId: cancellationAccount.accountId, reference });
 
   for (const route of ['/activities', '/activities/groups/' + juniors, '/identity/management']) {
     const screen = await read(route);

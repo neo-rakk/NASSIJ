@@ -121,7 +121,7 @@ export async function recoverAccount(pool: Pool, config: SecuritySettings, body:
          AND ((a.role='individual' AND i.organisation_id=?) OR (a.role='technical-admin' AND p.account_id IS NULL))
          AND ((a.enabled=1 AND c.factor IS NOT NULL) OR (a.enabled=0 AND r.account_id IS NOT NULL)
            OR (a.enabled=0 AND a.role='individual' AND a.password_hash='pending-enrolment'
-             AND c.invitation_digest IS NOT NULL AND c.participant_application_id IS NULL
+             AND c.invitation_digest IS NOT NULL
              AND EXISTS (SELECT 1 FROM identity_event e WHERE e.subject_id=p.person_id
                AND e.action='application.invite-participant')))
        FOR UPDATE`,
