@@ -13,8 +13,8 @@ import { printTicket } from '../cards/ticket-view.ts';
 import { operateActivities } from './commands.ts';
 import { claimDesk,requestClaim } from './claims.ts';
 import { activityCommand } from './form.ts';
-import { operateSportCatalogue, sportCatalogue } from './sport-catalogue.ts';
-import { sportCataloguePage } from './sport-view.ts';
+import { operateSportCatalogue, sportCatalogue, sportDirectory, sportHistory, sportScope } from './sport-catalogue.ts';
+import { sportCataloguePage, sportDirectoryPage, sportHistoryPage } from './sport-view.ts';
 import { maxFileBytes, maxFiles } from './limits.ts';
 import {
   collectionPolicy, completeApplication, followHousehold, submitApplication, withdrawConsent,
@@ -223,17 +223,30 @@ export async function registerActivities(
 
   const submit = { preHandler: origin, bodyLimit: 64 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
   app.get('/activities/sport', async (request,reply) => {
-    const data=await sportCatalogue(pool,config,session(request));
+    const data=await sportCatalogue(pool,config,session(request),request.query);
     return show(reply.header('Cache-Control','no-store'),sportCataloguePage(language(request.query),recette,data,err(request)));
   });
   app.get('/api/v1/activities/sport', async (request,reply) =>
-    reply.header('Cache-Control','no-store').send(await sportCatalogue(pool,config,session(request))));
+    reply.header('Cache-Control','no-store').send(await sportCatalogue(pool,config,session(request),request.query)));
+  app.get('/activities/sport/directory',async(request,reply)=>
+    show(reply.header('Cache-Control','no-store'),sportDirectoryPage(language(request.query),recette,
+      await sportDirectory(pool,config,session(request),request.query))));
+  app.get('/api/v1/activities/sport/directory',async(request,reply)=>
+    reply.header('Cache-Control','no-store').send(await sportDirectory(pool,config,session(request),request.query)));
+  app.get('/activities/sport/groups/:id/history',async(request,reply)=>
+    show(reply.header('Cache-Control','no-store'),sportHistoryPage(language(request.query),recette,
+      await sportHistory(pool,config,session(request),param(request),request.query))));
+  app.get('/api/v1/activities/sport/groups/:id/history',async(request,reply)=>
+    reply.header('Cache-Control','no-store').send(await sportHistory(pool,config,session(request),param(request),request.query)));
   app.post('/activities/sport',submit,async (request,reply) => {
     let suffix='';
+    const scope=sportScope(request.query);
     const fields=Object.fromEntries(Object.entries(body(request)).filter(([,value])=>value!==''));
     try { await operateSportCatalogue(pool,config,session(request),fields); }
     catch(error) { suffix='&error='+refused(error).code; }
-    return reply.redirect('/activities/sport?lang='+language(request.query)+suffix,303);
+    const scoped=new URLSearchParams();
+    for (const [key,value] of Object.entries(scope)) if (value) scoped.set(key,value);
+    return reply.redirect('/activities/sport?lang='+language(request.query)+(scoped.size?'&'+scoped.toString():'')+suffix,303);
   });
   app.post('/api/v1/activities/sport/commands',submit,async request =>
     operateSportCatalogue(pool,config,session(request),request.body));

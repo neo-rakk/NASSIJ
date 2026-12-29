@@ -206,6 +206,15 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.ok(data.json().canWrite);
     assert.equal(data.json().disciplines.filter((d:{operational:boolean})=>d.operational).length,1);
     assert.equal(data.json().disciplines.find((d:{id:string})=>d.id===other).operational,false);
+    const directory=await h.call(catalogue+'/directory?kind=group&disciplineId='+disciplineId,'GET',undefined,manager.cookie);
+    assert.equal(directory.statusCode,200,directory.body);
+    assert.match(String(directory.headers['cache-control']),/no-store/);
+    assert.deepEqual(new Set(directory.json().rows.map((row:{id:string})=>row.id)),new Set([juniors,seniors]));
+    assert.equal((await h.call(catalogue+'/directory','GET',undefined,stranger.cookie)).statusCode,403);
+    const history=await h.call(catalogue+'/groups/'+juniors+'/history','GET',undefined,manager.cookie);
+    assert.equal(history.statusCode,200,history.body);
+    assert.equal(history.json().rows.length,3);
+    assert.equal((await h.call(catalogue+'/groups/'+juniors+'/history','GET',undefined,stranger.cookie)).statusCode,403);
     const ar=await h.call('/activities/sport?lang=ar','GET',undefined,manager.cookie);
     assert.equal(ar.statusCode,200,ar.body);
     assert.match(ar.body,/الضبط الرياضي/);
@@ -213,6 +222,8 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.match((await sportCommand(disciplineCommand)).body,/PROFILE_ACTIVITY_FORBIDDEN/);
     assert.match((await sportCommand({action:'discipline.activate',disciplineId:section,declaredLabel:'Discipline fictive'})).body,/PROFILE_ACTIVITY_FORBIDDEN/);
     assert.equal((await h.call('/api/v1/activities/sport','GET',undefined,manager.cookie)).statusCode,409);
+    assert.equal((await h.call('/api/v1/activities/sport/directory','GET',undefined,manager.cookie)).statusCode,409);
+    assert.equal((await h.call('/api/v1/activities/sport/groups/'+juniors+'/history','GET',undefined,manager.cookie)).statusCode,409);
   }
 
   // Campaigns: a draft is invisible; publication opens the public form.
@@ -1377,7 +1388,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
       await inspect(undefined, ['/login', '/inscriptions', '/inscriptions/' + children, '/inscriptions/suivi']);
       await inspect(coach.cookie, ['/dashboard']);
       await inspect(manager.cookie, ['/dashboard', '/activities', '/activities/groups/' + juniors, '/activities/offers',
-        '/activities/mine', ...(sport ? ['/activities/grades','/activities/sport'] : [])]);
+        '/activities/mine', ...(sport ? ['/activities/grades','/activities/sport','/activities/sport/directory','/activities/sport/groups/'+juniors+'/history'] : [])]);
       await inspect(registrar.cookie, ['/identity/identifiers', '/identity/management', '/identity/member/' + invitedPerson]);
       await inspect(reader.cookie, ['/identity/management']);
       await inspect(space.parent.cookie, ['/family', '/family/member/' + space.parent.personId, '/family/register/' + space.offerId]);

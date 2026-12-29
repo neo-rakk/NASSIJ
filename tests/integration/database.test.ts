@@ -31,6 +31,7 @@ import { deferredOfficeUpgrade } from './governance-migration.ts';
 import { scheduledRuleUpgrade } from './configuration-migration.ts';
 import { familyAndDecisionConsolidation, recoveryConsolidation } from './identity-consolidation.ts';
 import { activityScenarios } from './activities.ts';
+import { sportCatalogueScenarios } from './sport-catalogue.ts';
 import { financeUpgrade } from './finance-migration.ts';
 import { financeScenarios } from './finance.ts';
 import { importScenarios } from './import.ts';
@@ -582,10 +583,10 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
     });
   }
 
-  for (const [scenario, kind] of [scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const))) {
+  for (const [scenario, kind] of [...[scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const)), [scenarios[4]!, 'sport'] as const]) {
     const sport = 'profile' in scenario;
     const title = { gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ', fin: 'Lot 4 — finance — ',
-      imp: 'Reprise — vérification des fichiers importés — ', 'imp-pro': 'Reprise Pro puis Gratuit — ', 'fin-pro': 'Lot 4 — association Pro — ' }[kind];
+      sport: 'S1 ED-028 — catalogue omnisport — ', imp: 'Reprise — vérification des fichiers importés — ', 'imp-pro': 'Reprise Pro puis Gratuit — ', 'fin-pro': 'Lot 4 — association Pro — ' }[kind];
     await t.test(title + scenario.legalName, async (sub) => {
       const appDb = await provision(sub, (kind === 'audit' ? 'aud' : kind==='imp-pro'?'imppro':kind==='fin-pro'?'finpro':kind) + (sport ? 'csa' : 'asso'));
       await migrate(appDb.pool, 'nassij', nassijMigrations);
@@ -615,6 +616,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       else if (kind === 'fin' || kind === 'fin-pro') await financeScenarios(app, appDb.pool, config, sport || kind==='fin-pro');
       else if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1),
         sport ? undefined : await freeLicence(now + 3600));
+      else if (kind === 'sport') await sportCatalogueScenarios(app, appDb.pool, config, await sign(now - 1));
       else if (kind === 'audit') await governanceAudit(app, appDb.pool, config, nature);
       else await governanceScenarios(app, appDb.pool, config, nature, await sign(now - 1));
     });
