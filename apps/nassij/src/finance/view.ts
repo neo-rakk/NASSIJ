@@ -333,16 +333,21 @@ export function myAccountPage(lang: Language, recette: boolean, data: Awaited<Re
 
 export function receiptPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof receipt>>) {
   const values = data as unknown as Record<string, unknown>;
+  const exact = (amount: bigint) => `<bdi dir="ltr">${dinarsBigInt(amount)}</bdi>`;
   return page(lang, ['Reçu de règlement', 'وصل تسديد'], '<section class="panel">' +
     `<p><strong>${esc(String(values.legal_name))}</strong></p>` +
     `<p>${t(lang, ['Pièce comptable', 'سند محاسبي'])} <bdi dir="ltr">${esc(String(values.starts_on).slice(0, 4))}-${esc(String(values.number))}</bdi> · ` +
-    `${dateLine(String(values.received_on))} · ${word(lang, values.method)} <bdi dir="ltr">${esc(String(values.external_reference))}</bdi></p>` +
-    `<p>${t(lang, ['Reçu de', 'استلم من'])} <bdi>${esc(String(values.payer))}</bdi> · <strong>${money(data.total)}</strong></p>` +
-    list(lang, data.lines.map((line) => `${esc(`${line.name} · ${line.label}`)} · ${money(line.amount)}`)) +
+    `${dateLine(String(values.received_on))} · ${word(lang, values.method)}${data.scoped ? '' : ' <bdi dir="ltr">' + esc(String(values.external_reference)) + '</bdi>'}</p>` +
+    (data.scoped ? '<p>' + t(lang, ['Copie limitée aux bénéficiaires autorisés.', 'نسخة محدودة للمستفيدين المصرح بهم.']) + '</p>' :
+      `<p>${t(lang, ['Reçu de', 'استلم من'])} <bdi>${esc(String(values.payer))}</bdi></p>`) +
+    '<p><strong>' + exact(data.total) + '</strong></p>' +
+    list(lang, data.lines.map((line) => `${esc(`${line.name} · ${line.label}`)} · ${exact(BigInt(String(line.amount)))}`)) +
     (values.state === 'reversed' ? '<p><strong>' + t(lang, ['Règlement contrepassé : ce reçu n’a plus d’effet.',
       'ألغي التسديد بقيد عكسي: هذا الوصل بلا أثر.']) + '</strong></p>' : '') +
     '<p>' + t(lang, ['Ce document atteste un règlement rapproché. Ce n’est ni une facture ni un document fiscal.',
-      'يثبت هذا المستند تسديدا تمت مطابقته. وهو ليس فاتورة ولا وثيقة جبائية.']) + '</p></section>', recette, '/finance/mine');
+      'يثبت هذا المستند تسديدا تمت مطابقته. وهو ليس فاتورة ولا وثيقة جبائية.']) + '</p></section>' +
+    '<button type="button" data-print>' + t(lang, ['Imprimer / enregistrer en PDF', 'طباعة / حفظ PDF']) + '</button>' +
+    '<script src="/cards/camera.js" defer></script>', recette, '/finance/mine');
 }
 function note(lang: Language) {
   return input(lang, 'note', ['Motif', 'السبب'], 'required maxlength="500"');

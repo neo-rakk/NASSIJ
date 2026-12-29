@@ -51,3 +51,7 @@ Un litige d'identité n'empêche ni le paiement d'une cotisation existante ni un
 
 Voir [D-068](../06-DECISIONS.md) : aucune admission ni inscription définitive soumise à un règlement sans rapprochement ou exonération motivée, quelle que soit la voie (dossier public, admission directe, affectation ou transfert dans un groupe).
 
+
+### Copie personnelle du reçu (B18)
+
+Dans « Mes créances », le reçu est disponible après rapprochement, y compris lorsqu'il a été contrepassé (mention explicite d'invalidité). Le payeur identifié dans le règlement peut consulter la pièce complète de son versement ; un nom libre ne prouve jamais la qualité de payeur. Le bénéficiaire et les mandataires familiaux en cours de validité voient uniquement les montants affectés aux personnes autorisées, sans informations du tiers payeur ni ventilation étrangère à leurs droits. Un droit de paiement n'est pas un droit sur les autres documents du dossier. Impression/enregistrement PDF depuis la pièce ; ce reçu n'est ni facture ni document fiscal. L'historique reste accessible en lecture après expiration de licence, selon les droits actuels.

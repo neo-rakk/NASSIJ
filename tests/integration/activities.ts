@@ -804,7 +804,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     secretary, registrar, piece });
 
   const space = await familySpaceScenarios({ app, pool, config, h, user, ok, refused, offer, multipart, manager,
-    secretary, piece });
+    secretary, piece, today: civilToday(), books: async () => books ??= await openBooks() });
 
   // D-085: reading records without managing them.
   const reader = await user('lecteur-dossiers');
@@ -1135,6 +1135,70 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const invitedTickets = await h.call('/cards/tickets/mine', 'GET', undefined, invitedCookie);
   assert.equal(invitedTickets.statusCode, 200, invitedTickets.body);
   assert.match(invitedTickets.body, /Participant Externe Fictif/);
+  // B18: use the validated, reconciled payment and an actual PDF deposited by the authorised officer.
+  const documentPath = '/api/v1/activities/attestations/' + trainingFile!.id;
+  const documentPdf = Buffer.from('%PDF-1.4\n% document B18 formation externe recette\n');
+  const documentFields = { titleFr: 'Attestation B18 formation', titleAr: 'شهادة التكوين', issuedOn: civilToday(),
+    reference: 'RECETTE-B18-DOCUMENT', confirm: 'yes' };
+  const uploadDocument = (cookie?: string, fields = documentFields, data = documentPdf) => {
+    const body = multipart(fields, { doc_attestation: data });
+    return app.inject({ method: 'POST', url: documentPath, payload: body.payload,
+      remoteAddress: '192.0.2.' + (++ip % 250 + 1),
+      headers: { origin: config.origin, 'content-type': body.contentType, ...(cookie ? { cookie } : {}) } });
+  };
+  const personalDocuments = (cookie?: string) => h.call('/api/v1/activities/attestations/mine', 'GET', undefined, cookie);
+  const receiptRoute = (id: string, cookie?: string) => h.call('/finance/receipt/' + id, 'GET', undefined, cookie);
+  assert.equal((await personalDocuments()).statusCode, 401);
+  assert.equal((await uploadDocument()).statusCode, 401);
+  assert.equal((await uploadDocument(stranger.cookie)).statusCode, 403);
+  assert.equal((await uploadDocument(secretary.cookie)).statusCode, 409); // accepted, not confirmed
+  assert.deepEqual((await personalDocuments(invitedCookie)).json(), []);
+  const documentPay = await money(treasurer, { action: 'payment.declare', payer: 'Payeur externe de recette', method: 'ccp',
+    externalReference: 'CCP-B18-' + invitedPerson.slice(0, 8), receivedOn: civilToday(), bankAccountId: bank,
+    allocations: [{ receivableId: trainingDebt, amount: '2000' }] });
+  assert.equal((await receiptRoute(documentPay, invitedCookie)).statusCode, 404);
+  assert.doesNotMatch((await h.call('/finance/mine', 'GET', undefined, invitedCookie)).body, new RegExp(documentPay));
+  await money(controller, { action: 'payment.reconcile', paymentId: documentPay });
+  await ok(secretary, { action: 'application.confirm', applicationId: trainingFile!.id, reference });
+  assert.equal((await uploadDocument(secretary.cookie, { ...documentFields, confirm: 'no' })).statusCode, 422);
+  assert.equal((await uploadDocument(secretary.cookie, documentFields, Buffer.from('pas un PDF'))).statusCode, 422);
+  const docResponse = await uploadDocument(secretary.cookie);
+  assert.equal(docResponse.statusCode, 200, docResponse.body);
+  const attestationId = String(docResponse.json().id);
+  assert.equal((await uploadDocument(secretary.cookie)).statusCode, 409);
+  const docRoute = '/activities/attestation-files/' + attestationId;
+  const downloadDocument = (cookie?: string) => h.call(docRoute, 'GET', undefined, cookie);
+  assert.equal((await downloadDocument()).statusCode, 401);
+  assert.equal((await downloadDocument(stranger.cookie)).statusCode, 404);
+  assert.doesNotMatch((await personalDocuments(stranger.cookie)).body, new RegExp(attestationId));
+  const assertDocumentHistory = async (cookie: string) => {
+    const documents = await personalDocuments(cookie);
+    assert.equal(documents.statusCode, 200, documents.body);
+    assert.equal(documents.headers['cache-control'], 'no-store');
+    assert.ok(documents.json().some((doc: { id: string; application_id: string }) =>
+      doc.id === attestationId && doc.application_id === trainingFile!.id));
+    const document = await downloadDocument(cookie);
+    assert.equal(document.statusCode, 200, document.body);
+    assert.equal(document.headers['cache-control'], 'no-store');
+    assert.match(String(document.headers['content-disposition']), /attachment/);
+    assert.deepEqual(document.rawPayload, documentPdf);
+    const receipt = await receiptRoute(documentPay, cookie);
+    assert.equal(receipt.statusCode, 200, receipt.body);
+    assert.match(receipt.body, /Participant Externe Fictif/);
+    assert.match((await h.call('/finance/mine', 'GET', undefined, cookie)).body, new RegExp(documentPay));
+  };
+  await assertDocumentHistory(invitedCookie);
+  assert.equal((await receiptRoute(documentPay, stranger.cookie)).statusCode, 404);
+  assert.equal((await receiptRoute(documentPay)).statusCode, 401);
+  assert.match((await h.call('/activities/attestations/mine?lang=ar', 'GET', undefined, invitedCookie)).body, /شهادة التكوين/);
+  // Expired licence: personal historical records remain readable, never new validation or withdrawal.
+  await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [expired]);
+  try {
+    await assertDocumentHistory(invitedCookie);
+    assert.equal((await uploadDocument(secretary.cookie)).statusCode, 409);
+  } finally {
+    await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [String(installation!.licence_token)]);
+  }
   // Continuity when external participant later becomes a member: same person, same account, history preserved.
   if (sport) {
     const feeId = await money(treasurer, { action: 'receivable.create', personId: invitedPerson, kind: 'membership',
@@ -1157,6 +1221,27 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
   const postMemberCookie = await h.fixtureSession(invitedAccountId);
   assert.match((await h.call('/activities/mine', 'GET', undefined, postMemberCookie)).body, /Dernières entrées événementielles/);
   assert.match((await h.call('/cards/tickets/mine', 'GET', undefined, postMemberCookie)).body, /Participant Externe Fictif/);
+  await assertDocumentHistory(postMemberCookie);
+  if (freeLicence) {
+    await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [freeLicence]);
+    try {
+      await assertDocumentHistory(postMemberCookie);
+      assert.equal((await uploadDocument(secretary.cookie)).statusCode, 409);
+    } finally {
+      await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [String(installation!.licence_token)]);
+    }
+  }
+  // A withdrawal is recorded, the historical metadata remains, and the download is no longer accessible.
+  const withdrawDocument = (cookie: string) => h.call(documentPath + '/withdraw', 'POST',
+    { attestationId, reference: 'RECETTE-B18-RETRAIT' }, cookie);
+  assert.equal((await withdrawDocument(stranger.cookie)).statusCode, 403);
+  assert.equal((await withdrawDocument(secretary.cookie)).statusCode, 200);
+  assert.equal((await downloadDocument(postMemberCookie)).statusCode, 404);
+  assert.equal((await downloadDocument(secretary.cookie)).statusCode, 404);
+  assert.ok((await personalDocuments(postMemberCookie)).json().some((doc: { id: string; withdrawn_at: string }) =>
+    doc.id === attestationId && doc.withdrawn_at));
+  assert.ok((await rows("SELECT id FROM identity_event WHERE action='activity.attestation.record' AND subject_id=?", attestationId)).length);
+  assert.ok((await rows("SELECT id FROM identity_event WHERE action='activity.attestation.withdraw' AND subject_id=?", attestationId)).length);
   // An active account placed in secured local recovery cannot be reset via participant invitations.
   const recovery = await h.local({ action: 'account.recover', accountId: invitedAccountId, reference });
   assert.ok('invitation' in recovery);

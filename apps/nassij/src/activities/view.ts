@@ -573,7 +573,8 @@ export function applicationPage(
     '<p>' + link(lang, '/activities/applications', t(lang, ['Retour aux dossiers', 'العودة إلى الملفات'])) + '</p>' +
     `<p>${title(lang, file)} · <strong>${label(lang, states, file.state)}</strong></p>` + facts +
     numbers + heading(lang, ['Pièces', 'الوثائق']) + documents + purge + heading(lang, ['Historique', 'السجل']) + history + verification +
-    claims + decisions + reject + confirm + participantAccess + release),
+    claims + decisions + reject + confirm + participantAccess + release + (file.kind !== 'membership' ? '<p>' + link(lang, '/activities/attestations/' + file.id,
+      t(lang, ['Attestations délivrées', 'الشهادات المسلّمة'])) + '</p>' : '')),
   recette, back);
 }
 
@@ -639,6 +640,8 @@ export function minePage(lang: Language, recette: boolean, data: Data<typeof myA
   return page(lang, ['Mes activités', 'نشاطاتي'], notice(lang, error) +
     '<p>'+t(lang,['Programme et historique personnels, y compris les 200 derniers dossiers d’activités. L’affichage ne vaut pas autorisation d’accès ; le billet, le règlement et les droits sont contrôlés au moment de l’entrée.',
       'البرنامج والسجل الشخصيان، بما في ذلك آخر 200 ملف نشاط. لا يعد العرض إذنا بالدخول؛ يتم التحقق من التذكرة والدفع والحقوق عند الدخول.'])+'</p>'+
-    '<p>' + link(lang, '/identity', t(lang, ['Retour à mon dossier', 'العودة إلى ملفي'])) + ' · '+link(lang,'/cards/tickets/mine',t(lang,['Mes billets','تذاكري']))+' · '+link(lang,'/activities/claims',t(lang,['Rattacher un dossier public','ربط ملف عام']))+'</p>' + content,
+    '<p>' + link(lang, '/identity', t(lang, ['Retour à mon dossier', 'العودة إلى ملفي'])) + ' · '+link(lang,'/cards/tickets/mine',t(lang,['Mes billets','تذاكري']))+' · '+link(lang,'/activities/claims',t(lang,['Rattacher un dossier public','ربط ملف عام']))+' · '+
+      link(lang,'/finance/mine',t(lang,['Mes reçus','وصولاتي']))+' · '+
+      link(lang,'/activities/attestations/mine',t(lang,['Mes attestations','شهاداتي']))+'</p>' + content,
   recette, '/activities/mine');
 }
