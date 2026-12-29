@@ -86,3 +86,7 @@ Chaque membre d'un compte familial est admis et affecté sur sa propre fiche. L'
 - Le rappel de majorité est affiché quatre-vingt-dix jours avant les dix-neuf ans d'une personne représentée ; la représentation prend fin à cette date. Aucun compte n'est créé automatiquement.
 - Le changement de famille reste la demande soumise à validation humaine (D-018), depuis `/identity`.
 - Les rappels « À suivre » sont calculés à l'affichage. Aucun courriel ni SMS n'est envoyé.
+
+### Documents de participation (B18)
+
+Les liens « Mes activités », « Mes reçus » et « Mes attestations » permettent l'accès aux documents effectivement acquis. Les attestations individuelles suivent la représentation ou la consultation actuellement valable, pas le seul mandat de paiement. Révocation, expiration ou perte du lien familial retirent immédiatement l'accès indirect ; le titulaire et le payeur explicitement enregistré conservent leurs droits propres respectifs. Le dossier reste attaché à la personne lors d'une adhésion ultérieure et après expiration de licence ; aucun nouveau compte ou document n'est recréé par cette transition.

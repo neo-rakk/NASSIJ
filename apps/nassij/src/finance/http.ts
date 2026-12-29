@@ -51,13 +51,13 @@ export async function registerFinance(
       await recoveryPortfolio(pool, config, session(request), filter.data)));
   });
   app.get('/finance/mine', async (request, reply) =>
-    reply.type(html).send(myAccountPage(language(request.query), recette, await myAccount(pool, session(request)))));
+    reply.header('Cache-Control', 'no-store').type(html).send(myAccountPage(language(request.query), recette, await myAccount(pool, session(request)))));
   const identifier = (request: FastifyRequest) => {
     const parsed = z.object({ id: z.uuid() }).safeParse(request.params);
     if (!parsed.success) throw new RequestError(404, 'NOT_FOUND');
     return parsed.data.id;
   };
-  app.get('/finance/receipt/:id', async (request, reply) => reply.type(html)
+  app.get('/finance/receipt/:id', async (request, reply) => reply.header('Cache-Control', 'no-store').type(html)
     .send(receiptPage(language(request.query), recette, await receipt(pool, session(request), identifier(request)))));
   app.get('/finance/statements/:id', async (request, reply) => {
     const data = await statements(pool, session(request), identifier(request));

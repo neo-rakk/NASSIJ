@@ -146,9 +146,10 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
 async function visiblePersons(db: PoolConnection, agent: string) {
   const members = await authorisedFamilyMembers(db, agent);
   const [payable] = await db.execute<(RowDataPacket & { person_id: string })[]>(
-    `SELECT person_id FROM family_authority WHERE agent_id=? AND kind='pay' AND starts_at<=UTC_TIMESTAMP(3)
-     AND ends_at>UTC_TIMESTAMP(3) AND revoked_at IS NULL`, [agent]);
-  return new Set([agent, ...members.filter((person) => person.canConsult).map((person) => person.id),
+    `SELECT a.person_id FROM family_authority a JOIN family_link l ON l.active_person=a.person_id AND l.family_id=a.family_id
+     WHERE a.agent_id=? AND a.kind='pay' AND a.starts_at<=UTC_TIMESTAMP(3)
+     AND a.ends_at>UTC_TIMESTAMP(3) AND a.revoked_at IS NULL`, [agent]);
+  return new Set([agent, ...members.filter((person) => person.canConsult || person.canRepresent).map((person) => person.id),
     ...payable.map((row) => row.person_id)]);
 }
 
@@ -161,9 +162,9 @@ export async function myAccount(pool: Pool, session: string | undefined) {
       people.push({ id: person, name: String(found!.name),
         debts: await rows(db, receivables + ' WHERE r.person_id=? AND r.cancelled_at IS NULL ORDER BY r.due_on', [person]),
         receipts: await rows(db,
-          `SELECT DISTINCT p.id,p.received_on,p.state FROM finance_payment p JOIN finance_allocation a ON a.payment_id=p.id
-           JOIN finance_receivable r ON r.id=a.receivable_id WHERE r.person_id=? AND p.state IN ('reconciled','reversed')
-           ORDER BY p.received_on`, [person]) });
+          `SELECT DISTINCT p.id,p.received_on,p.state FROM finance_payment p LEFT JOIN finance_allocation a ON a.payment_id=p.id
+           LEFT JOIN finance_receivable r ON r.id=a.receivable_id WHERE (r.person_id=? OR (p.payer_person_id=? AND ?=?)) AND p.state IN ('reconciled','reversed')
+           ORDER BY p.received_on`, [person, actor.personId, person, actor.personId]) });
     }
     return people;
   });
@@ -176,19 +177,22 @@ export async function receipt(pool: Pool, session: string | undefined, payment: 
     const staff = (await liveGrants(db, actor.personId)).some((grant) => detailRights.includes(grant.permission) &&
       grant.family_id === null && grant.organ_id === null);
     const [found] = await rows(db,
-      `SELECT p.payer,p.method,p.external_reference,p.amount,p.received_on,p.state,n.number,x.starts_on,i.legal_name
+      `SELECT p.payer,p.payer_person_id,p.method,p.external_reference,CAST(p.amount AS CHAR) AS amount,p.received_on,p.state,n.number,x.starts_on,i.legal_name
        FROM finance_payment p JOIN finance_entry n ON n.id=p.entry_id JOIN finance_exercise x ON x.id=n.exercise_id
        JOIN administrative_identity i ON i.organisation_id=p.organisation_id
        WHERE p.id=? AND p.state IN ('reconciled','reversed')`, [payment]);
     if (!found) throw new RequestError(404, 'NOT_FOUND');
     const lines = await rows(db,
-      `SELECT a.amount,r.person_id,r.label,p.name FROM finance_allocation a JOIN finance_receivable r ON r.id=a.receivable_id
+      `SELECT CAST(a.amount AS CHAR) AS amount,r.person_id,r.label,p.name FROM finance_allocation a JOIN finance_receivable r ON r.id=a.receivable_id
        JOIN identity_person p ON p.id=r.person_id WHERE a.payment_id=? ORDER BY p.name`, [payment]);
-    const visible = staff ? undefined : await visiblePersons(db, actor.personId);
+    const visible = staff || found.payer_person_id === actor.personId ? undefined : await visiblePersons(db, actor.personId);
     const shown = visible ? lines.filter((line) => visible.has(String(line.person_id))) : lines;
     if (visible && !shown.length) throw new RequestError(404, 'NOT_FOUND');
-    const total = shown.length ? shown.reduce((sum, line) => sum + Number(line.amount), 0) : Number(found.amount);
-    return { ...found, lines: shown, total };
+    const total = shown.length ? shown.reduce((sum, line) => sum + BigInt(String(line.amount)), 0n) : BigInt(String(found.amount));
+    // A grouped receipt may concern other beneficiaries; neither the full total nor the third-party payment reference
+    // is part of this scoped copy. Staff and the explicitly identified payer keep the complete accounting document.
+    return { ...found, ...(visible ? { payer: null, payer_person_id: null, external_reference: null, amount: String(total) } : {}),
+      scoped: Boolean(visible), lines: shown, total };
   });
 }
 
