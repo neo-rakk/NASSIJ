@@ -215,7 +215,7 @@ export function registerIdentity(
     operatePeople(pool, config, request.body, { channel: 'http', session: session(request) }));
   app.post('/api/v1/identity/family', submit, async (request) => mutateFamily(pool, config, session(request), request.body));
   app.post('/api/v1/identity/archive', submit, async (request, reply) =>
-    reply.header('content-disposition', 'attachment; filename="nassij-identity-v1.json"').send(
+    reply.header('Cache-Control','no-store').header('content-disposition', 'attachment; filename="nassij-identity-v1.json"').send(
       await identityArchive(pool, session(request)),
     ));
 }

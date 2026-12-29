@@ -50,9 +50,12 @@ test('lot 5 — site public : droits, audiences, images, navigateur', { timeout:
   const keys = new Map([[keyId, publicKey]]);
 
   const suites = [siteScenarios, communicationScenarios, cardsScenarios];
-  for (const [scenario, run] of [scenarios[0]!, scenarios[2]!].flatMap((item) => suites.map((suite) => [item, suite] as const))) {
+  const matrix = [scenarios[0]!, scenarios[2]!].flatMap((item) => suites.map((suite) =>
+    ({scenario:item, run:suite, pro:'profile' in item})));
+  matrix.push({scenario:scenarios[0]!,run:cardsScenarios,pro:true});
+  for (const {scenario,run,pro} of matrix) {
     const sport = 'profile' in scenario;
-    await t.test(run.name + ' — ' + scenario.legalName, async (sub) => {
+    await t.test(run.name + ' — ' + scenario.legalName + (pro ? ' (Pro)' : ' (Gratuit)'), async (sub) => {
       const name = 'nassij_site_' + randomBytes(5).toString('hex');
       const user = name.slice(7);
       const accountPassword = randomBytes(24).toString('hex');
@@ -72,7 +75,7 @@ test('lot 5 — site public : droits, audiences, images, navigateur', { timeout:
       const instanceKey = (await ensureInstanceKey(storage)).thumbprint;
       const common = { installationId: id, sub: id, environment: 'recette' as const,
         iss: 'urn:nassij:licences:recette', aud: 'nassij-installation' as const, iat: now - 120, nbf: now - 120 };
-      const sign = (expiry: number, pro = sport) => pro ? signLease({
+      const sign = (expiry: number, paid = pro) => paid ? signLease({
         ...common, version: 3, jti: randomUUID(), exp: expiry, titleId: randomUUID(), holderId: randomUUID(), edition: 'pro',
         term: 'annual', titleUntil: expiry, softwareVersion: '0.1.0', domain: '127.0.0.1', instanceKey, generation: 1,
       }, privateKey, keyId) : signLicenceV2({ ...common, version: 2, jti: randomUUID(), exp: expiry, options: [] }, privateKey, keyId);
@@ -85,12 +88,12 @@ test('lot 5 — site public : droits, audiences, images, navigateur', { timeout:
         headers: { origin: config.origin, 'x-nassij-setup': config.setupSecret },
         payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
       assert.equal(setup.statusCode, 201, setup.body);
-      if (run === cardsScenarios && !sport) {
+      if (run === cardsScenarios && !pro) {
         // Signed local licence fixtures, not a commercial payment or migration.
         await cardsScenarios(app, pool, config, await sign(now - 1), false, async (edition) => {
           await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [await sign(now + 3600, edition === 'pro')]);
         });
-      } else await run(app, pool, config, await sign(now - 1), sport);
+      } else await run(app, pool, config, await sign(now - 1), run === cardsScenarios ? pro : sport);
     });
   }
 });
