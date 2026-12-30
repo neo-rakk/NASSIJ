@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, symlink } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,6 +32,7 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
   t.after(async () => {
     await admin.query('DROP DATABASE IF EXISTS `' + name + '`');
     await admin.query('DROP DATABASE IF EXISTS `' + name + '_l`');
+    await admin.query('DROP DATABASE IF EXISTS `' + name + '_web`');
     await admin.query(`DROP USER IF EXISTS '${user}'@'%'`);
     await admin.end();
     await rm(folder, { recursive: true, force: true });
@@ -193,4 +194,88 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
     status = await fetch(origin + '/health').then((response) => response.status, () => 0);
   }
   assert.equal(status, 200, log);
+
+  await t.test('ZIP cPanel : accès privé, MariaDB guidée, reprise et redémarrage', async () => {
+    const root = join(folder, 'cpanel');
+    const home = join(folder, 'cpanel-private');
+    await mkdir(home, { mode: 0o700 });
+    await run('unzip', ['-q', join(folder, 'a', 'distributions', 'NASSIJ-cPanel.zip'), '-d', root]);
+    assert.doesNotMatch((await run('unzip', ['-Z1', join(folder, 'a', 'distributions', 'NASSIJ-cPanel.zip')])).stdout,
+      /(?:^|\/)\.env(?:\.|$)|\.js\.map$|\.ts$|installation\.json$/m);
+    const dependencies = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+    assert.equal(dependencies.devDependencies, undefined);
+    await symlink(join(project, 'dist/releases/nassij/node_modules'), join(root, 'node_modules'));
+    const webDatabase = name + '_web';
+    await admin.query('CREATE DATABASE `' + webDatabase + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    await admin.query('GRANT ALL ON `' + webDatabase + "`.* TO '" + user + "'@'%'");
+    const portLease = await reservePort();
+    const url = 'http://127.0.0.1:' + portLease.port;
+    const env = { PATH: process.env.PATH, NASSIJ_INSTALL_HOME: home, NASSIJ_MODE: 'recette', NASSIJ_PUBLIC_ORIGIN: url,
+      NASSIJ_PORT: String(portLease.port), NASSIJ_DB_HOST: host, NASSIJ_DB_PORT: String(port),
+      NASSIJ_LICENCE_SERVER: 'https://editeur.example.invalid',
+      NASSIJ_LICENCE_PUBLIC_KEYS: JSON.stringify({ 'recette-install': publicKey }) };
+    const launch = () => {
+      const child = spawn(process.execPath, ['-e', "require('./app.cjs')"], { cwd: root, env });
+      let startup = '';
+      child.stdout.on('data', (chunk: Buffer) => { startup += chunk.toString(); });
+      child.stderr.on('data', (chunk: Buffer) => { startup += chunk.toString(); });
+      const stop = async () => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        const ended = once(child, 'close');
+        child.kill();
+        await ended;
+      };
+      t.after(stop);
+      const expectHealth = async (expected: number) => {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const status = await fetch(url + '/health').then((answer) => answer.status, () => undefined);
+          if (status !== undefined) return assert.equal(status, expected, startup);
+          if (child.exitCode !== null) break;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        assert.fail(startup || 'Serveur cPanel indisponible');
+      };
+      return { stop, expectHealth, startup: () => startup };
+    };
+    await portLease.release();
+    const initial = launch();
+    await initial.expectHealth(503);
+    const access = join(home, 'acces-installation.txt');
+    const code = (await readFile(access, 'utf8')).trim();
+    assert.match(code, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal((await stat(access)).mode & 0o777, 0o600);
+    const instructions = await fetch(url + '/install?lang=ar').then((answer) => answer.text());
+    assert.match(instructions, /dir="rtl"/);
+    assert.match(instructions, /رمز الوصول/);
+    assert.ok(!instructions.includes(code));
+    const post = (body: Record<string, string>, from = url) =>
+      fetch(url + '/install', { method: 'POST', headers: { origin: from }, body: new URLSearchParams(body) });
+    const login = { code, database: webDatabase, user, password };
+    assert.equal((await post(login, 'https://autre.example.invalid')).status, 403);
+    assert.equal((await post({ ...login, code: 'incorrect' })).status, 403);
+    const occupied = await post({ ...login, database: name });
+    assert.equal(occupied.status, 409);
+    assert.match(await occupied.text(), /base dédiée et vide/);
+    const prepared = await post(login);
+    assert.equal(prepared.status, 200);
+    const pageBody = await prepared.text();
+    assert.match(pageBody, /Redémarrez l’application Node.js/);
+    assert.ok(!pageBody.includes(password) && !pageBody.includes(code));
+    assert.ok(!initial.startup().includes(password) && !initial.startup().includes(code));
+    const configured = join(home, 'installation.json');
+    const privateState = await readFile(configured, 'utf8');
+    assert.equal((await stat(configured)).mode & 0o777, 0o600);
+    // Simulate an interruption after migrations but before the durable configuration is published.
+    await rm(configured);
+    const resumed = await post({ code });
+    assert.equal(resumed.status, 200);
+    assert.equal(await readFile(configured, 'utf8'), privateState);
+    await initial.stop();
+    const ready = launch();
+    await ready.expectHealth(200);
+    const wizard = await fetch(url + '/install?lang=fr').then((answer) => answer.text());
+    assert.match(wizard, /id="setup-wizard"/);
+    assert.match(wizard, /Clé de licence/);
+    assert.ok(!wizard.includes(password) && !wizard.includes(code));
+  });
 });

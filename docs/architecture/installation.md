@@ -35,12 +35,15 @@ Avec `NASSIJ_IDENTITY_KEY`, que la préparation renseigne, l'administrateur tech
 
 ## cPanel (« Setup Node.js App »)
 
-1. Vérifier que l'hébergeur propose Node.js 22.24 ou plus, Passenger et MariaDB, par écrit.
-2. Extraire l'archive dans un dossier hors de `public_html`, choisir ce dossier comme racine de l'application et `app.cjs` comme fichier de démarrage.
-3. Lancer « Run NPM Install », ou `npm ci --omit=dev` dans le terminal.
-4. Déclarer dans l'interface la variable `NASSIJ_ENV_FILE` avec le chemin absolu du fichier préparé, puis redémarrer.
-5. Ajouter la tâche planifiée de `deploy/crontab.txt` (chemins à adapter) si l'hébergeur arrête les applications inactives.
-6. Relever l'adresse du mandataire avant de renseigner `NASSIJ_TRUSTED_PROXY_IPS` ; sans elle, les limites d'essais ne distinguent pas les visiteurs.
+1. Vérifier que l’hébergeur propose Node.js 22.24 ou 24, Passenger, MariaDB, les variables d’environnement et l’installation des dépendances depuis le panneau. Activer HTTPS sur le domaine de NASSIJ. [Application Manager](https://docs.cpanel.net/cpanel/software/application-manager/)
+2. Extraire `NASSIJ-cPanel.zip` dans un dossier hors de `public_html`. Déclarer ce dossier comme racine de l’application et `app.cjs` comme fichier de démarrage. Lancer l’installation des dépendances npm depuis le panneau.
+3. Dans le gestionnaire de fichiers, créer un dossier distinct du dossier de l’application et du dossier publié, avec permissions `0700`. Ajouter `NASSIJ_INSTALL_HOME` avec son chemin absolu et `NASSIJ_PUBLIC_ORIGIN` avec l’adresse HTTPS exacte du domaine, sans chemin ni barre finale. L’hôte MariaDB et le port sont `127.0.0.1` et `3306` par défaut. Renseigner `NASSIJ_DB_HOST` et `NASSIJ_DB_PORT` dans le panneau si l’hébergeur fournit d’autres valeurs.
+4. Créer une base MariaDB vide et un utilisateur limité à cette base dans cPanel. Ouvrir `/install`, puis lire `acces-installation.txt` depuis le dossier privé. Saisir son code et les coordonnées MariaDB dans l’assistant FR/AR. Une reprise après interruption reconduit le plan existant. Pour préparer une autre base, utiliser une instance distincte ou la procédure de restauration.
+5. À la confirmation, redémarrer l’application depuis le panneau et rouvrir `/install` pour la licence, le profil, l’organisation et l’administrateur. Sur Passenger, le fichier `tmp/restart.txt` peut être créé ou actualisé depuis le gestionnaire de fichiers si l’interface ne propose pas le bouton correspondant. [Redémarrage Passenger](https://docs.cpanel.net/knowledge-base/web-services/how-to-install-a-node.js-application/#restart-the-application)
+
+Conserver le dossier privé et son fichier `installation.json` avec les sauvegardes de configuration. L’environnement initial et les valeurs de base y sont enregistrés après validation. Une nouvelle copie vide du paquet peut relire ce dossier lors d’un redémarrage. Le code d’accès reste nécessaire pour finaliser l’installation. Les documents et ancres de production de l’éditeur restent requis pour passer le contrôle initial en mode production. L’enrôlement MFA des comptes techniques suit encore le parcours décrit dans [lot-1-identite](lot-1-identite.md).
+
+Sur une installation déjà configurée, conserver `NASSIJ_ENV_FILE` et la procédure de préparation historique. Les deux modes d’entrée sont exclusifs. Le modèle `deploy/crontab.txt` correspond au mode avec fichier d’environnement. Renseigner `NASSIJ_TRUSTED_PROXY_IPS` après identification du mandataire immédiat.
 
 ## VPS ou serveur propre
 

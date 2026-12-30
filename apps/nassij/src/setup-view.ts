@@ -48,7 +48,7 @@ function prerequisites(lang: Language, config: AssociationConfig) {
 
 export function setupPage(
   lang: Language, profiles: Awaited<ReturnType<typeof listProfiles>>, config: AssociationConfig,
-  refused: { code?: string; licence?: string } = {},
+  refused: { code?: string; licence?: string } = {}, route = '/',
 ) {
   const profileOptions = profiles.map((p) => `<option value="${esc(p.code)}" ${p.available ? '' : 'disabled'}>${displayLabel(lang, p.code)}${
     p.available ? '' : ' · ' + t(lang, ['Qualification en attente', 'التأهيل قيد الانتظار'])}</option>`).join('');
@@ -77,7 +77,10 @@ export function setupPage(
     help(lang, ['La licence donne les droits d’usage. Elle ne choisit pas le profil juridique de l’organisation.',
       'تمنح الرخصة حقوق الاستخدام، ولا تحدد الملف القانوني للمنظمة.']) +
     field(lang, 'setupSecret', ['Secret d’installation', 'سر التثبيت'], 'type="password" required maxlength="256" autocomplete="off"') +
-    help(lang, ['Il se trouve dans le fichier de configuration du serveur (NASSIJ_SETUP_SECRET).', 'يوجد في ملف إعدادات الخادم (NASSIJ_SETUP_SECRET).']) + licence) +
+    help(lang, config.guidedSetup ? ['Saisissez le même code que pour la préparation de la base.',
+      'أدخلوا الرمز نفسه المستخدم عند إعداد قاعدة البيانات.'] :
+      ['Il se trouve dans le fichier de configuration du serveur (NASSIJ_SETUP_SECRET).',
+        'يوجد في ملف إعدادات الخادم (NASSIJ_SETUP_SECRET).']) + licence) +
   group(lang, 2, grid(
     select('profile', ['Profil réglementaire', 'الملف التنظيمي'], '<option value=""></option>' + profileOptions) +
     select('territory', ['Portée', 'النطاق'], options(lang, territories.options)) +
@@ -122,7 +125,7 @@ export function setupPage(
   help(lang, ['Les sections, les groupes et la gouvernance se configurent ensuite, depuis l’application.',
     'تضبط الأقسام والأفواج والحوكمة لاحقا من داخل التطبيق.']) +
   `<button>${t(lang, ['Vérifier et finaliser', 'التحقق والإنهاء'])}</button></div></form><script defer src="/wizard.js"></script>`;
-  return page(lang, ['Installer NASSIJ', 'تثبيت نسيج'], `<div class="nj-setup">${body}</div>`, config.mode === 'recette');
+  return page(lang, ['Installer NASSIJ', 'تثبيت نسيج'], `<div class="nj-setup">${body}</div>`, config.mode === 'recette', route);
 }
 
 // The draft never holds a password, the installation secret or the licence.

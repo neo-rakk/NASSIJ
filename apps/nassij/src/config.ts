@@ -31,6 +31,7 @@ export type AssociationConfig = {
   officialSite?: string;
   clientPortal?: string;
   licenceServer?: string;
+  guidedSetup?: boolean;
   privateStorage: string;
   cardPhotoPolicy?: string;
   cardAccessRetentionDays?: number;
@@ -107,7 +108,8 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
     cardPhotoPolicy: e.NASSIJ_CARD_PHOTO_POLICY ? z.string().trim().min(1).max(120).parse(e.NASSIJ_CARD_PHOTO_POLICY) : undefined,
     officialSite: publicHttps(e.NASSIJ_OFFICIAL_SITE),
     clientPortal: publicHttps(e.NASSIJ_CLIENT_PORTAL),
-    licenceServer: e.NASSIJ_LICENCE_SERVER,
+    licenceServer: e.NASSIJ_LICENCE_SERVER || (e.NASSIJ_INSTALL_HOME && mode === 'production' ? 'https://nassij.org' : undefined),
+    guidedSetup: Boolean(e.NASSIJ_INSTALL_HOME),
     privateStorage: z.string().min(1).parse(e.NASSIJ_PRIVATE_STORAGE),
     keys: new Map(),
     proxyPeers: new Set((e.NASSIJ_TRUSTED_PROXY_IPS ?? '').split(',').map((ip) => ip.trim()).filter(Boolean)
