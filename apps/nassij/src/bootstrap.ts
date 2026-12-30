@@ -1,51 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { link, mkdir, open, realpath, rm, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, sep } from 'node:path';
+import { link, mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { migrate, openDatabase } from '../../../packages/shared/src/database.ts';
 import { createHttpApp, readMode, readOrigin, RequestError, secretMatches, verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
 import { registerUiAssets } from '../../../packages/ui/src/assets.ts';
 import { associationConfig, associationDatabase } from './config.ts';
-import { smtpEnvironment, smtpSettings, verifySmtp } from './communication/smtp.ts';
+import { smtpEnvironmentSettings, smtpSettings, verifySmtp } from './communication/smtp.ts';
+import { configName, configuration, installationServices, installedSettings, readPrivate, settings, toEnvironment } from './installation-config.ts';
 import { installationSecrets, requireNodeVersion } from './preflight.ts';
 import { field, language, page, t } from './view.ts';
 import type { Language, Text } from './view.ts';
 
 const ticketName = 'acces-installation.txt';
 const planName = 'installation-en-cours.json';
-const configName = 'installation.json';
-const configuration = z.strictObject({
-  NASSIJ_PUBLIC_ORIGIN: z.string(),
-  NASSIJ_PRIVATE_STORAGE: z.string(),
-  NASSIJ_MODE: z.enum(['production', 'recette']),
-  NASSIJ_INSTALLATION_ID: z.uuid(),
-  NASSIJ_SETUP_SECRET: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-  NASSIJ_IDENTITY_KEY: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-  NASSIJ_DB_HOST: z.string(),
-  NASSIJ_DB_PORT: z.string(),
-  NASSIJ_DB_NAME: z.string(),
-  NASSIJ_DB_USER: z.string(),
-  NASSIJ_DB_PASSWORD: z.string(),
-  smtp: smtpSettings.optional(),
-});
-type Settings = z.infer<typeof configuration>;
-
-async function readPrivate(directory: string, name: string) {
-  const file = await open(join(directory, name), constants.O_RDONLY | constants.O_NOFOLLOW).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error;
-    return undefined;
-  });
-  if (!file) return;
-  try {
-    const info = await file.stat();
-    if (!info.isFile() || info.size > 16_384 || (info.mode & 0o077) !== 0 ||
-      (process.getuid && info.uid !== process.getuid())) throw new Error('INVALID_INSTALLATION_FILE');
-    return await file.readFile('utf8');
-  } finally { await file.close(); }
-}
-
 // An existing plan or ticket is never replaced, including when two Passenger workers start together.
 async function createPrivate(directory: string, name: string, value: string) {
   const temporary = join(directory, '.install-' + randomUUID());
@@ -55,27 +24,6 @@ async function createPrivate(directory: string, name: string, value: string) {
       if (error.code !== 'EEXIST') throw error;
     });
   } finally { await rm(temporary, { force: true }); }
-}
-
-async function settings(directory: string, name: string): Promise<Settings | undefined> {
-  const value = await readPrivate(directory, name);
-  return value === undefined ? undefined : configuration.parse(JSON.parse(value));
-}
-
-export async function bootstrapHome(value: string, appRoot: string) {
-  if (!isAbsolute(value)) throw new Error('PRIVATE_INSTALL_HOME_REQUIRED');
-  const directory = await realpath(value);
-  if (directory.split(sep).some((part) => part.toLowerCase() === 'public_html')) {
-    throw new Error('PRIVATE_INSTALL_HOME_REQUIRED');
-  }
-  await verifyPrivateStorage(directory, appRoot);
-  return directory;
-}
-
-const toEnvironment = ({ smtp, ...config }: Settings) => ({ ...config, ...smtpEnvironment(smtp) });
-export async function webInstalledSettings(home: string) {
-  const config = await settings(home, configName);
-  return config && toEnvironment(config);
 }
 
 const messages: Record<string, Text> = {
@@ -158,7 +106,7 @@ export async function createBootstrap(home: string, appRoot: string, migrations:
   app.get('/health', (_request, reply) => reply.code(503).send({ status: 'installation-required', application: 'nassij' }));
   app.get('/', (request, reply) => reply.redirect('/install?lang=' + language(request.query)));
   app.get('/install', async (request, reply) => reply.type('text/html; charset=utf-8').send(bootstrapPage(language(request.query), recette,
-    { ready: Boolean(await webInstalledSettings(home)), resume: Boolean(await settings(home, planName)) })));
+    { ready: Boolean(await installedSettings(home)), resume: Boolean(await settings(home, planName)) })));
   app.post('/install', { config: { rateLimit: { max: 8, timeWindow: '1 minute' } } }, async (request, reply) => {
     const lang = language(request.query);
     const render = (status: number, state: Parameters<typeof bootstrapPage>[2]) =>
@@ -168,23 +116,28 @@ export async function createBootstrap(home: string, appRoot: string, migrations:
     if (!submitted.success) return render(422, { error: 'DATABASE_FIELDS_INVALID' });
     const data = submitted.data;
     if (!secretMatches(data.code, code)) return render(403, { error: 'SETUP_ACCESS_DENIED' });
-    if (await webInstalledSettings(home)) return render(200, { ready: true });
+    if (await installedSettings(home)) return render(200, { ready: true });
     let plan = await settings(home, planName);
     if (!plan) {
       const secrets = installationSecrets();
       const smtpInput = { host: data.smtpHost, port: data.smtpPort, security: data.smtpSecurity,
         user: data.smtpUser, password: data.smtpPassword, from: data.smtpFrom };
       const hasSmtp = Object.values(smtpInput).some(Boolean);
-      const smtp = hasSmtp ? smtpSettings.safeParse(smtpInput).data : undefined;
-      if (hasSmtp && !smtp) return render(422, { error: 'SMTP_CONFIGURATION_INVALID' });
+      let smtp;
+      try {
+        smtp = hasSmtp ? smtpSettings.parse(smtpInput) : smtpEnvironmentSettings(environment);
+      } catch {
+        return render(422, { error: 'SMTP_CONFIGURATION_INVALID' });
+      }
       const proposed = configuration.safeParse({
         NASSIJ_PUBLIC_ORIGIN: origin, NASSIJ_MODE: mode, NASSIJ_PRIVATE_STORAGE: storage,
         NASSIJ_INSTALLATION_ID: secrets.installationId, NASSIJ_SETUP_SECRET: code, NASSIJ_IDENTITY_KEY: secrets.identityKey,
         NASSIJ_DB_HOST: environment.NASSIJ_DB_HOST ?? '127.0.0.1', NASSIJ_DB_PORT: environment.NASSIJ_DB_PORT ?? '3306',
         NASSIJ_DB_NAME: data.database, NASSIJ_DB_USER: data.user, NASSIJ_DB_PASSWORD: data.password, smtp,
+        services: installationServices(environment),
       });
       if (!proposed.success) return render(422, { error: 'DATABASE_FIELDS_INVALID' });
-      const candidate = { ...environment, ...toEnvironment(proposed.data) };
+      const candidate = toEnvironment(proposed.data, environment);
       const config = await associationConfig(candidate).catch(() => undefined);
       if (!config || mode === 'production' && (!config.trust || !config.publication)) {
         return render(409, { error: 'EDITOR_PUBLICATION_REQUIRED' });
@@ -210,7 +163,7 @@ export async function createBootstrap(home: string, appRoot: string, migrations:
       data.password !== plan.NASSIJ_DB_PASSWORD)) {
       return render(409, { resume: true, error: 'PREPARATION_IN_PROGRESS' });
     }
-    const env = { ...environment, ...toEnvironment(plan) };
+    const env = toEnvironment(plan, environment);
     const pool = openDatabase(associationDatabase(env));
     try {
       await migrate(pool, 'nassij', migrations);

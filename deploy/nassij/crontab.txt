@@ -1,4 +1,7 @@
-# Hébergement qui arrête les applications inactives (Passenger) : renouveler le bail une fois par jour.
-17 3 * * * cd $HOME/nassij/app && node --env-file=$HOME/nassij/nassij.env apps/nassij/src/licence.js renew
-# Avis par courriel en attente (seulement si NASSIJ_MAIL_COMMAND est renseignée) : retirer le « # » de la ligne.
-#*/10 * * * * cd $HOME/nassij/app && node --env-file=$HOME/nassij/nassij.env apps/nassij/src/communication/operate.js
+# Installation guidée : adapter le dossier privé, le dossier du paquet et le chemin absolu de Node.
+# Dans cPanel, saisir les cinq champs horaires séparément, puis la commande à partir de NASSIJ_INSTALL_HOME.
+#17 * * * * NASSIJ_INSTALL_HOME=/home/compte/nassij-config /chemin/vers/node /home/compte/nassij/app/apps/nassij/src/licence.js renew-due
+#*/10 * * * * NASSIJ_INSTALL_HOME=/home/compte/nassij-config /chemin/vers/node /home/compte/nassij/app/apps/nassij/src/communication/operate.js
+# Installation historique : utiliser à la place ces lignes et conserver le fichier d'environnement existant.
+#17 * * * * /chemin/vers/node --env-file=/home/compte/nassij/nassij.env /home/compte/nassij/app/apps/nassij/src/licence.js renew-due
+#*/10 * * * * /chemin/vers/node --env-file=/home/compte/nassij/nassij.env /home/compte/nassij/app/apps/nassij/src/communication/operate.js

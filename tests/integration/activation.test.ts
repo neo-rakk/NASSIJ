@@ -1,12 +1,14 @@
 // Commercial register and activation by domain, on real MariaDB. Customers, domains and references are fictive.
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { generateKeyPair, SignJWT } from 'jose';
+import { promisify } from 'node:util';
+import { exportSPKI, generateKeyPair, SignJWT } from 'jose';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
 import { Secret } from 'otpauth';
@@ -31,6 +33,7 @@ import { harness } from './identity-consolidation.ts';
 import { baseInstallation } from '../scenarios.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const run = promisify(execFile);
 const nassijMigrations = new URL('../../apps/nassij/migrations/', import.meta.url);
 const licenceMigrations = new URL('../../apps/licence-server/migrations/', import.meta.url);
 const secret = () => randomBytes(24).toString('hex');
@@ -50,7 +53,7 @@ test('licences : offres, titres, activation par domaine, baux, libÃ©ration et rÃ
   cleanup.push(() => rm(storage, { recursive: true, force: true }));
   const suffix = randomBytes(5).toString('hex');
 
-  async function database(label: string) {
+  async function provision(label: string) {
     const name = 'nassij_' + suffix + '_' + label;
     const user = 'ac_' + suffix + '_' + label;
     const accountPassword = secret();
@@ -63,8 +66,10 @@ test('licences : offres, titres, activation par domaine, baux, libÃ©ration et rÃ
       await admin.query('DROP DATABASE IF EXISTS `' + name + '`');
       await admin.query(`DROP USER IF EXISTS '${user}'@'%'`);
     });
-    return pool;
+    return { pool, name, user, accountPassword };
   }
+
+  const database = async (label: string) => (await provision(label)).pool;
 
   const { privateKey, publicKey } = await generateKeyPair('EdDSA', { extractable: true });
   const keyId = 'recette-activation';
@@ -183,7 +188,7 @@ test('licences : offres, titres, activation par domaine, baux, libÃ©ration et rÃ
     const holder = await customer('association', 'assistant@example.invalid');
     const titleId = (await holder.order('essentiel')).body.titleId!;
     const licenceKey = await holder.key(titleId);
-    const guidedDb = await database('guided');
+    const { pool: guidedDb, name, user, accountPassword } = await provision('guided');
     await migrate(guidedDb, 'nassij', nassijMigrations);
     await seedRecetteProfiles(guidedDb, 'recette');
     const guided = await instance('assistant.example.dz', 'guided');
@@ -278,6 +283,32 @@ test('licences : offres, titres, activation par domaine, baux, libÃ©ration et rÃ
     assert.equal((await persisted.read())?.server, server);
     assert.equal(await autoRenew(guidedDb, guided.config, persisted, new Date(Date.now() + 25 * 3_600_000)), 'renewed');
     assert.equal((await site.inject('/?lang=fr')).body.includes('id="setup-wizard"'), false);
+
+    await site.close();
+    sites.delete(new URL(guided.config.origin).hostname);
+    const home = join(storage, 'cron-guided');
+    await mkdir(home, { mode: 0o700 });
+    await writeFile(join(home, 'installation.json'), JSON.stringify({
+      NASSIJ_MODE: 'recette', NASSIJ_PUBLIC_ORIGIN: guided.config.origin,
+      NASSIJ_INSTALLATION_ID: guided.config.installationId, NASSIJ_PRIVATE_STORAGE: guided.config.privateStorage,
+      NASSIJ_SETUP_SECRET: randomBytes(32).toString('base64url'), NASSIJ_IDENTITY_KEY: guided.config.identityKey.toString('base64url'),
+      NASSIJ_DB_HOST: host, NASSIJ_DB_PORT: String(port), NASSIJ_DB_NAME: name, NASSIJ_DB_USER: user,
+      NASSIJ_DB_PASSWORD: accountPassword, services: { NASSIJ_LICENCE_PUBLIC_KEYS: JSON.stringify({ [keyId]: await exportSPKI(publicKey) }) },
+    }), { mode: 0o600 });
+    const held = (await persisted.read())!;
+    await persisted.write({ ...held, renewedAt: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+    const renewals = async () => {
+      const [rows] = await guidedDb.query<RowDataPacket[]>("SELECT COUNT(*) AS total FROM audit_event WHERE action='licence.renewed'");
+      return Number(rows[0]?.total);
+    };
+    const baseline = await renewals();
+    const cron = () => run(process.execPath, ['dist/apps/nassij/src/licence.js', 'renew-due'],
+      { cwd: root, env: { PATH: process.env.PATH, NASSIJ_INSTALL_HOME: home } });
+    const outcomes = (await Promise.all([cron(), cron()])).map(({ stdout }) => stdout.trim());
+    assert.equal(outcomes.filter((outcome) => outcome === 'Licence : renewed').length, 1);
+    assert.ok(outcomes.some((outcome) => /^Licence : (waiting|current)$/.test(outcome)));
+    assert.equal((await cron()).stdout.trim(), 'Licence : current');
+    assert.equal(await renewals(), baseline + 1);
   });
 
   await t.test('activation avant installation : le bail ouvre lâ€™assistant, et les modifications sont permises', async () => {

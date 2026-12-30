@@ -13,7 +13,7 @@ Sans licence valide, aucun nouveau message n'est envoyé ; les messages reçus r
 
 ## Courriel
 
-Sans `NASSIJ_MAIL_COMMAND` (chemin absolu d'une commande compatible `sendmail`) et `NASSIJ_MAIL_FROM`, aucun courriel n'est mis en file. Le serveur vide la file chaque minute. Si l'hébergeur arrête les applications inactives, activer la ligne prévue dans `deploy/crontab.txt`.
+Les avis sont mis en file si un relais SMTP ou une commande compatible `sendmail` avec son adresse d’expédition est configuré. Le serveur vide la file chaque minute. La [tâche Cron](installation.md#tâches-planifiées-cpanel) peut traiter la même file avec Passenger arrêté.
 
 ## Limites
 

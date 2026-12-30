@@ -195,6 +195,22 @@ const day = 86_400_000;
 // Run by the server itself (hourly check) and by the command line: one renewal a day, failures tolerated until
 // the lease ends, retried at most hourly.
 export async function autoRenew(pool: Pool, config: AssociationConfig, store: Store, now = new Date()) {
+  if (!await store.read()) return 'not-activated' as const;
+  const name = 'nassij:renew:' + config.installationId;
+  const connection = await pool.getConnection();
+  try {
+    const [rows] = await connection.execute<(RowDataPacket & { acquired: number | null })[]>(
+      'SELECT GET_LOCK(?, 0) AS acquired', [name]);
+    if (rows[0]?.acquired === 0) return 'waiting' as const;
+    if (rows[0]?.acquired !== 1) throw new Error('RENEWAL_LOCK_UNAVAILABLE');
+    return await renewWhenDue(pool, config, store, now);
+  } finally {
+    // Closing the session releases its lock even if the database connection failed during renewal.
+    connection.destroy();
+  }
+}
+
+async function renewWhenDue(pool: Pool, config: AssociationConfig, store: Store, now: Date) {
   const activation = await store.read();
   if (!activation) return 'not-activated' as const;
   const since = (value?: string) => value ? now.getTime() - Date.parse(value) : Infinity;

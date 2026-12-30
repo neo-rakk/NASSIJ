@@ -14,6 +14,7 @@ import { exportPKCS8, exportSPKI, generateKeyPair } from 'jose';
 import type { RowDataPacket } from 'mysql2/promise';
 import { createConnection } from 'mysql2/promise';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { createAssociationApp } from '../../apps/nassij/src/app.ts';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
 import { ensureInstanceKey } from '../../apps/nassij/src/instance.ts';
@@ -59,7 +60,7 @@ async function freePort() {
   return address.port;
 }
 
-test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }, async (t) => {
+async function testDatabase(t: TestContext) {
   const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
   const port = Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306);
   const password = process.env.NASSIJ_TEST_DB_PASSWORD;
@@ -77,7 +78,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
   const storage = await mkdtemp(join(tmpdir(), 'nassij-db-test-'));
   t.after(() => rm(storage, { recursive: true, force: true }));
 
-  async function provision(testContext: typeof t, label: string) {
+  async function provision(testContext: TestContext, label: string) {
     const database = 'nassij_' + suffix + '_' + label;
     const user = 'ci_' + suffix + '_' + label;
     const accountPassword = secret();
@@ -97,6 +98,11 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
     return { pool, config };
   }
 
+  return { provision, storage };
+}
+
+test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }, async (t) => {
+  const { provision, storage } = await testDatabase(t);
   const { privateKey, publicKey } = await generateKeyPair('EdDSA', { extractable: true });
   const keys = new Map([[keyId, publicKey]]);
   const issueSecret = secret();
@@ -583,45 +589,6 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
     });
   }
 
-  for (const [scenario, kind] of [...[scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const)), [scenarios[4]!, 'sport'] as const]) {
-    const sport = 'profile' in scenario;
-    const title = { gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ', fin: 'Lot 4 — finance — ',
-      sport: 'S1 ED-028 — catalogue omnisport — ', imp: 'Reprise — vérification des fichiers importés — ', 'imp-pro': 'Reprise Pro puis Gratuit — ', 'fin-pro': 'Lot 4 — association Pro — ' }[kind];
-    await t.test(title + scenario.legalName, async (sub) => {
-      const appDb = await provision(sub, (kind === 'audit' ? 'aud' : kind==='imp-pro'?'imppro':kind==='fin-pro'?'finpro':kind) + (sport ? 'csa' : 'asso'));
-      await migrate(appDb.pool, 'nassij', nassijMigrations);
-      await seedRecetteProfiles(appDb.pool, 'recette');
-      const id = randomUUID();
-      const now = Math.floor(Date.now() / 1000);
-      const instanceKey = (await ensureInstanceKey(storage)).thumbprint;
-      const common = { installationId: id, sub: id, environment: 'recette' as const,
-        iss: 'urn:nassij:licences:recette', aud: 'nassij-installation' as const, iat: now - 120, nbf: now - 120 };
-      // Activities use a Pro lease. Other association scenarios still cover historical common-only licences.
-      const freeLicence = (expiry: number) => signLicenceV2(
-        { ...common, version: 2, jti: randomUUID(), exp: expiry, options: [] }, privateKey, keyId);
-      const sign = (expiry: number) => sport || kind === 'act' || kind === 'imp-pro' || kind === 'fin-pro' ? signLease({
-        ...common, version: 3, jti: randomUUID(), exp: expiry, titleId: randomUUID(), holderId: randomUUID(), edition: 'pro',
-        term: 'annual', titleUntil: expiry, softwareVersion: '0.1.0', domain: '127.0.0.1', instanceKey, generation: 1,
-      }, privateKey, keyId) : freeLicence(expiry);
-      const config = { mode: 'recette' as const, origin: 'http://127.0.0.1:' + await freePort(), installationId: id,
-        setupSecret: secret(), keys, privateStorage: storage, instanceKey, identityKey: randomBytes(32) };
-      const app = await createAssociationApp(appDb.pool, config, { appRoot: root, migrations: nassijMigrations });
-      sub.after(() => app.close());
-      const setup = await app.inject({ method: 'POST', url: '/api/v1/installation',
-        headers: { origin: config.origin, 'x-nassij-setup': config.setupSecret },
-        payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
-      assert.equal(setup.statusCode, 201, setup.body);
-      const nature = sport ? 'csa-unisport' : 'association';
-      if (kind === 'imp' || kind === 'imp-pro') await importScenarios(app, appDb.pool, config, Boolean(sport), kind==='imp-pro'?await freeLicence(now+3600):undefined);
-      else if (kind === 'fin' || kind === 'fin-pro') await financeScenarios(app, appDb.pool, config, sport || kind==='fin-pro');
-      else if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1),
-        sport ? undefined : await freeLicence(now + 3600));
-      else if (kind === 'sport') await sportCatalogueScenarios(app, appDb.pool, config, await sign(now - 1));
-      else if (kind === 'audit') await governanceAudit(app, appDb.pool, config, nature);
-      else await governanceScenarios(app, appDb.pool, config, nature, await sign(now - 1));
-    });
-  }
-
   for (const baselineVersion of [6, 7, 8]) {
     await t.test('N2-14 — mandats différés d’une base 00' + baselineVersion, async (sub) => {
       await deferredOfficeUpgrade(await provision(sub, 'deferred' + baselineVersion), storage, baselineVersion);
@@ -778,4 +745,48 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
 
   const [emissions] = await commercial.pool.query<(RowDataPacket & { total: number })[]>('SELECT COUNT(*) AS total FROM licence_issuance');
   assert.equal(Number(emissions[0]?.total), 7);
+});
+
+test('Recettes métier sur MariaDB : gouvernance, activités, finance, imports et sport', { timeout: 420_000 }, async (t) => {
+  const { provision, storage } = await testDatabase(t);
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA');
+  const keys = new Map([[keyId, publicKey]]);
+  for (const [scenario, kind] of [...[scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const)), [scenarios[4]!, 'sport'] as const]) {
+    const sport = 'profile' in scenario;
+    const title = { gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ', fin: 'Lot 4 — finance — ',
+      sport: 'S1 ED-028 — catalogue omnisport — ', imp: 'Reprise — vérification des fichiers importés — ', 'imp-pro': 'Reprise Pro puis Gratuit — ', 'fin-pro': 'Lot 4 — association Pro — ' }[kind];
+    await t.test(title + scenario.legalName, async (sub) => {
+      const appDb = await provision(sub, (kind === 'audit' ? 'aud' : kind==='imp-pro'?'imppro':kind==='fin-pro'?'finpro':kind) + (sport ? 'csa' : 'asso'));
+      await migrate(appDb.pool, 'nassij', nassijMigrations);
+      await seedRecetteProfiles(appDb.pool, 'recette');
+      const id = randomUUID();
+      const now = Math.floor(Date.now() / 1000);
+      const instanceKey = (await ensureInstanceKey(storage)).thumbprint;
+      const common = { installationId: id, sub: id, environment: 'recette' as const,
+        iss: 'urn:nassij:licences:recette', aud: 'nassij-installation' as const, iat: now - 120, nbf: now - 120 };
+      // Activities use a Pro lease. Other association scenarios still cover historical common-only licences.
+      const freeLicence = (expiry: number) => signLicenceV2(
+        { ...common, version: 2, jti: randomUUID(), exp: expiry, options: [] }, privateKey, keyId);
+      const sign = (expiry: number) => sport || kind === 'act' || kind === 'imp-pro' || kind === 'fin-pro' ? signLease({
+        ...common, version: 3, jti: randomUUID(), exp: expiry, titleId: randomUUID(), holderId: randomUUID(), edition: 'pro',
+        term: 'annual', titleUntil: expiry, softwareVersion: '0.1.0', domain: '127.0.0.1', instanceKey, generation: 1,
+      }, privateKey, keyId) : freeLicence(expiry);
+      const config = { mode: 'recette' as const, origin: 'http://127.0.0.1:' + await freePort(), installationId: id,
+        setupSecret: secret(), keys, privateStorage: storage, instanceKey, identityKey: randomBytes(32) };
+      const app = await createAssociationApp(appDb.pool, config, { appRoot: root, migrations: nassijMigrations });
+      sub.after(() => app.close());
+      const setup = await app.inject({ method: 'POST', url: '/api/v1/installation',
+        headers: { origin: config.origin, 'x-nassij-setup': config.setupSecret },
+        payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
+      assert.equal(setup.statusCode, 201, setup.body);
+      const nature = sport ? 'csa-unisport' : 'association';
+      if (kind === 'imp' || kind === 'imp-pro') await importScenarios(app, appDb.pool, config, Boolean(sport), kind==='imp-pro'?await freeLicence(now+3600):undefined);
+      else if (kind === 'fin' || kind === 'fin-pro') await financeScenarios(app, appDb.pool, config, sport || kind==='fin-pro');
+      else if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1),
+        sport ? undefined : await freeLicence(now + 3600));
+      else if (kind === 'sport') await sportCatalogueScenarios(app, appDb.pool, config, await sign(now - 1));
+      else if (kind === 'audit') await governanceAudit(app, appDb.pool, config, nature);
+      else await governanceScenarios(app, appDb.pool, config, nature, await sign(now - 1));
+    });
+  }
 });
