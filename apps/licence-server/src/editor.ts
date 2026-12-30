@@ -14,7 +14,7 @@ import { activationList, journalList, organisationList, publisherFigures } from 
 import {
   confirmOperator, endOperatorSession, loginOperator, publisherOverview, requireOperator,
 } from './operator.ts';
-import { approveReview, confirmPayment, refuseReview } from './register.ts';
+import { approveReview, confirmPayment, correctOfficialNames, refuseReview } from './register.ts';
 import { answerSupport, closeSupport, supportThreads } from './support.ts';
 import { web } from './web.ts';
 
@@ -79,7 +79,8 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
     confirmPayment(pool, { orderId: id(request), reference: checked(reason, fields.reference), operator }));
   for (const [path, decide] of [['accord', approveReview], ['refus', refuseReview]] as const) {
     act('/editeur/commandes/:id/' + path, '/editeur/commandes', true, (request, operator, fields) =>
-      decide(pool, { orderId: id(request), operator, reason: checked(reason, fields.reason) }));
+      decide(pool, { orderId: id(request), operator, reason: checked(reason, fields.reason),
+        registrationRevision: checked(z.string().regex(/^\d+$/).transform(Number), fields.registrationRevision) }));
   }
   act('/editeur/organisations/:id/confirmation-csa', '/editeur/organisations', true, (request, operator, fields) =>
     confirmSportClub(pool, { customerId: id(request), operator,
@@ -87,6 +88,8 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
         reason: z.string().trim().min(10).max(300) }), fields) }));
   act('/editeur/organisations/:id/rectification-csa', '/editeur/organisations', true, (request, operator, fields) =>
     correctSportClub(pool, { customerId: id(request), operator, reason: checked(z.string().trim().min(10).max(300), fields.reason) }));
+  act('/editeur/organisations/:id/denominations', '/editeur/organisations', true, (request, operator, fields) =>
+    correctOfficialNames(pool, id(request), operator, fields));
   act('/editeur/titres/:id/liberation', '/editeur/licences', true, (request, operator, fields) =>
     releaseTitle(pool, id(request), { operator }, checked(reason, fields.reason)));
   act('/editeur/titres/:id/liberation-forcee', '/editeur/licences', true, (request, operator, fields) =>

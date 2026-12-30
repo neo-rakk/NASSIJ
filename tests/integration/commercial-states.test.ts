@@ -10,7 +10,7 @@ import { calculateJwkThumbprint, exportJWK, generateKeyPair, SignJWT } from 'jos
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
 import { confirmActivation, continuityExport, releaseTitle, renewLease, revokeTitle, startActivation } from '../../apps/licence-server/src/activation.ts';
-import { approveReview, confirmPayment, customerHistory, issueKey, orderOffer, refuseReview, registerCustomer, renewTitle } from '../../apps/licence-server/src/register.ts';
+import { approveReview, confirmPayment, correctOfficialNames, customerHistory, issueKey, orderOffer, refuseReview, registerCustomer, renewTitle } from '../../apps/licence-server/src/register.ts';
 import { allowReissue, confirmSportClub, correctSportClub, flagCustomer, reinstateTitle, resumeTitle, suspendTitle, unflagCustomer } from '../../apps/licence-server/src/standing.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 
@@ -63,6 +63,7 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
     ({ registrationNumber, registrationAuthority: 'Autorité fictive', registrationScope, registrationWilaya });
   const register = async (organisationName: string, registration: ReturnType<typeof declared> | string | undefined,
     email: string, nature = 'association') => (await registerCustomer(pool, { organisationName,
+    officialNameFr: organisationName, officialNameAr: 'هيئة تجريبية',
     ...(typeof registration === 'string' ? declared(registration) : registration), nature, email,
     password: 'mot de passe fictif long' })).id;
   const order = (customer: string, offer: string) => orderOffer(pool, customer, { offer, acceptedTerms: sale.termsVersion }, sale);
@@ -95,8 +96,39 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
       'SELECT official_name_fr,official_name_ar FROM customer WHERE id=?', [oldCustomer!]);
     assert.equal(legacy[0]?.official_name_fr, null);
     assert.equal(legacy[0]?.official_name_ar, null);
-    await renew(oldCustomer!, oldTitle!);
+    const originalEnd = await ends(oldTitle!);
+    const examination = await renew(oldCustomer!, oldTitle!);
+    assert.ok('orderId' in examination);
+    assert.equal(examination.state, 'pending-review');
+    assert.deepEqual(await renew(oldCustomer!, oldTitle!), examination);
+    assert.equal(await ends(oldTitle!), originalEnd);
+    assert.equal((await approveReview(pool, decision(examination.orderId))).titleId, oldTitle);
     assert.ok(await ends(oldTitle!) > Date.now() + 360 * 86_400_000);
+  });
+
+  await t.test('une dénomination officielle manquante exige un examen avant délivrance', async () => {
+    const hold = await registerCustomer(pool, { organisationName: 'Association fictive des Érables',
+      officialNameFr: 'Association fictive des Érables', ...declared('DOSSIER-INCOMPLET'), nature: 'association',
+      email: 'dossier-incomplet@example.invalid', password: 'mot de passe fictif long' });
+    const orderId = await held(hold.id, 'identity-incomplete');
+    assert.equal((await customerHistory(pool, hold.id)).titles.length, 0);
+    const next = await orderOffer(pool, hold.id, { offer: 'essentiel', acceptedTerms: sale.termsVersion,
+      officialNameFr: 'Nom de remplacement non autorisé', officialNameAr: 'جمعية القيقب التجريبية' }, sale);
+    assert.equal('orderId' in next ? next.orderId : null, orderId);
+    const [holder] = await pool.execute<RowDataPacket[]>(
+      'SELECT official_name_fr,official_name_ar,registration_revision FROM customer WHERE id=?', [hold.id]);
+    assert.equal(holder[0]?.official_name_fr, 'Association fictive des Érables');
+    assert.equal(holder[0]?.official_name_ar, 'جمعية القيقب التجريبية');
+    await assert.rejects(approveReview(pool, { ...decision(orderId), registrationRevision: 1 }), /REQUEST_STATE_CONFLICT/);
+    const title = await approveReview(pool, { ...decision(orderId), registrationRevision: holder[0]?.registration_revision });
+    assert.ok(title.titleId);
+    await correctOfficialNames(pool, hold.id, operator, { officialNameFr: 'Association fictive des Érables',
+      officialNameAr: 'نادي رياضي للهواة تجريبي', registrationRevision: String(holder[0]?.registration_revision),
+      reason: 'Nouvelles pièces fictives examinées' });
+    await set(title.titleId!, 25);
+    const renewal = await renew(hold.id, title.titleId!);
+    assert.ok('orderId' in renewal);
+    assert.equal(renewal.state, 'pending-review');
   });
 
   await t.test('chacune des dénominations officielles peut déclencher le réexamen', async () => {

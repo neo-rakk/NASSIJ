@@ -142,9 +142,10 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   app.post('/compte/titres/:titleId/renouvellement', submit, async (request, reply) =>
     attempt(request, reply, '/compte/licences', async () => {
       const renewed = await renewTitle(pool, await protectedCustomer(request), titleId(request),
-        { acceptedTerms: form(request).acceptedTerms ?? 'none' }, sale);
+        { acceptedTerms: 'none', ...form(request) }, sale);
       // A paid renewal is an order until the publisher has reconciled the payment.
-      return 'orderId' in renewed ? to(reply, request, '/compte/commandes', { info: 'commande' })
+      return 'orderId' in renewed ? to(reply, request, '/compte/commandes', {
+        info: renewed.state === 'pending-review' ? 'examen' : 'commande' })
         : to(reply, request, '/compte/licences', { info: 'renouvellement' });
     }));
   app.post('/compte/titres/:titleId/liberation', submit, async (request, reply) =>

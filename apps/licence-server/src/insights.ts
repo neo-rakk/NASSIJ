@@ -52,6 +52,7 @@ const slice = (page: number) => ' LIMIT ' + (pageSize + 1) + ' OFFSET ' + (Math.
 export async function organisationList(pool: Pool, page: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT c.id,c.organisation_name,c.nature,c.email,c.created_at,c.registration_number,c.registration_authority,
+     c.official_name_fr,c.official_name_ar,c.registration_revision,
      (SELECT sc.nature FROM confirmed_sport_club sc WHERE sc.customer_id=c.id AND sc.cleared_at IS NULL
        ORDER BY sc.confirmed_at DESC LIMIT 1) AS confirmed_nature,
      COUNT(t.id) AS licences FROM customer c LEFT JOIN title t ON t.customer_id=c.id

@@ -102,6 +102,7 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
 
   async function customer(nature: string, email: string) {
     const created = await call('POST', '/api/v1/customers', { organisationName: 'Client fictif ' + email,
+      officialNameFr: 'Client fictif', officialNameAr: 'هيئة تجريبية',
       registrationNumber: 'FICTIF-' + email, registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature, email, password });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const session = await call('POST', '/api/v1/customer/session', { email, password });

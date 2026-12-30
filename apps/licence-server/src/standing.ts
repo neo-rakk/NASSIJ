@@ -22,10 +22,11 @@ type Organisation = RowDataPacket & {
   customer_id: string; organisation_name: string; nature: Nature;
   registration_number: string | null; registration_authority: string | null; registration_scope: string | null;
   official_name_fr: string | null; official_name_ar: string | null;
+  registration_reviewed_at: string | null;
   registration_wilaya: number | null; review_flagged_at: string | null; changed_at: string;
 };
 const organisation = `c.organisation_name,c.nature,c.official_name_fr,c.official_name_ar,
-  c.registration_number,c.registration_authority,c.registration_scope,c.registration_wilaya,c.review_flagged_at`;
+  c.registration_number,c.registration_authority,c.registration_scope,c.registration_wilaya,c.review_flagged_at,c.registration_reviewed_at`;
 
 // A number means something only with the authority that issued it: the level of that authority and, below the
 // national level, its wilaya. The number alone is never taken as unique.
@@ -118,7 +119,20 @@ function suggestsCsa(name: string) {
   return csaNameV1.test(words);
 }
 
-type ReviewReason = 'revoked-before' | 'duplicate' | 'flagged' | 'csa-name-v1';
+type ReviewReason = 'revoked-before' | 'duplicate' | 'flagged' | 'csa-name-v1' | 'identity-incomplete';
+
+function identityReasons(holder: Organisation): ReviewReason[] {
+  if (holder.registration_reviewed_at) return [];
+  const names = [holder.organisation_name, holder.official_name_fr, holder.official_name_ar];
+  const reasons: ReviewReason[] = [];
+  if (names.some((name) => name !== null && suggestsCsa(name))) reasons.push('csa-name-v1');
+  if (!holder.official_name_fr || !holder.official_name_ar || !registrationKey(holder)) reasons.push('identity-incomplete');
+  return reasons;
+}
+
+export async function renewalIdentityReasons(db: PoolConnection, customer: string) {
+  return identityReasons(await own(db, customer));
+}
 
 // What keeps a free request from being granted automatically: a person then examines the supporting documents.
 export async function reviewReasons(db: PoolConnection, customer: string) {
@@ -132,9 +146,7 @@ export async function reviewReasons(db: PoolConnection, customer: string) {
   if (others.some((held) => sameReference(held, asking) || sameName(held, asking) && (!held.registration_wilaya ||
     !asking.registration_wilaya || held.registration_wilaya === asking.registration_wilaya))) reasons.push('duplicate');
   if (asking.review_flagged_at) reasons.push('flagged');
-  const names = [asking.organisation_name, asking.official_name_fr, asking.official_name_ar];
-  if (names.some((name) => name !== null && suggestsCsa(name))) reasons.push('csa-name-v1');
-  return reasons;
+  return [...reasons, ...identityReasons(asking)];
 }
 
 // A free renewal stops if the organisation was suspended or revoked after this title was issued.

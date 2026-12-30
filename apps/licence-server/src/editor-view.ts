@@ -90,6 +90,8 @@ const reviewReason: Record<string, Text> = {
   flagged: ['Organisation signalée par l’éditeur', 'هيئة أبلغ عنها الناشر'],
   'csa-name-v1': ['La dénomination évoque un CSA. Vérifiez la nature juridique sur pièces.',
     'توحي التسمية بنادٍ رياضي هاوٍ. تحققوا من الصفة القانونية بالوثائق.'],
+  'identity-incomplete': ['La déclaration est incomplète. Vérifiez l’identité juridique sur pièces.',
+    'التصريح ناقص. تحققوا من الهوية القانونية بالوثائق.'],
 };
 
 // A held free request: what was declared, why it is held, and the publisher's decision with its motive.
@@ -106,6 +108,7 @@ function reviewCard(lang: Language, order: Overview['orders'][number]) {
     .map(([language, value]) => `<bdi lang="${language}">${esc(String(value))}</bdi>`).join(' · ');
   const decide = (path: string, key: string, summary: Text, label: Text) => fold(lang, summary,
     sensitive(lang, `/editeur/commandes/${id}/${path}`, key + id,
+      `<input type="hidden" name="registrationRevision" value="${Number(order.registration_revision)}">` +
       motive(lang, key + 'motive-' + id, ['Pièces examinées et motif', 'الوثائق المدروسة والسبب']),
       ['Votre mot de passe pour décider', 'كلمة المرور للقرار'], label));
   return `<article class="nj-card"><h2>${t(lang, ['Licence gratuite à examiner', 'رخصة مجانية للدراسة'])}</h2>` + owner(order) +
@@ -178,6 +181,18 @@ export function licencesView(lang: Language, operator: string, titles: Overview[
 
 export function organisationsView(lang: Language, operator: string, list: Awaited<ReturnType<typeof organisationList>>,
   page: number, notice: Notice) {
+  const names = (row: typeof list.rows[number]) => {
+    const id = esc(String(row.id));
+    return fold(lang, ['Actualiser les dénominations', 'تحديث التسميات'],
+      sensitive(lang, `/editeur/organisations/${id}/denominations`, 'names-' + id,
+        `<input type="hidden" name="registrationRevision" value="${Number(row.registration_revision)}">
+<label for="name-fr-${id}">${t(lang, ['Dénomination officielle en français', 'التسمية الرسمية بالفرنسية'])}</label>
+<input id="name-fr-${id}" name="officialNameFr" dir="ltr" minlength="2" maxlength="200" value="${esc(String(row.official_name_fr ?? ''))}">
+<label for="name-ar-${id}">${t(lang, ['Dénomination officielle en arabe', 'التسمية الرسمية بالعربية'])}</label>
+<input id="name-ar-${id}" name="officialNameAr" dir="rtl" minlength="2" maxlength="200" value="${esc(String(row.official_name_ar ?? ''))}">` +
+        motive(lang, 'name-motif-' + id, ['Justificatif examiné et motif', 'الوثيقة المدروسة والسبب'], 'reason', 10),
+      ['Votre mot de passe pour actualiser', 'كلمة المرور للتحديث'], ['Enregistrer les dénominations', 'تسجيل التسميات']));
+  };
   const status = (organisation: typeof list.rows[number]) => {
     const id = esc(String(organisation.id));
     if (organisation.confirmed_nature) {
@@ -204,7 +219,7 @@ export function organisationsView(lang: Language, operator: string, list: Awaite
     [t(lang, ['Organisation', 'الهيئة']), t(lang, ['Statut déclaré', 'الصفة المصرح بها']), t(lang, ['Courriel', 'البريد']),
       t(lang, ['Inscrite le', 'تاريخ التسجيل']), t(lang, ['Licences', 'الرخص']), t(lang, ['Vérification', 'التحقق'])],
     list.rows.map((row) => ['<bdi>' + esc(String(row.organisation_name)) + '</bdi>', t(lang, natures[row.nature as Nature]),
-      '<bdi>' + esc(String(row.email)) + '</bdi>', day(row.created_at), String(row.licences), status(row)])) : nothing(lang)) +
+      '<bdi>' + esc(String(row.email)) + '</bdi>', day(row.created_at), String(row.licences), status(row) + names(row)])) : nothing(lang)) +
     pagination(lang, page, list.more, (target) => '/editeur/organisations?page=' + target + (lang === 'ar' ? '&lang=ar' : '')), notice);
 }
 
@@ -219,6 +234,7 @@ const actions: Record<string, Text> = {
   'customer.review-unflagged': ['Signalement levé', 'رفع الإبلاغ'],
   'customer.csa-confirmed': ['Statut CSA confirmé', 'تأكيد صفة النادي الرياضي الهاوي'],
   'customer.csa-corrected': ['Constat CSA rectifié', 'تصحيح إثبات صفة النادي الرياضي الهاوي'],
+  'customer.official-names-corrected': ['Dénominations officielles actualisées', 'تحديث التسميات الرسمية'],
   'title.suspended': ['Licence suspendue', 'تعليق رخصة'],
   'title.resumed': ['Suspension levée', 'رفع التعليق'],
   'title.reinstated': ['Licence réactivée', 'إعادة تفعيل رخصة'],
