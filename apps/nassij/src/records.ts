@@ -4,9 +4,8 @@ import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from './config.ts';
 import { readLease } from '../../../packages/contracts/src/licence-v3.ts';
-import { assessLicence, editionOf, editorKeys } from './licensing.ts';
+import { assessLicence, editorKeys, licenceServesNature } from './licensing.ts';
 import type { Verified } from './licensing.ts';
-import { editionServes } from '../../../packages/contracts/src/editions.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { publisherCheckpoint } from './publisher.ts';
 import { requireTechnicalAdmin } from './session.ts';
@@ -45,7 +44,8 @@ async function assertSuccessor(config: AssociationConfig, claims: Verified, curr
     const held = await heldLease(current.licence_token, config);
     // Another title of the same holder is applied on purpose, so Pro may give way to Essentiel (D-111). The same
     // title never comes back older, nor with a lesser edition.
-    if (!held || held.holderId === claims.holderId && claims.iat >= held.iat && (held.titleId !== claims.titleId ||
+    if (!held || held.holderId === claims.holderId && (held.holderNature === undefined || claims.holderNature !== undefined) &&
+      claims.iat >= held.iat && (held.titleId !== claims.titleId ||
       claims.generation >= held.generation && !(held.edition === 'pro' && claims.edition !== 'pro'))) return;
   }
   throw new RequestError(409, 'LICENCE_RENEWAL_CONFLICT');
@@ -60,7 +60,7 @@ export async function applyLicence(
   if (claims.iat < stopped) throw new RequestError(409, 'LICENCE_RENEWAL_CONFLICT');
   const [nature] = await db.query<(RowDataPacket & { nature: Nature })[]>(
     'SELECT p.nature FROM organisation o JOIN regulatory_profile p ON p.code=o.profile_code');
-  if (!editionServes(editionOf(claims), nature[0]!.nature)) throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');
+  if (!licenceServesNature(claims, nature[0]!.nature)) throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');
   const [applied] = await db.execute<RowDataPacket[]>('SELECT id FROM licence_history WHERE id=?', [claims.jti]);
   if (applied.length) throw new RequestError(409, 'LICENCE_RENEWAL_CONFLICT');
   await db.execute('INSERT INTO licence_history (id,installation_id,replaces_id,action) VALUES (?,?,?,?)',

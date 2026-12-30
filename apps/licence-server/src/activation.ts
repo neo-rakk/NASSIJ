@@ -11,7 +11,7 @@ import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import type { ProofFetcher } from './domain-proof.ts';
 import { notify } from './mail.ts';
 import { digest, record } from './register.ts';
-import { assertHolderEdition, lockFreeDecisions } from './standing.ts';
+import { assertHolderEdition, holderNature, lockFreeDecisions } from './standing.ts';
 
 export type Issuer = {
   privateKey: CryptoKey; keyId: string; leaseSeconds: number; verifyDomain: ProofFetcher;
@@ -108,12 +108,14 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
   if (!activation) throw denied();
   const jwk = typeof activation.instance_jwk === 'string' ? JSON.parse(activation.instance_jwk) as object : activation.instance_jwk;
   let jti: string;
+  let profileBinding = false;
   try {
     const { payload } = await jwtVerify(parsed.data.request, await importJWK(jwk as { kty: string }, 'EdDSA'), {
       algorithms: ['EdDSA'], typ: 'nassij-instance-request+jwt', audience: purpose, maxTokenAge: '5 minutes',
       requiredClaims: ['iat', 'jti'],
     });
     jti = z.uuid().parse(payload.jti);
+    profileBinding = payload.profileBinding === true;
   } catch {
     throw denied();
   }
@@ -121,10 +123,10 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
     'INSERT IGNORE INTO request_nonce VALUES (?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)', [jti]);
   if (!used.affectedRows) throw new RequestError(409, 'REQUEST_REPLAYED');
   await pool.query('DELETE FROM request_nonce WHERE expires_at<UTC_TIMESTAMP(3)');
-  return activation;
+  return { ...activation, profileBinding };
 }
 
-async function lease(db: PoolConnection, issuer: Issuer, title: Title, activation: Activation, generation: number) {
+async function lease(db: PoolConnection, issuer: Issuer, title: Title, activation: Activation, generation: number, profileBinding: boolean) {
   const now = seconds(new Date());
   const titleUntil = title.valid_until ? seconds(instant(title.valid_until)) : undefined;
   const exp = Math.min(now + issuer.leaseSeconds, titleUntil ?? Number.MAX_SAFE_INTEGER);
@@ -134,7 +136,9 @@ async function lease(db: PoolConnection, issuer: Issuer, title: Title, activatio
     sub: activation.installation_id, installationId: activation.installation_id, jti, iat: now, nbf: now, exp,
     // Daily renewals: two days left means they have been failing.
     warnAt: exp - Math.min(2 * 86400, Math.ceil((exp - now) / 2)),
-    titleId: title.id, holderId: title.customer_id, edition: title.edition, term: title.term, titleUntil,
+    titleId: title.id, holderId: title.customer_id,
+    holderNature: profileBinding ? await holderNature(db, title.customer_id) : undefined,
+    edition: title.edition, term: title.term, titleUntil,
     softwareVersion: title.software_version, domain: activation.domain, instanceKey: activation.thumbprint, generation,
   }, issuer.privateKey, issuer.keyId);
   // The longest lease ever signed for this installation decides when its domain and title are free again.
@@ -178,7 +182,7 @@ export async function confirmActivation(pool: Pool, issuer: Issuer, body: unknow
     await db.execute("UPDATE activation SET state='active',generation=?,activated_at=UTC_TIMESTAMP(3) WHERE id=?",
       [generation, pending.id]);
     await record(db, title.id, 'activation.confirmed', 'instance:' + pending.thumbprint, { domain: pending.domain, generation });
-    return lease(db, issuer, title, rows[0], generation);
+    return lease(db, issuer, title, rows[0], generation, pending.profileBinding);
   });
 }
 
@@ -196,14 +200,14 @@ export async function renewLease(pool: Pool, issuer: Issuer, body: unknown) {
   }, issuer.privateKey, issuer.keyId) };
 }
 
-async function renew(pool: Pool, issuer: Issuer, signed: Activation) {
+async function renew(pool: Pool, issuer: Issuer, signed: Activation & { profileBinding: boolean }) {
   return transaction(pool, async (db) => {
     await lockFreeDecisions(db);
     const title = await lockedTitle(db, signed.title_id);
     await assertUsable(db, title);
     const [rows] = await db.execute<Activation[]>("SELECT * FROM activation WHERE id=? AND state='active' FOR UPDATE", [signed.id]);
     if (!rows[0]) throw new RequestError(409, 'ACTIVATION_RELEASED');
-    return lease(db, issuer, title, rows[0], rows[0].generation!);
+    return lease(db, issuer, title, rows[0], rows[0].generation!, signed.profileBinding);
   });
 }
 

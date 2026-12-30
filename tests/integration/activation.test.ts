@@ -182,6 +182,10 @@ test('licences : offres, titres, activation par domaine, baux, lib√©ration et r√
   await t.test('activation avant installation : le bail ouvre l‚Äôassistant, et les modifications sont permises', async () => {
     const before = await activation();
     assert.equal(before.installed, false);
+    assert.ok('lease' in before && before.lease);
+    const bound = await assessLicence(before.lease, main.config);
+    assert.ok('claims' in bound && bound.claims?.version === 3);
+    assert.equal(bound.claims.holderNature, 'association');
     const setup = await app.inject({ method: 'POST', url: '/api/v1/installation',
       headers: { origin: main.config.origin, 'x-nassij-setup': main.config.setupSecret },
       payload: { ...baseInstallation, licence: 'lease' in before ? before.lease : '' } });
@@ -337,11 +341,12 @@ test('licences : offres, titres, activation par domaine, baux, lib√©ration et r√
     await data.query('UPDATE installation SET licence_token=?,released_at=NULL WHERE singleton=1', ['']);
     const [people] = await data.query<(RowDataPacket & { total: number })[]>('SELECT COUNT(*) AS total FROM audit_event');
     let order = Math.floor(Date.now() / 1000) - 60;
-    const apply = async (titleId: string, edition: 'pro' | 'essentiel') => {
+    const apply = async (titleId: string, edition: 'pro' | 'essentiel',
+      holderNature?: 'association' | 'csa-unisport') => {
       const iat = ++order;
       const token = await signLease({ version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette',
         aud: 'nassij-installation', sub: main.config.installationId, installationId: main.config.installationId,
-        jti: randomUUID(), iat, nbf: iat, exp: iat + 3600, titleId, holderId, edition, term: 'annual',
+        jti: randomUUID(), iat, nbf: iat, exp: iat + 3600, titleId, holderId, holderNature, edition, term: 'annual',
         titleUntil: iat + 3600, softwareVersion: '0.1.0', domain: 'nouveau.example.dz',
         instanceKey: main.config.instanceKey!, generation: 1 }, privateKey, keyId);
       const assessed = await assessLicence(token, main.config);
@@ -353,10 +358,12 @@ test('licences : offres, titres, activation par domaine, baux, lib√©ration et r√
       });
     };
     const pro = randomUUID();
-    await apply(pro, 'pro');
+    await assert.rejects(apply(pro, 'pro', 'csa-unisport'), /LICENCE_EDITION_INCOMPATIBLE/);
+    await apply(pro, 'pro', 'association');
+    await assert.rejects(apply(randomUUID(), 'pro'), /LICENCE_RENEWAL_CONFLICT/);
     // The same title never loses its edition; a different title of the same holder, entered on purpose, may.
-    await assert.rejects(apply(pro, 'essentiel'), /LICENCE_RENEWAL_CONFLICT/);
-    await apply(randomUUID(), 'essentiel');
+    await assert.rejects(apply(pro, 'essentiel', 'association'), /LICENCE_RENEWAL_CONFLICT/);
+    await apply(randomUUID(), 'essentiel', 'association');
     await mutate();
     const [after] = await data.query<(RowDataPacket & { total: number })[]>('SELECT COUNT(*) AS total FROM audit_event');
     assert.ok(Number(after[0]!.total) >= Number(people[0]!.total));

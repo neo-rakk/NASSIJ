@@ -59,14 +59,19 @@ function registrationKey(row: Organisation) {
 // Legal decisions and the operations that grant rights share the free-issue lock.
 export const lockFreeDecisions = (db: PoolConnection) => db.query('SELECT singleton FROM free_issue_lock FOR UPDATE');
 
-export async function assertHolderEdition(db: PoolConnection, customer: string, edition: Edition) {
-  if (edition !== 'essentiel') return;
+export async function holderNature(db: PoolConnection, customer: string): Promise<Nature> {
   const holder = await own(db, customer);
-  if (!editionServes(edition, holder.nature)) throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
-  const [confirmed] = await db.execute<RowDataPacket[]>(
-    'SELECT 1 FROM confirmed_sport_club WHERE cleared_at IS NULL AND (customer_id=? OR registration_key=?) LIMIT 1',
+  const [confirmed] = await db.execute<(RowDataPacket & { nature: Nature })[]>(
+    `SELECT nature FROM confirmed_sport_club WHERE cleared_at IS NULL AND (customer_id=? OR registration_key=?)
+      ORDER BY confirmed_at DESC,registration_key LIMIT 1`,
     [customer, registrationKey(holder)]);
-  if (confirmed.length) throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
+  return confirmed[0]?.nature ?? holder.nature;
+}
+
+export async function assertHolderEdition(db: PoolConnection, customer: string, edition: Edition) {
+  if (edition === 'essentiel' && !editionServes(edition, await holderNature(db, customer))) {
+    throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
+  }
 }
 
 export async function confirmSportClub(pool: Pool, input: {

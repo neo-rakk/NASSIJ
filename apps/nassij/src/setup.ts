@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
-import { assessLicence, editionOf } from './licensing.ts';
-import { editionServes } from '../../../packages/contracts/src/editions.ts';
+import { assessLicence, licenceServesNature } from './licensing.ts';
 import { publisherCheckpoint } from './publisher.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError, secretMatches } from '../../../packages/shared/src/runtime.ts';
@@ -57,7 +56,7 @@ export async function setup(pool: Pool, config: Config, secret: string | undefin
     const takeover = data.takeover;
     if (takeover && (takeover.operatingFrom > today || takeover.foundedOn > takeover.operatingFrom ||
       (takeover.approvedOn ?? today) > today)) throw new RequestError(422, 'INVALID_DATE_RANGE');
-    if (!editionServes(editionOf(currentLicence.claims), profile.nature)) {
+    if (!licenceServesNature(currentLicence.claims, profile.nature)) {
       throw new RequestError(422, 'LICENCE_EDITION_INCOMPATIBLE');
     }
     await db.execute('INSERT INTO installation (singleton,id,mode,licence_id,licence_token) VALUES (1,?,?,?,?)',
