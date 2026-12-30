@@ -782,7 +782,13 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
       payload: 'full_name=Demande+fictive&email=ancienne%40example.invalid&organization=Association+fictive&consent=1' });
       assert.match(String(repeated.headers.location), /preinscription=ok/);
     } finally {
-      await prelaunch.close();
+      // This is the last browser scenario. Close its page before stopping the server it still uses.
+      try {
+        await page.close();
+      } finally {
+        prelaunch.server.closeAllConnections();
+        await prelaunch.close();
+      }
     }
   });
 });
