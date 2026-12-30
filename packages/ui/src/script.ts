@@ -29,6 +29,24 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('click', (event) => {
   for (const menu of document.querySelectorAll('.nj-menu[open]')) if (!menu.contains(event.target)) menu.open = false;
 });
+for (const button of document.querySelectorAll('button[data-copy-target]')) {
+  button.addEventListener('click', async () => {
+    const target = document.getElementById(button.dataset.copyTarget);
+    const status = document.getElementById(button.dataset.copyTarget + '-status');
+    if (!target || !status) return;
+    try {
+      await navigator.clipboard.writeText(target.textContent.trim());
+      status.textContent = arabic ? 'تم النسخ.' : 'Clé copiée.';
+    } catch {
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      status.textContent = arabic ? 'انسخوا النص المحدد.' : 'Copiez le texte sélectionné.';
+    }
+  });
+}
 let confirmed;
 document.addEventListener('submit', (event) => {
   const button = event.submitter;

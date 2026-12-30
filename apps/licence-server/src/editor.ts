@@ -14,7 +14,8 @@ import { activationList, journalList, organisationList, publisherFigures } from 
 import {
   confirmOperator, endOperatorSession, loginOperator, publisherOverview, requireOperator,
 } from './operator.ts';
-import { approveReview, confirmPayment, correctOfficialNames, refuseReview } from './register.ts';
+import { approveReview, confirmPayment, correctOfficialNames, issueKey, refuseReview } from './register.ts';
+import { shownKey } from './portal-view.ts';
 import { answerSupport, closeSupport, supportThreads } from './support.ts';
 import { web } from './web.ts';
 
@@ -90,6 +91,12 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
     correctSportClub(pool, { customerId: id(request), operator, reason: checked(z.string().trim().min(10).max(300), fields.reason) }));
   act('/editeur/organisations/:id/denominations', '/editeur/organisations', true, (request, operator, fields) =>
     correctOfficialNames(pool, id(request), operator, fields));
+  app.post('/editeur/titres/:id/cle', submit, async (request, reply) =>
+    attempt(request, reply, '/editeur/licences', async () => {
+      const operator = await confirmOperator(pool, session(request), form(request).password);
+      const { licenceKey } = await issueKey(pool, id(request), { operator }, site.operatorKey);
+      return html(reply, shownKey(language(request), licenceKey, '/editeur/licences'));
+    }));
   act('/editeur/titres/:id/liberation', '/editeur/licences', true, (request, operator, fields) =>
     releaseTitle(pool, id(request), { operator }, checked(reason, fields.reason)));
   act('/editeur/titres/:id/liberation-forcee', '/editeur/licences', true, (request, operator, fields) =>

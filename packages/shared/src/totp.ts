@@ -1,22 +1,15 @@
 // Time-based one-time codes, with the seed encrypted at rest and bound to its account.
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { Secret, TOTP } from 'otpauth';
+import { sealBytes, openSealedBytes } from './sealed.ts';
 
 const context = (account: string) => Buffer.from('nassij:totp:v1:' + account);
 
 export function encryptFactor(seed: Secret, key: Buffer, account: string) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(context(account));
-  const data = Buffer.concat([cipher.update(Buffer.from(seed.buffer)), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), data]);
+  return sealBytes(Buffer.from(seed.buffer), key, context(account));
 }
 
 export function readFactor(value: Buffer, key: Buffer, account: string) {
-  const cipher = createDecipheriv('aes-256-gcm', key, value.subarray(0, 12));
-  cipher.setAAD(context(account));
-  cipher.setAuthTag(value.subarray(12, 28));
-  const clear = Buffer.concat([cipher.update(value.subarray(28)), cipher.final()]);
+  const clear = openSealedBytes(value, key, context(account));
   return new Secret({ buffer: new Uint8Array(clear).buffer });
 }
 

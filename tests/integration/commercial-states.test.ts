@@ -11,7 +11,7 @@ import { readLease } from '../../packages/contracts/src/licence-v3.ts';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
 import { confirmActivation, continuityExport, releaseTitle, renewLease, revokeTitle, startActivation } from '../../apps/licence-server/src/activation.ts';
-import { approveReview, confirmPayment, correctOfficialNames, customerHistory, issueKey, orderOffer, refuseReview, registerCustomer, renewTitle } from '../../apps/licence-server/src/register.ts';
+import { approveReview, confirmPayment, correctOfficialNames, customerHistory, digest, issueKey, orderOffer, refuseReview, registerCustomer, renewTitle } from '../../apps/licence-server/src/register.ts';
 import { allowReissue, confirmSportClub, correctSportClub, flagCustomer, reinstateTitle, resumeTitle, suspendTitle, unflagCustomer } from '../../apps/licence-server/src/standing.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 
@@ -19,6 +19,7 @@ const licenceMigrations = new URL('../../apps/licence-server/migrations/', impor
 const sale = { termsVersion: 'recette-1', offerUnqualified: true };
 const operator = 'operateur fictif';
 const reason = 'motif fictif de recette';
+const publisherKey = randomBytes(32);
 
 test('états commerciaux : migration, révocation, suspension, renouvellement et déclarations', { timeout: 180_000 }, async (t) => {
   const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
@@ -55,9 +56,30 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
     VALUES (?,'Association fictive Ancienne','association','ancienne@example.invalid','x')`, [oldCustomer!]);
   await pool.execute(`INSERT INTO purchase_order (id,customer_id,offer,catalogue_version,price_dzd,terms_version,state)
     VALUES (?,?,'essentiel',1,0,'recette-1','fulfilled')`, [oldOrder!, oldCustomer!]);
-  await pool.execute(`INSERT INTO title (id,customer_id,order_id,edition,term,software_version,valid_until)
-    VALUES (?,?,?,'essentiel','annual','0.1.0',UTC_TIMESTAMP(3)+INTERVAL 30 DAY)`, [oldTitle!, oldCustomer!, oldOrder!]);
+  const historic = randomBytes(32).toString('base64url');
+  await pool.execute(`INSERT INTO title (id,customer_id,order_id,edition,term,software_version,valid_until,key_digest)
+    VALUES (?,?,?,'essentiel','annual','0.1.0',UTC_TIMESTAMP(3)+INTERVAL 30 DAY,?)`,
+  [oldTitle!, oldCustomer!, oldOrder!, digest(historic)]);
   await migrate(pool, 'licence', licenceMigrations);
+
+  await t.test('une clé historique est inchangée avant remplacement explicite et la suivante reste unique', async () => {
+    const title = oldTitle!;
+    const customer = oldCustomer!;
+    const read = () => issueKey(pool, title, { customer }, publisherKey);
+    await assert.rejects(read(), /LICENCE_KEY_REPLACEMENT_REQUIRED/);
+    await assert.rejects(issueKey(pool, title, { operator }, publisherKey), /LICENCE_KEY_REPLACEMENT_REQUIRED/);
+    await assert.rejects(issueKey(pool, title, { customer: randomUUID(), replace: true }, publisherKey), /NOT_FOUND/);
+    const [rows] = await pool.execute<RowDataPacket[]>('SELECT key_digest,key_sealed FROM title WHERE id=?', [title]);
+    assert.deepEqual(rows[0]?.key_digest, digest(historic));
+    assert.equal(rows[0]?.key_sealed, null);
+    const { licenceKey } = await issueKey(pool, title, { customer, replace: true }, publisherKey);
+    assert.notEqual(licenceKey, historic);
+    assert.deepEqual(await Promise.all([read(), issueKey(pool, title, { operator }, publisherKey)]),
+      [{ licenceKey }, { licenceKey }]);
+    const [replaced] = await pool.execute<RowDataPacket[]>('SELECT key_digest,key_sealed FROM title WHERE id=?', [title]);
+    assert.deepEqual(replaced[0]?.key_digest, digest(licenceKey));
+    assert.equal(replaced[0]?.key_sealed.includes(Buffer.from(licenceKey)), false);
+  });
 
   // A declaration is what the organisation says of itself; nothing here is an official verification.
   const declared = (registrationNumber: string, registrationWilaya = 16, registrationScope = 'commune') =>
@@ -151,7 +173,7 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
     const disputed = await register('C.S.A. fictif de l’Est', 'REG-CSA-42', 'identite-pending@example.invalid');
     const titleId = await free(id);
     const orderId = await held(disputed, 'duplicate', 'csa-name-v1');
-    const { licenceKey } = await issueKey(pool, id, titleId);
+    const { licenceKey } = await issueKey(pool, titleId, { customer: id }, publisherKey);
     const instance = await generateKeyPair('EdDSA', { extractable: true });
     const instanceKey = await exportJWK(instance.publicKey);
     const activation = { licenceKey, installationId: randomUUID(), domain: 'atelier.example.dz', instanceKey };
@@ -174,7 +196,7 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
     await assert.rejects(confirmSportClub(pool, { customerId: id, nature: 'csa-unisport', operator, reason }),
       /REQUEST_STATE_CONFLICT/);
     await assert.rejects(approveReview(pool, decision(orderId)), /OFFER_NOT_ELIGIBLE/);
-    await assert.rejects(issueKey(pool, id, titleId), /OFFER_NOT_ELIGIBLE/);
+    await assert.rejects(issueKey(pool, titleId, { customer: id }, publisherKey), /OFFER_NOT_ELIGIBLE/);
     await assert.rejects(startActivation(pool, activation), /OFFER_NOT_ELIGIBLE/);
     await assert.rejects(confirmActivation(pool, issuer, { request: await signed('confirm') }), /OFFER_NOT_ELIGIBLE/);
     await assert.rejects(renewLease(pool, issuer, { request: await signed('renew') }), /OFFER_NOT_ELIGIBLE/);
@@ -191,7 +213,7 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
     assert.equal((await order(id, 'pro-annual')).state, 'pending-payment');
     await assert.rejects(correctSportClub(pool, { customerId: alias, operator, reason }), /REQUEST_STATE_CONFLICT/);
     await correctSportClub(pool, { customerId: id, operator, reason: 'Nouveau justificatif fictif examiné' });
-    assert.ok((await issueKey(pool, id, titleId)).licenceKey);
+    assert.ok((await issueKey(pool, titleId, { customer: id }, publisherKey)).licenceKey);
     assert.equal((await events(id)).at(-1)?.action, 'customer.csa-corrected');
   });
 
@@ -313,14 +335,14 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
     const title = await free(owner);
     await set(title, 30);
     await suspendTitle(pool, { titleId: title, operator, reason });
-    await assert.rejects(issueKey(pool, owner, title), /TITLE_SUSPENDED/);
+    await assert.rejects(issueKey(pool, title, { customer: owner }, publisherKey), /TITLE_SUSPENDED/);
     await assert.rejects(renew(owner, title), /TITLE_SUSPENDED/);
     await set(title, -1);
     await held(owner, 'revoked-before');
     await set(title, 30);
     await assert.rejects(suspendTitle(pool, { titleId: title, operator, reason }), /REQUEST_STATE_CONFLICT/);
     await resumeTitle(pool, { titleId: title, operator, reason });
-    assert.ok((await issueKey(pool, owner, title)).licenceKey);
+    assert.ok((await issueKey(pool, title, { customer: owner }, publisherKey)).licenceKey);
     assert.equal(await free(owner), title);
   });
 
