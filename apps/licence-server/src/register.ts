@@ -10,7 +10,7 @@ import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { checkSecondFactor } from './account.ts';
 import { attempting, confirming } from './attempts.ts';
 import { notify } from './mail.ts';
-import { assertNotBlocked, identityKey, reviewReasons } from './standing.ts';
+import { assertHolderEdition, assertNotBlocked, identityKey, lockFreeDecisions, reviewReasons } from './standing.ts';
 import type { Source } from './attempts.ts';
 import { acquire, grantOffered, marketedVersion } from './versions.ts';
 
@@ -160,7 +160,7 @@ export async function orderOffer(pool: Pool, customer: string, body: unknown, sa
   if (!offer.onSale && !sale.offerUnqualified) throw new RequestError(409, 'OFFER_NOT_AVAILABLE');
   return transaction(pool, async (db) => {
     // Taken first: the checks of two free requests never overlap.
-    if (offer.priceDzd === 0) await db.query('SELECT singleton FROM free_issue_lock FOR UPDATE');
+    if (offer.priceDzd === 0) await lockFreeDecisions(db);
     const [owners] = await db.execute<(RowDataPacket & { nature: Nature; registration_wilaya: number | null })[]>(
       'SELECT nature,registration_wilaya FROM customer WHERE id=? FOR UPDATE', [customer]);
     if (!editionServes(offer.edition, owners[0]!.nature)) throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
@@ -170,6 +170,7 @@ export async function orderOffer(pool: Pool, customer: string, body: unknown, sa
         if (!complete(parsed.data)) throw new RequestError(422, 'REGISTRATION_REQUIRED');
         await declare(db, customer, parsed.data);
       }
+      await assertHolderEdition(db, customer, offer.edition);
       // Asking again returns the title already held: free issue is idempotent.
       const [held] = await db.execute<(RowDataPacket & { id: string })[]>(
         `SELECT id FROM title WHERE customer_id=? AND edition='essentiel' AND revoked_at IS NULL AND suspended_at IS NULL
@@ -222,15 +223,13 @@ export async function confirmPayment(pool: Pool, input: { orderId: string; refer
 // The publisher examined the documents of a held request and decides, with its motive (D-113, D-115).
 function review(approve: boolean) {
   return (pool: Pool, input: { orderId: string; operator: string; reason: string }) => transaction(pool, async (db) => {
-    const [rows] = await db.execute<(Order & { nature: Nature })[]>(
-      `SELECT o.id,o.customer_id,o.offer,o.state,c.nature FROM purchase_order o
-       JOIN customer c ON c.id=o.customer_id WHERE o.id=? FOR UPDATE`, [input.orderId]);
+    if (approve) await lockFreeDecisions(db);
+    const [rows] = await db.execute<Order[]>(
+      'SELECT id,customer_id,offer,state FROM purchase_order WHERE id=? FOR UPDATE', [input.orderId]);
     const order = rows[0];
     if (!order) throw new RequestError(404, 'NOT_FOUND');
     if (order.state !== 'pending-review') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-    if (approve && !editionServes(catalogue.offers[order.offer].edition, order.nature)) {
-      throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
-    }
+    if (approve) await assertHolderEdition(db, order.customer_id, catalogue.offers[order.offer].edition);
     await record(db, order.id, approve ? 'order.review-approved' : 'order.review-refused', input.operator,
       { reason: input.reason });
     if (approve) return { titleId: await fulfil(db, order, input.operator) };
@@ -245,13 +244,13 @@ export const refuseReview = review(false);
 
 type Title = RowDataPacket & {
   id: string; edition: 'essentiel' | 'pro'; term: 'annual' | 'perpetual'; valid_until: string | null;
-  revoked_at: string | null; suspended_at: string | null; nature: Nature; issued_at: string;
+  revoked_at: string | null; suspended_at: string | null; issued_at: string;
 };
 
 async function ownTitle(db: PoolConnection, customer: string, id: string) {
   const [rows] = await db.execute<Title[]>(
-    `SELECT t.id,t.edition,t.term,t.valid_until,t.revoked_at,t.suspended_at,t.issued_at,c.nature FROM title t
-     JOIN customer c ON c.id=t.customer_id WHERE t.id=? AND t.customer_id=? FOR UPDATE`, [id, customer]);
+    `SELECT id,edition,term,valid_until,revoked_at,suspended_at,issued_at FROM title
+     WHERE id=? AND customer_id=? FOR UPDATE`, [id, customer]);
   if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
   assertStanding(rows[0]);
   return rows[0];
@@ -284,7 +283,9 @@ async function extend(db: PoolConnection, order: Order, actor: string) {
 // The key is shown once and stored as a digest; asking again replaces it.
 export async function issueKey(pool: Pool, customer: string, titleId: string) {
   return transaction(pool, async (db) => {
-    await ownTitle(db, customer, titleId);
+    await lockFreeDecisions(db);
+    const title = await ownTitle(db, customer, titleId);
+    await assertHolderEdition(db, customer, title.edition);
     const licenceKey = secretToken();
     await db.execute('UPDATE title SET key_digest=? WHERE id=?', [digest(licenceKey), titleId]);
     await record(db, titleId, 'title.key-issued', customer);
@@ -298,10 +299,12 @@ export async function renewTitle(pool: Pool, customer: string, titleId: string, 
   const parsed = z.strictObject({ acceptedTerms: z.string() }).safeParse(body);
   if (!parsed.success || parsed.data.acceptedTerms !== sale.termsVersion) throw new RequestError(409, 'TERMS_NOT_ACCEPTED');
   return transaction(pool, async (db) => {
+    await lockFreeDecisions(db);
     const title = await ownTitle(db, customer, titleId);
-    if (title.term !== 'annual' || !editionServes(title.edition, title.nature)) {
+    if (title.term !== 'annual') {
       throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
     }
+    await assertHolderEdition(db, customer, title.edition);
     if (endOf(title) - Date.now() > renewalWindow) throw new RequestError(409, 'RENEWAL_TOO_EARLY');
     if (title.edition === 'essentiel') {
       await assertNotBlocked(db, customer, title.issued_at);

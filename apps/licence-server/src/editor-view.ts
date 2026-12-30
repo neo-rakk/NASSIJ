@@ -178,10 +178,33 @@ export function licencesView(lang: Language, operator: string, titles: Overview[
 
 export function organisationsView(lang: Language, operator: string, list: Awaited<ReturnType<typeof organisationList>>,
   page: number, notice: Notice) {
+  const status = (organisation: typeof list.rows[number]) => {
+    const id = esc(String(organisation.id));
+    if (organisation.confirmed_nature) {
+      return badge(t(lang, natures[organisation.confirmed_nature as Nature]), 'warn') +
+        fold(lang, ['Rectifier le constat', 'تصحيح الإثبات'],
+          sensitive(lang, `/editeur/organisations/${id}/rectification-csa`, 'csa-correction-' + id,
+            motive(lang, 'csa-correction-motif-' + id, ['Justificatif de rectification et motif', 'وثيقة التصحيح والسبب'], 'reason', 10),
+            ['Votre mot de passe pour rectifier', 'كلمة المرور للتصحيح'], ['Rectifier le constat', 'تصحيح الإثبات'],
+            ['Enregistrer la rectification ?', 'تسجيل التصحيح؟']));
+    }
+    if (!organisation.registration_number || !organisation.registration_authority) return '—';
+    return fold(lang, ['Confirmer le statut CSA', 'تأكيد صفة النادي الرياضي الهاوي'],
+      `<p><bdi>${esc(String(organisation.registration_authority))}</bdi> · <bdi>${esc(String(organisation.registration_number))}</bdi></p>` +
+      sensitive(lang, `/editeur/organisations/${id}/confirmation-csa`, 'csa-' + id,
+        `<label for="classification-${id}">${t(lang, ['Statut constaté', 'الصفة المثبتة'])}</label>
+<select id="classification-${id}" name="nature" required><option value=""></option>
+<option value="csa-unisport">${t(lang, natures['csa-unisport'])}</option>
+<option value="csa-omnisports">${t(lang, natures['csa-omnisports'])}</option></select>` +
+        motive(lang, 'csa-motif-' + id, ['Justificatif examiné et motif', 'الوثيقة المدروسة والسبب'], 'reason', 10),
+      ['Votre mot de passe pour confirmer', 'كلمة المرور للتأكيد'], ['Confirmer le statut CSA', 'تأكيد الصفة'],
+      ['Bloquer les nouvelles opérations Gratuit pour ce CSA ?', 'إيقاف العمليات المجانية الجديدة لهذا النادي؟']));
+  };
   return editorPage(lang, operator, 'organisations', (list.rows.length ? table(t(lang, ['Organisations clientes', 'الهيئات الزبونة']),
-    [t(lang, ['Organisation', 'الهيئة']), t(lang, ['Statut', 'الصفة']), t(lang, ['Courriel', 'البريد']), t(lang, ['Inscrite le', 'تاريخ التسجيل']), t(lang, ['Licences', 'الرخص'])],
+    [t(lang, ['Organisation', 'الهيئة']), t(lang, ['Statut déclaré', 'الصفة المصرح بها']), t(lang, ['Courriel', 'البريد']),
+      t(lang, ['Inscrite le', 'تاريخ التسجيل']), t(lang, ['Licences', 'الرخص']), t(lang, ['Vérification', 'التحقق'])],
     list.rows.map((row) => ['<bdi>' + esc(String(row.organisation_name)) + '</bdi>', t(lang, natures[row.nature as Nature]),
-      '<bdi>' + esc(String(row.email)) + '</bdi>', day(row.created_at), String(row.licences)])) : nothing(lang)) +
+      '<bdi>' + esc(String(row.email)) + '</bdi>', day(row.created_at), String(row.licences), status(row)])) : nothing(lang)) +
     pagination(lang, page, list.more, (target) => '/editeur/organisations?page=' + target + (lang === 'ar' ? '&lang=ar' : '')), notice);
 }
 
@@ -194,6 +217,8 @@ const actions: Record<string, Text> = {
   'order.review-refused': ['Demande refusée après examen', 'رفض الطلب بعد الدراسة'],
   'customer.review-flagged': ['Organisation signalée', 'الإبلاغ عن هيئة'],
   'customer.review-unflagged': ['Signalement levé', 'رفع الإبلاغ'],
+  'customer.csa-confirmed': ['Statut CSA confirmé', 'تأكيد صفة النادي الرياضي الهاوي'],
+  'customer.csa-corrected': ['Constat CSA rectifié', 'تصحيح إثبات صفة النادي الرياضي الهاوي'],
   'title.suspended': ['Licence suspendue', 'تعليق رخصة'],
   'title.resumed': ['Suspension levée', 'رفع التعليق'],
   'title.reinstated': ['Licence réactivée', 'إعادة تفعيل رخصة'],

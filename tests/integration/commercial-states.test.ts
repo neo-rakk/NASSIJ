@@ -1,16 +1,17 @@
 // Expiry, suspension, revocation and reissue of commercial titles (D-110 to D-114). Fictitious data only.
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFile, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
+import { calculateJwkThumbprint, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
-import { continuityExport, revokeTitle } from '../../apps/licence-server/src/activation.ts';
-import { approveReview, confirmPayment, issueKey, orderOffer, refuseReview, registerCustomer, renewTitle } from '../../apps/licence-server/src/register.ts';
-import { allowReissue, flagCustomer, reinstateTitle, resumeTitle, suspendTitle, unflagCustomer } from '../../apps/licence-server/src/standing.ts';
+import { confirmActivation, continuityExport, releaseTitle, renewLease, revokeTitle, startActivation } from '../../apps/licence-server/src/activation.ts';
+import { approveReview, confirmPayment, customerHistory, issueKey, orderOffer, refuseReview, registerCustomer, renewTitle } from '../../apps/licence-server/src/register.ts';
+import { allowReissue, confirmSportClub, correctSportClub, flagCustomer, reinstateTitle, resumeTitle, suspendTitle, unflagCustomer } from '../../apps/licence-server/src/standing.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 
 const licenceMigrations = new URL('../../apps/licence-server/migrations/', import.meta.url);
@@ -110,6 +111,51 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
       const [titles] = await pool.execute<RowDataPacket[]>('SELECT id FROM title WHERE customer_id=?', [customer.id]);
       assert.equal(titles.length, 0);
     }
+  });
+
+  await t.test('un CSA confirmé suit sa référence et conserve son historique', async () => {
+    const id = await register('Association fictive de l’Est', 'REG-CSA-42', 'identite-csa@example.invalid');
+    const disputed = await register('C.S.A. fictif de l’Est', 'REG-CSA-42', 'identite-pending@example.invalid');
+    const titleId = await free(id);
+    const orderId = await held(disputed, 'duplicate', 'csa-name-v1');
+    const { licenceKey } = await issueKey(pool, id, titleId);
+    const instance = await generateKeyPair('EdDSA', { extractable: true });
+    const instanceKey = await exportJWK(instance.publicKey);
+    const activation = { licenceKey, installationId: randomUUID(), domain: 'atelier.example.dz', instanceKey };
+    const pending = await startActivation(pool, activation);
+    const signer = await generateKeyPair('EdDSA');
+    const thumbprint = await calculateJwkThumbprint(instanceKey);
+    const issuer = { privateKey: signer.privateKey, keyId: 'recette-identite',
+      leaseSeconds: 86400, verifyDomain: async () => thumbprint };
+    const signed = (purpose: 'confirm' | 'renew') => new SignJWT({ activationId: pending.activationId })
+      .setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
+      .setAudience(purpose).setJti(randomUUID()).setIssuedAt().sign(instance.privateKey);
+    const initial = await confirmActivation(pool, issuer, { request: await signed('confirm') });
+    assert.ok(initial.token);
+    await confirmSportClub(pool, { customerId: id, nature: 'csa-unisport', operator, reason });
+    assert.equal((await events(id)).at(-1)?.action, 'customer.csa-confirmed');
+    await assert.rejects(confirmSportClub(pool, { customerId: id, nature: 'csa-unisport', operator, reason }),
+      /REQUEST_STATE_CONFLICT/);
+    await assert.rejects(approveReview(pool, decision(orderId)), /OFFER_NOT_ELIGIBLE/);
+    await assert.rejects(issueKey(pool, id, titleId), /OFFER_NOT_ELIGIBLE/);
+    await assert.rejects(startActivation(pool, activation), /OFFER_NOT_ELIGIBLE/);
+    await assert.rejects(confirmActivation(pool, issuer, { request: await signed('confirm') }), /OFFER_NOT_ELIGIBLE/);
+    await assert.rejects(renewLease(pool, issuer, { request: await signed('renew') }), /OFFER_NOT_ELIGIBLE/);
+    await set(titleId, 25);
+    const earlierEnd = await ends(titleId);
+    await assert.rejects(renew(id, titleId), /OFFER_NOT_ELIGIBLE/);
+    assert.equal(await ends(titleId), earlierEnd);
+    assert.equal((await customerHistory(pool, id)).titles[0]?.id, titleId);
+    assert.ok((await releaseTitle(pool, titleId, { customer: id }, reason)).released);
+    assert.equal((await customerHistory(pool, id)).titles[0]?.activation_state, 'released');
+    const alias = await register('Nouvelle association fictive', undefined, 'identite-alias@example.invalid');
+    await assert.rejects(orderOffer(pool, alias, { offer: 'essentiel', acceptedTerms: sale.termsVersion,
+      ...declared('reg csa 42') }, sale), /OFFER_NOT_ELIGIBLE/);
+    assert.equal((await order(id, 'pro-annual')).state, 'pending-payment');
+    await assert.rejects(correctSportClub(pool, { customerId: alias, operator, reason }), /REQUEST_STATE_CONFLICT/);
+    await correctSportClub(pool, { customerId: id, operator, reason: 'Nouveau justificatif fictif examiné' });
+    assert.ok((await issueKey(pool, id, titleId)).licenceKey);
+    assert.equal((await events(id)).at(-1)?.action, 'customer.csa-corrected');
   });
 
   await t.test('dénomination évocatrice d’un CSA : examen motivé, puis contrôle du profil réel', async () => {

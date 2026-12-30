@@ -5,14 +5,13 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql
 import { calculateJwkThumbprint, decodeJwt, importJWK, jwtVerify } from 'jose';
 import { z } from 'zod';
 import { canonicalDomain } from '../../../packages/contracts/src/domain.ts';
-import { editionServes } from '../../../packages/contracts/src/editions.ts';
-import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { signLease, signNotice } from '../../../packages/contracts/src/licence-v3.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import type { ProofFetcher } from './domain-proof.ts';
 import { notify } from './mail.ts';
 import { digest, record } from './register.ts';
+import { assertHolderEdition, lockFreeDecisions } from './standing.ts';
 
 export type Issuer = {
   privateKey: CryptoKey; keyId: string; leaseSeconds: number; verifyDomain: ProofFetcher;
@@ -23,7 +22,7 @@ const seconds = (value: Date) => Math.floor(value.getTime() / 1000);
 type Title = RowDataPacket & {
   id: string; customer_id: string; edition: 'essentiel' | 'pro'; term: 'annual' | 'perpetual';
   valid_until: string | null; revoked_at: string | null; suspended_at: string | null; software_version: string;
-  generation: number; nature: Nature;
+  generation: number;
 };
 type Activation = RowDataPacket & {
   id: string; title_id: string; installation_id: string; domain: string; instance_jwk: unknown; thumbprint: string;
@@ -31,15 +30,14 @@ type Activation = RowDataPacket & {
   lease_until: string | null;
 };
 const titleSelect = `SELECT t.id,t.customer_id,t.edition,t.term,t.valid_until,t.revoked_at,t.suspended_at,t.software_version,
-  t.generation,
-  c.nature FROM title t JOIN customer c ON c.id=t.customer_id`;
+  t.generation FROM title t`;
 
-function assertUsable(title: Title) {
+async function assertUsable(db: PoolConnection, title: Title) {
   if (title.revoked_at) throw new RequestError(409, 'TITLE_REVOKED');
   // No new proof while suspended: the lease in place simply ends.
   if (title.suspended_at) throw new RequestError(409, 'TITLE_SUSPENDED');
   if (title.valid_until && instant(title.valid_until) <= new Date()) throw new RequestError(409, 'TITLE_EXPIRED');
-  if (!editionServes(title.edition, title.nature)) throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
+  await assertHolderEdition(db, title.customer_id, title.edition);
 }
 
 // Another installation holds the title, or a lease it received is still running. The very instance that released a
@@ -71,10 +69,11 @@ export async function startActivation(pool: Pool, body: unknown) {
   if (!domain) throw new RequestError(422, 'INVALID_DOMAIN');
   const thumbprint = await calculateJwkThumbprint(data.instanceKey);
   return transaction(pool, async (db) => {
+    await lockFreeDecisions(db);
     const [titles] = await db.execute<Title[]>(titleSelect + ' WHERE t.key_digest=? FOR UPDATE', [digest(data.licenceKey)]);
     const title = titles[0];
     if (!title) throw new RequestError(403, 'LICENCE_KEY_DENIED');
-    assertUsable(title);
+    await assertUsable(db, title);
     // The same instance asking again for the domain it holds resumes its activation.
     const [held] = await db.execute<Activation[]>(
       "SELECT id,challenge FROM activation WHERE title_id=? AND state='active' AND installation_id=? AND domain=? AND thumbprint=?",
@@ -165,8 +164,9 @@ export async function confirmActivation(pool: Pool, issuer: Issuer, body: unknow
     throw new RequestError(409, 'DOMAIN_NOT_PROVED');
   }
   return transaction(pool, async (db) => {
+    await lockFreeDecisions(db);
     const title = await lockedTitle(db, pending.title_id);
-    assertUsable(title);
+    await assertUsable(db, title);
     // The external proof may have completed after the challenge expired. Recheck under the title lock.
     const [rows] = await db.execute<Activation[]>(
       "SELECT * FROM activation WHERE id=? AND state='pending' AND challenge_expires_at>UTC_TIMESTAMP(3) FOR UPDATE", [pending.id]);
@@ -198,8 +198,9 @@ export async function renewLease(pool: Pool, issuer: Issuer, body: unknown) {
 
 async function renew(pool: Pool, issuer: Issuer, signed: Activation) {
   return transaction(pool, async (db) => {
+    await lockFreeDecisions(db);
     const title = await lockedTitle(db, signed.title_id);
-    assertUsable(title);
+    await assertUsable(db, title);
     const [rows] = await db.execute<Activation[]>("SELECT * FROM activation WHERE id=? AND state='active' FOR UPDATE", [signed.id]);
     if (!rows[0]) throw new RequestError(409, 'ACTIVATION_RELEASED');
     return lease(db, issuer, title, rows[0], rows[0].generation!);

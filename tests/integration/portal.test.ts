@@ -590,6 +590,18 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await held.getByRole('button', { name: 'Délivrer la licence' }).click();
     await page.getByText('Opération enregistrée').waitFor();
     assert.equal(await held.count(), 0);
+    await page.goto(site + '/editeur/organisations');
+    const organisation = page.getByRole('row', { name: /examen@example\.invalid/ });
+    await organisation.locator('summary', { hasText: 'Confirmer le statut CSA' }).click();
+    await organisation.getByLabel('Statut constaté').selectOption('csa-unisport');
+    await organisation.getByLabel('Justificatif examiné et motif').fill('Agrément fictif de club examiné');
+    await organisation.getByLabel('Votre mot de passe pour confirmer').fill(operatorPassword);
+    await organisation.getByRole('button', { name: 'Confirmer le statut CSA' }).click();
+    await page.locator('dialog').getByRole('button', { name: 'Confirmer le statut CSA' }).click();
+    await page.getByText('Opération enregistrée').waitFor();
+    assert.match(await organisation.innerText(), /Club sportif amateur unisport/);
+    await assert.rejects(orderOffer(pool, asking[0].id, { offer: 'essentiel', acceptedTerms: 'recette-1' },
+      { termsVersion: 'recette-1', offerUnqualified: true }), /OFFER_NOT_ELIGIBLE/);
     for (const path of ['', '/commandes', '/licences', '/organisations', '/distributions', '/assistance', '/journal']) {
       await page.goto(site + '/editeur' + path);
       await accessible();
