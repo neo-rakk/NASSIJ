@@ -416,7 +416,8 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     const title = page.locator('article', { hasText: 'club.example.dz' });
     assert.match(await title.innerText(), /Bail technique/);
     assert.match(await title.innerText(), /Licence jusqu’au/);
-    await title.getByText('Libérer ce domaine').click();
+    await title.getByText('Libérer ce domaine', { exact: true }).click();
+    assert.match(await title.innerText(), /autre domaine avec la même clé/);
     await title.getByLabel('Motif').fill('Changement d’hébergeur');
     await title.getByLabel(/Je comprends/).check();
     await title.getByLabel('Mot de passe pour libérer').fill(password);
@@ -534,11 +535,11 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.goto(site + '/editeur/commandes');
     const order = page.locator('article', { hasText: 'Organisation sans titre' }).filter({ hasText: '35' });
     await order.getByLabel('Référence du paiement reçu').fill('RECU-FICTIF-EDITEUR');
-    await order.getByLabel('Votre mot de passe').fill('mauvais mot de passe fictif');
+    await order.getByLabel('Votre mot de passe', { exact: true }).fill('mauvais mot de passe fictif');
     await order.getByRole('button', { name: 'Confirmer le paiement' }).click();
     assert.match(await text(), /Mot de passe incorrect/);
     await order.getByLabel('Référence du paiement reçu').fill('RECU-FICTIF-EDITEUR');
-    await order.getByLabel('Votre mot de passe').fill(operatorPassword);
+    await order.getByLabel('Votre mot de passe', { exact: true }).fill(operatorPassword);
     await order.getByRole('button', { name: 'Confirmer le paiement' }).click();
     assert.match(await text(), /Opération enregistrée/);
 
@@ -643,6 +644,26 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.match(await organisation.innerText(), /Club sportif amateur unisport/);
     await assert.rejects(orderOffer(pool, asking[0].id, { offer: 'essentiel', acceptedTerms: 'recette-1' },
       { termsVersion: 'recette-1', offerUnqualified: true }), /OFFER_NOT_ELIGIBLE/);
+    const manual = await orderOffer(pool, asking[0].id, { offer: 'pro-perpetual', acceptedTerms: 'recette-1' },
+      { termsVersion: 'recette-1', offerUnqualified: true });
+    const manualReason = 'Autorisation fictive en recette';
+    const deliverManually = async (secret: string) => {
+      await page.goto(site + '/editeur/commandes');
+      const request = page.locator('article', { hasText: 'examen@example.invalid' });
+      await request.getByText('Délivrance manuelle', { exact: true }).click();
+      await request.getByLabel('Motif et référence de la décision').fill(manualReason);
+      await request.getByLabel('Votre mot de passe pour délivrer').fill(secret);
+      await request.getByRole('button', { name: 'Délivrer sur décision' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Délivrer sur décision' }).click();
+    };
+    await deliverManually('mauvais mot de passe fictif');
+    await page.getByText('Mot de passe incorrect', { exact: false }).waitFor();
+    await deliverManually(operatorPassword);
+    await page.getByText('Opération enregistrée').waitFor();
+    assert.match(await text(), /Délivrance manuelle · Autorisation fictive en recette/);
+    await page.goto(site + '/compte/commandes/' + manual.orderId);
+    assert.match(await text(), /Aucun encaissement enregistré/);
+    assert.doesNotMatch(await text(), /Autorisation fictive en recette/);
     for (const path of ['', '/commandes', '/licences', '/organisations', '/distributions', '/assistance', '/journal']) {
       await page.goto(site + '/editeur' + path);
       await accessible();

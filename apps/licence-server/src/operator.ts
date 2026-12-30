@@ -87,14 +87,15 @@ export async function confirmOperator(pool: Pool, token: string | undefined, pas
 
 export async function publisherOverview(pool: Pool) {
   const [orders] = await pool.query<RowDataPacket[]>(
-    `SELECT o.id,o.offer,o.price_dzd,o.created_at,o.state,o.review_reasons,c.organisation_name,c.email,c.nature,
+    `SELECT o.id,o.offer,o.price_dzd,o.created_at,o.state,o.review_reasons,o.renews_title_id,c.organisation_name,c.email,c.nature,
        c.official_name_fr,c.official_name_ar,c.registration_number,c.registration_authority,c.registration_scope,
        c.registration_wilaya,c.registration_revision
        FROM purchase_order o
      JOIN customer c ON c.id=o.customer_id WHERE o.state IN ('pending-payment','pending-review') ORDER BY o.created_at LIMIT 100`);
   const [titles] = await pool.query<RowDataPacket[]>(
     `SELECT t.id,t.edition,t.term,t.valid_until,t.revoked_at,t.suspended_at,t.reissue_allowed_at,c.organisation_name,c.email,a.domain,a.state AS activation_state,
-       a.lease_until,a.release_confirmed_at FROM title t JOIN customer c ON c.id=t.customer_id
+       a.lease_until,a.release_confirmed_at,o.manual_issue_reason,o.payment_method,o.payment_reference
+     FROM title t JOIN customer c ON c.id=t.customer_id JOIN purchase_order o ON o.id=t.order_id
      LEFT JOIN activation a ON a.title_id=t.id AND a.generation=t.generation AND a.state<>'pending'
      ORDER BY t.issued_at DESC LIMIT 100`);
   const [distributions] = await pool.query<RowDataPacket[]>(

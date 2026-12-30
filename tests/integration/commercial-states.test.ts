@@ -11,7 +11,8 @@ import { readLease } from '../../packages/contracts/src/licence-v3.ts';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
 import { confirmActivation, continuityExport, releaseTitle, renewLease, revokeTitle, startActivation } from '../../apps/licence-server/src/activation.ts';
-import { approveReview, confirmPayment, correctOfficialNames, customerHistory, digest, issueKey, orderOffer, refuseReview, registerCustomer, renewTitle } from '../../apps/licence-server/src/register.ts';
+import { approveReview, confirmPayment, correctOfficialNames, customerHistory, digest, issueKey, issueManualTitle, orderOffer, refuseReview, registerCustomer, renewTitle } from '../../apps/licence-server/src/register.ts';
+import { publisherFigures } from '../../apps/licence-server/src/insights.ts';
 import { allowReissue, confirmSportClub, correctSportClub, flagCustomer, reinstateTitle, resumeTitle, suspendTitle, unflagCustomer } from '../../apps/licence-server/src/standing.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 
@@ -353,6 +354,7 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
     await set(first.titleId, -10);
     const asked = await renew(owner, first.titleId) as { orderId: string; state: string };
     assert.equal(asked.state, 'pending-payment');
+    await assert.rejects(issueManualTitle(pool, { orderId: asked.orderId, operator, reason }), /REQUEST_STATE_CONFLICT/);
     assert.equal((await renew(owner, first.titleId) as { orderId: string }).orderId, asked.orderId);
     // A new purchase is not confused with the renewal waiting for payment.
     assert.notEqual(((await order(owner, 'pro-annual')) as { orderId: string }).orderId, asked.orderId);
@@ -363,6 +365,29 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
     const again = await renew(owner, first.titleId) as { orderId: string };
     await revokeTitle(pool, { titleId: first.titleId, operator, reason });
     await assert.rejects(pay(again.orderId), /TITLE_REVOKED/);
+  });
+
+  await t.test('délivrance Pro motivée, unique et hors encaissements', async () => {
+    const owner = await register('Club fictif de la Forêt', 'MANUEL-FICTIF', 'manuel-editeur@example.invalid', 'csa-unisport');
+    await assert.rejects(free(owner), /OFFER_NOT_ELIGIBLE/);
+    const { orderId } = await order(owner, 'pro-perpetual') as { orderId: string };
+    const before = (await publisherFigures(pool)).sales;
+    await assert.rejects(issueManualTitle(pool, { orderId, operator, reason: 'ok' }), /INVALID_REQUEST/);
+    await assert.rejects(issueManualTitle(pool, { orderId: oldOrder!, operator, reason }), /REQUEST_STATE_CONFLICT/);
+    const issue = () => issueManualTitle(pool, { orderId, operator, reason });
+    const [first, second] = await Promise.all([issue(), issue()]);
+    assert.deepEqual(first, second);
+    await assert.rejects(pay(orderId), /REQUEST_STATE_CONFLICT/);
+    assert.deepEqual((await publisherFigures(pool)).sales, before);
+    const [orders] = await pool.execute<RowDataPacket[]>(
+      'SELECT price_dzd,payment_method,manual_issue_reason FROM purchase_order WHERE id=?', [orderId]);
+    assert.equal(orders[0]?.price_dzd, 250000);
+    assert.equal(orders[0]?.payment_method, null);
+    assert.equal(orders[0]?.manual_issue_reason, reason);
+    const history = await customerHistory(pool, owner);
+    assert.equal(history.titles.length, 1);
+    assert.equal(history.titles[0]?.term, 'perpetual');
+    assert.equal(history.titles[0]?.valid_until, null);
   });
 
   await t.test('passage de Pro à l’édition gratuite : possible pour une association, jamais pour un CSA', async () => {

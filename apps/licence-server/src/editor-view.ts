@@ -123,18 +123,36 @@ export function ordersView(lang: Language, operator: string, orders: Overview['o
   return editorPage(lang, operator, 'orders', grid(lang, orders.map((order) => {
     if (order.state === 'pending-review') return reviewCard(lang, order);
     const id = esc(String(order.id));
+    const manualIssue = order.offer !== 'essentiel' && !order.renews_title_id ? fold(lang,
+      ['Délivrance manuelle', 'إصدار يدوي'],
+      sensitive(lang, `/editeur/commandes/${id}/delivrance`, 'manual-' + id,
+        motive(lang, 'manual-motive-' + id, ['Motif et référence de la décision', 'سبب القرار ومرجعه'], 'reason', 10),
+        ['Votre mot de passe pour délivrer', 'كلمة المرور للإصدار'],
+        ['Délivrer sur décision', 'الإصدار بناء على قرار'],
+        ['Confirmer la délivrance de cette licence sans encaissement ?', 'هل تؤكدون إصدار هذه الرخصة دون تحصيل؟'])) : '';
     return `<article class="nj-card"><h2>${t(lang, offers[order.offer as Offer])} · ${price(lang, Number(order.price_dzd))}</h2>` +
-      owner(order) + `<p>${day(order.created_at)}</p>` + sensitive(lang, `/editeur/commandes/${id}/paiement`, id,
+      owner(order) + `<p>${day(order.created_at)}</p>` +
+      (order.renews_title_id ? `<p>${t(lang, ['Renouvellement annuel', 'تجديد سنوي'])}</p>` : '') +
+      sensitive(lang, `/editeur/commandes/${id}/paiement`, id,
       field(lang, 'reference-' + id, ['Référence du paiement reçu', 'مرجع الدفع المستلم'], 'name="reference" minlength="3" maxlength="120"'),
-      ['Votre mot de passe', 'كلمة مروركم'], ['Confirmer le paiement', 'تأكيد الدفع']) + '</article>';
+      ['Votre mot de passe', 'كلمة مروركم'], ['Confirmer le paiement', 'تأكيد الدفع']) + manualIssue + '</article>';
   })), notice);
 }
 
 function titleCard(lang: Language, title: Overview['titles'][number]) {
   const id = esc(String(title.id));
   const name = `${t(lang, title.edition === 'essentiel' ? offers.essentiel : title.term === 'annual' ? offers['pro-annual'] : offers['pro-perpetual'])}`;
+  const expired = title.valid_until && Date.parse(String(title.valid_until).replace(' ', 'T') + 'Z') <= Date.now();
   const heading = `<h2>${name} ${title.revoked_at ? badge(t(lang, ['Licence révoquée', 'رخصة ملغاة']), 'danger')
-    : title.suspended_at ? badge(t(lang, ['Licence suspendue', 'رخصة معلقة']), 'warn') : ''}</h2>`;
+    : title.suspended_at ? badge(t(lang, ['Licence suspendue', 'رخصة معلقة']), 'warn')
+      : expired ? badge(t(lang, ['Expirée', 'منتهية']), 'warn') : badge(t(lang, ['Active', 'سارية']), 'ok')}</h2>`;
+  const term = `<p>${title.valid_until
+    ? t(lang, ['Échéance', 'تاريخ الانتهاء']) + ' · ' + day(title.valid_until)
+    : t(lang, ['Usage permanent', 'استعمال دائم'])}</p>`;
+  const delivery = title.manual_issue_reason
+    ? `<p>${t(lang, ['Délivrance manuelle', 'إصدار يدوي'])} · <bdi>${esc(String(title.manual_issue_reason))}</bdi></p>`
+    : title.payment_method ? `<p>${t(lang, ['Paiement confirmé', 'دفع مؤكد'])} · <bdi>${esc(String(title.payment_reference))}</bdi></p>`
+      : title.edition === 'essentiel' ? `<p>${t(lang, ['Délivrance gratuite', 'إصدار مجاني'])}</p>` : '';
   // Every decision carries a motive and the password, and is journalled under the publisher's address.
   const decision = (path: string, key: string, summary: Text, label: Text, question?: Text) => fold(lang, summary,
     sensitive(lang, `/editeur/titres/${id}/${path}`, key + id, motive(lang, key + 'motive-' + id, ['Motif de la décision', 'سبب القرار']),
@@ -145,7 +163,7 @@ function titleCard(lang: Language, title: Overview['titles'][number]) {
     const allow = title.reissue_allowed_at ? `<p>${t(lang, ['Nouvelle délivrance autorisée.', 'الإصدار الجديد مرخص.'])}</p>`
       : decision('nouvelle-delivrance', 'a-', ['Autoriser une nouvelle délivrance', 'الترخيص بإصدار جديد'],
         ['Autoriser', 'ترخيص']);
-    return `<article class="nj-card">${heading}${owner(title)}` + decision('reactivation', 'b-',
+    return `<article class="nj-card">${heading}${owner(title)}${term}${delivery}` + decision('reactivation', 'b-',
       ['Réactiver la licence', 'إعادة تفعيل الرخصة'], ['Réactiver', 'إعادة التفعيل']) + allow + '</article>';
   }
   const suspension = title.suspended_at
@@ -169,7 +187,7 @@ function titleCard(lang: Language, title: Overview['titles'][number]) {
   const key = title.suspended_at ? '' : fold(lang, ['Clé de licence', 'مفتاح الرخصة'],
     sensitive(lang, `/editeur/titres/${id}/cle`, 'key-' + id, '',
       ['Votre mot de passe pour afficher', 'كلمة المرور للعرض'], ['Afficher la clé', 'إظهار المفتاح']));
-  return `<article class="nj-card">${heading}${owner(title)}${installation}${key}${release}${forced}${suspension}${revoke}</article>`;
+  return `<article class="nj-card">${heading}${owner(title)}${term}${delivery}${installation}${key}${release}${forced}${suspension}${revoke}</article>`;
 }
 
 export function licencesView(lang: Language, operator: string, titles: Overview['titles'],
@@ -248,6 +266,7 @@ const actions: Record<string, Text> = {
   'title.key-issued': ['Clé de licence générée', 'إنشاء مفتاح الرخصة'],
   'title.key-recovered': ['Clé de licence consultée', 'عرض مفتاح الرخصة'],
   'title.key-replaced': ['Clé de licence remplacée', 'استبدال مفتاح الرخصة'],
+  'order.manual-issue': ['Délivrance manuelle autorisée', 'الترخيص بالإصدار اليدوي'],
   'activation.requested': ['Activation demandée', 'طلب تفعيل'],
   'activation.confirmed': ['Activation confirmée', 'تأكيد التفعيل'],
   'activation.released': ['Domaine libéré', 'تحرير نطاق'],
