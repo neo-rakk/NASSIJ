@@ -16,6 +16,8 @@ import { bindInstallationMode, installed, setup } from './setup.ts';
 import { login, logout, readSession, requireSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
 import { registerImports } from './takeover/import-http.ts';
 import { registerIdentity } from './identity/http.ts';
+import { initialEnrolmentAccount } from './identity/enrol.ts';
+import { initialSecurityCookie, registerInitialSecurity } from './initial-security.ts';
 import { registerGovernance } from './governance/http.ts';
 import { registerFinance } from './finance/http.ts';
 import { registerConfiguration } from './configuration/http.ts';
@@ -98,6 +100,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   const rateLimit = { max: 8, timeWindow: '1 minute' };
   const profiles = () => listProfiles(pool, civilToday(), config.mode, config.publication);
   const renewals = activationStore(config.privateStorage);
+  const initialMfa = Boolean(config.guidedSetup && config.identityKey);
 
   registerUiAssets(app);
   registerFrame(app, pool, config, token);
@@ -116,12 +119,16 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   app.get('/wizard.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(wizardScript));
   app.get('/base.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(stylesheet()));
   app.get('/install', async (request, reply) => {
-    if (await installed(pool)) return reply.redirect(langPath('/login', request));
+    if (await installed(pool)) return reply.redirect(langPath(initialMfa && await initialEnrolmentAccount(pool, config.installationId)
+      ? '/install/security' : '/login', request));
     return reply.type('text/html; charset=utf-8').send(setupPage(language(request.query), await profiles(), config, {}, '/install'));
   });
   app.get('/', async (request, reply) => {
     const lang = language(request.query);
     if (await installed(pool)) {
+      if (initialMfa && await initialEnrolmentAccount(pool, config.installationId)) {
+        return reply.redirect(langPath('/install/security', request));
+      }
       const home = await homePage(pool, config, token(request), request.query);
       if (home) return reply.header('content-security-policy', home.csp).type('text/html; charset=utf-8').send(home.html);
       if (token(request)) return reply.redirect(langPath('/private', request));
@@ -133,6 +140,9 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   // Once the public site holds "/", the sign-in form stays reachable here.
   app.get('/login', async (request, reply) => {
     if (!await installed(pool)) return reply.redirect(langPath('/', request));
+    if (initialMfa && await initialEnrolmentAccount(pool, config.installationId)) {
+      return reply.redirect(langPath('/install/security', request));
+    }
     if (token(request)) return reply.redirect(langPath('/private', request));
     return reply.type('text/html; charset=utf-8').send(
       loginPage(language(request.query), recette, undefined, Boolean(config.identityKey), '/login'));
@@ -147,8 +157,12 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   app.post('/setup', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
     try {
       const { setupSecret, licenceKey, input } = installationForm(request.body);
-      await setup(pool, config, setupSecret, input, config.licenceServer
-        ? (nature) => activateForSetup(config, renewals, licenceKey, nature) : undefined);
+      const invite = await setup(pool, config, setupSecret, input, { initialMfa, obtainLicence: config.licenceServer
+        ? (nature) => activateForSetup(config, renewals, licenceKey, nature) : undefined });
+      if (invite) {
+        return reply.header('set-cookie', initialSecurityCookie(secure, invite.invitation))
+          .redirect(langPath('/install/security', request), 303);
+      }
       return reply.redirect(langPath('/', request), 303);
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
@@ -228,6 +242,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   const timer = setInterval(renewIfDue, 3_600_000).unref();
   app.addHook('onReady', async () => renewIfDue());
   app.addHook('onClose', async () => clearInterval(timer));
+  registerInitialSecurity(app, pool, config, requireOrigin);
   registerIdentity(app, pool, config, token, requireOrigin);
   registerGovernance(app, pool, config, token, requireOrigin);
   await registerFinance(app, pool, config, token, requireOrigin);

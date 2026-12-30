@@ -179,7 +179,7 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     new SignJWT({ activationId }).setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
       .setAudience(purpose).setIssuedAt().setJti(randomUUID()).sign((await ensureInstanceKey(privateStorage)).privateKey);
 
-  await t.test('assistant FR/AR : une clé, profil vérifié avant liaison, reprise et renouvellement', async () => {
+  await t.test('assistant FR/AR : profil, clé unique, MFA guidée, reprise et renouvellement', async () => {
     const holder = await customer('association', 'assistant@example.invalid');
     const titleId = (await holder.order('essentiel')).body.titleId!;
     const licenceKey = await holder.key(titleId);
@@ -188,9 +188,11 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     await seedRecetteProfiles(guidedDb, 'recette');
     const guided = await instance('assistant.example.dz', 'guided');
     guided.config.licenceServer = server;
+    guided.config.guidedSetup = true;
+    guided.config.identityKey = randomBytes(32);
     const site = await serve(guidedDb, guided.config);
     const textFields = Object.fromEntries(Object.entries(baseInstallation)
-      .filter(([name, value]) => name !== 'licence' && typeof value === 'string'));
+      .filter(([name, value]) => !['licence', 'password'].includes(name) && typeof value === 'string'));
     const fields = {
       ...textFields, setupSecret: guided.config.setupSecret, licenceKey, installationMode: 'new',
       disciplines: '', seasonStart: baseInstallation.season.start, seasonEnd: baseInstallation.season.end,
@@ -205,6 +207,7 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     assert.match(french.body, /Clé de licence/);
     assert.match(french.body, /name="licenceKey"[^>]*type="password"/);
     assert.doesNotMatch(french.body, /name="licence"|Identifiant de cette installation/);
+    assert.doesNotMatch(french.body, /name="password"/);
     const arabic = await site.inject('/?lang=ar');
     assert.match(arabic.body, /مفتاح الرخصة/);
     assert.match(arabic.body, /dir="rtl"/);
@@ -225,6 +228,48 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     const results = await Promise.all([submit(), submit()]);
     assert.deepEqual(results.map((result) => result.statusCode).sort(), [303, 409]);
     assert.ok(results.every((result) => !result.body.includes(licenceKey)));
+    const completedSetup = results.find((result) => result.statusCode === 303)!;
+    assert.match(String(completedSetup.headers.location), /\/install\/security/);
+    assert.match(String(completedSetup.headers['set-cookie']), /Path=\/install; HttpOnly; SameSite=Strict; Max-Age=3600; Secure/);
+    const post = (path: string, body: Record<string, string> = {}, cookie = '', origin = guided.config.origin) =>
+      site.inject({ method: 'POST', url: path, headers: { origin, cookie, 'content-type': 'application/x-www-form-urlencoded' },
+        payload: new URLSearchParams(body).toString() });
+    assert.equal((await post('/login', { email: baseInstallation.email, password: baseInstallation.password })).statusCode, 401);
+    assert.notEqual((await post('/install/security/start')).statusCode, 200);
+    assert.equal((await post('/install/security/resume', { code: secret() })).statusCode, 403);
+    const resumed = await post('/install/security/resume', { code: guided.config.setupSecret });
+    assert.equal(resumed.statusCode, 303);
+    const cookie = String(resumed.headers['set-cookie']).split(';')[0]!;
+    const originalCookie = String(completedSetup.headers['set-cookie']).split(';')[0]!;
+    assert.notEqual(cookie, originalCookie);
+    assert.notEqual((await post('/install/security/start', {}, originalCookie)).statusCode, 200);
+    assert.equal((await post('/install/security/start', {}, cookie, 'https://autre.example.dz')).statusCode, 403);
+    const started = await post('/install/security/start?lang=ar', {}, cookie);
+    assert.equal(started.statusCode, 200);
+    assert.match(started.body, /dir="rtl"/);
+    assert.match(started.body, /<svg/);
+    assert.match(String(started.headers['cache-control']), /no-store/);
+    const manualSeed = /id="initial-mfa-key" dir="ltr">([A-Z2-7]+)<\/code>/.exec(started.body)?.[1];
+    assert.ok(manualSeed);
+    const seed = Secret.fromBase32(manualSeed);
+    const totp = authenticator(seed, baseInstallation.email);
+    const otp = totp.generate();
+    const credentials = { password: baseInstallation.password, otp };
+    const ready = await post('/install/security/complete', credentials, cookie);
+    assert.equal(ready.statusCode, 200);
+    assert.match(String(ready.headers['set-cookie']), /Max-Age=0/);
+    assert.match(ready.body, /Installation terminée/);
+    assert.ok(!ready.body.includes(manualSeed));
+    assert.equal((await post('/install/security/resume', { code: guided.config.setupSecret })).statusCode, 409);
+    assert.equal((await post('/login', { ...credentials, email: baseInstallation.email })).statusCode, 401,
+      'un code déjà consommé ne vaut pas connexion');
+    const authenticated = await post('/login', { ...credentials, email: baseInstallation.email,
+      otp: totp.generate({ timestamp: Date.now() + 30_000 }) });
+    assert.equal(authenticated.statusCode, 303);
+    const [factors] = await guidedDb.query<(RowDataPacket & { factor: Buffer; invitation_digest: Buffer | null })[]>(
+      'SELECT factor,invitation_digest FROM identity_credential');
+    assert.equal(factors[0]?.invitation_digest, null);
+    assert.equal(factors[0]?.factor.includes(Buffer.from(seed.buffer)), false);
     const [installation] = await guidedDb.query<(RowDataPacket & { licence_token: string })[]>('SELECT licence_token FROM installation');
     assert.equal(installation.length, 1);
     const lease = await assessLicence(installation[0]?.licence_token, guided.config);

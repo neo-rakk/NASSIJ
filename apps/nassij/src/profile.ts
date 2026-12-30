@@ -121,7 +121,7 @@ export async function listProfiles(
   }));
 }
 
-export function validatePolicy(profile: Profile, input: Omit<z.infer<typeof installationInput>, 'licence'>, today: string) {
+export function validatePolicy(profile: Profile, input: Omit<z.infer<typeof installationInput>, 'licence' | 'password'>, today: string) {
   if (!profile.available) throw new RequestError(422, 'PROFILE_UNQUALIFIED');
   if ((profile.territory !== null && input.territory !== profile.territory) ||
     input.statutesDate > today ||
