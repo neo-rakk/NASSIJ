@@ -89,6 +89,8 @@ Sous `/editeur`, présent seulement avec `LICENCE_ORIGIN` et `LICENCE_OPERATOR_K
 
 La récupération des clés de licence nouvellement générées s’appuie sur un chiffrement authentifié lié au titre et au titulaire, avec une clé dédiée dérivée de `LICENCE_OPERATOR_KEY`. Sauvegarder cette configuration avec les secrets de l’éditeur, en plus de sauvegarder la base. L’activation vérifie toujours l’empreinte de la clé présentée. En cas de perte de la configuration, les clés déjà détenues par les clients restent utilisables. Le titulaire doit remplacer explicitement une clé qu’il ne détient plus et que l’éditeur ne peut plus déchiffrer. Aucun bail déjà signé n’est écourté par ce remplacement.
 
+Configurer `NASSIJ_LICENCE_SERVER` pour proposer l’activation par clé dans l’assistant. Cette adresse est fixée sur le serveur de l’instance. La confirmation signée inclut la nature du profil choisi. L’éditeur refuse une incompatibilité avant de rendre la liaison active. L’assistant vérifie ensuite le bail signé et ses liens à l’instance, au domaine et au profil. La clé saisie est retirée des brouillons du navigateur et absente de la réponse. La preuve d’accès initial reste requise. Une interruption après la confirmation se reprend avec la même clé sur la même instance et le même domaine. Le registre de renouvellement reste dans le dossier privé.
+
 ## Domaine du service
 
 Le domaine envisagé est nassij.org (nassij.com est indisponible). Aucun domaine n'est codé : le serveur est donné à l'activation ou par `NASSIJ_LICENCE_SERVER`, puis mémorisé à côté de la clé d'instance. Changer de domaine du service demande aujourd'hui de relancer l'activation.
