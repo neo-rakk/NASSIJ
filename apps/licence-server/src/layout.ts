@@ -6,6 +6,7 @@ import { esc, t } from '../../../packages/ui/src/html.ts';
 import type { Language, Text } from '../../../packages/ui/src/html.ts';
 import { catalogue } from './register.ts';
 import type { Notice } from './web.ts';
+import type { PublicSite } from './public-site.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
 
 export { esc, t };
@@ -117,13 +118,16 @@ const menu: [string, Text][] = [
 
 // Public site and sign-in forms. `wide` is for presentation pages, forms keep a narrow column.
 export function publicPage(lang: Language, path: string, title: Text, body: string,
-  options: { notice?: Notice; wide?: boolean; hero?: { copy: string; figure: string } } = {}) {
+  options: { notice?: Notice; wide?: boolean; site?: PublicSite; hero?: { audience: Text; copy: string; figure: string; ending: Text } } = {}) {
   const other = lang === 'fr' ? 'ar' as const : 'fr' as const;
   const items = menu.map(([address, label]) =>
     `<a href="${link(lang, address)}"${address === path.split('?')[0] ? ' aria-current="page"' : ''}${address === '/connexion' ? ' data-account' : ''}>${t(lang, label)}</a>`).join('');
-  const heading = `<h1>${t(lang, title)}</h1>`;
+  const languageLink = `<a class="nj-site-language" href="${link(other, path)}" lang="${other}" hreflang="${other}">${other === 'ar' ? 'العربية' : 'Français'}</a>`;
+  const ending = options.hero?.ending ? t(lang, options.hero.ending) : '';
+  const heading = `<h1>${t(lang, title)}${ending ? ` <span>${ending}</span>` : ''}</h1>`;
   const intro = options.hero
-    ? `<div class="nj-site-hero"><div>${heading}${options.hero.copy}</div>${options.hero.figure}</div>`
+    ? `<div class="nj-site-hero"><div class="nj-hero-copy"><p class="nj-hero-audience">${t(lang, options.hero.audience)}</p>
+${heading}${options.hero.copy}</div>${options.hero.figure}</div>`
     : heading;
   const resources: [string, Text][] = [
     ['/aide', ['Assistance', 'المساعدة']],
@@ -131,17 +135,19 @@ export function publicPage(lang: Language, path: string, title: Text, body: stri
     ['/editeur/connexion', ['Espace éditeur', 'فضاء الناشر']],
   ];
   return htmlDocument(lang, {
-    title: t(lang, title) + ' - ' + t(lang, ['NASSIJ', 'نسيج']),
+    title: [t(lang, title), ending, '· ' + t(lang, ['NASSIJ', 'نسيج'])].filter(Boolean).join(' '),
     bodyClass: options.wide ? 'nj-site' : 'nj-plain nj-licence',
     body: `<a class="nj-skip" href="#main">${t(lang, ['Aller au contenu', 'انتقل إلى المحتوى'])}</a>
-<header class="bar nj-licence-bar"><a class="brand nj-brand" href="${link(lang, '/')}">${wordmark(lang)}</a>
-<nav aria-label="${t(lang, ['Menu principal', 'القائمة الرئيسية'])}" class="nj-site-menu">${items}
-<a href="${link(other, path)}" lang="${other}">${other === 'ar' ? 'العربية' : 'Français'}</a></nav></header>
+<header class="bar nj-licence-bar${options.site?.preinscription ? ' has-preinscription' : ''}"><a class="brand nj-brand" href="${link(lang, '/')}">${wordmark(lang)}</a>
+${options.wide ? languageLink : ''}
+<a class="nj-site-nav-cta"${options.site?.preinscription ? '' : ' hidden'} href="${link(lang, '/')}#preinscription">${t(lang, ['Se préinscrire', 'التسجيل المسبق'])}</a>
+<nav aria-label="${t(lang, ['Menu principal', 'القائمة الرئيسية'])}" class="nj-site-menu">${items}${options.wide ? '' : languageLink}</nav></header>
 <div class="nj-weave" aria-hidden="true"></div>
 <main id="main" tabindex="-1">${intro}${messages(lang, options.notice ?? {})}${body}</main>
 <footer class="nj-licence-footer"><a class="nj-brand" href="${link(lang, '/')}">${wordmark(lang)}</a>
 <nav aria-label="${t(lang, ['Ressources et accès', 'الموارد والدخول'])}">
 ${resources.map(([address, label]) => `<a href="${link(lang, address)}">${t(lang, label)}</a>`).join('')}
+${options.site?.preinscription ? `<a href="${link(lang, '/')}#preinscription">${t(lang, ['Se préinscrire', 'التسجيل المسبق'])}</a>` : ''}
 </nav></footer>`,
   });
 }

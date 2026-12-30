@@ -60,6 +60,9 @@ for (const [file, name] of [['NASSIJ-License-Server.zip', 'licence-server'], ['N
     await cp(join(project, 'dist/releases', name), staging,
       { recursive: true, filter: (source) => basename(source) !== 'node_modules' });
     await cp(join(project, 'docs/architecture/recette-distributions.md'), join(staging, 'NOTICE-RECETTE.md'));
+    if (name === 'licence-server') {
+      await cp(join(project, 'docs/architecture/DEPLOIEMENT-AGT.md'), join(staging, 'DEPLOIEMENT-AGT.md'));
+    }
     const origin = ['NASSIJ ' + version + ' — recette', 'Commit : ' + commit];
     if (recipeTag) origin.push('Tag de recette : ' + recipeTag);
     await writeFile(join(staging, 'VERSION.txt'), origin.join('\n') + '\n');

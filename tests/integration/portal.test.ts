@@ -4,6 +4,9 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { test } from 'node:test';
 import AxeBuilder from '@axe-core/playwright';
 import { generateKeyPair } from 'jose';
@@ -13,6 +16,8 @@ import { chromium } from 'playwright-core';
 import { Secret, TOTP } from 'otpauth';
 import { createOperator, disableOperator } from '../../apps/licence-server/src/operator.ts';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
+import { registerPublicSite } from '../../apps/licence-server/src/public-site.ts';
+import { registerPreinscription } from '../../apps/licence-server/src/preinscription.ts';
 import { authenticator } from '../../packages/shared/src/totp.ts';
 import { publishDistribution, withdrawDistribution } from '../../apps/licence-server/src/distribution.ts';
 import { answerSupport } from '../../apps/licence-server/src/support.ts';
@@ -20,6 +25,7 @@ import { verifyPackage } from '../../apps/nassij/src/distribution.ts';
 import { flagCustomer } from '../../apps/licence-server/src/standing.ts';
 import { orderOffer, registerCustomer, confirmPayment } from '../../apps/licence-server/src/register.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
+import { createHttpApp } from '../../packages/shared/src/runtime.ts';
 
 const licenceMigrations = new URL('../../apps/licence-server/migrations/', import.meta.url);
 const password = 'mot de passe fictif de recette';
@@ -55,8 +61,29 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
   await mkdir(distributions, { mode: 0o700 });
   const config = { mode: 'recette' as const, keyId: 'recette-portail', privateKey, issueSecret: randomBytes(24).toString('hex'),
     origin: '', basePath: '/nassij', distributionDirectory: distributions, operatorKey: randomBytes(32) };
+  // Reproduce the provisional SQLite schema and an existing signup. The recipient is captured by a loopback server.
+  const signups = new DatabaseSync(join(files, 'preinscriptions.sqlite'));
+  signups.exec(`CREATE TABLE preinscriptions (id INTEGER PRIMARY KEY AUTOINCREMENT,full_name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,organization TEXT NOT NULL DEFAULT '',wilaya TEXT NOT NULL DEFAULT '',
+    lang TEXT NOT NULL DEFAULT 'fr',consent INTEGER NOT NULL DEFAULT 1,ip_hash TEXT NOT NULL,created_at TEXT NOT NULL);
+    CREATE TABLE rate_limits (id INTEGER PRIMARY KEY AUTOINCREMENT,ip_hash TEXT NOT NULL,attempted_at INTEGER NOT NULL);
+    CREATE INDEX idx_rate_limits_ip_time ON rate_limits (ip_hash,attempted_at);
+    INSERT INTO preinscriptions VALUES (1,'Ancienne demande','ancienne@example.invalid','Organisation fictive','','fr',1,'fictif','2026-12-01T10:00:00Z');`);
+  const notices: string[] = [];
+  const mail = createServer((request, response) => {
+    let content = '';
+    request.setEncoding('utf8').on('data', (chunk: string) => { content += chunk; });
+    request.on('end', () => { notices.push(content); response.writeHead(202).end(); });
+  }).listen(0, '127.0.0.1');
+  await once(mail, 'listening');
+  cleanup.push(() => new Promise((resolve, reject) => mail.close((error) => error ? reject(error) : resolve(undefined))));
+  const testMail = 'http://127.0.0.1:' + (mail.address() as { port: number }).port;
   // The origin is known only once the port is: it is read at each request.
-  const app = await createLicenceApp(pool, config, licenceMigrations);
+  const app = await createLicenceApp(pool, config, licenceMigrations, { preinscription: {
+    db: signups, rateKey: randomBytes(32).toString('hex'),
+    notify: async (to, subject, body) => (await fetch(testMail, { method: 'POST', body: JSON.stringify({ to, subject, body }) })).ok
+      ? 'accepted' : 'failed',
+  } });
   cleanup.push(() => app.close());
   const origin = config.origin = await app.listen({ host: '127.0.0.1', port: 0 });
   // The whole portal is walked from a sub-directory; the root case is covered by the account tests.
@@ -71,6 +98,14 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     const directory = process.env.NASSIJ_TEST_SCREENSHOTS;
     if (!directory) return;
     await mkdir(directory, { recursive: true });
+    await page.locator('img:visible').evaluateAll(async (images) => {
+      await Promise.all(images.map(async (image) => {
+        if (!(image instanceof HTMLImageElement)) return;
+        image.loading = 'eager';
+        await image.decode();
+      }));
+    });
+    await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(directory, name + '.png'), fullPage: true, animations: 'disabled' });
   }
   async function accessible() {
@@ -136,9 +171,18 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
 
   await t.test('vitrine bilingue, clavier, comparateur et orientation vers les espaces protégés', async (t) => {
     const viewports = [
-      { width: 1440, height: 900 }, { width: 820, height: 1180 },
-      { width: 375, height: 800 }, { width: 667, height: 375 },
+      { width: 1440, height: 900 }, { width: 1024, height: 900 },
+      { width: 768, height: 1024 }, { width: 375, height: 800 },
     ];
+    if (process.env.NASSIJ_TEST_SCREENSHOTS) {
+      for (const viewport of viewports) {
+        await page.setViewportSize(viewport);
+        for (const language of ['fr', 'ar'] as const) {
+          await page.goto(site + '/?lang=' + language);
+          await capture(`vitrine-${language}-${viewport.width}`);
+        }
+      }
+    }
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
       for (const language of ['fr', 'ar'] as const) {
@@ -146,6 +190,12 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
         assert.equal(await page.locator('html').getAttribute('lang'), language);
         assert.equal(await page.locator('html').getAttribute('dir'), language === 'ar' ? 'rtl' : 'ltr');
         assert.ok(await page.locator('header .nj-logo').evaluate((logo: HTMLImageElement) => logo.naturalWidth > 0));
+        const picture = await page.locator('.nj-site-hero img').evaluate(async (image: HTMLImageElement) => {
+          await image.decode();
+          return image.currentSrc;
+        });
+        assert.match(picture, /\/nassij\/ui\/brand\/vitrine-secretariat-/);
+        assert.equal(picture.endsWith('-mobile.webp'), viewport.width === 375);
         assert.equal(await page.getByRole('link', { name: /Essayer NASSIJ Pro|جرّبوا نسيج المحترف/ }).count(), 0);
         await accessible();
         if (viewport.width === 1440 && language === 'fr') {
@@ -162,9 +212,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
           });
           assert.equal(metrics.external, 0);
           t.diagnostic(`Vitrine FR, Chromium local : ${metrics.requests} requêtes, ${metrics.bytes} octets transférés, chargement ${metrics.loadMs} ms`);
-          await capture('vitrine-fr-1440');
         }
-        if (viewport.width === 375 && language === 'ar') await capture('vitrine-ar-375');
       }
     }
     await page.setViewportSize({ width: 375, height: 800 });
@@ -173,6 +221,20 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.equal(await page.locator(':focus').getAttribute('href'), '#main');
     await page.keyboard.press('Enter');
     assert.equal(await page.locator(':focus').getAttribute('id'), 'main');
+    const steps = page.locator('#assemblee');
+    const preparation = steps.getByRole('radio', { name: 'Préparation' });
+    await preparation.focus();
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await steps.getByRole('radio', { name: 'Convocations' }).isChecked());
+    assert.ok(await steps.getByRole('heading', { name: 'Suivre les convocations' }).isVisible());
+    assert.equal(await steps.getByRole('img').count(), 1);
+    await steps.getByText('Quorum', { exact: true }).click();
+    assert.ok(await steps.getByRole('heading', { name: 'Savoir qui compte au quorum' }).isVisible());
+    const excerpt = steps.getByRole('img', { name: 'Écran NASSIJ · Quorum' });
+    assert.ok(await excerpt.evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      return image.naturalWidth > 0 && image.currentSrc.endsWith('vitrine-ag-quorum-fr-mobile.webp');
+    }));
     const faq = page.getByText('L’hébergement est-il inclus ?', { exact: true });
     await faq.focus();
     await page.keyboard.press('Space');
@@ -181,6 +243,19 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.equal(new URL(page.url()).hash, '#comparateur');
     assert.match(await page.getByRole('main').innerText(), /250\s000\sDZD/);
     assert.equal(await page.getByRole('table').count(), 1);
+    const compare = page.getByText('Détail des fonctionnalités', { exact: true });
+    await compare.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await page.getByRole('table').count(), 0);
+    await page.keyboard.press('Space');
+    assert.ok(await page.getByRole('table').isVisible());
+    const filter = page.getByRole('checkbox', { name: 'Afficher seulement les différences' });
+    await filter.focus();
+    await page.keyboard.press('Space');
+    assert.ok(await filter.isChecked());
+    assert.equal(await page.locator('tr[data-common]:visible').count(), 0);
+    assert.ok(await page.getByRole('row', { name: /Contrôle d’accès et pointage/ }).isVisible());
+    await capture('interaction-comparateur-fr');
     await page.getByRole('link', { name: 'Voir les commandes' }).click();
     assert.equal(new URL(page.url()).searchParams.get('destination'), 'commandes');
     await page.getByRole('link', { name: 'Documentation', exact: true }).click();
@@ -202,6 +277,54 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.getByRole('link', { name: 'Espace éditeur', exact: true }).click();
     assert.equal(new URL(page.url()).pathname, '/nassij/editeur/connexion');
     await accessible();
+  });
+
+  await t.test('vitrine : usages, aperçu et préinscription sur le stockage existant', async () => {
+    await page.goto(site + '/');
+    await page.getByText('Club sportif amateur', { exact: true }).click();
+    assert.ok(await page.getByRole('link', { name: 'Explorer la gestion par discipline' }).isVisible());
+    await page.getByText('Trésorerie', { exact: true }).focus();
+    await page.keyboard.press('Space');
+    assert.ok(await page.getByRole('heading', { name: 'Du règlement au reçu' }).isVisible());
+    await page.getByRole('img', { name: 'Écran NASSIJ · Trésorerie' }).scrollIntoViewIfNeeded();
+    assert.ok(await page.getByRole('img', { name: 'Écran NASSIJ · Trésorerie' })
+      .evaluate(async (image: HTMLImageElement) => { await image.decode(); return image.naturalWidth > 0; }));
+    await page.locator('.nj-role:visible').scrollIntoViewIfNeeded();
+    await capture('interaction-tresorerie-fr');
+    await page.getByRole('link', { name: 'Se préinscrire', exact: true }).first().click();
+    assert.equal(new URL(page.url()).hash, '#preinscription');
+    const post = (email: string, more: Record<string, string> = {}, source = origin) =>
+      app.inject({ method: 'POST', url: '/preinscription', headers: { origin: source, 'content-type': 'application/x-www-form-urlencoded' },
+        payload: new URLSearchParams({ full_name: 'Exemple de recette', email, organization: 'Les Ateliers fictifs',
+          wilaya: 'Alger', lang: 'fr', consent: '1', ...more }).toString() });
+    assert.equal((await post('origine@example.invalid', {}, 'https://ailleurs.example')).statusCode, 403);
+    assert.match(String((await post('robot@example.invalid', { website: 'robot' })).headers.location), /preinscription=ok/);
+    assert.match(String((await post('invalide@example.invalid', { consent: '' })).headers.location), /preinscription=invalide/);
+    await page.goto(site + '/?preinscription=invalide#preinscription');
+    assert.ok(await page.getByRole('alert').isVisible());
+    await capture('interaction-erreur-fr');
+    await page.goto(site + '/?lang=ar#preinscription');
+    const form = page.locator('#preinscription form');
+    await form.locator('[name="full_name"]').fill('اسم افتراضي');
+    await form.locator('[name="email"]').fill('nouvelle@example.invalid');
+    await form.locator('[name="organization"]').fill('جمعية افتراضية');
+    await form.locator('[name="consent"]').check();
+    await form.getByRole('button').click();
+    assert.match(await page.getByRole('status').innerText(), /تم تسجيل طلبكم/);
+    await accessible();
+    await capture('interaction-confirmation-ar');
+    assert.match(String((await post('NOUVELLE@example.invalid')).headers.location), /preinscription=ok/);
+    assert.match(String((await post('ancienne@example.invalid')).headers.location), /preinscription=ok/);
+    await post('dernier@example.invalid', { consent: '' });
+    assert.match(String((await post('limite@example.invalid')).headers.location), /preinscription=limite/);
+    assert.deepEqual(signups.prepare('SELECT email,lang FROM preinscriptions ORDER BY id').all().map((row) => [row.email, row.lang]),
+      [['ancienne@example.invalid', 'fr'], ['nouvelle@example.invalid', 'ar']]);
+    for (let attempt = 0; !notices.length && attempt < 20; attempt++) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(notices.length, 1);
+    const notice = JSON.parse(notices[0]!) as { to: string; subject: string; body: string };
+    assert.equal(notice.to, 'contact@nassij.org');
+    assert.match(notice.subject, /^\[NASSIJ\] Nouvelle pré-inscription/);
+    assert.match(notice.body, /nouvelle@example.invalid/);
   });
 
   await t.test('inscription, offre gratuite, commande Pro en attente puis délivrée', async () => {
@@ -509,5 +632,39 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     const stolen = await post(origin, '/compte/titres/' + titles[0]!.id + '/cle',
       new URLSearchParams({ password, code: await code('club@example.invalid') }).toString(), intruder);
     assert.match(String(stolen.headers.location), /erreur=NOT_FOUND/);
+  });
+
+  await t.test('la vitrine de pré-lancement oriente vers la préinscription et garde les commandes fermées', async () => {
+    const prelaunch = await createHttpApp();
+    let address = '';
+    registerPreinscription(prelaunch, () => address, {
+      db: new DatabaseSync(join(files, 'preinscriptions.sqlite')),
+      rateKey: randomBytes(32).toString('hex'),
+      notify: async () => { assert.fail('L’adresse déjà enregistrée ne doit pas être renotifiée'); },
+    });
+    registerPublicSite(prelaunch, { portal: false, preinscription: true });
+    try {
+      address = await prelaunch.listen({ host: '127.0.0.1', port: 0 });
+      for (const width of [375, 768, 1024, 1440]) {
+        await page.setViewportSize({ width, height: width < 769 ? 900 : 950 });
+        for (const language of ['fr', 'ar']) {
+          await page.goto(address + '/?lang=' + language);
+          assert.equal(await page.locator('#preinscription form').count(), 1);
+          assert.equal(await page.locator('main a[href^="/inscription"], main a[href^="/compte/commandes"]').count(), 0);
+          await accessible();
+          await capture(`prelancement-${language}-${width}`);
+        }
+      }
+      await page.goto(address + '/connexion');
+      assert.ok(await page.getByText(/accessibles à l’ouverture du service/).isVisible());
+      assert.equal(await page.locator('input[type=password]').count(), 0);
+      assert.equal((await prelaunch.inject({ method: 'POST', url: '/inscription' })).statusCode, 404);
+      const repeated = await prelaunch.inject({ method: 'POST', url: '/preinscription', headers: { origin: address,
+        'content-type': 'application/x-www-form-urlencoded' },
+      payload: 'full_name=Demande+fictive&email=ancienne%40example.invalid&organization=Association+fictive&consent=1' });
+      assert.match(String(repeated.headers.location), /preinscription=ok/);
+    } finally {
+      await prelaunch.close();
+    }
   });
 });
