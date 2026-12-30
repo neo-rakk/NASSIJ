@@ -4,6 +4,7 @@ import { importPKCS8 } from 'jose';
 import { z } from 'zod';
 import { databaseConfig } from '../../../packages/shared/src/database.ts';
 import { readMode, readPublicUrl } from '../../../packages/shared/src/runtime.ts';
+import { slickPaySettings } from './slickpay.ts';
 
 const proxies = (value = '') => new Set(value.split(',').map((ip) => ip.trim()).filter(Boolean)
   .map((ip) => z.string().refine((candidate) => isIP(candidate) !== 0).parse(ip)));
@@ -48,5 +49,5 @@ export async function licenceConfig(e: NodeJS.ProcessEnv = process.env) {
   // Immediate reverse proxies whose forwarded client address is believed; without them limits see the proxy.
   const proxyPeers = proxies(e.LICENCE_TRUSTED_PROXY_IPS);
   return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin, basePath, distributionDirectory, operatorKey, mail,
-    proxyPeers } as const;
+    proxyPeers, slickPay: slickPaySettings(e) } as const;
 }

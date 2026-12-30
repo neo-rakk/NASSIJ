@@ -714,6 +714,44 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.match(String(stolen.headers.location), /erreur=NOT_FOUND/);
   });
 
+  await t.test('SlickPay sandbox : retour navigateur en lecture seule, contrôle authentifié', async () => {
+    const cookie = (await context.cookies()).map((value) => value.name + '=' + value.value).join('; ');
+    const account = randomUUID();
+    const contact = randomUUID();
+    const [owners] = await pool.execute<(RowDataPacket & { id: string })[]>(
+      'SELECT id FROM customer WHERE email=?', ['club@example.invalid']);
+    const requested = await orderOffer(pool, owners[0]!.id, { offer: 'pro-annual', acceptedTerms: 'recette-1' },
+      { termsVersion: 'recette-1', offerUnqualified: true });
+    const path = '/compte/commandes/' + requested.orderId;
+    const checkout = 'https://devapi.slick-pay.com/api/v2/users/invoices/satim/payment/PORTAIL-FICTIF';
+    let reads = 0;
+    const sandbox = await createLicenceApp(pool, { ...config, slickPay: { bearer: 'transport-fictif', account, contact } },
+      licenceMigrations, { slickPayTransport: async (_url, init) => {
+        if (init?.method === 'POST') return Response.json({ success: 1, id: 421, url: checkout });
+        reads++;
+        return Response.json({ success: 1, completed: 1, data: { payment_status: 'paid' } });
+      } });
+    try {
+      const recap = await sandbox.inject({ url: path + '?lang=ar', headers: { cookie } });
+      assert.match(recap.body, /فتح الدفع التجريبي/);
+      assert.equal(reads, 0);
+      const start = await sandbox.inject({ method: 'POST', url: path + '/paiement', headers: { origin, cookie } });
+      assert.equal(start.statusCode, 303);
+      assert.equal(start.headers.location, checkout);
+      await sandbox.inject({ url: path + '?payment_status=paid&completed=1', headers: { cookie } });
+      assert.equal(reads, 0, 'le retour du navigateur ne demande ni ne confirme un encaissement');
+      assert.equal((await sandbox.inject({ method: 'POST', url: path + '/rapprochement',
+        headers: { origin: 'https://autre.example.dz', cookie } })).statusCode, 403);
+      const verification = await sandbox.inject({ method: 'POST', url: path + '/rapprochement', headers: { origin, cookie } });
+      assert.match(String(verification.headers.location), /info=paiement-examen/);
+      assert.equal(reads, 1);
+      const [titles] = await pool.execute<RowDataPacket[]>('SELECT id FROM title WHERE order_id=?', [requested.orderId!]);
+      assert.equal(titles.length, 0, 'un statut sans preuves concordantes ne délivre aucun titre');
+    } finally {
+      await sandbox.close();
+    }
+  });
+
   await t.test('la vitrine de pré-lancement oriente vers la préinscription et garde les commandes fermées', async () => {
     const prelaunch = await createHttpApp();
     let address = '';

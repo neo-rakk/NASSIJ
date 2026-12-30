@@ -11,8 +11,9 @@ import { readLease } from '../../packages/contracts/src/licence-v3.ts';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
 import { confirmActivation, continuityExport, releaseTitle, renewLease, revokeTitle, startActivation } from '../../apps/licence-server/src/activation.ts';
-import { approveReview, confirmPayment, correctOfficialNames, customerHistory, digest, issueKey, issueManualTitle, orderOffer, refuseReview, registerCustomer, renewTitle } from '../../apps/licence-server/src/register.ts';
+import { approveReview, confirmPayment, correctOfficialNames, customerHistory, digest, issueKey, issueManualTitle, orderOffer, reconcileSlickPay, refuseReview, registerCustomer, renewTitle, startSlickPay } from '../../apps/licence-server/src/register.ts';
 import { publisherFigures } from '../../apps/licence-server/src/insights.ts';
+import { slickPay } from '../../apps/licence-server/src/slickpay.ts';
 import { allowReissue, confirmSportClub, correctSportClub, flagCustomer, reinstateTitle, resumeTitle, suspendTitle, unflagCustomer } from '../../apps/licence-server/src/standing.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 
@@ -395,6 +396,106 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
     assert.equal(history.titles.length, 1);
     assert.equal(history.titles[0]?.term, 'perpetual');
     assert.equal(history.titles[0]?.valid_until, null);
+  });
+
+  await t.test('SlickPay éditeur : une facture, état relu, preuves concordantes et une seule délivrance', async () => {
+    const customer = await register('Association fictive de la Clairière', undefined, 'slick-fictif@example.invalid');
+    const { orderId } = await order(customer, 'pro-annual') as { orderId: string };
+    const account = randomUUID();
+    const contact = randomUUID();
+    const checkout = 'https://devapi.slick-pay.com/api/v2/users/invoices/satim/payment/FACTURE-FICTIVE';
+    const recap = (id: string) => 'https://recette.example.invalid/compte/commandes/' + id;
+    const returnUrl = recap(orderId);
+    let expectedOrderId = orderId;
+    let created = 0;
+    let answer: object = { success: 1, completed: 0 };
+    const provider = slickPay({ bearer: 'transport-fictif', account, contact }, async (url, init) => {
+      const path = new URL(String(url));
+      assert.equal(path.origin, 'https://devapi.slick-pay.com');
+      assert.equal(init?.redirect, 'error');
+      if (init?.method === 'POST') {
+        assert.deepEqual(JSON.parse(String(init.body)), { amount: 35000, account, contact, note: expectedOrderId,
+          url: recap(expectedOrderId),
+          items: [{ name: 'NASSIJ Pro annuel', price: 35000, quantity: 1 }] });
+        created++;
+        return Response.json({ success: 1, id: 170 + created, url: checkout });
+      }
+      assert.equal(path.pathname, '/api/v2/users/invoices/' + (170 + created));
+      return Response.json(answer);
+    });
+    const action = { orderId, customer };
+    await assert.rejects(startSlickPay(pool, provider, { ...action, customer: randomUUID(), returnUrl }), /NOT_FOUND/);
+    const attempts = await Promise.allSettled(Array.from({ length: 3 }, () =>
+      startSlickPay(pool, provider, { ...action, returnUrl })));
+    assert.equal(attempts.filter((attempt) => attempt.status === 'fulfilled').length > 0, true);
+    assert.equal(created, 1);
+    assert.equal(await startSlickPay(pool, provider, { ...action, returnUrl }), checkout);
+    await assert.rejects(pay(orderId), /SLICKPAY_RECONCILIATION_REQUIRED/);
+    await assert.rejects(issueManualTitle(pool, { orderId, operator, reason }), /SLICKPAY_RECONCILIATION_REQUIRED/);
+    assert.equal(await reconcileSlickPay(pool, provider, action), 'pending');
+
+    // Fictitious contract evidence for the software checks only. It does not certify the merchant or the sandbox.
+    const paid = { id: 171, account, note: orderId, currency: 'DZD', amount: '35000.00', paid_amount: 35000, payment_status: 'paid' };
+    for (const mismatch of [
+      { paid_amount: 1 }, { currency: 'EUR' }, { note: randomUUID() }, { account: randomUUID() }, { id: 172 },
+      { paid_amount: undefined }, { amount: 250000, paid_amount: 250000 },
+    ]) {
+      answer = { success: 1, completed: 1, data: { ...paid, ...mismatch } };
+      assert.equal(await reconcileSlickPay(pool, provider, action), 'review');
+      assert.equal((await customerHistory(pool, customer)).titles.length, 0);
+    }
+    answer = { success: 1, completed: 0, data: paid };
+    assert.equal(await reconcileSlickPay(pool, provider, action), 'review');
+    await pool.execute('UPDATE slickpay_invoice SET created_at=UTC_TIMESTAMP(3)-INTERVAL 5 DAY WHERE order_id=?', [orderId]);
+    answer = { success: 1, completed: 1, data: paid };
+    assert.deepEqual(await Promise.all([reconcileSlickPay(pool, provider, action),
+      reconcileSlickPay(pool, provider, { orderId, operator })]), ['confirmed', 'confirmed']);
+    const history = await customerHistory(pool, customer);
+    assert.equal(history.titles.length, 1);
+    assert.equal(history.orders[0]?.state, 'fulfilled');
+    assert.equal((await events(orderId)).filter((event) => event.action === 'order.slickpay-confirmed').length, 1);
+    const title = String(history.titles[0]?.id);
+    await set(title, 8);
+    const renewal = await renew(customer, title) as { orderId: string };
+    expectedOrderId = renewal.orderId;
+    await startSlickPay(pool, provider, { ...renewal, customer, returnUrl: recap(renewal.orderId) });
+    answer = { success: 1, completed: 1, data: { ...paid, id: 172, note: renewal.orderId } };
+    await suspendTitle(pool, { titleId: title, operator, reason });
+    const ending = await ends(title);
+    assert.equal(await reconcileSlickPay(pool, provider, { ...renewal, operator }), 'review');
+    assert.equal(await ends(title), ending);
+    await resumeTitle(pool, { titleId: title, operator, reason });
+    assert.equal(await reconcileSlickPay(pool, provider, { ...renewal, operator }), 'confirmed');
+    assert.ok(await ends(title) > ending + 364 * 86_400_000);
+    assert.deepEqual((await customerHistory(pool, customer)).titles.map((row) => row.id), [title]);
+  });
+
+  await t.test('SlickPay éditeur : refus certain réessayable, issue inconnue réservée au rapprochement', async () => {
+    const customer = await register('Association fictive du Canal', undefined, 'slick-incertain@example.invalid');
+    const { orderId } = await order(customer, 'pro-perpetual') as { orderId: string };
+    let posts = 0;
+    const account = randomUUID();
+    const provider = slickPay({ bearer: 'transport-fictif', account, contact: randomUUID() }, async (url, init) => {
+      if (init?.method === 'GET') {
+        const id = new URL(String(url)).pathname.split('/').at(-1);
+        return Response.json({ success: 1, completed: 1, data: { id, account,
+          note: id === 'FACTURE-COURANTE' ? orderId : randomUUID(),
+          currency: 'DZD', amount: 250000, paid_amount: 250000, payment_status: 'paid' } });
+      }
+      assert.equal(JSON.parse(String(init?.body)).amount, 250000);
+      if (++posts === 1) return Response.json({}, { status: 401 });
+      throw new Error('Interruption fictive');
+    });
+    const input = { orderId, customer, returnUrl: 'https://recette.example.invalid' };
+    await assert.rejects(startSlickPay(pool, provider, input), /SLICKPAY_REQUEST_REFUSED/);
+    await assert.rejects(startSlickPay(pool, provider, input), /SLICKPAY_RECONCILIATION_REQUIRED/);
+    await assert.rejects(startSlickPay(pool, provider, input), /SLICKPAY_RECONCILIATION_REQUIRED/);
+    assert.equal(posts, 2);
+    assert.equal((await customerHistory(pool, customer)).titles.length, 0);
+    await assert.rejects(reconcileSlickPay(pool, provider, { orderId, customer }), /SLICKPAY_RECONCILIATION_REQUIRED/);
+    assert.equal(await reconcileSlickPay(pool, provider, { orderId, operator, foundInvoice: 'AUTRE-FACTURE' }), 'review');
+    assert.equal(await reconcileSlickPay(pool, provider, { orderId, operator, foundInvoice: 'FACTURE-COURANTE' }), 'confirmed');
+    assert.equal((await customerHistory(pool, customer)).titles[0]?.term, 'perpetual');
   });
 
   await t.test('passage de Pro à l’édition gratuite : possible pour une association, jamais pour un CSA', async () => {

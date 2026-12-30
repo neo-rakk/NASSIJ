@@ -48,6 +48,12 @@ export const errors: Record<string, Text> = {
   OPERATOR_DENIED: ['Connexion refusée : courriel, mot de passe ou code.', 'رُفض الدخول: البريد أو كلمة المرور أو الرمز.'],
   RATE_LIMITED: ['Trop d’essais : attendez un quart d’heure.', 'محاولات كثيرة: انتظروا ربع ساعة.'],
   PAYMENT_ALREADY_USED: ['Cette référence de paiement a déjà servi.', 'مرجع الدفع مستعمل من قبل.'],
+  SLICKPAY_UNAVAILABLE: ['SlickPay est momentanément indisponible. Vérifiez l’état de la commande avant de repayer.',
+    'خدمة الدفع غير متاحة مؤقتا. تحققوا من حالة الطلب قبل الدفع مرة أخرى.'],
+  SLICKPAY_REQUEST_REFUSED: ['SlickPay a refusé la demande. Contactez l’assistance si le problème persiste.',
+    'رفضت خدمة الدفع الطلب. اتصلوا بالمساعدة إذا استمرت المشكلة.'],
+  SLICKPAY_RECONCILIATION_REQUIRED: ['Cette commande nécessite une vérification. Consultez son récapitulatif ou contactez l’assistance.',
+    'يتطلب هذا الطلب التحقق. راجعوا ملخصه أو اتصلوا بالمساعدة.'],
   REQUEST_STATE_CONFLICT: ['L’état a changé : rechargez la page.', 'تغيرت الحالة: أعيدوا تحميل الصفحة.'],
   EMAIL_UNVERIFIED: ['Vérifiez d’abord votre adresse avec le lien reçu.', 'أكدوا بريدكم أولا عبر الرابط المرسل.'],
   LINK_EXPIRED: ['Ce lien n’est plus valable. Demandez-en un nouveau.', 'لم يعد هذا الرابط صالحا. اطلبوا رابطا جديدا.'],
@@ -61,6 +67,9 @@ export const errors: Record<string, Text> = {
   SUPPORT_LIMIT: ['Trop de demandes ouvertes : complétez l’une d’elles.', 'طلبات مفتوحة كثيرة: أكملوا إحداها.'],
 };
 const informations: Record<NonNullable<Notice['info']>, Text> = {
+  'paiement-confirme': ['Paiement vérifié. Votre licence est disponible dans Mes licences.', 'تم التحقق من الدفع. الرخصة متاحة في رخصي.'],
+  'paiement-attente': ['Le paiement est encore en attente chez SlickPay.', 'الدفع قيد الانتظار لدى مزود الخدمة.'],
+  'paiement-examen': ['Le paiement nécessite une vérification par l’éditeur.', 'يحتاج الدفع إلى تحقق الناشر.'],
   compte: ['Compte créé. Connectez-vous.', 'تم إنشاء الحساب. سجل الدخول.'],
   commande: ['Commande enregistrée.', 'تم تسجيل الطلب.'],
   renouvellement: ['Licence renouvelée.', 'تم تجديد الرخصة.'],

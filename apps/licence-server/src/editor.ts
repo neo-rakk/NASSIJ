@@ -14,7 +14,8 @@ import { activationList, journalList, organisationList, publisherFigures } from 
 import {
   confirmOperator, endOperatorSession, loginOperator, publisherOverview, requireOperator,
 } from './operator.ts';
-import { approveReview, confirmPayment, correctOfficialNames, issueKey, issueManualTitle, refuseReview } from './register.ts';
+import { approveReview, confirmPayment, correctOfficialNames, issueKey, issueManualTitle, reconcileSlickPay, refuseReview } from './register.ts';
+import type { SlickPay } from './slickpay.ts';
 import { shownKey } from './portal-view.ts';
 import { answerSupport, closeSupport, supportThreads } from './support.ts';
 import { web } from './web.ts';
@@ -22,7 +23,8 @@ import { web } from './web.ts';
 const reason = z.string().trim().min(3).max(120);
 const evidence = z.object({ reason: z.string().trim().min(10).max(300), evidence: z.string().trim().min(3).max(120) });
 
-export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?: string; basePath?: string; operatorKey: Buffer }) {
+export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?: string; basePath?: string; operatorKey: Buffer },
+  payment?: SlickPay) {
   const { cookie, session, to, html, submit, attempt, form, id, language, notice, source, remember } = web(site, 'nassij_editor', '/editeur');
   const home = '/editeur';
   const login = '/editeur/connexion';
@@ -49,7 +51,7 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
   view(home, async (request, operator) =>
     editorHome(language(request), operator, await publisherFigures(pool), notice(request)));
   view('/editeur/commandes', async (request, operator) =>
-    ordersView(language(request), operator, (await publisherOverview(pool)).orders, notice(request)));
+    ordersView(language(request), operator, (await publisherOverview(pool)).orders, notice(request), Boolean(payment)));
   view('/editeur/licences', async (request, operator) => licencesView(language(request), operator,
     (await publisherOverview(pool)).titles, await activationList(pool), notice(request)));
   view('/editeur/organisations', async (request, operator) => organisationsView(language(request), operator,
@@ -80,6 +82,15 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
     confirmPayment(pool, { orderId: id(request), reference: checked(reason, fields.reference), operator }));
   act('/editeur/commandes/:id/delivrance', '/editeur/licences', true, (request, operator, fields) =>
     issueManualTitle(pool, { orderId: id(request), reason: fields.reason ?? '', operator }));
+  if (payment) {
+    app.post('/editeur/commandes/:id/rapprochement', submit, async (request, reply) =>
+      attempt(request, reply, '/editeur/commandes', async () => {
+        const operator = await confirmOperator(pool, session(request), form(request).password);
+        const state = await reconcileSlickPay(pool, payment, { orderId: id(request), operator, foundInvoice: form(request).invoice });
+        return to(reply, request, '/editeur/commandes', { info: state === 'confirmed' ? 'operation'
+          : state === 'pending' ? 'paiement-attente' : 'paiement-examen' });
+      }));
+  }
   for (const [path, decide] of [['accord', approveReview], ['refus', refuseReview]] as const) {
     act('/editeur/commandes/:id/' + path, '/editeur/commandes', true, (request, operator, fields) =>
       decide(pool, { orderId: id(request), operator, reason: checked(reason, fields.reason),

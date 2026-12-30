@@ -119,10 +119,20 @@ function reviewCard(lang: Language, order: Overview['orders'][number]) {
     decide('refus', 'x-', ['Refuser', 'الرفض'], ['Refuser la demande', 'رفض الطلب']) + '</article>';
 }
 
-export function ordersView(lang: Language, operator: string, orders: Overview['orders'], notice: Notice) {
+export function ordersView(lang: Language, operator: string, orders: Overview['orders'], notice: Notice, online = false) {
   return editorPage(lang, operator, 'orders', grid(lang, orders.map((order) => {
     if (order.state === 'pending-review') return reviewCard(lang, order);
     const id = esc(String(order.id));
+    if (order.slickpay_state) {
+      const invoice = order.slickpay_id ? '<bdi>' + esc(String(order.slickpay_id)) + '</bdi>' :
+        t(lang, ['Référence fournisseur en attente', 'مرجع المزود قيد الانتظار']);
+      return `<article class="nj-card"><h2>SlickPay · ${price(lang, Number(order.price_dzd))}</h2>` + owner(order) +
+        `<p>${invoice}</p>` + (online ? sensitive(lang, `/editeur/commandes/${id}/rapprochement`, id, order.slickpay_id ? ''
+          : field(lang, 'invoice-' + id, ['Référence de la facture retrouvée chez SlickPay', 'مرجع الفاتورة المسترجعة من سليك باي'],
+            'name="invoice" maxlength="80" dir="ltr"'),
+          ['Votre mot de passe', 'كلمة مروركم'], ['Vérifier le paiement chez SlickPay', 'التحقق من الدفع لدى سليك باي']) : '') +
+        '</article>';
+    }
     const manualIssue = order.offer !== 'essentiel' && !order.renews_title_id ? fold(lang,
       ['Délivrance manuelle', 'إصدار يدوي'],
       sensitive(lang, `/editeur/commandes/${id}/delivrance`, 'manual-' + id,
@@ -267,6 +277,9 @@ const actions: Record<string, Text> = {
   'title.key-recovered': ['Clé de licence consultée', 'عرض مفتاح الرخصة'],
   'title.key-replaced': ['Clé de licence remplacée', 'استبدال مفتاح الرخصة'],
   'order.manual-issue': ['Délivrance manuelle autorisée', 'الترخيص بالإصدار اليدوي'],
+  'order.slickpay-requested': ['Facture SlickPay demandée', 'طُلبت فاتورة سليك باي'],
+  'order.slickpay-review': ['Paiement SlickPay à vérifier', 'دفع سليك باي يحتاج إلى تحقق'],
+  'order.slickpay-confirmed': ['Paiement SlickPay rapproché', 'تمت مطابقة دفع سليك باي'],
   'activation.requested': ['Activation demandée', 'طلب تفعيل'],
   'activation.confirmed': ['Activation confirmée', 'تأكيد التفعيل'],
   'activation.released': ['Domaine libéré', 'تحرير نطاق'],
