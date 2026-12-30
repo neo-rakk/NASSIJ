@@ -18,7 +18,7 @@ const sale = { termsVersion: 'recette-1', offerUnqualified: true };
 const operator = 'operateur fictif';
 const reason = 'motif fictif de recette';
 
-test('états commerciaux : montée 007 vers 008, révocation, suspension, renouvellement', { timeout: 180_000 }, async (t) => {
+test('états commerciaux : migration, révocation, suspension, renouvellement et déclarations', { timeout: 180_000 }, async (t) => {
   const host = process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1';
   const port = Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306);
   const rootPassword = process.env.NASSIJ_TEST_DB_PASSWORD;
@@ -90,8 +90,26 @@ test('états commerciaux : montée 007 vers 008, révocation, suspension, renouv
     renewTitle(pool, customer, title, { acceptedTerms: sale.termsVersion }, sale);
 
   await t.test('données antérieures conservées : la licence existante se renouvelle', async () => {
+    const [legacy] = await pool.execute<RowDataPacket[]>(
+      'SELECT official_name_fr,official_name_ar FROM customer WHERE id=?', [oldCustomer!]);
+    assert.equal(legacy[0]?.official_name_fr, null);
+    assert.equal(legacy[0]?.official_name_ar, null);
     await renew(oldCustomer!, oldTitle!);
     assert.ok(await ends(oldTitle!) > Date.now() + 360 * 86_400_000);
+  });
+
+  await t.test('chacune des dénominations officielles peut déclencher le réexamen', async () => {
+    for (const [index, names] of [
+      { officialNameFr: 'Club sportif amateur des Ormes', officialNameAr: 'جمعية الأورام التجريبية' },
+      { officialNameFr: 'Association des Jardins fictifs', officialNameAr: 'نادي رياضي للهواة تجريبي' },
+    ].entries()) {
+      const customer = await registerCustomer(pool, { organisationName: 'Association fictive de recette',
+        ...declared('NOMS-RECETTE-' + index), ...names, nature: 'association', email: `declared-${index}@example.invalid`,
+        password: 'mot de passe fictif long' });
+      await held(customer.id, 'csa-name-v1');
+      const [titles] = await pool.execute<RowDataPacket[]>('SELECT id FROM title WHERE customer_id=?', [customer.id]);
+      assert.equal(titles.length, 0);
+    }
   });
 
   await t.test('dénomination évocatrice d’un CSA : examen motivé, puis contrôle du profil réel', async () => {

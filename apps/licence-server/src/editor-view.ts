@@ -101,12 +101,17 @@ function reviewCard(lang: Language, order: Overview['orders'][number]) {
     t(lang, scopes[String(order.registration_scope)] ?? ['—', '—']),
     t(lang, ['wilaya ', 'ولاية ']) + String(order.registration_wilaya)]
     .map((value) => '<bdi>' + esc(String(value)) + '</bdi>').join(' · ');
+  const names = ([['fr', order.official_name_fr], ['ar', order.official_name_ar]] as const)
+    .filter(([, value]) => typeof value === 'string' && value)
+    .map(([language, value]) => `<bdi lang="${language}">${esc(String(value))}</bdi>`).join(' · ');
   const decide = (path: string, key: string, summary: Text, label: Text) => fold(lang, summary,
     sensitive(lang, `/editeur/commandes/${id}/${path}`, key + id,
       motive(lang, key + 'motive-' + id, ['Pièces examinées et motif', 'الوثائق المدروسة والسبب']),
       ['Votre mot de passe pour décider', 'كلمة المرور للقرار'], label));
   return `<article class="nj-card"><h2>${t(lang, ['Licence gratuite à examiner', 'رخصة مجانية للدراسة'])}</h2>` + owner(order) +
-    `<p>${t(lang, natures[order.nature as Nature])}</p><p>${t(lang, ['Déclaré, non vérifié :', 'مصرح به وغير متحقق منه:'])} ${declared}</p>` +
+    `<p>${t(lang, natures[order.nature as Nature])}</p>` +
+    (names ? `<p>${t(lang, ['Dénominations officielles déclarées', 'التسميات الرسمية المصرح بها'])} · ${names}</p>` : '') +
+    `<p>${t(lang, ['Déclaré, non vérifié :', 'مصرح به وغير متحقق منه:'])} ${declared}</p>` +
     `<ul>${reasons}</ul>` + decide('accord', 'g-', ['Accorder', 'الموافقة'], ['Délivrer la licence', 'إصدار الرخصة']) +
     decide('refus', 'x-', ['Refuser', 'الرفض'], ['Refuser la demande', 'رفض الطلب']) + '</article>';
 }

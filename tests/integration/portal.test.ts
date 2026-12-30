@@ -22,8 +22,7 @@ import { authenticator } from '../../packages/shared/src/totp.ts';
 import { publishDistribution, withdrawDistribution } from '../../apps/licence-server/src/distribution.ts';
 import { answerSupport } from '../../apps/licence-server/src/support.ts';
 import { verifyPackage } from '../../apps/nassij/src/distribution.ts';
-import { flagCustomer } from '../../apps/licence-server/src/standing.ts';
-import { orderOffer, registerCustomer, confirmPayment } from '../../apps/licence-server/src/register.ts';
+import { orderOffer, confirmPayment } from '../../apps/licence-server/src/register.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 import { createHttpApp } from '../../packages/shared/src/runtime.ts';
 
@@ -113,9 +112,13 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.deepEqual(result.violations.map((violation) => violation.id + ' ' + violation.nodes[0]?.target), []);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'débordement horizontal');
   }
-  async function register(organisation: string, nature: string, email: string) {
+  async function register(organisation: string, nature: string, email: string, official?: { fr: string; ar: string }) {
     await page.goto(site + '/inscription');
     await page.getByLabel('Nom de l’organisation').fill(organisation);
+    if (official) {
+      await page.getByLabel(/Dénomination officielle en français/).fill(official.fr);
+      await page.getByLabel(/Dénomination officielle en arabe/).fill(official.ar);
+    }
     await page.getByLabel('Statut').selectOption(nature);
     await page.getByLabel(/Numéro d’enregistrement/).fill('FICTIF-' + email);
     await page.getByLabel(/Autorité qui l’a délivré/).fill('Autorité fictive');
@@ -557,11 +560,12 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.match(await title.innerText(), /Nouvelle délivrance autorisée/);
     await decide('Réactiver la licence', 'Réactiver');
     assert.doesNotMatch(await title.innerText(), /Licence révoquée/);
-    const asking = await registerCustomer(pool, { organisationName: 'Organisation C.S.A. fictive', registrationNumber: 'FICTIF-EXAMEN',
-      registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature: 'association',
-      email: 'examen@example.invalid', password });
-    await flagCustomer(pool, { customerId: asking.id, operator: 'operateur fictif', reason: 'motif fictif' });
-    const askingOrder = await orderOffer(pool, asking.id, { offer: 'essentiel', acceptedTerms: 'recette-1' },
+    const official = { fr: 'Association fictive des Amandiers', ar: 'النادي الرياضي الهاوي التجريبي' };
+    await register('Organisation fictive du portail', 'association', 'examen@example.invalid', official);
+    const [asking] = await pool.execute<(RowDataPacket & { id: string })[]>(
+      'SELECT id FROM customer WHERE email=?', ['examen@example.invalid']);
+    assert.ok(asking[0]);
+    const askingOrder = await orderOffer(pool, asking[0].id, { offer: 'essentiel', acceptedTerms: 'recette-1' },
       { termsVersion: 'recette-1', offerUnqualified: true });
     assert.equal(askingOrder.state, 'pending-review');
     await login('examen@example.invalid');
@@ -577,6 +581,8 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     const held = page.locator('article', { hasText: 'Licence gratuite à examiner' });
     assert.match(await held.innerText(), /Déclaré, non vérifié/);
     assert.match(await held.innerText(), /La dénomination évoque un CSA/);
+    assert.equal(await held.locator('bdi[lang=fr]').innerText(), official.fr);
+    assert.equal(await held.locator('bdi[lang=ar]').innerText(), official.ar);
     await accessible();
     await held.locator('summary', { hasText: 'Accorder' }).click();
     await held.getByLabel('Pièces examinées et motif').first().fill('Récépissé fictif examiné');

@@ -17,9 +17,11 @@ export function identityKey(value: string | null | undefined) {
 
 type Organisation = RowDataPacket & {
   customer_id: string; organisation_name: string; registration_number: string | null; registration_scope: string | null;
+  official_name_fr: string | null; official_name_ar: string | null;
   registration_wilaya: number | null; review_flagged_at: string | null; changed_at: string;
 };
-const organisation = 'c.organisation_name,c.registration_number,c.registration_scope,c.registration_wilaya,c.review_flagged_at';
+const organisation = `c.organisation_name,c.official_name_fr,c.official_name_ar,
+  c.registration_number,c.registration_scope,c.registration_wilaya,c.review_flagged_at`;
 
 // A number means something only with the authority that issued it: the level of that authority and, below the
 // national level, its wilaya. The number alone is never taken as unique.
@@ -71,7 +73,8 @@ export async function reviewReasons(db: PoolConnection, customer: string) {
   if (others.some((held) => sameReference(held, asking) || sameName(held, asking) && (!held.registration_wilaya ||
     !asking.registration_wilaya || held.registration_wilaya === asking.registration_wilaya))) reasons.push('duplicate');
   if (asking.review_flagged_at) reasons.push('flagged');
-  if (suggestsCsa(asking.organisation_name)) reasons.push('csa-name-v1');
+  const names = [asking.organisation_name, asking.official_name_fr, asking.official_name_ar];
+  if (names.some((name) => name !== null && suggestsCsa(name))) reasons.push('csa-name-v1');
   return reasons;
 }
 
