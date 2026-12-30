@@ -10,7 +10,7 @@ import { requireMigrations } from '../../../packages/shared/src/database.ts';
 import { createHttpApp, RequestError, verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from './config.ts';
 import { civilToday, listProfiles } from './profile.ts';
-import { activationStore, autoRenew } from './activate.ts';
+import { activateForSetup, activationStore, autoRenew } from './activate.ts';
 import { ensureInstanceKey, readChallenge } from './instance.ts';
 import { bindInstallationMode, installed, setup } from './setup.ts';
 import { login, logout, readSession, requireSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
@@ -45,11 +45,12 @@ function installationForm(body: unknown) {
   const parsed = formSchema.safeParse(body);
   if (!parsed.success) throw new RequestError(422, 'INVALID_INSTALLATION');
   const {
-    setupSecret, disciplines, approval, seasonStart, seasonEnd, fiscalStart, fiscalEnd,
+    setupSecret, licenceKey, disciplines, approval, seasonStart, seasonEnd, fiscalStart, fiscalEnd,
     'technical-audit': audit, periods, installationMode, foundedOn, approvedOn, operatingFrom, ...fields
   } = parsed.data;
   return {
     setupSecret,
+    licenceKey,
     input: {
       ...fields,
       approval: approval?.trim() || undefined,
@@ -96,6 +97,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   };
   const rateLimit = { max: 8, timeWindow: '1 minute' };
   const profiles = () => listProfiles(pool, civilToday(), config.mode, config.publication);
+  const renewals = activationStore(config.privateStorage);
 
   registerUiAssets(app);
   registerFrame(app, pool, config, token);
@@ -140,8 +142,9 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
 
   app.post('/setup', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
     try {
-      const { setupSecret, input } = installationForm(request.body);
-      await setup(pool, config, setupSecret, input);
+      const { setupSecret, licenceKey, input } = installationForm(request.body);
+      await setup(pool, config, setupSecret, input, config.licenceServer
+        ? (nature) => activateForSetup(config, renewals, licenceKey, nature) : undefined);
       return reply.redirect(langPath('/', request), 303);
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
@@ -216,7 +219,6 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     return reply.type('text/css; charset=utf-8').send(/^#[\da-f]{6}$/i.test(accent) ? ':root{--accent:' + accent + '}' : '');
   });
   // Lease renewal needs no cron and no permanent worker: the running server checks hourly whether a day has passed.
-  const renewals = activationStore(config.privateStorage);
   const renewIfDue = () => void autoRenew(pool, config, renewals)
     .catch(() => app.log.error({ code: 'LICENCE_RENEWAL_FAILED' }));
   const timer = setInterval(renewIfDue, 3_600_000).unref();

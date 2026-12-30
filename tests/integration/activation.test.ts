@@ -16,7 +16,7 @@ import { continuityExport, forceRelease, revokeTitle } from '../../apps/licence-
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
 import { confirmPayment } from '../../apps/licence-server/src/register.ts';
 import { resumeTitle, suspendTitle } from '../../apps/licence-server/src/standing.ts';
-import { activate, autoRenew, release, renew } from '../../apps/nassij/src/activate.ts';
+import { activate, activationStore, autoRenew, release, renew } from '../../apps/nassij/src/activate.ts';
 import type { Store } from '../../apps/nassij/src/activate.ts';
 import { createAssociationApp } from '../../apps/nassij/src/app.ts';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
@@ -178,6 +178,62 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
   const signed = async (purpose: string, privateStorage: string, activationId: string) =>
     new SignJWT({ activationId }).setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
       .setAudience(purpose).setIssuedAt().setJti(randomUUID()).sign((await ensureInstanceKey(privateStorage)).privateKey);
+
+  await t.test('assistant FR/AR : une clé, profil vérifié avant liaison, reprise et renouvellement', async () => {
+    const holder = await customer('association', 'assistant@example.invalid');
+    const titleId = (await holder.order('essentiel')).body.titleId!;
+    const licenceKey = await holder.key(titleId);
+    const guidedDb = await database('guided');
+    await migrate(guidedDb, 'nassij', nassijMigrations);
+    await seedRecetteProfiles(guidedDb, 'recette');
+    const guided = await instance('assistant.example.dz', 'guided');
+    guided.config.licenceServer = server;
+    const site = await serve(guidedDb, guided.config);
+    const textFields = Object.fromEntries(Object.entries(baseInstallation)
+      .filter(([name, value]) => name !== 'licence' && typeof value === 'string'));
+    const fields = {
+      ...textFields, setupSecret: guided.config.setupSecret, licenceKey, installationMode: 'new',
+      disciplines: '', seasonStart: baseInstallation.season.start, seasonEnd: baseInstallation.season.end,
+      fiscalStart: baseInstallation.fiscalYear.start, fiscalEnd: baseInstallation.fiscalYear.end,
+      'technical-audit': 'yes', periods: 'yes',
+    };
+    const submit = (changes: Record<string, string> = {}, origin = guided.config.origin, lang = 'fr') =>
+      site.inject({ method: 'POST', url: '/setup?lang=' + lang,
+        headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
+        payload: new URLSearchParams({ ...fields, ...changes }).toString() });
+    const french = await site.inject('/?lang=fr');
+    assert.match(french.body, /Clé de licence/);
+    assert.match(french.body, /name="licenceKey"[^>]*type="password"/);
+    assert.doesNotMatch(french.body, /name="licence"|Identifiant de cette installation/);
+    const arabic = await site.inject('/?lang=ar');
+    assert.match(arabic.body, /مفتاح الرخصة/);
+    assert.match(arabic.body, /dir="rtl"/);
+
+    assert.equal((await submit({}, 'https://autre.example.dz')).statusCode, 403);
+    assert.match((await submit({ setupSecret: secret() })).body, /Vérifiez le secret/);
+    assert.match((await submit({ licenceKey: 'incorrecte' }, guided.config.origin, 'ar')).body, /تحققوا من المفتاح/);
+    const conflict = await submit({ profile: 'csa-unisport', purpose: 'sport', disciplines: 'Judo', approval: 'AGR-FICTIF' });
+    assert.equal(conflict.statusCode, 422);
+    assert.match(conflict.body, /profil juridique choisi/);
+    assert.ok(!conflict.body.includes(licenceKey));
+    const [active] = await commercial.query<RowDataPacket[]>(
+      "SELECT id FROM activation WHERE title_id=? AND state='active'", [titleId]);
+    assert.equal(active.length, 0);
+    const persisted = activationStore(guided.config.privateStorage);
+    assert.equal(await persisted.read(), undefined);
+
+    const results = await Promise.all([submit(), submit()]);
+    assert.deepEqual(results.map((result) => result.statusCode).sort(), [303, 409]);
+    assert.ok(results.every((result) => !result.body.includes(licenceKey)));
+    const [installation] = await guidedDb.query<(RowDataPacket & { licence_token: string })[]>('SELECT licence_token FROM installation');
+    assert.equal(installation.length, 1);
+    const lease = await assessLicence(installation[0]?.licence_token, guided.config);
+    assert.ok('claims' in lease && lease.claims?.version === 3);
+    assert.equal(lease.claims.holderNature, 'association');
+    assert.equal((await persisted.read())?.server, server);
+    assert.equal(await autoRenew(guidedDb, guided.config, persisted, new Date(Date.now() + 25 * 3_600_000)), 'renewed');
+    assert.equal((await site.inject('/?lang=fr')).body.includes('id="setup-wizard"'), false);
+  });
 
   await t.test('activation avant installation : le bail ouvre l’assistant, et les modifications sont permises', async () => {
     const before = await activation();

@@ -183,14 +183,21 @@ test('états commerciaux : migration, révocation, suspension, renouvellement et
     const thumbprint = await calculateJwkThumbprint(instanceKey);
     const issuer = { privateKey: signer.privateKey, keyId: 'recette-identite',
       leaseSeconds: 86400, verifyDomain: async () => thumbprint };
-    const signed = (purpose: 'confirm' | 'renew', profileBinding = false) => new SignJWT({ activationId: pending.activationId, profileBinding })
+    const signed = (purpose: 'confirm' | 'renew', profileBinding = false, expectedNature?: string) =>
+      new SignJWT({ activationId: pending.activationId, profileBinding, expectedNature })
       .setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
       .setAudience(purpose).setJti(randomUUID()).setIssuedAt().sign(instance.privateKey);
+    await assert.rejects(confirmActivation(pool, issuer, { request: await signed('confirm', true, 'csa-unisport') }),
+      /LICENCE_EDITION_INCOMPATIBLE/);
+    const [blocked] = await pool.execute<RowDataPacket[]>('SELECT state FROM activation WHERE id=?', [pending.activationId]);
+    assert.equal(blocked[0]?.state, 'pending');
     const initial = await confirmActivation(pool, issuer, { request: await signed('confirm') });
     assert.ok(initial.token);
     const keys = new Map([[issuer.keyId, signer.publicKey]]);
     assert.equal((await readLease(initial.token, activation.installationId, 'recette', keys)).holderNature, undefined);
-    const enriched = await confirmActivation(pool, issuer, { request: await signed('confirm', true) });
+    await assert.rejects(confirmActivation(pool, issuer, { request: await signed('confirm', true, 'csa-omnisports') }),
+      /LICENCE_EDITION_INCOMPATIBLE/);
+    const enriched = await confirmActivation(pool, issuer, { request: await signed('confirm', true, 'association') });
     assert.equal((await readLease(enriched.token, activation.installationId, 'recette', keys)).holderNature, 'association');
     await confirmSportClub(pool, { customerId: id, nature: 'csa-unisport', operator, reason });
     assert.equal((await events(id)).at(-1)?.action, 'customer.csa-confirmed');

@@ -5,6 +5,7 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql
 import { calculateJwkThumbprint, decodeJwt, importJWK, jwtVerify } from 'jose';
 import { z } from 'zod';
 import { canonicalDomain } from '../../../packages/contracts/src/domain.ts';
+import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { signLease, signNotice } from '../../../packages/contracts/src/licence-v3.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
@@ -109,6 +110,7 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
   const jwk = typeof activation.instance_jwk === 'string' ? JSON.parse(activation.instance_jwk) as object : activation.instance_jwk;
   let jti: string;
   let profileBinding = false;
+  let expectedNature: Nature | undefined;
   try {
     const { payload } = await jwtVerify(parsed.data.request, await importJWK(jwk as { kty: string }, 'EdDSA'), {
       algorithms: ['EdDSA'], typ: 'nassij-instance-request+jwt', audience: purpose, maxTokenAge: '5 minutes',
@@ -116,6 +118,7 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
     });
     jti = z.uuid().parse(payload.jti);
     profileBinding = payload.profileBinding === true;
+    expectedNature = z.enum(['association', 'csa-unisport', 'csa-omnisports']).optional().parse(payload.expectedNature);
   } catch {
     throw denied();
   }
@@ -123,7 +126,13 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
     'INSERT IGNORE INTO request_nonce VALUES (?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)', [jti]);
   if (!used.affectedRows) throw new RequestError(409, 'REQUEST_REPLAYED');
   await pool.query('DELETE FROM request_nonce WHERE expires_at<UTC_TIMESTAMP(3)');
-  return { ...activation, profileBinding };
+  return { ...activation, profileBinding, expectedNature };
+}
+
+async function assertExpectedNature(db: PoolConnection, title: Title, expectedNature?: Nature) {
+  if (expectedNature && await holderNature(db, title.customer_id) !== expectedNature) {
+    throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');
+  }
 }
 
 async function lease(db: PoolConnection, issuer: Issuer, title: Title, activation: Activation, generation: number, profileBinding: boolean) {
@@ -159,7 +168,7 @@ async function lockedTitle(db: PoolConnection, id: string) {
 export async function confirmActivation(pool: Pool, issuer: Issuer, body: unknown) {
   const pending = await instanceRequest(pool, 'confirm', body);
   // A confirmation whose answer was lost is asked again: the same activation receives a lease, nothing else moves.
-  if (pending.state === 'active') return renew(pool, issuer, pending);
+  if (pending.state === 'active') return renew(pool, issuer, pending, pending.expectedNature);
   if (pending.state !== 'pending' || instant(pending.challenge_expires_at) <= new Date()) {
     throw new RequestError(409, 'CHALLENGE_EXPIRED');
   }
@@ -171,6 +180,7 @@ export async function confirmActivation(pool: Pool, issuer: Issuer, body: unknow
     await lockFreeDecisions(db);
     const title = await lockedTitle(db, pending.title_id);
     await assertUsable(db, title);
+    await assertExpectedNature(db, title, pending.expectedNature);
     // The external proof may have completed after the challenge expired. Recheck under the title lock.
     const [rows] = await db.execute<Activation[]>(
       "SELECT * FROM activation WHERE id=? AND state='pending' AND challenge_expires_at>UTC_TIMESTAMP(3) FOR UPDATE", [pending.id]);
@@ -200,11 +210,12 @@ export async function renewLease(pool: Pool, issuer: Issuer, body: unknown) {
   }, issuer.privateKey, issuer.keyId) };
 }
 
-async function renew(pool: Pool, issuer: Issuer, signed: Activation & { profileBinding: boolean }) {
+async function renew(pool: Pool, issuer: Issuer, signed: Activation & { profileBinding: boolean }, expectedNature?: Nature) {
   return transaction(pool, async (db) => {
     await lockFreeDecisions(db);
     const title = await lockedTitle(db, signed.title_id);
     await assertUsable(db, title);
+    await assertExpectedNature(db, title, expectedNature);
     const [rows] = await db.execute<Activation[]>("SELECT * FROM activation WHERE id=? AND state='active' FOR UPDATE", [signed.id]);
     if (!rows[0]) throw new RequestError(409, 'ACTIVATION_RELEASED');
     return lease(db, issuer, title, rows[0], rows[0].generation!, signed.profileBinding);

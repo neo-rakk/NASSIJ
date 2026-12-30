@@ -7,6 +7,7 @@ import { RequestError, secretMatches } from '../../../packages/shared/src/runtim
 import type { AssociationConfig } from './config.ts';
 import { hashPassword } from './session.ts';
 import { civilToday, installationInput, listProfiles, validatePolicy } from './profile.ts';
+import type { Nature } from '../../../packages/contracts/src/editions.ts';
 
 type Config = AssociationConfig;
 type Installation = RowDataPacket & { id: string; mode: Config['mode']; licence_id: string; licence_token: string };
@@ -25,17 +26,22 @@ export async function installed(pool: Pool) {
   return rows[0];
 }
 
-export async function setup(pool: Pool, config: Config, secret: string | undefined, input: unknown) {
+const installationDetails = installationInput.omit({ licence: true });
+
+export async function setup(pool: Pool, config: Config, secret: string | undefined, input: unknown,
+  obtainLicence?: (nature: Nature) => Promise<string>) {
   if (!secretMatches(secret, config.setupSecret)) throw new RequestError(403, 'SETUP_ACCESS_DENIED');
   if (await installed(pool)) throw new RequestError(409, 'ALREADY_INSTALLED');
-  const parsed = installationInput.safeParse(input);
+  const parsed = (obtainLicence ? installationDetails : installationInput).safeParse(input);
   if (!parsed.success) throw new RequestError(422, 'INVALID_INSTALLATION');
   const data = parsed.data;
+  const providedLicence = 'licence' in data && typeof data.licence === 'string' ? data.licence : undefined;
+  if (!obtainLicence) {
+    const result = await assessLicence(providedLicence, config);
+    if ((result.state !== 'valid' && result.state !== 'expiring') ||
+      result.claims.version === 2 && result.claims.change?.kind === 'renewal') throw new RequestError(422, 'LICENCE_INVALID');
+  }
   const today = civilToday();
-  const result = await assessLicence(data.licence, config);
-  if (result.state !== 'valid' && result.state !== 'expiring') throw new RequestError(422, 'LICENCE_INVALID');
-  const licence = result.claims;
-  if (licence.version === 2 && licence.change?.kind === 'renewal') throw new RequestError(422, 'LICENCE_INVALID');
   const passwordHash = await hashPassword(data.password);
   const organisationId = randomUUID();
   const accountId = randomUUID();
@@ -48,19 +54,24 @@ export async function setup(pool: Pool, config: Config, secret: string | undefin
       await publisherCheckpoint(db, 'nassij-licence-trust-v1', config.trust, false);
       await publisherCheckpoint(db, 'nassij-regulatory-v1', config.publication, false);
     }
-    const currentLicence = await assessLicence(data.licence, config);
-    if (currentLicence.state !== 'valid' && currentLicence.state !== 'expiring') throw new RequestError(422, 'LICENCE_INVALID');
     const profile = (await listProfiles(db, today, config.mode, config.publication)).find((row) => row.code === data.profile);
     if (!profile) throw new RequestError(422, 'PROFILE_UNQUALIFIED');
     validatePolicy(profile, data, today);
     const takeover = data.takeover;
     if (takeover && (takeover.operatingFrom > today || takeover.foundedOn > takeover.operatingFrom ||
       (takeover.approvedOn ?? today) > today)) throw new RequestError(422, 'INVALID_DATE_RANGE');
-    if (!licenceServesNature(currentLicence.claims, profile.nature)) {
+    const licenceToken = obtainLicence ? await obtainLicence(profile.nature) : providedLicence;
+    const currentLicence = await assessLicence(licenceToken, config);
+    if (!licenceToken || currentLicence.state !== 'valid' && currentLicence.state !== 'expiring') {
+      throw new RequestError(422, 'LICENCE_INVALID');
+    }
+    const licence = currentLicence.claims;
+    if (licence.version === 2 && licence.change?.kind === 'renewal') throw new RequestError(422, 'LICENCE_INVALID');
+    if (!licenceServesNature(licence, profile.nature)) {
       throw new RequestError(422, 'LICENCE_EDITION_INCOMPATIBLE');
     }
     await db.execute('INSERT INTO installation (singleton,id,mode,licence_id,licence_token) VALUES (1,?,?,?,?)',
-      [config.installationId, config.mode, licence.jti, data.licence]);
+      [config.installationId, config.mode, licence.jti, licenceToken]);
     await db.execute(
       `INSERT INTO organisation (id,installation_id,profile_code,profile_version,statutory_object,object_category,territory)
        VALUES (?,?,?,?,?,?,?)`,

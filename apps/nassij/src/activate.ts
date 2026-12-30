@@ -1,16 +1,18 @@
 // Activation, lease renewal and release, run by the operator (or a scheduled task for renewal). No permanent worker.
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { SignJWT } from 'jose';
 import { z } from 'zod';
 import { canonicalDomain } from '../../../packages/contracts/src/domain.ts';
+import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { readNotice } from '../../../packages/contracts/src/licence-v3.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
+import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from './config.ts';
 import { ensureInstanceKey, writeChallenge } from './instance.ts';
-import { assessLicence, editorKeys } from './licensing.ts';
+import { assessLicence, editorKeys, licenceServesNature } from './licensing.ts';
 import { publisherCheckpoint } from './publisher.ts';
 import { applyLicence } from './records.ts';
 
@@ -25,10 +27,21 @@ export function activationStore(privateStorage: string): Store {
   const path = join(privateStorage, 'activation.json');
   return {
     read: async () => {
-      const source = await readFile(path, 'utf8').catch(() => undefined);
+      const source = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return undefined;
+      });
       return source === undefined ? undefined : activationFile.parse(JSON.parse(source));
     },
-    write: (value) => writeFile(path, JSON.stringify(value), { mode: 0o600 }),
+    write: async (value) => {
+      const temporary = path + '.' + randomUUID();
+      try {
+        await writeFile(temporary, JSON.stringify(value), { mode: 0o600, flag: 'wx' });
+        await rename(temporary, path);
+      } finally {
+        await rm(temporary, { force: true });
+      }
+    },
   };
 }
 
@@ -49,13 +62,15 @@ function licenceServer(value: string, mode: AssociationConfig['mode']) {
   if (url.protocol !== 'https:' && !(mode === 'recette' && loopback && url.protocol === 'http:')) {
     throw new Error('LICENCE_SERVER_MUST_USE_HTTPS');
   }
+  if (url.username || url.password || url.search || url.hash) throw new Error('INVALID_PUBLISHER_URL');
   // The publisher may serve its licence service from a sub-directory.
   return url.origin + url.pathname.replace(/\/+$/, '');
 }
 
-async function signed(config: AssociationConfig, activationId: string, purpose: 'confirm' | 'renew' | 'release') {
+async function signed(config: AssociationConfig, activationId: string, purpose: 'confirm' | 'renew' | 'release',
+  expectedNature?: Nature) {
   const key = await ensureInstanceKey(config.privateStorage);
-  const claims = purpose === 'release' ? { activationId } : { activationId, profileBinding: true };
+  const claims = purpose === 'release' ? { activationId } : { activationId, profileBinding: true, expectedNature };
   return new SignJWT(claims).setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
     .setAudience(purpose).setIssuedAt().setJti(randomUUID()).sign(key.privateKey);
 }
@@ -84,8 +99,7 @@ async function install(pool: Pool, config: AssociationConfig, issued: Issued) {
   });
 }
 
-export async function activate(pool: Pool, config: AssociationConfig, store: Store,
-  input: { server: string; licenceKey: string }) {
+async function requestActivation(config: AssociationConfig, input: { server: string; licenceKey: string; expectedNature?: Nature }) {
   const server = licenceServer(input.server, config.mode);
   const domain = canonicalDomain(config.origin);
   if (!domain) throw new Error('PUBLIC_DOMAIN_REQUIRED');
@@ -96,9 +110,39 @@ export async function activate(pool: Pool, config: AssociationConfig, store: Sto
       domain, instanceKey: { kty: key.publicJwk.kty, crv: key.publicJwk.crv, x: key.publicJwk.x } }));
   await writeChallenge(config.privateStorage, challenge);
   const issued = z.object(answer.options[0].shape).parse(
-    await call(server, '/api/v1/activations/confirm', { request: await signed(config, activationId, 'confirm') }));
-  await store.write({ activationId, server, renewedAt: new Date().toISOString() });
+    await call(server, '/api/v1/activations/confirm', { request: await signed(config, activationId, 'confirm', input.expectedNature) }));
+  return { issued, activation: { activationId, server, renewedAt: new Date().toISOString() } };
+}
+
+export async function activate(pool: Pool, config: AssociationConfig, store: Store,
+  input: { server: string; licenceKey: string }) {
+  const { issued, activation } = await requestActivation(config, input);
+  await store.write(activation);
   return install(pool, config, issued);
+}
+
+const recoverable = new Set(['LICENCE_KEY_DENIED', 'TITLE_EXPIRED', 'TITLE_REVOKED', 'TITLE_SUSPENDED',
+  'ACTIVATION_IN_USE', 'RELEASE_PENDING', 'DOMAIN_NOT_PROVED', 'CHALLENGE_EXPIRED', 'PUBLIC_DOMAIN_REQUIRED',
+  'OFFER_NOT_ELIGIBLE', 'LICENCE_EDITION_INCOMPATIBLE', 'LICENCE_INVALID']);
+
+export async function activateForSetup(config: AssociationConfig, store: Store, licenceKey: string | undefined, nature: Nature) {
+  const key = z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/).safeParse(licenceKey);
+  if (!key.success) throw new RequestError(422, 'LICENCE_KEY_DENIED');
+  if (!config.licenceServer) throw new RequestError(503, 'LICENCE_SERVER_UNAVAILABLE');
+  try {
+    const { issued, activation } = await requestActivation(config, { server: config.licenceServer,
+      licenceKey: key.data, expectedNature: nature });
+    const result = await assessLicence(issued.token, config);
+    if (result.state !== 'valid' && result.state !== 'expiring') throw new Error('LICENCE_INVALID');
+    if (result.claims.version !== 3 || result.claims.holderNature !== nature || !licenceServesNature(result.claims, nature)) {
+      throw new Error('LICENCE_EDITION_INCOMPATIBLE');
+    }
+    await store.write(activation);
+    return issued.token;
+  } catch (error) {
+    if (error instanceof Error && recoverable.has(error.message)) throw new RequestError(422, error.message);
+    throw new RequestError(503, 'LICENCE_SERVER_UNAVAILABLE');
+  }
 }
 
 async function current(store: Store) {
