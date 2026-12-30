@@ -9,7 +9,7 @@ import { withdrawDistribution } from './distribution.ts';
 import {
   editorHome, editorLogin, journalView, licencesView, ordersView, organisationsView, supportView, versionsView,
 } from './editor-view.ts';
-import { allowReissue, reinstateTitle, resumeTitle, suspendTitle } from './standing.ts';
+import { allowReissue, confirmSportClub, correctSportClub, reinstateTitle, resumeTitle, suspendTitle } from './standing.ts';
 import { activationList, journalList, organisationList, publisherFigures } from './insights.ts';
 import {
   confirmOperator, endOperatorSession, loginOperator, publisherOverview, requireOperator,
@@ -81,6 +81,12 @@ export function registerEditor(app: FastifyInstance, pool: Pool, site: { origin?
     act('/editeur/commandes/:id/' + path, '/editeur/commandes', true, (request, operator, fields) =>
       decide(pool, { orderId: id(request), operator, reason: checked(reason, fields.reason) }));
   }
+  act('/editeur/organisations/:id/confirmation-csa', '/editeur/organisations', true, (request, operator, fields) =>
+    confirmSportClub(pool, { customerId: id(request), operator,
+      ...checked(z.object({ nature: z.enum(['csa-unisport', 'csa-omnisports']),
+        reason: z.string().trim().min(10).max(300) }), fields) }));
+  act('/editeur/organisations/:id/rectification-csa', '/editeur/organisations', true, (request, operator, fields) =>
+    correctSportClub(pool, { customerId: id(request), operator, reason: checked(z.string().trim().min(10).max(300), fields.reason) }));
   act('/editeur/titres/:id/liberation', '/editeur/licences', true, (request, operator, fields) =>
     releaseTitle(pool, id(request), { operator }, checked(reason, fields.reason)));
   act('/editeur/titres/:id/liberation-forcee', '/editeur/licences', true, (request, operator, fields) =>

@@ -1,6 +1,9 @@
 // The standing of an organisation and of its titles (D-110 to D-114). Expiry comes from the date alone; suspension
 // is temporary; revocation is final unless the publisher decides otherwise; a released domain leaves the title whole.
+import { createHash } from 'node:crypto';
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { editionServes } from '../../../packages/contracts/src/editions.ts';
+import type { Edition, Nature } from '../../../packages/contracts/src/editions.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { notify } from './mail.ts';
@@ -16,12 +19,13 @@ export function identityKey(value: string | null | undefined) {
 }
 
 type Organisation = RowDataPacket & {
-  customer_id: string; organisation_name: string; registration_number: string | null; registration_scope: string | null;
+  customer_id: string; organisation_name: string; nature: Nature;
+  registration_number: string | null; registration_authority: string | null; registration_scope: string | null;
   official_name_fr: string | null; official_name_ar: string | null;
   registration_wilaya: number | null; review_flagged_at: string | null; changed_at: string;
 };
-const organisation = `c.organisation_name,c.official_name_fr,c.official_name_ar,
-  c.registration_number,c.registration_scope,c.registration_wilaya,c.review_flagged_at`;
+const organisation = `c.organisation_name,c.nature,c.official_name_fr,c.official_name_ar,
+  c.registration_number,c.registration_authority,c.registration_scope,c.registration_wilaya,c.review_flagged_at`;
 
 // A number means something only with the authority that issued it: the level of that authority and, below the
 // national level, its wilaya. The number alone is never taken as unique.
@@ -38,7 +42,62 @@ const sameName = (a: Organisation, b: Organisation) => identityKey(a.organisatio
 async function own(db: PoolConnection, customer: string) {
   const [rows] = await db.execute<Organisation[]>(
     `SELECT c.id AS customer_id,${organisation} FROM customer c WHERE c.id=?`, [customer]);
-  return rows[0]!;
+  if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
+  return rows[0];
+}
+
+// A definitive decision follows the documented registration, not a spelling or a display name.
+function registrationKey(row: Organisation) {
+  const identity = reference(row);
+  const authority = identityKey(row.registration_authority);
+  return identity && authority && row.registration_scope && row.registration_wilaya
+    ? createHash('sha256').update(JSON.stringify([identity, authority])).digest()
+    : null;
+}
+
+// Legal decisions and the operations that grant rights share the free-issue lock.
+export const lockFreeDecisions = (db: PoolConnection) => db.query('SELECT singleton FROM free_issue_lock FOR UPDATE');
+
+export async function assertHolderEdition(db: PoolConnection, customer: string, edition: Edition) {
+  if (edition !== 'essentiel') return;
+  const holder = await own(db, customer);
+  if (!editionServes(edition, holder.nature)) throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
+  const [confirmed] = await db.execute<RowDataPacket[]>(
+    'SELECT 1 FROM confirmed_sport_club WHERE cleared_at IS NULL AND (customer_id=? OR registration_key=?) LIMIT 1',
+    [customer, registrationKey(holder)]);
+  if (confirmed.length) throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
+}
+
+export async function confirmSportClub(pool: Pool, input: {
+  customerId: string; nature: Exclude<Nature, 'association'>; operator: string; reason: string;
+}) {
+  return transaction(pool, async (db) => {
+    await lockFreeDecisions(db);
+    const holder = await own(db, input.customerId);
+    const key = registrationKey(holder);
+    if (!key) throw new RequestError(422, 'REGISTRATION_REQUIRED');
+    const [existing] = await db.execute<RowDataPacket[]>(
+      'SELECT 1 FROM confirmed_sport_club WHERE registration_key=? AND cleared_at IS NULL', [key]);
+    if (existing.length) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    await db.execute(`INSERT INTO confirmed_sport_club (registration_key,customer_id,nature) VALUES (?,?,?)
+      ON DUPLICATE KEY UPDATE customer_id=VALUES(customer_id),nature=VALUES(nature),confirmed_at=UTC_TIMESTAMP(3),cleared_at=NULL`,
+      [key, holder.customer_id, input.nature]);
+    await db.execute('INSERT INTO commerce_event (subject_id,action,actor,detail) VALUES (?,?,?,?)',
+      [holder.customer_id, 'customer.csa-confirmed', input.operator,
+        JSON.stringify({ nature: input.nature, reason: input.reason })]);
+  });
+}
+
+export async function correctSportClub(pool: Pool, input: { customerId: string; operator: string; reason: string }) {
+  return transaction(pool, async (db) => {
+    await lockFreeDecisions(db);
+    const holder = await own(db, input.customerId);
+    const [updated] = await db.execute<ResultSetHeader>(`UPDATE confirmed_sport_club SET cleared_at=UTC_TIMESTAMP(3)
+      WHERE registration_key=? AND customer_id=? AND cleared_at IS NULL`, [registrationKey(holder), holder.customer_id]);
+    if (!updated.affectedRows) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    await db.execute('INSERT INTO commerce_event (subject_id,action,actor,detail) VALUES (?,?,?,?)',
+      [holder.customer_id, 'customer.csa-corrected', input.operator, JSON.stringify({ reason: input.reason })]);
+  });
 }
 
 // Titles of this organisation, under any account, that are suspended, or revoked and not released by the publisher.
