@@ -367,25 +367,42 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await accessible();
   });
 
-  await t.test('clé affichée une fois, après confirmation du mot de passe', async () => {
+  await t.test('clé stable et copie après réauthentification, remplacement explicite', async () => {
     await page.goto(site + '/compte/licences');
-    const form = page.locator('article').first()
-      .locator('form', { has: page.getByRole('button', { name: 'Générer une clé' }) });
-    const ask = async (secret: string, proof: string) => {
+    const ask = async (secret: string, proof: string, action = 'Générer une clé') => {
+      const form = page.locator('article').first()
+        .locator('form', { has: page.getByRole('button', { name: action, exact: true }) });
       await page.locator('article').first().getByText('Clé de licence', { exact: true }).click();
       await form.getByLabel('Mot de passe du compte').fill(secret);
       await form.getByLabel(/Code à usage unique/).fill(proof);
-      await form.getByRole('button', { name: 'Générer une clé' }).click();
+      const response = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/cle'));
+      await form.getByRole('button', { name: action, exact: true }).click();
+      return response;
     };
     await ask('mauvais mot de passe fictif', await code('portail@example.invalid'));
     assert.match(await text(), /Mot de passe incorrect/);
     await ask(password, '000000');
     assert.match(await text(), /Code refusé/);
-    await ask(password, await code('portail@example.invalid'));
+    const issued = await ask(password, await code('portail@example.invalid'));
+    assert.match(issued.headers()['cache-control'] ?? '', /no-store/);
     const shown = await page.locator('output').innerText();
     assert.match(shown, /^[A-Za-z0-9_-]{43}$/);
+    await page.getByRole('button', { name: 'Copier la clé' }).click();
+    await page.getByText(/Clé copiée|Copiez le texte sélectionné/).waitFor();
     await page.goto(site + '/compte/licences');
-    assert.ok(!(await page.content()).includes(shown), 'la clé ne doit pas être réaffichée');
+    assert.ok(!(await page.content()).includes(shown), 'le tableau de bord ne contient pas la clé');
+    await ask(password, await code('portail@example.invalid'), 'Afficher la clé');
+    assert.equal(await page.locator('output').innerText(), shown);
+    await page.goto(site + '/compte/licences');
+    const replacement = page.locator('article').first().locator('details', { hasText: 'Remplacer une clé perdue' });
+    await replacement.getByText('Remplacer une clé perdue', { exact: true }).click();
+    await replacement.getByLabel('Mot de passe pour remplacer').fill(password);
+    await replacement.getByLabel(/Code à usage unique/).fill(await code('portail@example.invalid'));
+    await replacement.getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Remplacer la clé', exact: true }).click();
+    const replaced = await page.locator('output').innerText();
+    assert.match(replaced, /^[A-Za-z0-9_-]{43}$/);
+    assert.notEqual(replaced, shown);
   });
 
   await t.test('libération : motif, confirmation, attente de la désactivation vérifiée', async () => {
@@ -533,6 +550,22 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
 
     await page.goto(site + '/editeur/licences');
     const title = page.locator('article', { hasText: 'Organisation sans titre' });
+    const keyPanel = title.locator('details', { hasText: 'Clé de licence' });
+    const reveal = async (secret: string) => {
+      await keyPanel.locator('summary').click();
+      await keyPanel.getByLabel('Votre mot de passe pour afficher').fill(secret);
+      await keyPanel.getByRole('button', { name: 'Afficher la clé', exact: true }).click();
+    };
+    await reveal('mauvais mot de passe fictif');
+    assert.match(await text(), /Mot de passe incorrect/);
+    await reveal(operatorPassword);
+    const deliveredKey = await page.locator('output').innerText();
+    assert.match(deliveredKey, /^[A-Za-z0-9_-]{43}$/);
+    await page.goto(site + '/editeur/licences');
+    assert.ok(!(await page.content()).includes(deliveredKey));
+    await reveal(operatorPassword);
+    assert.equal(await page.locator('output').innerText(), deliveredKey);
+    await page.getByRole('link', { name: 'Revenir aux licences' }).click();
     const decide = async (summary: string, label: string) => {
       const fold = title.locator('details', { has: page.locator('summary', { hasText: summary }) });
       await fold.locator('summary').click();

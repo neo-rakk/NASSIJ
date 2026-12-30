@@ -1,5 +1,5 @@
 // Customers, offers, orders and titles. Prices and durations are decided here, never by a browser.
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { editionServes } from '../../../packages/contracts/src/editions.ts';
@@ -7,6 +7,7 @@ import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { checkPassword, hashPassword } from '../../../packages/shared/src/password.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
+import { openSealedBytes, sealBytes } from '../../../packages/shared/src/sealed.ts';
 import { checkSecondFactor } from './account.ts';
 import { attempting, confirming } from './attempts.ts';
 import { notify } from './mail.ts';
@@ -292,11 +293,12 @@ export const refuseReview = review(false);
 type Title = RowDataPacket & {
   id: string; edition: 'essentiel' | 'pro'; term: 'annual' | 'perpetual'; valid_until: string | null;
   revoked_at: string | null; suspended_at: string | null; issued_at: string;
+  key_digest: Buffer | null; key_sealed: Buffer | null;
 };
 
 async function ownTitle(db: PoolConnection, customer: string, id: string) {
   const [rows] = await db.execute<Title[]>(
-    `SELECT id,edition,term,valid_until,revoked_at,suspended_at,issued_at FROM title
+    `SELECT id,edition,term,valid_until,revoked_at,suspended_at,issued_at,key_digest,key_sealed FROM title
      WHERE id=? AND customer_id=? FOR UPDATE`, [id, customer]);
   if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
   assertStanding(rows[0]);
@@ -328,15 +330,44 @@ async function extend(db: PoolConnection, order: Order, actor: string) {
   return title.id;
 }
 
-// The key is shown once and stored as a digest; asking again replaces it.
-export async function issueKey(pool: Pool, customer: string, titleId: string) {
+type KeyRequest = { customer: string; replace?: boolean } | { operator: string };
+
+// The digest authenticates activation. A separate, title-bound ciphertext permits recovery after step-up.
+export async function issueKey(pool: Pool, titleId: string, who: KeyRequest, publisherKey?: Buffer) {
+  if (!publisherKey) throw new RequestError(503, 'LICENCE_KEY_UNAVAILABLE');
+  const storageKey = Buffer.from(hkdfSync('sha256', publisherKey, '', 'nassij:licence-key-storage:v1', 32));
   return transaction(pool, async (db) => {
     await lockFreeDecisions(db);
+    let customer: string;
+    if ('customer' in who) {
+      customer = who.customer;
+    } else {
+      const [owners] = await db.execute<(RowDataPacket & { customer_id: string })[]>(
+        'SELECT customer_id FROM title WHERE id=?', [titleId]);
+      if (!owners[0]) throw new RequestError(404, 'NOT_FOUND');
+      customer = owners[0].customer_id;
+    }
     const title = await ownTitle(db, customer, titleId);
     await assertHolderEdition(db, customer, title.edition);
+    const actor = 'customer' in who ? who.customer : who.operator;
+    const context = Buffer.from('nassij:licence-key:v1:' + title.id + ':' + customer);
+    const replace = 'customer' in who && who.replace;
+    if (title.key_digest && !replace) {
+      if (!title.key_sealed) throw new RequestError(409, 'LICENCE_KEY_REPLACEMENT_REQUIRED');
+      let licenceKey: string;
+      try {
+        licenceKey = openSealedBytes(title.key_sealed, storageKey, context).toString('utf8');
+      } catch {
+        throw new RequestError(409, 'LICENCE_KEY_REPLACEMENT_REQUIRED');
+      }
+      if (!digest(licenceKey).equals(title.key_digest)) throw new RequestError(409, 'LICENCE_KEY_REPLACEMENT_REQUIRED');
+      await record(db, title.id, 'title.key-recovered', actor);
+      return { licenceKey };
+    }
     const licenceKey = secretToken();
-    await db.execute('UPDATE title SET key_digest=? WHERE id=?', [digest(licenceKey), titleId]);
-    await record(db, titleId, 'title.key-issued', customer);
+    await db.execute('UPDATE title SET key_digest=?,key_sealed=? WHERE id=?',
+      [digest(licenceKey), sealBytes(Buffer.from(licenceKey), storageKey, context), titleId]);
+    await record(db, titleId, title.key_digest ? 'title.key-replaced' : 'title.key-issued', actor);
     return { licenceKey };
   });
 }
@@ -399,7 +430,8 @@ export async function customerHistory(pool: Pool, customer: string) {
   const [orders] = await pool.execute<RowDataPacket[]>(
     'SELECT id,offer,price_dzd,state,created_at,fulfilled_at FROM purchase_order WHERE customer_id=? ORDER BY created_at', [customer]);
   const [titles] = await pool.execute<RowDataPacket[]>(
-    `SELECT t.id,t.edition,t.term,t.software_version,t.valid_until,t.revoked_at,t.suspended_at,a.id AS activation_id,a.domain,
+    `SELECT t.id,t.edition,t.term,t.software_version,t.valid_until,t.revoked_at,t.suspended_at,t.key_digest IS NOT NULL AS has_key,
+       t.key_sealed IS NOT NULL AS recoverable_key,a.id AS activation_id,a.domain,
        a.installation_id,a.state AS activation_state,a.lease_until,a.released_at,a.release_confirmed_at FROM title t
      LEFT JOIN activation a ON a.title_id=t.id AND a.state<>'pending' WHERE t.customer_id=? ORDER BY t.issued_at,a.activated_at`,
     [customer]);

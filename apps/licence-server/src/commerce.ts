@@ -36,10 +36,10 @@ export function registerCommerce(app: FastifyInstance, pool: Pool, issuer: Issue
     reply.code(201).send(await orderOffer(pool, await trading(request), request.body, sale)));
   app.post('/api/v1/customer/titles/:titleId/key', limited, async (request) => {
     const owner = await trading(request);
-    const parsed = z.strictObject(proof).safeParse(request.body);
+    const parsed = z.strictObject({ ...proof, replace: z.literal(true).optional() }).safeParse(request.body);
     if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
     await stepUp(pool, accounts, owner, parsed.data);
-    return issueKey(pool, owner, titleId(request));
+    return issueKey(pool, titleId(request), { customer: owner, replace: parsed.data.replace }, accounts.factorKey);
   });
   app.post('/api/v1/customer/titles/:titleId/renewal', limited, async (request) =>
     renewTitle(pool, await enrolled(request), titleId(request), request.body, sale));

@@ -87,6 +87,8 @@ Servies par le serveur de licences, en français et en arabe, sans script : offr
 
 Sous `/editeur`, présent seulement avec `LICENCE_ORIGIN` et `LICENCE_OPERATOR_KEY` : commandes à rapprocher, licences (libération, libération exceptionnelle, révocation), assistance, retrait de paquets. Double authentification et journal (D-072).
 
+La récupération des clés de licence nouvellement générées s’appuie sur un chiffrement authentifié lié au titre et au titulaire, avec une clé dédiée dérivée de `LICENCE_OPERATOR_KEY`. Sauvegarder cette configuration avec les secrets de l’éditeur, en plus de sauvegarder la base. L’activation vérifie toujours l’empreinte de la clé présentée. En cas de perte de la configuration, les clés déjà détenues par les clients restent utilisables. Le titulaire doit remplacer explicitement une clé qu’il ne détient plus et que l’éditeur ne peut plus déchiffrer. Aucun bail déjà signé n’est écourté par ce remplacement.
+
 ## Domaine du service
 
 Le domaine envisagé est nassij.org (nassij.com est indisponible). Aucun domaine n'est codé : le serveur est donné à l'activation ou par `NASSIJ_LICENCE_SERVER`, puis mémorisé à côté de la clé d'instance. Changer de domaine du service demande aujourd'hui de relancer l'activation.

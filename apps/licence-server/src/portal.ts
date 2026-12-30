@@ -136,7 +136,8 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   }));
   app.post('/compte/titres/:titleId/cle', submit, async (request, reply) => attempt(request, reply, '/compte/licences', async () => {
     const owner = await commercialCustomer(pool, accounts, await reauthenticated(request));
-    const { licenceKey } = await issueKey(pool, owner, titleId(request));
+    const { licenceKey } = await issueKey(pool, titleId(request),
+      { customer: owner, replace: form(request).replace === 'yes' }, accounts.factorKey);
     return html(reply, shownKey(language(request), licenceKey));
   }));
   app.post('/compte/titres/:titleId/renouvellement', submit, async (request, reply) =>

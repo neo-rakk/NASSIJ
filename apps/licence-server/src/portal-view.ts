@@ -92,10 +92,22 @@ function titleCard(lang: Language, owner: Owner, row: History['titles'][number],
   const password = (suffix: string, label: Text) => field(lang, suffix + '-' + id, label,
     'name="password" type="password" autocomplete="current-password"') + codeField(lang, suffix + '-code-' + id);
   const ending = row.term === 'annual' && row.valid_until && end(row.valid_until) - Date.now() <= 60 * 86_400_000;
+  const reveal = row.has_key ? ['Afficher la clé', 'إظهار المفتاح'] as const : ['Générer une clé', 'إنشاء مفتاح'] as const;
+  const replacement = row.has_key ? fold(lang, ['Remplacer une clé perdue', 'استبدال مفتاح مفقود'],
+    send(lang, `/compte/titres/${id}/cle`,
+      '<input type="hidden" name="replace" value="yes">' +
+      password('replace', ['Mot de passe pour remplacer', 'كلمة المرور للاستبدال']) +
+      button(lang, ['Remplacer la clé', 'استبدال المفتاح'], 'is-danger',
+        ['Le remplacement invalide la clé précédente pour les nouvelles activations. Continuer ?',
+          'يُبطل الاستبدال المفتاح السابق للتفعيلات الجديدة. هل تتابعون؟']))) : '';
+  const access = row.has_key && !row.recoverable_key
+    ? `<p>${t(lang, ['La clé historique peut encore servir à l’activation si vous l’avez conservée.',
+      'يمكنكم مواصلة التفعيل بالمفتاح السابق إذا احتفظتم به.'])}</p>`
+    : fold(lang, ['Clé de licence', 'مفتاح الرخصة'], send(lang, `/compte/titres/${id}/cle`,
+      password('key', ['Mot de passe du compte', 'كلمة مرور الحساب']) + button(lang, [reveal[0], reveal[1]])));
   // Suspended: no key and no renewal, but the domain can still be released.
   const actions = row.revoked_at ? '' : (row.suspended_at ? '' :
-    fold(lang, ['Clé de licence', 'مفتاح الرخصة'], send(lang, `/compte/titres/${id}/cle`,
-      password('key', ['Mot de passe du compte', 'كلمة مرور الحساب']) + button(lang, ['Générer une clé', 'إنشاء مفتاح']))) +
+    access + replacement +
     (ending ? send(lang, `/compte/titres/${id}/renouvellement`,
       (row.edition === 'essentiel' ? declarationToComplete(lang, owner, 'renew-' + id) : '') +
       `<label class="check"><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
@@ -268,8 +280,12 @@ export function recoveryCodes(lang: Language, codes: string[]) {
       'يعوض كل رمز رمز المرة الواحدة مرة واحدة. دونوها: لن تعرض مجددا.'])}</p><output>${codes.map(esc).join('<br>')}</output>` + back(lang));
 }
 
-export function shownKey(lang: Language, key: string) {
-  return publicPage(lang, '/compte', ['Clé de licence', 'مفتاح الرخصة'],
-    `<p>${t(lang, ['Cette clé n’est affichée qu’une fois. Elle remplace toute clé précédente.',
-      'يظهر هذا المفتاح مرة واحدة ويلغي أي مفتاح سابق.'])}</p><output>${esc(key)}</output>` + back(lang));
+export function shownKey(lang: Language, key: string, path: '/compte/licences' | '/editeur/licences' = '/compte/licences') {
+  return publicPage(lang, path, ['Clé de licence', 'مفتاح الرخصة'],
+    `<p>${t(lang, ['Cette clé permet d’activer une installation NASSIJ. Vous pouvez la retrouver après réauthentification.',
+      'يتيح هذا المفتاح تفعيل تثبيت NASSIJ. يمكنكم استرجاعه بعد إعادة المصادقة.'])}</p>
+    <output id="licence-key" dir="ltr">${esc(key)}</output>
+    <p><button type="button" data-copy-target="licence-key">${t(lang, ['Copier la clé', 'نسخ المفتاح'])}</button></p>
+    <p role="status" id="licence-key-status"></p>
+    <p><a href="${link(lang, path)}">${t(lang, ['Revenir aux licences', 'العودة إلى الرخص'])}</a></p>`);
 }

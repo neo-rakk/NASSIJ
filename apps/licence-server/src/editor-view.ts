@@ -166,7 +166,10 @@ function titleCard(lang: Language, title: Overview['titles'][number]) {
     motive(lang, 'revoke-' + id, ['Motif de la révocation', 'سبب الإلغاء']),
     ['Votre mot de passe pour révoquer', 'كلمة المرور للإلغاء'], ['Révoquer la licence', 'إلغاء الرخصة'],
     ['Révoquer définitivement cette licence ?', 'إلغاء هذه الرخصة نهائيا؟']));
-  return `<article class="nj-card">${heading}${owner(title)}${installation}${release}${forced}${suspension}${revoke}</article>`;
+  const key = title.suspended_at ? '' : fold(lang, ['Clé de licence', 'مفتاح الرخصة'],
+    sensitive(lang, `/editeur/titres/${id}/cle`, 'key-' + id, '',
+      ['Votre mot de passe pour afficher', 'كلمة المرور للعرض'], ['Afficher la clé', 'إظهار المفتاح']));
+  return `<article class="nj-card">${heading}${owner(title)}${installation}${key}${release}${forced}${suspension}${revoke}</article>`;
 }
 
 export function licencesView(lang: Language, operator: string, titles: Overview['titles'],
@@ -243,6 +246,8 @@ const actions: Record<string, Text> = {
   'title.renewed': ['Licence renouvelée', 'تجديد رخصة'],
   'title.revoked': ['Licence révoquée', 'إلغاء رخصة'],
   'title.key-issued': ['Clé de licence générée', 'إنشاء مفتاح الرخصة'],
+  'title.key-recovered': ['Clé de licence consultée', 'عرض مفتاح الرخصة'],
+  'title.key-replaced': ['Clé de licence remplacée', 'استبدال مفتاح الرخصة'],
   'activation.requested': ['Activation demandée', 'طلب تفعيل'],
   'activation.confirmed': ['Activation confirmée', 'تأكيد التفعيل'],
   'activation.released': ['Domaine libéré', 'تحرير نطاق'],
