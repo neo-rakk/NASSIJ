@@ -1,7 +1,6 @@
 // The customer space of the portal, French and Arabic. Same rules as the API: these pages only present them.
 import { badge, card, emptyState, stats, table } from '../../../packages/ui/src/kit.ts';
 import { editionServes } from '../../../packages/contracts/src/editions.ts';
-import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { catalogue } from './register.ts';
 import type { customerAccount, customerHistory, Sale } from './register.ts';
 import type { Distribution } from './distribution.ts';
@@ -9,7 +8,7 @@ import type { supportThreads } from './support.ts';
 import type { customerTransfers } from './insights.ts';
 import {
   area, button, day, esc, field, fold, link, natures, offers, price, publicPage, send, spacePage, t,
-  declarationFields } from './layout.ts';
+  declarationFields, officialNameFields } from './layout.ts';
 import type { Language, Offer, Text } from './layout.ts';
 import { newPassword } from './site-view.ts';
 import type { Notice } from './web.ts';
@@ -72,7 +71,12 @@ const codeField = (lang: Language, id: string) => field(lang, id, ['Code à usag
   'name="code" autocomplete="one-time-code" maxlength="40" dir="ltr"');
 
 // The licence (commercial right) and the lease of the installation (technical proof) are shown apart.
-function titleCard(lang: Language, row: History['titles'][number], sale: Sale) {
+function declarationToComplete(lang: Language, owner: Owner, id: string) {
+  return (owner.declared ? '' : declarationFields(lang, id)) +
+    officialNameFields(lang, id + '-designation', Boolean(owner.hasNameFr), Boolean(owner.hasNameAr));
+}
+
+function titleCard(lang: Language, owner: Owner, row: History['titles'][number], sale: Sale) {
   const id = String(row.id);
   const lines = [row.revoked_at ? t(lang, ['Licence révoquée', 'رخصة ملغاة'])
     : row.valid_until ? t(lang, ['Licence jusqu’au ', 'الرخصة صالحة إلى ']) + day(row.valid_until)
@@ -93,6 +97,7 @@ function titleCard(lang: Language, row: History['titles'][number], sale: Sale) {
     fold(lang, ['Clé de licence', 'مفتاح الرخصة'], send(lang, `/compte/titres/${id}/cle`,
       password('key', ['Mot de passe du compte', 'كلمة مرور الحساب']) + button(lang, ['Générer une clé', 'إنشاء مفتاح']))) +
     (ending ? send(lang, `/compte/titres/${id}/renouvellement`,
+      (row.edition === 'essentiel' ? declarationToComplete(lang, owner, 'renew-' + id) : '') +
       `<label class="check"><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
       `${t(lang, ['J’accepte les conditions de recette', 'أقبل شروط التجربة'])}</label>` +
       button(lang, row.edition === 'essentiel' ? ['Renouveler gratuitement', 'تجديد مجاني']
@@ -112,7 +117,7 @@ function titleCard(lang: Language, row: History['titles'][number], sale: Sale) {
 
 export function licencesPage(lang: Language, owner: Owner, history: History, sale: Sale,
   transfers: Awaited<ReturnType<typeof customerTransfers>>, notice: Notice) {
-  const cards = latest(history).map((row) => titleCard(lang, row, sale)).join('');
+  const cards = latest(history).map((row) => titleCard(lang, owner, row, sale)).join('');
   const released = transfers.length ? table(t(lang, ['Libérations et transferts', 'التحرير والتحويل']),
     [t(lang, ['Domaine', 'النطاق']), t(lang, ['Libéré le', 'تاريخ التحرير']), t(lang, ['Motif', 'السبب']), t(lang, ['Désactivation', 'التعطيل'])],
     transfers.map((item) => ['<bdi>' + esc(String(item.domain)) + '</bdi>', day(item.released_at),
@@ -123,13 +128,13 @@ export function licencesPage(lang: Language, owner: Owner, history: History, sal
       `<a class="nj-btn" href="${link(lang, '/compte/commandes')}">${t(lang, ['Commander une licence', 'طلب رخصة'])}</a>`)) + released, notice);
 }
 
-function orderForm(lang: Language, nature: Nature, sale: Sale, declared: boolean) {
+function orderForm(lang: Language, owner: Owner, sale: Sale) {
   const choices = (Object.keys(catalogue.offers) as Offer[])
-    .filter((code) => (catalogue.offers[code].onSale || sale.offerUnqualified) && editionServes(catalogue.offers[code].edition, nature))
+    .filter((code) => (catalogue.offers[code].onSale || sale.offerUnqualified) && editionServes(catalogue.offers[code].edition, owner.nature))
     .map((code) => `<label class="check"><input type="radio" name="offer" value="${code}" required> ${t(lang, offers[code])}, ` +
       `${price(lang, catalogue.offers[code].priceDzd)}</label>`).join('');
   return `<section class="nj-card"><h2>${t(lang, ['Nouvelle commande', 'طلب جديد'])}</h2>` + send(lang, '/compte/commandes', choices +
-    (declared || !editionServes('essentiel', nature) ? '' : declarationFields(lang, 'order')) +
+    (editionServes('essentiel', owner.nature) ? declarationToComplete(lang, owner, 'order') : '') +
     `<label class="check"><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
     `${t(lang, ['J’accepte les conditions de recette', 'أقبل شروط التجربة'])} (<bdi>${esc(sale.termsVersion)}</bdi>)</label>` +
     button(lang, ['Commander', 'اطلب'])) +
@@ -145,7 +150,7 @@ export function ordersPage(lang: Language, owner: Owner, history: History, sale:
   const rows = history.orders.map((order) => [day(order.created_at), t(lang, offers[order.offer as Offer]),
     price(lang, Number(order.price_dzd)), orderState(lang, String(order.state)),
     `<a href="${link(lang, '/compte/commandes/' + String(order.id))}">${t(lang, ['Récapitulatif', 'الملخص'])}</a>`]);
-  return clientPage(lang, owner, 'orders', ['Mes commandes', 'طلباتي'], orderForm(lang, owner.nature, sale, Boolean(owner.declared)) +
+  return clientPage(lang, owner, 'orders', ['Mes commandes', 'طلباتي'], orderForm(lang, owner, sale) +
     (rows.length ? table(t(lang, ['Historique des commandes', 'سجل الطلبات']),
       [t(lang, ['Date', 'التاريخ']), t(lang, ['Offre', 'العرض']), t(lang, ['Montant', 'المبلغ']), t(lang, ['État', 'الحالة']), t(lang, ['Justificatif', 'الإثبات'])], rows)
       : emptyState(t(lang, ['Aucune commande pour le moment.', 'لا يوجد طلب بعد.']))), notice);
@@ -162,13 +167,16 @@ export function orderPage(lang: Language, owner: Owner, order: History['orders']
     [['État', 'الحالة'], orderState(lang, String(order.state))],
     ...order.fulfilled_at ? [[['Délivrée le', 'تاريخ التسليم'], day(order.fulfilled_at)] as [Text, string]] : [],
   ];
+  const missing = order.state === 'pending-review' && order.identity_incomplete
+    ? `<p class="notice">${t(lang, ['Certaines informations officielles manquent. L’éditeur peut examiner les justificatifs pour poursuivre la demande.',
+      'بعض البيانات الرسمية ناقصة. يمكن للناشر دراسة الوثائق لمواصلة الطلب.'])}</p>` : '';
   const eligibility = order.state === 'pending-review' && order.eligibility_review
     ? `<p class="notice">${t(lang, ['L’éditeur doit vérifier le statut juridique de votre organisation avant de délivrer la licence gratuite. Les associations peuvent contacter l’assistance au sujet des justificatifs. Un club sportif amateur relève de Pro.',
       'يتحقق الناشر من الصفة القانونية لهيئتكم قبل إصدار الرخصة المجانية. يمكن للجمعيات الاتصال بالمساعدة بخصوص الوثائق. تحتاج النوادي الرياضية الهاوية إلى النسخة المحترفة.'])}</p>
 <p><a href="${link(lang, '/compte/assistance')}">${t(lang, ['Contacter l’assistance', 'الاتصال بالمساعدة'])}</a></p>` : '';
   return clientPage(lang, owner, 'orders', ['Récapitulatif de commande', 'ملخص الطلب'],
     '<div class="panel"><dl class="nj-facts">' + lines.map(([label, value]) => `<dt>${t(lang, label)}</dt><dd>${value}</dd>`).join('') +
-    `</dl>${eligibility}<p>${t(lang, ['Ce récapitulatif ne vaut pas facture.', 'هذا الملخص لا يعد فاتورة.'])}</p></div>`);
+    `</dl>${missing}${eligibility}<p>${t(lang, ['Ce récapitulatif ne vaut pas facture.', 'هذا الملخص لا يعد فاتورة.'])}</p></div>`);
 }
 
 const basisText = {

@@ -56,7 +56,9 @@ test('versions : acquises, offertes, retirées, archivées, sans limite aux dern
   const sale = { termsVersion: 'recette-1', offerUnqualified: true };
   let paid = 0;
   const holder = async (label: string, offer: 'essentiel' | 'pro-annual' | 'pro-perpetual') => {
-    const { id } = await registerCustomer(pool, { organisationName: 'Association ' + label, registrationNumber: 'FICTIF-' + label, registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature: 'association',
+    const { id } = await registerCustomer(pool, { organisationName: 'Association ' + label,
+      officialNameFr: 'Association ' + label, officialNameAr: 'جمعية تجريبية ' + label,
+      registrationNumber: 'FICTIF-' + label, registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature: 'association',
       email: label + '@example.invalid', password: 'mot de passe fictif long' });
     const order = await orderOffer(pool, id, { offer, acceptedTerms: sale.termsVersion }, sale);
     const titleId = 'titleId' in order ? order.titleId!

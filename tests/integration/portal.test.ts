@@ -112,13 +112,12 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.deepEqual(result.violations.map((violation) => violation.id + ' ' + violation.nodes[0]?.target), []);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'débordement horizontal');
   }
-  async function register(organisation: string, nature: string, email: string, official?: { fr: string; ar: string }) {
+  async function register(organisation: string, nature: string, email: string,
+    official = { fr: organisation, ar: 'هيئة تجريبية' }) {
     await page.goto(site + '/inscription');
     await page.getByLabel('Nom de l’organisation').fill(organisation);
-    if (official) {
-      await page.getByLabel(/Dénomination officielle en français/).fill(official.fr);
-      await page.getByLabel(/Dénomination officielle en arabe/).fill(official.ar);
-    }
+    await page.getByLabel(/Dénomination officielle en français/).fill(official.fr);
+    await page.getByLabel(/Dénomination officielle en arabe/).fill(official.ar);
     await page.getByLabel('Statut').selectOption(nature);
     await page.getByLabel(/Numéro d’enregistrement/).fill('FICTIF-' + email);
     await page.getByLabel(/Autorité qui l’a délivré/).fill('Autorité fictive');
@@ -593,11 +592,20 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.goto(site + '/editeur/organisations');
     const organisation = page.getByRole('row', { name: /examen@example\.invalid/ });
     await organisation.locator('summary', { hasText: 'Confirmer le statut CSA' }).click();
-    await organisation.getByLabel('Statut constaté').selectOption('csa-unisport');
-    await organisation.getByLabel('Justificatif examiné et motif').fill('Agrément fictif de club examiné');
-    await organisation.getByLabel('Votre mot de passe pour confirmer').fill(operatorPassword);
-    await organisation.getByRole('button', { name: 'Confirmer le statut CSA' }).click();
+    const confirmation = organisation.locator('details[open]');
+    await confirmation.getByLabel('Statut constaté').selectOption('csa-unisport');
+    await confirmation.getByLabel('Justificatif examiné et motif').fill('Agrément fictif de club examiné');
+    await confirmation.getByLabel('Votre mot de passe pour confirmer').fill(operatorPassword);
+    await confirmation.getByRole('button', { name: 'Confirmer le statut CSA' }).click();
     await page.locator('dialog').getByRole('button', { name: 'Confirmer le statut CSA' }).click();
+    await page.getByText('Opération enregistrée').waitFor();
+    assert.match(await organisation.innerText(), /Club sportif amateur unisport/);
+    await organisation.locator('summary', { hasText: 'Actualiser les dénominations' }).click();
+    const correction = organisation.locator('details[open]');
+    await correction.getByLabel('Dénomination officielle en français').fill('Association fictive du Verger');
+    await correction.getByLabel('Justificatif examiné et motif').fill('Nouvelle dénomination sur pièce fictive');
+    await correction.getByLabel('Votre mot de passe pour actualiser').fill(operatorPassword);
+    await correction.getByRole('button', { name: 'Enregistrer les dénominations' }).click();
     await page.getByText('Opération enregistrée').waitFor();
     assert.match(await organisation.innerText(), /Club sportif amateur unisport/);
     await assert.rejects(orderOffer(pool, asking[0].id, { offer: 'essentiel', acceptedTerms: 'recette-1' },

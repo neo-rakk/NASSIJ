@@ -88,7 +88,8 @@ export async function confirmOperator(pool: Pool, token: string | undefined, pas
 export async function publisherOverview(pool: Pool) {
   const [orders] = await pool.query<RowDataPacket[]>(
     `SELECT o.id,o.offer,o.price_dzd,o.created_at,o.state,o.review_reasons,c.organisation_name,c.email,c.nature,
-       c.official_name_fr,c.official_name_ar,c.registration_number,c.registration_authority,c.registration_scope,c.registration_wilaya
+       c.official_name_fr,c.official_name_ar,c.registration_number,c.registration_authority,c.registration_scope,
+       c.registration_wilaya,c.registration_revision
        FROM purchase_order o
      JOIN customer c ON c.id=o.customer_id WHERE o.state IN ('pending-payment','pending-review') ORDER BY o.created_at LIMIT 100`);
   const [titles] = await pool.query<RowDataPacket[]>(

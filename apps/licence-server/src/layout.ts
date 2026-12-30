@@ -80,6 +80,13 @@ export const field = (lang: Language, id: string, label: Text, attributes: strin
   `<label for="${id}">${t(lang, label)}</label><input id="${id}" ${attributes} required>`;
 const optionalField = (lang: Language, id: string, label: Text, attributes: string) =>
   `<label for="${id}">${t(lang, label)}</label><input id="${id}" ${attributes}>`;
+export const officialNameFields = (lang: Language, id: string, hasNameFr = false, hasNameAr = false) =>
+  (hasNameFr ? '' : optionalField(lang, id + '-fr',
+    ['Dénomination officielle en français (si disponible)', 'التسمية الرسمية بالفرنسية (إن وجدت)'],
+    'name="officialNameFr" minlength="2" maxlength="200" dir="ltr"')) +
+  (hasNameAr ? '' : optionalField(lang, id + '-ar',
+    ['Dénomination officielle en arabe (si disponible)', 'التسمية الرسمية بالعربية (إن وجدت)'],
+    'name="officialNameAr" minlength="2" maxlength="200" dir="rtl"'));
 export const scopes: Record<string, Text> = {
   commune: ['Communale', 'بلدية'], wilaya: ['De wilaya', 'ولائية'],
   'inter-wilayas': ['Inter-wilayas', 'ما بين الولايات'], national: ['Nationale', 'وطنية'],
