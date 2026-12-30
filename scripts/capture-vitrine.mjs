@@ -6,6 +6,7 @@ import { chromium } from 'playwright-core';
 import sharp from 'sharp';
 import { dashboardPage } from '../apps/nassij/src/dashboard/view.ts';
 import { familyPage } from '../apps/nassij/src/family/view.ts';
+import { meetingPage } from '../apps/nassij/src/governance/view.ts';
 import { navigationFor } from '../apps/nassij/src/shell/navigation.ts';
 import { registerUiAssets } from '../packages/ui/src/assets.ts';
 import { frame, htmlDocument } from '../packages/ui/src/shell.ts';
@@ -59,8 +60,40 @@ const family = (lang) => familyPage(lang, false, {
   accounts: [], people: [], activities: [], familyComplements: true,
 }, [{ id: 'atelier', title_fr: 'Inscription à l’atelier de janvier', title_ar: 'التسجيل في ورشة يناير' }]);
 
+const meetingStages = { agenda: 'draft', notice: 'convened', quorum: 'closed', minutes: 'closed' };
+const meeting = (lang, stage) => {
+  const fr = lang === 'fr';
+  const closed = meetingStages[stage] === 'closed';
+  const sent = stage !== 'agenda';
+  const electors = (fr ? ['Amel Exemple', 'Karim Exemple', 'Nora Exemple'] : ['أمل مثال', 'كريم مثال', 'نورة مثال'])
+    .map((name, index) => ({
+      person_id: String(index), name, voting: 1, notice_at: sent ? '2026-12-28 09:00:00' : null,
+      notice_received_at: sent && index < 2 ? '2026-12-29 10:00:00' : null,
+      attendance: closed ? (index === 2 ? 'absent' : 'present') : null,
+    }));
+  return meetingPage(lang, false, {
+    id: 'ag-fictive', organId: 'assemblee', state: meetingStages[stage], kind: 'ordinary',
+    scheduledAt: '2027-01-16 09:00:00', place: fr ? 'Maison des associations' : 'دار الجمعيات',
+    quorumMet: closed ? 1 : null, count: { represented: closed ? 2 : 0, electors: closed || sent ? 3 : 0 },
+    agenda: [
+      { title: fr ? 'Bilan des activités' : 'حصيلة النشاطات', kind: 'information' },
+      { title: fr ? 'Présentation des comptes' : 'عرض الحسابات', kind: 'accounts' },
+      { title: fr ? 'Programme des ateliers' : 'برنامج الورشات', kind: 'decision' },
+    ],
+    electors: sent ? electors : [], resolutions: [],
+    minutes: stage === 'minutes' ? [{ version: 1, state: 'draft',
+      body: fr ? 'L’assemblée examine les comptes et adopte le programme des ateliers.' :
+        'درست الجمعية الحسابات واعتمدت برنامج الورشات.' }] : [],
+  });
+};
+
 const app = await createHttpApp();
 registerUiAssets(app);
+app.get('/ag/:stage/:lang', async (request, reply) => {
+  const { stage, lang } = request.params;
+  assert.ok(Object.hasOwn(meetingStages, stage) && ['fr', 'ar'].includes(lang));
+  return reply.type('text/html').send(meeting(lang, stage));
+});
 app.get('/:role/:lang', async (request, reply) => {
   const { role, lang } = request.params;
   assert.ok(Object.hasOwn(rights, role) && ['fr', 'ar'].includes(lang));
@@ -80,16 +113,40 @@ const origin = await app.listen({ host: '127.0.0.1', port: 0 });
 const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME });
 try {
   const page = await browser.newPage({ deviceScaleFactor: 1 });
-  for (const [suffix, viewport] of [['', { width: 1088, height: 600 }], ['-mobile', { width: 420, height: 370 }]]) {
-    await page.setViewportSize(viewport);
-    for (const role of Object.keys(rights)) {
+  if (!process.argv.includes('--assemblee')) {
+    for (const [suffix, viewport] of [['', { width: 1088, height: 600 }], ['-mobile', { width: 420, height: 370 }]]) {
+      await page.setViewportSize(viewport);
+      for (const role of Object.keys(rights)) {
+        for (const lang of ['fr', 'ar']) {
+          const response = await page.goto(origin + '/' + role + '/' + lang);
+          assert.equal(response?.status(), 200);
+          await page.evaluate(() => document.fonts.ready);
+          const screenshot = await page.screenshot();
+          const path = fileURLToPath(new URL(`../packages/ui/assets/brand/vitrine-${role}-${lang}${suffix}.webp`, import.meta.url));
+          await sharp(screenshot).webp({ quality: 85 }).toFile(path);
+        }
+      }
+    }
+  }
+  for (const [suffix, width, height] of [['', 700, 405], ['-mobile', 420, 455]]) {
+    await page.setViewportSize({ width, height });
+    for (const stage of Object.keys(meetingStages)) {
       for (const lang of ['fr', 'ar']) {
-        const response = await page.goto(origin + '/' + role + '/' + lang);
+        const response = await page.goto(origin + '/ag/' + stage + '/' + lang);
         assert.equal(response?.status(), 200);
+        await page.evaluate(({ stage }) => {
+          // Frame excerpts of the actual meeting view with the same heading and context.
+          const main = document.querySelector('main');
+          main.querySelector('nav').remove();
+          main.querySelector('p:has(a)').remove();
+          const show = { agenda: ['part-1'], notice: ['part-2'], quorum: ['part-2'], minutes: ['part-4'] };
+          for (const section of main.querySelectorAll('.nj-part')) section.hidden = !show[stage].includes(section.id);
+          if (stage !== 'quorum') main.querySelectorAll(':scope > p')[1]?.remove();
+        }, { stage });
         await page.evaluate(() => document.fonts.ready);
         const screenshot = await page.screenshot();
-        const path = fileURLToPath(new URL(`../packages/ui/assets/brand/vitrine-${role}-${lang}${suffix}.webp`, import.meta.url));
-        await sharp(screenshot).webp({ quality: 85 }).toFile(path);
+        const path = fileURLToPath(new URL(`../packages/ui/assets/brand/vitrine-ag-${stage}-${lang}${suffix}.webp`, import.meta.url));
+        await sharp(screenshot).webp({ quality: 88 }).toFile(path);
       }
     }
   }

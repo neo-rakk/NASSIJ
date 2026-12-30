@@ -31,10 +31,10 @@ const delivered: { id: string; glyph: Icon; title: Text; body: Text }[] = [
       'انسخوا بيانات التثبيت احتياطيًا واستعيدوها. ويمكن للمخولين مواصلة الاطلاع والتصدير بعد انقضاء الإيجار التشغيلي.'] },
 ];
 
-function featureCards(lang: Language, heading: 'h2' | 'h3') {
-  return '<div class="nj-site-grid nj-site-features">' + delivered.map(({ id, glyph, title, body }) =>
-    `<article id="${id}" class="nj-site-card"><div class="nj-site-icon">${icon(glyph)}</div>
-<${heading}>${t(lang, title)}</${heading}><p>${t(lang, body)}</p></article>`).join('') + '</div>';
+function featureList(lang: Language) {
+  return '<div class="nj-site-features">' + delivered.map(({ id, glyph, title, body }) =>
+    `<article id="${id}"><span class="nj-line-icon">${icon(glyph)}</span>
+<h2>${t(lang, title)}</h2><p>${t(lang, body)}</p></article>`).join('') + '</div>';
 }
 
 const signup: Text = ['Inscrire mon organisation', 'تسجيل هيئتي'];
@@ -75,8 +75,63 @@ ${visual(name, t(lang, ['Écran NASSIJ · ', 'شاشة نسيج · ']) + t(lang,
 <figcaption>${t(lang, ['Interface NASSIJ · données fictives', 'واجهة نسيج · بيانات افتراضية'])}</figcaption></figure>`;
 }
 
+function heroProduct(lang: Language) {
+  const destinations: [Icon, string, Text][] = [
+    ['governance', '#assemblee', ['Gouvernance', 'الحوكمة']],
+    ['people', '/fonctionnalites#familles', ['Adhérents', 'المنخرطون']],
+    ['calendar', '/fonctionnalites#activites', ['Activités', 'النشاطات']],
+  ];
+  return `<div class="nj-hero-product">
+<div class="nj-product-frame">
+<div class="nj-product-title">${icon('folder')}${t(lang, ['Espace du secrétariat', 'فضاء الأمانة'])}</div>
+${productShot(lang, roles[0]!, true)}
+<nav class="nj-product-links" aria-label="${t(lang, ['Explorer les usages du produit', 'استكشفوا استخدامات البرنامج'])}">
+${destinations.map(([glyph, href, label]) => {
+    const [path, anchor] = href.split('#');
+    return `<a href="${path ? link(lang, path) : ''}#${anchor}">${icon(glyph)}${t(lang, label)}</a>`;
+  }).join('')}</nav></div></div>`;
+}
+
+const meetingSteps = [
+  { id: 'agenda', glyph: 'calendar', label: ['Préparation', 'التحضير'],
+    title: ['Mettre l’ordre du jour au clair', 'إعداد جدول أعمال واضح'],
+    copy: ['Fixez le lieu et la date, puis précisez les sujets à examiner et les décisions à prendre.',
+      'حدّدوا المكان والتاريخ، ثم اضبطوا المواضيع المطروحة والقرارات المطلوبة.'] },
+  { id: 'notice', glyph: 'message', label: ['Convocations', 'الاستدعاءات'],
+    title: ['Suivre les convocations', 'متابعة الاستدعاءات'],
+    copy: ['Arrêtez la liste des membres à convoquer et conservez les preuves de transmission et de réception.',
+      'اضبطوا قائمة الأعضاء المعنيين واحفظوا إثباتات الإرسال والاستلام.'] },
+  { id: 'quorum', glyph: 'people', label: ['Quorum', 'النصاب'],
+    title: ['Savoir qui compte au quorum', 'معرفة من يُحتسب ضمن النصاب'],
+    copy: ['Consignez les présences et les représentations et consultez le résultat du quorum à la clôture.',
+      'سجّلوا الحضور والتمثيل واطّلعوا على نتيجة النصاب عند اختتام الجلسة.'] },
+  { id: 'minutes', glyph: 'file', label: ['Procès-verbal', 'المحضر'],
+    title: ['Garder une trace de la séance', 'توثيق الجلسة'],
+    copy: ['Rédigez le procès-verbal et soumettez-le à la validation interne prévue dans NASSIJ.',
+      'حرّروا المحضر واعرضوه للمصادقة الداخلية وفق الإجراء المعتمد في نسيج.'] },
+] satisfies { id: string; glyph: Icon; label: Text; title: Text; copy: Text }[];
+
+function meetingStory(lang: Language) {
+  return `<section id="assemblee" class="nj-site-section nj-meeting">
+<div class="nj-section-lead"><h2>${t(lang, ['De l’ordre du jour au procès-verbal.', 'من جدول الأعمال إلى المحضر.'])}</h2>
+<p>${t(lang, ['Suivez une assemblée générale à travers quatre moments clés.', 'تابعوا جمعية عامة عبر أربع مراحل أساسية.'])}</p></div>
+<fieldset class="nj-meeting-steps"><legend class="sr-only">${t(lang, ['Étapes de l’assemblée générale', 'مراحل الجمعية العامة'])}</legend>
+<div class="nj-step-controls">${meetingSteps.map(({ id, glyph, label }, index) =>
+    `<input class="sr-only" id="step-${id}" type="radio" name="assembly-step" value="${id}" aria-controls="assembly-${id}"${index === 0 ? ' checked' : ''}>
+<label for="step-${id}">${icon(glyph)}<span>${t(lang, label)}</span></label>`).join('')}</div>
+${meetingSteps.map(({ id, title, copy, label }) => `<div class="nj-step-panel" id="assembly-${id}">
+<div><h3>${t(lang, title)}</h3><p>${t(lang, copy)}</p></div>
+<figure class="nj-product-shot"><picture>
+<source media="(max-width: 36rem)" srcset="/${brandFile('vitrine-ag-' + id + '-' + lang + '-mobile')}" width="420" height="455">
+${visual('vitrine-ag-' + id + '-' + lang, t(lang, ['Écran NASSIJ · ', 'شاشة نسيج · ']) + t(lang, label), 700, 405)}</picture>
+<figcaption>${t(lang, ['Interface NASSIJ · données fictives', 'واجهة نسيج · بيانات افتراضية'])}</figcaption></figure></div>`).join('')}
+</fieldset></section>`;
+}
+
 function uses(lang: Language) {
-  return `<section id="usages" class="nj-site-section nj-use"><h2>${t(lang, ['NASSIJ dans votre journée', 'نسيج في يومكم'])}</h2>
+  return `<section id="usages" class="nj-site-section nj-use"><div class="nj-section-lead">
+<h2>${t(lang, ['À chacun son espace.', 'لكل دور فضاؤه.'])}</h2>
+<p>${t(lang, ['Explorez NASSIJ selon les responsabilités de chacun.', 'استكشفوا نسيج بحسب مسؤوليات كل طرف.'])}</p></div>
 <div class="nj-role-list">${roles.map((role, index) =>
     `<details name="nj-role"${index === 0 ? ' open' : ''}><summary>${t(lang, role.title)}</summary>
 <div class="nj-role"><div><h3>${t(lang, role.head)}</h3><p>${t(lang, role.story)}</p></div>${productShot(lang, role)}</div></details>`).join('')}</div></section>`;
@@ -126,7 +181,7 @@ function comparison(lang: Language) {
 function audiences(lang: Language) {
   return `<section id="organisations" class="nj-site-section nj-editorial">
 ${visual('vitrine-benevoles', '', 1200, 800)}
-<div><h2>${t(lang, ['Une organisation, des besoins différents', 'لكل هيئة احتياجاتها'])}</h2>
+<div><h2>${t(lang, ['Pour l’association comme pour le club.', 'للجمعية كما للنادي.'])}</h2>
 <div class="nj-role-list">
 <details name="nj-audience" open><summary>${t(lang, ['Association de droit commun', 'جمعية خاضعة للقانون العام'])}</summary>
 <p>${t(lang, ['Préparez vos réunions, délivrez les cartes d’adhérent et suivez les cotisations avec le socle Gratuit.',
@@ -151,7 +206,7 @@ function faq(lang: Language) {
       ['Les tarifs concernent le logiciel. L’hébergement et les prestations d’installation ou d’accompagnement sont distincts.',
         'الأسعار تخص البرنامج. الاستضافة وخدمات التثبيت والمرافقة منفصلة.']],
   ];
-  return `<section class="nj-site-section"><h2>${t(lang, ['Questions fréquentes', 'أسئلة متكررة'])}</h2>
+  return `<section class="nj-site-section nj-site-faq"><h2>${t(lang, ['Questions fréquentes', 'أسئلة متكررة'])}</h2>
 <div class="nj-site-disclosures">${answers.map(([label, value]) => fold(lang, label, `<p>${t(lang, value)}</p>`)).join('')}</div></section>`;
 }
 
@@ -186,12 +241,14 @@ const defaultSite: PublicSite = { portal: true, preinscription: false };
 export function home(lang: Language, site = defaultSite, state?: unknown) {
   const primary = site.preinscription ? `<a class="nj-btn" href="${prepath(lang)}">${t(lang, prelabel)}</a>`
     : action(lang, '/inscription', signup);
-  return publicPage(lang, '/', ['Moins d’administration.', 'إدارة أبسط.'],
-  `${audiences(lang)}
+  return publicPage(lang, '/', ['Votre copilote', 'رفيقكم'],
+  `${meetingStory(lang)}
+${audiences(lang)}
 ${uses(lang)}
-<section id="offres" class="nj-site-section nj-offers"><h2>${t(lang, ['Le socle en Gratuit. Des usages avancés en Pro.', 'الأساس مجانًا، والاستخدامات المتقدمة في النسخة المحترفة.'])}</h2>
-<p>${t(lang, ['On ne fait pas payer aux associations le droit de bien s’administrer. Pour aller encore plus loin, il y a la version Pro.',
-    'لا نفرض على الجمعيات رسومًا لقاء حسن تسييرها. وللذهاب أبعد، هناك النسخة المحترفة.'])}</p>
+<section id="offres" class="nj-site-section nj-offers"><div class="nj-section-lead">
+<h2>${t(lang, ['Gratuit ou Pro, selon vos usages.', 'المجاني أو المحترف، حسب احتياجاتكم.'])}</h2>
+<p>${t(lang, ['Le socle de gestion est inclus dans les deux éditions. Pro accompagne aussi les clubs et les usages avancés.',
+    'أساس التسيير متاح في النسختين. وترافق النسخة المحترفة أيضًا النوادي والاستخدامات المتقدمة.'])}</p></div>
 ${pricing(lang, 'h3', site)}
 <div class="nj-actions">${action(lang, '/tarifs', ['Comparer les éditions', 'مقارنة النسخ'], true)}</div></section>
 <section class="nj-site-section nj-site-download"><div>
@@ -204,16 +261,19 @@ ${faq(lang)}
 ${site.preinscription ? preForm(lang, state) : ''}
 <p class="nj-demo-note">${t(lang, ['Essayer NASSIJ Pro : démonstration annoncée à la finalisation de la version.',
     'جرّبوا نسيج المحترف: سيُعلن عن العرض التجريبي بعد استكمال النسخة.'])}</p>`,
-  { wide: true, site, hero: { ending: ['Plus de temps pour faire vivre votre association.', 'وقت أكثر لحياة جمعيتكم.'],
-    figure: productShot(lang, roles[0]!, true), copy: `
-<p class="nj-lead">${t(lang, ['Adhésions, réunions, activités et cotisations : NASSIJ réunit le quotidien des associations et clubs sportifs amateurs. Vos données sont hébergées en Algérie.',
-    'الانخراط والاجتماعات والنشاطات والاشتراكات في برنامج واحد للجمعيات والنوادي الرياضية الهاوية. تُستضاف بياناتكم في الجزائر.'])}</p>
+  { wide: true, site, hero: {
+    audience: ['Associations et clubs sportifs amateurs', 'للجمعيات والنوادي الرياضية الهاوية'],
+    ending: ['pour faire vivre votre association.', 'لتنشيط حياة جمعيتكم.'],
+    figure: heroProduct(lang), copy: `
+<p class="nj-lead">${t(lang, ['Réunions, adhésions, cotisations et activités, au même endroit. Allégez vos démarches et consacrez plus de temps à votre association.',
+    'الاجتماعات والانخراط والاشتراكات والنشاطات في مكان واحد. بسّطوا إجراءاتكم وخصّصوا وقتًا أطول لجمعيتكم.'])}</p>
 <p class="nj-actions">${primary}
-<a class="nj-btn is-secondary" href="#usages">${t(lang, ['Découvrir le produit', 'اكتشفوا البرنامج'])}</a></p>` } });
+<a class="nj-btn is-secondary" href="#assemblee">${t(lang, ['Découvrir le produit', 'اكتشفوا البرنامج'])}<span class="nj-next" aria-hidden="true">↘</span></a></p>
+<p class="nj-hero-trust">${icon('shield')}${t(lang, ['Vos données sont hébergées en Algérie.', 'تُستضاف بياناتكم في الجزائر.'])}</p>` } });
 }
 
 export const featuresPage = (lang: Language, site = defaultSite) => publicPage(lang, '/fonctionnalites', ['Fonctionnalités', 'المزايا'],
-  featureCards(lang, 'h2') + `<div class="nj-actions">${action(lang, '/tarifs', ['Comparer les éditions', 'مقارنة النسخ'])}</div>`, { wide: true, site });
+  featureList(lang) + `<div class="nj-actions">${action(lang, '/tarifs', ['Comparer les éditions', 'مقارنة النسخ'])}</div>`, { wide: true, site });
 
 export const pricingPage = (lang: Language, site = defaultSite) => publicPage(lang, '/tarifs', ['Tarifs', 'الأسعار'],
   pricing(lang, 'h2', site) + `<section id="comparateur" class="nj-site-section">
@@ -228,7 +288,7 @@ ${site.preinscription ? `<a class="nj-btn" href="${prepath(lang)}">${t(lang, pre
 export function documentationPage(lang: Language, site = defaultSite) {
   const ordered = (items: Text[]) => '<ol>' + items.map((item) => `<li>${t(lang, item)}</li>`).join('') + '</ol>';
   return publicPage(lang, '/documentation', ['Documentation', 'الوثائق'],
-    `<h2>${t(lang, ['Avant d’installer', 'قبل التثبيت'])}</h2><p>${t(lang, ['Node.js 22.24 ou 24, une base MariaDB dédiée, un domaine en HTTPS et un dossier privé hors du site web, chez un hébergeur en Algérie.',
+    `<div class="nj-site-guide"><h2>${t(lang, ['Avant d’installer', 'قبل التثبيت'])}</h2><p>${t(lang, ['Node.js 22.24 ou 24, une base MariaDB dédiée, un domaine en HTTPS et un dossier privé hors du site web, chez un hébergeur en Algérie.',
       'Node.js 22.24 أو 24، وقاعدة MariaDB مخصصة، ونطاق بـ HTTPS، ومجلد خاص خارج الموقع، لدى مستضيف في الجزائر.'])}</p>
 <h2>${t(lang, ['Choisir l’hébergement', 'اختيار الاستضافة'])}</h2>
 <div class="nj-site-disclosures">
@@ -255,17 +315,17 @@ ${fold(lang, ['VPS Linux', 'خادم Linux افتراضي'], ordered([
 <p>${t(lang, ['Sauvegardez, libérez le domaine depuis l’application ou l’espace client, puis activez la nouvelle installation.',
       'أنشئوا نسخة احتياطية وحرروا النطاق من التطبيق أو من فضاء الزبون ثم فعلوا التثبيت الجديد.'])}</p>
 <p>${t(lang, ['Chaque paquet contient le guide détaillé d’installation, de mise à jour et de restauration.', 'تتضمن كل حزمة دليل التثبيت والتحديث والاسترجاع.'])}</p>
-<p>${site.portal ? action(lang, '/compte/telechargements', download) : ''}</p>`, { wide: true, site });
+${site.portal ? `<p>${action(lang, '/compte/telechargements', download)}</p>` : ''}</div>`, { wide: true, site });
 }
 
 export const helpPage = (lang: Language, site = defaultSite) => publicPage(lang, '/aide', ['Assistance', 'المساعدة'],
-  site.portal ? `<p>${t(lang, ['Les demandes d’assistance sont ouvertes depuis l’espace client et l’éditeur y répond.',
+  `<div class="nj-site-guide nj-site-help">${site.portal ? `<p>${t(lang, ['Les demandes d’assistance sont ouvertes depuis l’espace client et l’éditeur y répond.',
     'تُفتح طلبات المساعدة من فضاء الزبون ويرد عليها الناشر.'])}</p>
 <p>${t(lang, ['N’écrivez aucune donnée sur vos adhérents ni aucun mot de passe.', 'لا تكتبوا أي معطيات عن المنخرطين ولا أي كلمة مرور.'])}</p>
 <p><a class="nj-btn" href="${link(lang, '/compte/assistance')}">${t(lang, ['Ouvrir une demande', 'فتح طلب'])}</a></p>
 <p><a href="${link(lang, '/recuperation')}">${t(lang, ['Mot de passe oublié', 'نسيت كلمة المرور'])}</a></p>`
   : `<p>${t(lang, ['Pour toute question avant l’ouverture, contactez', 'لأي سؤال قبل الافتتاح، راسلوا'])}
-<a href="mailto:contact@nassij.org"><bdi>contact@nassij.org</bdi></a>.</p>`, { site });
+<a href="mailto:contact@nassij.org"><bdi>contact@nassij.org</bdi></a>.</p>`}</div>`, { wide: true, site });
 
 export function registrationForm(lang: Language, erreur: string | undefined) {
   const choices = (Object.keys(natures) as Nature[])

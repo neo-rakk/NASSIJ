@@ -1,6 +1,6 @@
 # Notice d'installation de recette
 
-**Recette seulement.** Les clés sont des clés de test, les données doivent être fictives, et le serveur de licences de production reste fermé. Aucun de ces paquets ne doit servir à une mise en production.
+**Cette notice décrit la recette.** Les clés et données de recette sont fictives. Le paquet éditeur contient aussi la notice `DEPLOIEMENT-AGT.md` pour le pré-lancement public de la vitrine lorsque ce déploiement est autorisé. La mise en service commerciale reste fermée.
 
 | Paquet | Contenu | Destination |
 | --- | --- | --- |

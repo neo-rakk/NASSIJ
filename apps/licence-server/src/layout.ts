@@ -118,14 +118,16 @@ const menu: [string, Text][] = [
 
 // Public site and sign-in forms. `wide` is for presentation pages, forms keep a narrow column.
 export function publicPage(lang: Language, path: string, title: Text, body: string,
-  options: { notice?: Notice; wide?: boolean; site?: PublicSite; hero?: { copy: string; figure: string; ending?: Text } } = {}) {
+  options: { notice?: Notice; wide?: boolean; site?: PublicSite; hero?: { audience: Text; copy: string; figure: string; ending: Text } } = {}) {
   const other = lang === 'fr' ? 'ar' as const : 'fr' as const;
   const items = menu.map(([address, label]) =>
     `<a href="${link(lang, address)}"${address === path.split('?')[0] ? ' aria-current="page"' : ''}${address === '/connexion' ? ' data-account' : ''}>${t(lang, label)}</a>`).join('');
+  const languageLink = `<a class="nj-site-language" href="${link(other, path)}" lang="${other}" hreflang="${other}">${other === 'ar' ? 'العربية' : 'Français'}</a>`;
   const ending = options.hero?.ending ? t(lang, options.hero.ending) : '';
   const heading = `<h1>${t(lang, title)}${ending ? ` <span>${ending}</span>` : ''}</h1>`;
   const intro = options.hero
-    ? `<div class="nj-site-hero"><div>${heading}${options.hero.copy}</div>${options.hero.figure}</div>`
+    ? `<div class="nj-site-hero"><div class="nj-hero-copy"><p class="nj-hero-audience">${t(lang, options.hero.audience)}</p>
+${heading}${options.hero.copy}</div>${options.hero.figure}</div>`
     : heading;
   const resources: [string, Text][] = [
     ['/aide', ['Assistance', 'المساعدة']],
@@ -137,9 +139,9 @@ export function publicPage(lang: Language, path: string, title: Text, body: stri
     bodyClass: options.wide ? 'nj-site' : 'nj-plain nj-licence',
     body: `<a class="nj-skip" href="#main">${t(lang, ['Aller au contenu', 'انتقل إلى المحتوى'])}</a>
 <header class="bar nj-licence-bar${options.site?.preinscription ? ' has-preinscription' : ''}"><a class="brand nj-brand" href="${link(lang, '/')}">${wordmark(lang)}</a>
+${options.wide ? languageLink : ''}
 <a class="nj-site-nav-cta"${options.site?.preinscription ? '' : ' hidden'} href="${link(lang, '/')}#preinscription">${t(lang, ['Se préinscrire', 'التسجيل المسبق'])}</a>
-<nav aria-label="${t(lang, ['Menu principal', 'القائمة الرئيسية'])}" class="nj-site-menu">${items}
-<a href="${link(other, path)}" lang="${other}" hreflang="${other}">${other === 'ar' ? 'العربية' : 'Français'}</a></nav></header>
+<nav aria-label="${t(lang, ['Menu principal', 'القائمة الرئيسية'])}" class="nj-site-menu">${items}${options.wide ? '' : languageLink}</nav></header>
 <div class="nj-weave" aria-hidden="true"></div>
 <main id="main" tabindex="-1">${intro}${messages(lang, options.notice ?? {})}${body}</main>
 <footer class="nj-licence-footer"><a class="nj-brand" href="${link(lang, '/')}">${wordmark(lang)}</a>

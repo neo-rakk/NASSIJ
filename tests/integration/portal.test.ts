@@ -221,6 +221,20 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     assert.equal(await page.locator(':focus').getAttribute('href'), '#main');
     await page.keyboard.press('Enter');
     assert.equal(await page.locator(':focus').getAttribute('id'), 'main');
+    const steps = page.locator('#assemblee');
+    const preparation = steps.getByRole('radio', { name: 'Préparation' });
+    await preparation.focus();
+    await page.keyboard.press('ArrowRight');
+    assert.ok(await steps.getByRole('radio', { name: 'Convocations' }).isChecked());
+    assert.ok(await steps.getByRole('heading', { name: 'Suivre les convocations' }).isVisible());
+    assert.equal(await steps.getByRole('img').count(), 1);
+    await steps.getByText('Quorum', { exact: true }).click();
+    assert.ok(await steps.getByRole('heading', { name: 'Savoir qui compte au quorum' }).isVisible());
+    const excerpt = steps.getByRole('img', { name: 'Écran NASSIJ · Quorum' });
+    assert.ok(await excerpt.evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      return image.naturalWidth > 0 && image.currentSrc.endsWith('vitrine-ag-quorum-fr-mobile.webp');
+    }));
     const faq = page.getByText('L’hébergement est-il inclus ?', { exact: true });
     await faq.focus();
     await page.keyboard.press('Space');

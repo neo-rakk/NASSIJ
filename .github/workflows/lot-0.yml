@@ -110,10 +110,24 @@ jobs:
             echo 'Unexpected files in VPS archive'
             exit 1
           fi
+          unzip -Z1 NASSIJ-License-Server.zip > "$first/editor-files.txt"
+          for path in DEPLOIEMENT-AGT.md packages/ui/assets/brand/logo-fr.webp packages/ui/assets/brand/logo-ar.webp; do
+            grep -Fx "$path" "$first/editor-files.txt"
+          done
+          if grep -Ei '(^|/)(\.env($|\.)|\.hmac_secret$|node_modules/)|\.(sqlite3?|db|pem|key)(-wal|-shm)?$' "$first/editor-files.txt"; then
+            echo 'Unexpected private material in the publisher ZIP'
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/nassij-editor-artifact" "$RUNNER_TEMP/nassij-editor-extracted"
+          cp NASSIJ-License-Server.zip "$RUNNER_TEMP/nassij-editor-artifact/"
+          grep -F '  NASSIJ-License-Server.zip' SHA256SUMS.txt > "$RUNNER_TEMP/nassij-editor-artifact/SHA256SUMS.txt"
+          unzip -q NASSIJ-License-Server.zip -d "$RUNNER_TEMP/nassij-editor-extracted"
+          echo "NASSIJ_TEST_EDITOR_DIR=$RUNNER_TEMP/nassij-editor-extracted" >> "$GITHUB_ENV"
       - name: Dépendances des deux paquets autonomes
         run: |
           npm ci --omit=dev --prefix dist/releases/nassij
           npm ci --omit=dev --prefix dist/releases/licence-server
+          npm ci --omit=dev --prefix "$NASSIJ_TEST_EDITOR_DIR"
       - name: Tests sur une base isolée et Chromium
         run: |
           export NASSIJ_TEST_DB_PASSWORD="$(openssl rand -hex 32)"
@@ -133,3 +147,9 @@ jobs:
           done
           echo 'MariaDB did not become ready.'
           exit 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: nassij-editeur-${{ github.sha }}
+          path: ${{ runner.temp }}/nassij-editor-artifact/
+          if-no-files-found: error
