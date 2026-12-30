@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createConnection } from 'mysql2/promise';
+import { SMTPServer } from 'smtp-server';
 
 const run = promisify(execFile);
 const project = fileURLToPath(new URL('../../', import.meta.url));
@@ -209,10 +210,42 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
     await admin.query('CREATE DATABASE `' + webDatabase + '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
     await admin.query('GRANT ALL ON `' + webDatabase + "`.* TO '" + user + "'@'%'");
     const portLease = await reservePort();
+    const relayPort = await reservePort();
+    const smtpSecret = randomBytes(24).toString('hex');
+    const relayCert = join(folder, 'localhost-smtp.crt');
+    const relayKey = join(folder, 'localhost-smtp.key');
+    await run('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost',
+      '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1', '-out', relayCert, '-keyout', relayKey]);
+    let authentications = 0;
+    const messages: string[] = [];
+    const relay = new SMTPServer({
+      secure: false, hideSTARTTLS: false, allowInsecureAuth: false, name: 'localhost',
+      cert: await readFile(relayCert), key: await readFile(relayKey),
+      onAuth(auth, session, done) {
+        authentications++;
+        if (!session.secure || auth.username !== 'recette-smtp' || auth.password !== smtpSecret) return done(new Error('Refus fictif'));
+        done(null, { user: 'recette-smtp' });
+      },
+      onRcptTo(address, _session, done) {
+        if (address.address === 'refuse@example.invalid') {
+          return done(Object.assign(new Error('Refus fictif'), { responseCode: 550 }));
+        }
+        done();
+      },
+      onData(stream, _session, done) {
+        const chunks: Buffer[] = [];
+        stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+        stream.on('end', () => { messages.push(Buffer.concat(chunks).toString('utf8')); done(); });
+      },
+    });
+    await relayPort.release();
+    await new Promise<void>((resolve, reject) => { relay.once('error', reject); relay.listen(relayPort.port, '127.0.0.1', resolve); });
+    t.after(() => new Promise<void>((resolve) => relay.close(resolve)));
     const url = 'http://127.0.0.1:' + portLease.port;
     const env = { PATH: process.env.PATH, NASSIJ_INSTALL_HOME: home, NASSIJ_MODE: 'recette', NASSIJ_PUBLIC_ORIGIN: url,
       NASSIJ_PORT: String(portLease.port), NASSIJ_DB_HOST: host, NASSIJ_DB_PORT: String(port),
       NASSIJ_LICENCE_SERVER: 'https://editeur.example.invalid',
+      NODE_EXTRA_CA_CERTS: relayCert,
       NASSIJ_LICENCE_PUBLIC_KEYS: JSON.stringify({ 'recette-install': publicKey }) };
     const launch = () => {
       const child = spawn(process.execPath, ['-e', "require('./app.cjs')"], { cwd: root, env });
@@ -250,18 +283,25 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
     assert.ok(!instructions.includes(code));
     const post = (body: Record<string, string>, from = url) =>
       fetch(url + '/install', { method: 'POST', headers: { origin: from }, body: new URLSearchParams(body) });
-    const login = { code, database: webDatabase, user, password };
+    const login = { code, database: webDatabase, user, password, smtpHost: 'localhost', smtpPort: String(relayPort.port),
+      smtpSecurity: 'starttls', smtpUser: 'recette-smtp', smtpPassword: smtpSecret, smtpFrom: 'recette@example.invalid' };
     assert.equal((await post(login, 'https://autre.example.invalid')).status, 403);
     assert.equal((await post({ ...login, code: 'incorrect' })).status, 403);
     const occupied = await post({ ...login, database: name });
     assert.equal(occupied.status, 409);
     assert.match(await occupied.text(), /base dédiée et vide/);
+    assert.equal(authentications, 0);
+    const invalidMail = await post({ ...login, smtpPassword: 'erreur de recette' });
+    assert.equal(invalidMail.status, 422);
+    assert.match(await invalidMail.text(), /Vérifiez le serveur SMTP/);
+    assert.equal(authentications, 1);
     const prepared = await post(login);
     assert.equal(prepared.status, 200);
     const pageBody = await prepared.text();
     assert.match(pageBody, /Redémarrez l’application Node.js/);
-    assert.ok(!pageBody.includes(password) && !pageBody.includes(code));
-    assert.ok(!initial.startup().includes(password) && !initial.startup().includes(code));
+    assert.ok(![password, code, smtpSecret].some((secret) => pageBody.includes(secret) || initial.startup().includes(secret)));
+    assert.equal(authentications, 2);
+    assert.deepEqual(messages, []);
     const configured = join(home, 'installation.json');
     const privateState = await readFile(configured, 'utf8');
     assert.equal((await stat(configured)).mode & 0o777, 0o600);
@@ -277,5 +317,17 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
     assert.match(wizard, /id="setup-wizard"/);
     assert.match(wizard, /Clé de licence/);
     assert.ok(!wizard.includes(password) && !wizard.includes(code));
+    assert.match(wizard, /Envoi des courriels configuré/);
+    const sent = await run(process.execPath, ['--input-type=module', '-e', `
+      import { webInstalledSettings } from './apps/nassij/src/bootstrap.js';
+      import { deliverSmtp, smtpConfig } from './apps/nassij/src/communication/smtp.js';
+      const settings = await webInstalledSettings(process.env.NASSIJ_INSTALL_HOME);
+      const mail = smtpConfig(settings);
+      console.log(await deliverSmtp(mail, 'destinataire@example.invalid', 'Avis fictif', 'Texte de recette.'));
+      console.log(await deliverSmtp(mail, 'refuse@example.invalid', 'Avis fictif', 'Texte de recette.'));
+    `], { cwd: root, env });
+    assert.equal(sent.stdout.trim().replace(/\r\n/g, '\n'), 'accepted\nfailed');
+    assert.equal(messages.length, 1);
+    assert.match(messages[0]!, /Texte de recette/);
   });
 });

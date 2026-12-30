@@ -125,7 +125,7 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
     assert.equal(await deliver(failingMail, 'recette@example.invalid', 'Avis fictif', 'Texte'), false);
     config.mail = failingMail;
     assert.equal((await send(secretary, { ...message, subjectFr: 'Avis incertain' })).statusCode, 200);
-    for (let pass = 0; pass < 8; pass++) await dispatchNotices(pool, config);
+    await Promise.all(Array.from({ length: 8 }, () => dispatchNotices(pool, config)));
     await new Promise((done) => setTimeout(done, 200));
     assert.equal((await rows("SELECT 1 FROM communication_delivery WHERE mail_state='uncertain'")).length, 4);
     assert.equal((await rows("SELECT 1 FROM communication_delivery WHERE mail_state='uncertain' AND attempts<>0")).length, 0);

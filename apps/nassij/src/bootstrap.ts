@@ -8,6 +8,7 @@ import { migrate, openDatabase } from '../../../packages/shared/src/database.ts'
 import { createHttpApp, readMode, readOrigin, RequestError, secretMatches, verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
 import { registerUiAssets } from '../../../packages/ui/src/assets.ts';
 import { associationConfig, associationDatabase } from './config.ts';
+import { smtpEnvironment, smtpSettings, verifySmtp } from './communication/smtp.ts';
 import { installationSecrets, requireNodeVersion } from './preflight.ts';
 import { field, language, page, t } from './view.ts';
 import type { Language, Text } from './view.ts';
@@ -27,6 +28,7 @@ const configuration = z.strictObject({
   NASSIJ_DB_NAME: z.string(),
   NASSIJ_DB_USER: z.string(),
   NASSIJ_DB_PASSWORD: z.string(),
+  smtp: smtpSettings.optional(),
 });
 type Settings = z.infer<typeof configuration>;
 
@@ -70,7 +72,11 @@ export async function bootstrapHome(value: string, appRoot: string) {
   return directory;
 }
 
-export const webInstalledSettings = (home: string) => settings(home, configName);
+const toEnvironment = ({ smtp, ...config }: Settings) => ({ ...config, ...smtpEnvironment(smtp) });
+export async function webInstalledSettings(home: string) {
+  const config = await settings(home, configName);
+  return config && toEnvironment(config);
+}
 
 const messages: Record<string, Text> = {
   SETUP_ACCESS_DENIED: ['Vérifiez le code dans le fichier privé acces-installation.txt.', 'تحققوا من الرمز في الملف الخاص acces-installation.txt.'],
@@ -87,7 +93,27 @@ const messages: Record<string, Text> = {
     'يوجد إعداد سابق. أعيدوا تحميل الصفحة لاستئنافه.'],
   MIGRATIONS_FAILED: ['La préparation n’a pas abouti. Vous pouvez la reprendre depuis cet écran.',
     'لم يكتمل الإعداد. يمكنكم استئنافه من هذه الشاشة.'],
+  SMTP_CONFIGURATION_INVALID: ['Complétez les informations SMTP ou laissez tous les champs de courriel vides.',
+    'أكملوا بيانات SMTP أو اتركوا جميع حقول البريد فارغة.'],
+  SMTP_CONNECTION_DENIED: ['Vérifiez le serveur SMTP, le chiffrement et les identifiants auprès de votre hébergeur.',
+    'تحققوا من خادم SMTP والتشفير وبيانات الدخول لدى مزود الاستضافة.'],
 };
+
+function smtpFields(lang: Language) {
+  return `<details><summary>${t(lang, ['Courriels SMTP (facultatif)', 'البريد عبر SMTP (اختياري)'])}</summary>
+    <p>${t(lang, ['Utilisez les informations de votre hébergeur. Le contrôle porte sur la connexion et l’authentification.',
+      'استخدموا المعلومات التي يقدمها مزود الاستضافة. يتحقق الاختبار من الاتصال والمصادقة.'])}</p>` +
+    field(lang, 'smtpHost', ['Serveur SMTP', 'خادم SMTP'], 'maxlength="253" dir="ltr"') +
+    field(lang, 'smtpPort', ['Port (465 ou 587 selon votre hébergeur)', 'المنفذ (465 أو 587 حسب الاستضافة)'],
+      'inputmode="numeric" maxlength="5"') +
+    `<label>${t(lang, ['Chiffrement de la connexion', 'تشفير الاتصال'])}<select name="smtpSecurity">
+      <option value=""></option>
+      <option value="tls">${t(lang, ['TLS dès la connexion', 'اتصال TLS منذ البداية'])}</option>
+      <option value="starttls">STARTTLS</option></select></label>` +
+    field(lang, 'smtpUser', ['Identifiant SMTP', 'معرّف SMTP'], 'maxlength="254" autocomplete="off"') +
+    field(lang, 'smtpPassword', ['Mot de passe SMTP', 'كلمة مرور SMTP'], 'type="password" maxlength="1024" autocomplete="off"') +
+    field(lang, 'smtpFrom', ['Adresse d’expédition', 'عنوان المرسل'], 'type="email" maxlength="254"') + '</details>';
+}
 
 function bootstrapPage(lang: Language, recette: boolean, state: { resume?: boolean; ready?: boolean; error?: string }) {
   const instruction = state.ready
@@ -102,7 +128,7 @@ function bootstrapPage(lang: Language, recette: boolean, state: { resume?: boole
       ${state.resume ? '' : field(lang, 'database', ['Nom de la base MariaDB', 'اسم قاعدة بيانات MariaDB'], 'required maxlength="64"') +
         field(lang, 'user', ['Utilisateur de la base', 'مستخدم قاعدة البيانات'], 'required maxlength="128"') +
         field(lang, 'password', ['Mot de passe de la base', 'كلمة مرور قاعدة البيانات'],
-          'required type="password" autocomplete="off" maxlength="1024"')}
+          'required type="password" autocomplete="off" maxlength="1024"') + smtpFields(lang)}
       <button>${t(lang, state.resume ? ['Reprendre la préparation', 'استئناف الإعداد'] :
         ['Vérifier et préparer la base', 'التحقق من قاعدة البيانات وإعدادها'])}</button></form>`;
   const error = state.error && messages[state.error];
@@ -111,7 +137,10 @@ function bootstrapPage(lang: Language, recette: boolean, state: { resume?: boole
 }
 
 const fields = z.strictObject({ code: z.string().max(43), database: z.string().max(64).optional(),
-  user: z.string().min(1).max(128).optional(), password: z.string().min(1).max(1024).optional() });
+  user: z.string().min(1).max(128).optional(), password: z.string().min(1).max(1024).optional(),
+  smtpHost: z.string().trim().max(253).optional(), smtpPort: z.string().trim().max(5).optional(),
+  smtpSecurity: z.string().max(10).optional(), smtpUser: z.string().max(254).optional(),
+  smtpPassword: z.string().max(1024).optional(), smtpFrom: z.string().trim().max(254).optional() });
 
 export async function createBootstrap(home: string, appRoot: string, migrations: URL, environment = process.env) {
   requireNodeVersion();
@@ -143,14 +172,19 @@ export async function createBootstrap(home: string, appRoot: string, migrations:
     let plan = await settings(home, planName);
     if (!plan) {
       const secrets = installationSecrets();
+      const smtpInput = { host: data.smtpHost, port: data.smtpPort, security: data.smtpSecurity,
+        user: data.smtpUser, password: data.smtpPassword, from: data.smtpFrom };
+      const hasSmtp = Object.values(smtpInput).some(Boolean);
+      const smtp = hasSmtp ? smtpSettings.safeParse(smtpInput).data : undefined;
+      if (hasSmtp && !smtp) return render(422, { error: 'SMTP_CONFIGURATION_INVALID' });
       const proposed = configuration.safeParse({
         NASSIJ_PUBLIC_ORIGIN: origin, NASSIJ_MODE: mode, NASSIJ_PRIVATE_STORAGE: storage,
         NASSIJ_INSTALLATION_ID: secrets.installationId, NASSIJ_SETUP_SECRET: code, NASSIJ_IDENTITY_KEY: secrets.identityKey,
         NASSIJ_DB_HOST: environment.NASSIJ_DB_HOST ?? '127.0.0.1', NASSIJ_DB_PORT: environment.NASSIJ_DB_PORT ?? '3306',
-        NASSIJ_DB_NAME: data.database, NASSIJ_DB_USER: data.user, NASSIJ_DB_PASSWORD: data.password,
+        NASSIJ_DB_NAME: data.database, NASSIJ_DB_USER: data.user, NASSIJ_DB_PASSWORD: data.password, smtp,
       });
       if (!proposed.success) return render(422, { error: 'DATABASE_FIELDS_INVALID' });
-      const candidate = { ...environment, ...proposed.data };
+      const candidate = { ...environment, ...toEnvironment(proposed.data) };
       const config = await associationConfig(candidate).catch(() => undefined);
       if (!config || mode === 'production' && (!config.trust || !config.publication)) {
         return render(409, { error: 'EDITOR_PUBLICATION_REQUIRED' });
@@ -166,6 +200,9 @@ export async function createBootstrap(home: string, appRoot: string, migrations:
       } catch {
         return render(422, { error: 'DATABASE_UNREACHABLE' });
       } finally { await pool?.end(); }
+      if (config.mail && 'transport' in config.mail && !await verifySmtp(config.mail)) {
+        return render(422, { error: 'SMTP_CONNECTION_DENIED' });
+      }
       await createPrivate(home, planName, JSON.stringify(proposed.data) + '\n');
       plan = (await settings(home, planName))!;
     }
@@ -173,7 +210,7 @@ export async function createBootstrap(home: string, appRoot: string, migrations:
       data.password !== plan.NASSIJ_DB_PASSWORD)) {
       return render(409, { resume: true, error: 'PREPARATION_IN_PROGRESS' });
     }
-    const env = { ...environment, ...plan };
+    const env = { ...environment, ...toEnvironment(plan) };
     const pool = openDatabase(associationDatabase(env));
     try {
       await migrate(pool, 'nassij', migrations);

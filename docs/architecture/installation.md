@@ -76,7 +76,9 @@ Planification : ajouter la commande à cron avec un nom de fichier daté, et cop
 
 ## Courriels
 
-Facultatifs : voir [lot-5-communication](lot-5-communication.md#courriel) pour les variables `NASSIJ_MAIL_COMMAND` et `NASSIJ_MAIL_FROM` et la ligne cron.
+Dans l’assistant, ouvrir **Courriels SMTP** pour renseigner l’hôte du relais, le port, l’identifiant, le mot de passe et l’adresse d’envoi. Sélectionner **TLS dès la connexion** ou **STARTTLS** selon les paramètres du prestataire. L’assistant vérifie la connexion chiffrée et l’authentification avant d’enregistrer ces réglages dans le dossier privé. Après installation, vérifier l’expéditeur en envoyant un avis à une adresse de test autorisée. [Contrôle de connexion du relais](https://nodemailer.com/smtp#verifying-the-configuration)
+
+Pour une instance pilotée par fichier de configuration, renseigner `NASSIJ_SMTP_HOST`, `NASSIJ_SMTP_PORT`, `NASSIJ_SMTP_SECURITY` (`tls` ou `starttls`), `NASSIJ_SMTP_USER`, `NASSIJ_SMTP_PASSWORD` et `NASSIJ_SMTP_FROM`. En l’absence de SMTP, le chemin existant via `NASSIJ_MAIL_COMMAND` et `NASSIJ_MAIL_FROM` reste disponible. Sans relais ni commande d’envoi, les avis se consultent après connexion dans NASSIJ. Voir [Communication](lot-5-communication.md#courriel).
 
 ## Mettre à jour une installation
 
