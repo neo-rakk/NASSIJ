@@ -260,6 +260,28 @@ export async function confirmPayment(pool: Pool, input: { orderId: string; refer
   });
 }
 
+export async function issueManualTitle(pool: Pool, input: { orderId: string; operator: string; reason: string }) {
+  const reason = z.string().trim().min(10).max(300).safeParse(input.reason);
+  if (!reason.success) throw new RequestError(422, 'INVALID_REQUEST');
+  return transaction(pool, async (db) => {
+    const [rows] = await db.execute<(Order & { manual_issue_reason: string | null })[]>(
+      'SELECT id,customer_id,offer,state,renews_title_id,manual_issue_reason FROM purchase_order WHERE id=? FOR UPDATE',
+      [input.orderId]);
+    const order = rows[0];
+    if (!order) throw new RequestError(404, 'NOT_FOUND');
+    if (order.manual_issue_reason && order.state === 'fulfilled') {
+      const [titles] = await db.execute<(RowDataPacket & { id: string })[]>('SELECT id FROM title WHERE order_id=?', [order.id]);
+      return { titleId: titles[0]!.id };
+    }
+    if (order.state !== 'pending-payment' || order.renews_title_id || catalogue.offers[order.offer].edition !== 'pro') {
+      throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    }
+    await db.execute('UPDATE purchase_order SET manual_issue_reason=? WHERE id=?', [reason.data, order.id]);
+    await record(db, order.id, 'order.manual-issue', input.operator, { reason: reason.data });
+    return { titleId: await fulfil(db, order, input.operator) };
+  });
+}
+
 // The publisher examined the documents of a held request and decides, with its motive (D-113, D-115).
 type ReviewDecision = { orderId: string; operator: string; reason: string; registrationRevision?: number };
 function review(approve: boolean) {
@@ -440,7 +462,7 @@ export async function customerHistory(pool: Pool, customer: string) {
 
 export async function customerOrder(pool: Pool, customer: string, id: string) {
   const [orders] = await pool.execute<RowDataPacket[]>(
-    `SELECT id,offer,price_dzd,state,created_at,fulfilled_at,
+    `SELECT id,offer,price_dzd,state,created_at,fulfilled_at,manual_issue_reason IS NOT NULL AS manual_issue,
        FIND_IN_SET('csa-name-v1',COALESCE(review_reasons,''))>0 AS eligibility_review,
        FIND_IN_SET('identity-incomplete',COALESCE(review_reasons,''))>0 AS identity_incomplete
      FROM purchase_order WHERE customer_id=? AND id=?`, [customer, id]);

@@ -22,7 +22,8 @@ async function figures(pool: Pool) {
   // Settled paid orders of the last twelve months, at the price each order recorded.
   const [sales] = await pool.query<Count[]>(
     `SELECT DATE_FORMAT(fulfilled_at,'%Y-%m') AS month,COUNT(*) AS orders,SUM(price_dzd) AS amount FROM purchase_order
-     WHERE state='fulfilled' AND price_dzd>0 AND fulfilled_at>UTC_TIMESTAMP(3)-INTERVAL 12 MONTH
+     WHERE state='fulfilled' AND price_dzd>0 AND payment_method IS NOT NULL
+       AND fulfilled_at>UTC_TIMESTAMP(3)-INTERVAL 12 MONTH
      GROUP BY month ORDER BY month`);
   const licence = licences[0]!;
   const total = totals[0]!;

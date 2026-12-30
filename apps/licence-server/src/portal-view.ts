@@ -115,8 +115,8 @@ function titleCard(lang: Language, owner: Owner, row: History['titles'][number],
       button(lang, row.edition === 'essentiel' ? ['Renouveler gratuitement', 'تجديد مجاني']
         : ['Demander le renouvellement', 'طلب التجديد'])) : '')) +
     (active ? fold(lang, ['Libérer ce domaine', 'تحرير هذا النطاق'],
-      `<p>${t(lang, ['L’installation cessera de modifier. Sauvegardez avant. Les données restent chez vous, consultables et exportables. Vous pourrez ensuite activer un autre domaine.',
-        'سيتوقف التثبيت عن التعديل. أنشئوا نسخة احتياطية أولا. تبقى البيانات لديكم قابلة للاطلاع والتصدير. يمكنكم بعدها تفعيل نطاق آخر.'])}</p>` +
+      `<p>${t(lang, ['Sauvegardez vos données avant de libérer ce domaine. Pour activer un autre domaine avec la même clé, attendez que la désactivation soit vérifiée ou que le bail affiché expire. Les données de l’ancienne installation restent consultables et exportables.',
+        'أنشئوا نسخة احتياطية قبل تحرير هذا النطاق. لتفعيل نطاق آخر بالمفتاح نفسه، انتظروا التحقق من التعطيل أو انتهاء عقد التشغيل المعروض. تبقى بيانات التثبيت السابق قابلة للاطلاع والتصدير.'])}</p>` +
       send(lang, `/compte/titres/${id}/liberation`,
         field(lang, 'reason-' + id, ['Motif', 'السبب'], 'name="reason" minlength="3" maxlength="300"') +
         `<label class="check"><input type="checkbox" name="confirm" value="yes" required> ` +
@@ -182,13 +182,16 @@ export function orderPage(lang: Language, owner: Owner, order: History['orders']
   const missing = order.state === 'pending-review' && order.identity_incomplete
     ? `<p class="notice">${t(lang, ['Certaines informations officielles manquent. L’éditeur peut examiner les justificatifs pour poursuivre la demande.',
       'بعض البيانات الرسمية ناقصة. يمكن للناشر دراسة الوثائق لمواصلة الطلب.'])}</p>` : '';
+  const manualIssue = order.manual_issue
+    ? `<p>${t(lang, ['Licence délivrée sur décision de l’éditeur. Aucun encaissement enregistré.',
+      'صدرت الرخصة بقرار الناشر. لم يسجل أي تحصيل.'])}</p>` : '';
   const eligibility = order.state === 'pending-review' && order.eligibility_review
     ? `<p class="notice">${t(lang, ['L’éditeur doit vérifier le statut juridique de votre organisation avant de délivrer la licence gratuite. Les associations peuvent contacter l’assistance au sujet des justificatifs. Un club sportif amateur relève de Pro.',
       'يتحقق الناشر من الصفة القانونية لهيئتكم قبل إصدار الرخصة المجانية. يمكن للجمعيات الاتصال بالمساعدة بخصوص الوثائق. تحتاج النوادي الرياضية الهاوية إلى النسخة المحترفة.'])}</p>
 <p><a href="${link(lang, '/compte/assistance')}">${t(lang, ['Contacter l’assistance', 'الاتصال بالمساعدة'])}</a></p>` : '';
   return clientPage(lang, owner, 'orders', ['Récapitulatif de commande', 'ملخص الطلب'],
     '<div class="panel"><dl class="nj-facts">' + lines.map(([label, value]) => `<dt>${t(lang, label)}</dt><dd>${value}</dd>`).join('') +
-    `</dl>${missing}${eligibility}<p>${t(lang, ['Ce récapitulatif ne vaut pas facture.', 'هذا الملخص لا يعد فاتورة.'])}</p></div>`);
+    `</dl>${missing}${eligibility}${manualIssue}<p>${t(lang, ['Ce récapitulatif ne vaut pas facture.', 'هذا الملخص لا يعد فاتورة.'])}</p></div>`);
 }
 
 const basisText = {
