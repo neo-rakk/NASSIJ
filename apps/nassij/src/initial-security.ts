@@ -31,7 +31,7 @@ async function securityPage(lang: Language, recette: boolean, state: {
     button(lang, ['Configurer la double authentification', 'إعداد المصادقة الثنائية'])) : '';
   const resume = action(lang, route + '/resume',
     field(lang, 'code', ['Code d’accès à l’installation', 'رمز الوصول إلى التثبيت'],
-      'required type="password" maxlength="43" autocomplete="off"') +
+      'required type="password" maxlength="256" autocomplete="off"') +
     button(lang, ['Reprendre la configuration', 'استئناف الإعداد']));
   const setup = state.factor && action(lang, route + '/complete',
     `<p>${t(lang, ['Scannez ce code avec votre application d’authentification, ou saisissez la clé affichée sous le code.',
@@ -68,7 +68,7 @@ export function registerInitialSecurity(app: FastifyInstance, pool: Pool, config
   });
   app.post(route + '/resume', submit, async (request, reply) => {
     const lang = language(request.query);
-    const { code } = z.object({ code: token.optional() }).catch({}).parse(request.body);
+    const { code } = z.object({ code: z.string().min(32).max(256).optional() }).catch({}).parse(request.body);
     try {
       const { invitation } = await resumeInitialEnrolment(pool, config, code);
       return reply.header('set-cookie', initialSecurityCookie(secure, invitation)).redirect(route + '?lang=' + lang, 303);
