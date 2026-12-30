@@ -5,7 +5,7 @@ import { RequestError } from '../../../packages/shared/src/runtime.ts';
 
 export type Language = 'fr' | 'ar';
 const informations = ['compte', 'liberation', 'renouvellement', 'examen', 'commande', 'assistance', 'operation', 'verification',
-  'courriel', 'recuperation', 'motdepasse', 'sessions'] as const;
+  'courriel', 'recuperation', 'motdepasse', 'sessions', 'paiement-confirme', 'paiement-attente', 'paiement-examen'] as const;
 export type Notice = { erreur?: string; info?: typeof informations[number] };
 
 const notices = z.object({ erreur: z.string().regex(/^[A-Z_]{1,40}$/).optional(),

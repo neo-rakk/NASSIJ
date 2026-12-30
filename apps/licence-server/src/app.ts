@@ -18,11 +18,13 @@ import { dispatchMail, queueReminders } from './mail.ts';
 import type { Mail } from './mail.ts';
 import type { ProofFetcher } from './domain-proof.ts';
 import type { licenceConfig } from './config.ts';
+import { slickPay } from './slickpay.ts';
 
 type Recette = Extract<Awaited<ReturnType<typeof licenceConfig>>, { mode: 'recette' }>;
 type Config = { mode: 'production'; origin?: string; basePath?: string; proxyPeers?: ReadonlySet<string> }
-  | Omit<Recette, 'leaseSeconds' | 'origin' | 'basePath' | 'distributionDirectory' | 'operatorKey' | 'mail' | 'proxyPeers'> &
-    { leaseSeconds?: number; origin?: string; basePath?: string; distributionDirectory?: string; operatorKey?: Buffer; mail?: Mail; proxyPeers?: ReadonlySet<string> };
+  | Omit<Recette, 'leaseSeconds' | 'origin' | 'basePath' | 'distributionDirectory' | 'operatorKey' | 'mail' | 'proxyPeers' | 'slickPay'> &
+    { leaseSeconds?: number; origin?: string; basePath?: string; distributionDirectory?: string; operatorKey?: Buffer;
+      mail?: Mail; proxyPeers?: ReadonlySet<string>; slickPay?: Recette['slickPay'] };
 
 // Sent shortly after the act that queued them, then retried every minute; no separate worker.
 function deliverNotices(app: Awaited<ReturnType<typeof createHttpApp>>, pool: Pool, mail: Mail) {
@@ -43,7 +45,7 @@ function deliverNotices(app: Awaited<ReturnType<typeof createHttpApp>>, pool: Po
 }
 
 export async function createLicenceApp(pool: Pool, config: Config, migrations: URL,
-  options: { verifyDomain?: ProofFetcher; preinscription?: Preinscription } = {}) {
+  options: { verifyDomain?: ProofFetcher; preinscription?: Preinscription; slickPayTransport?: typeof fetch } = {}) {
   await requireMigrations(pool, 'licence', migrations);
   await pool.execute('INSERT IGNORE INTO licence_environment VALUES (1,?)', [config.mode]);
   const [store] = await pool.query<(RowDataPacket & { environment: string })[]>(
@@ -61,7 +63,8 @@ export async function createLicenceApp(pool: Pool, config: Config, migrations: U
   }
   // Production stays closed: no publisher key ceremony, terms or payment provider has been qualified.
   if (config.mode === 'recette') {
-    const sale = { termsVersion: 'recette-1', offerUnqualified: false };
+    const payment = config.slickPay ? slickPay(config.slickPay, options.slickPayTransport) : undefined;
+    const sale = { termsVersion: 'recette-1', offerUnqualified: Boolean(payment) };
     const accounts = { factorKey: config.operatorKey, mail: config.mail,
       // Links in messages carry the folder of the site.
       origin: () => config.origin === undefined ? undefined : config.origin + (config.basePath ?? '') };
@@ -71,10 +74,10 @@ export async function createLicenceApp(pool: Pool, config: Config, migrations: U
     if (config.mail) deliverNotices(app, pool, config.mail);
     // The pages need the public address of the site, to refuse forms sent from elsewhere.
     if (config.origin !== undefined) {
-      registerPortal(app, pool, config, sale, accounts, Boolean(options.preinscription));
+      registerPortal(app, pool, config, sale, accounts, Boolean(options.preinscription), payment);
       // The publisher area exists only with the key that protects its second factors.
       if (config.operatorKey) registerEditor(app, pool,
-        { get origin() { return config.origin; }, basePath: config.basePath, operatorKey: config.operatorKey });
+        { get origin() { return config.origin; }, basePath: config.basePath, operatorKey: config.operatorKey }, payment);
     }
     // Recette only: a lease without customer, order or domain proof, for tests of the instance alone.
     app.post('/api/v3/recette/leases', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {

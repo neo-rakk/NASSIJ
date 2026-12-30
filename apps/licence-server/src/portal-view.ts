@@ -169,7 +169,7 @@ export function ordersPage(lang: Language, owner: Owner, history: History, sale:
 }
 
 // What the register knows about one order. Not an invoice: no fiscal rule has been qualified.
-export function orderPage(lang: Language, owner: Owner, order: History['orders'][number]) {
+export function orderPage(lang: Language, owner: Owner, order: History['orders'][number], online: boolean, notice: Notice) {
   const lines: [Text, string][] = [
     [['Organisation', 'الهيئة'], '<bdi>' + esc(owner.organisationName) + '</bdi>'],
     [['Numéro de commande', 'رقم الطلب'], '<bdi>' + esc(String(order.id)) + '</bdi>'],
@@ -185,13 +185,23 @@ export function orderPage(lang: Language, owner: Owner, order: History['orders']
   const manualIssue = order.manual_issue
     ? `<p>${t(lang, ['Licence délivrée sur décision de l’éditeur. Aucun encaissement enregistré.',
       'صدرت الرخصة بقرار الناشر. لم يسجل أي تحصيل.'])}</p>` : '';
+  const path = '/compte/commandes/' + String(order.id);
+  const checkout = online && order.state === 'pending-payment' && Number(order.price_dzd) > 0
+    ? `<h2>${t(lang, ['Paiement SlickPay en recette', 'دفع عبر سليك باي في بيئة الاختبار'])}</h2>` +
+      (!order.slickpay_state || order.slickpay_state === 'ready'
+        ? send(lang, path + '/paiement', button(lang, ['Ouvrir le paiement de test', 'فتح الدفع التجريبي']))
+        : `<p>${t(lang, ['Paiement à vérifier. Contactez l’assistance si la confirmation tarde.',
+          'يتطلب الدفع التحقق. اتصلوا بالمساعدة إذا تأخر التأكيد.'])}</p>`) +
+      (order.slickpay_identified
+        ? send(lang, path + '/rapprochement', button(lang, ['Vérifier le paiement', 'التحقق من الدفع'], 'is-secondary')) : '')
+    : '';
   const eligibility = order.state === 'pending-review' && order.eligibility_review
     ? `<p class="notice">${t(lang, ['L’éditeur doit vérifier le statut juridique de votre organisation avant de délivrer la licence gratuite. Les associations peuvent contacter l’assistance au sujet des justificatifs. Un club sportif amateur relève de Pro.',
       'يتحقق الناشر من الصفة القانونية لهيئتكم قبل إصدار الرخصة المجانية. يمكن للجمعيات الاتصال بالمساعدة بخصوص الوثائق. تحتاج النوادي الرياضية الهاوية إلى النسخة المحترفة.'])}</p>
 <p><a href="${link(lang, '/compte/assistance')}">${t(lang, ['Contacter l’assistance', 'الاتصال بالمساعدة'])}</a></p>` : '';
   return clientPage(lang, owner, 'orders', ['Récapitulatif de commande', 'ملخص الطلب'],
     '<div class="panel"><dl class="nj-facts">' + lines.map(([label, value]) => `<dt>${t(lang, label)}</dt><dd>${value}</dd>`).join('') +
-    `</dl>${missing}${eligibility}${manualIssue}<p>${t(lang, ['Ce récapitulatif ne vaut pas facture.', 'هذا الملخص لا يعد فاتورة.'])}</p></div>`);
+    `</dl>${missing}${eligibility}${manualIssue}${checkout}<p>${t(lang, ['Ce récapitulatif ne vaut pas facture.', 'هذا الملخص لا يعد فاتورة.'])}</p></div>`, notice);
 }
 
 const basisText = {

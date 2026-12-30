@@ -11,9 +11,10 @@ import { availableDistributions, customerDistribution, obtainDistribution } from
 import { openSupport, replySupport, supportThreads } from './support.ts';
 import {
   customerAccount, customerHistory, customerOrder, endSession, issueKey, loginCustomer, orderOffer,
-  registerCustomer, renewTitle, requireCustomer,
+  reconcileSlickPay, registerCustomer, renewTitle, requireCustomer, startSlickPay,
 } from './register.ts';
 import type { Sale } from './register.ts';
+import type { SlickPay } from './slickpay.ts';
 import { web } from './web.ts';
 import { registerPublicSite } from './public-site.ts';
 import {
@@ -40,7 +41,7 @@ const destinationOf = (request: FastifyRequest) => loginQuery.parse(request.quer
 
 export function registerPortal(app: FastifyInstance, pool: Pool,
   site: { origin?: string; basePath?: string; distributionDirectory?: string }, sale: Sale, accounts: AccountSettings,
-  preinscription: boolean) {
+  preinscription: boolean, payment?: SlickPay) {
   const { cookie, session, to, html, submit, attempt: refusal, form, id: itemId, language, notice, source, remember } =
     web(site, 'nassij_portal', '');
   // An ended session sends back to the login page.
@@ -122,7 +123,29 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   space(destinations.commandes, async (request, customer, owner) =>
     ordersPage(language(request), owner, await customerHistory(pool, customer), sale, notice(request)));
   space('/compte/commandes/:id', async (request, customer, owner) =>
-    orderPage(language(request), owner, await customerOrder(pool, customer, itemId(request))));
+    orderPage(language(request), owner, await customerOrder(pool, customer, itemId(request)), Boolean(payment), notice(request)));
+  if (payment) {
+    app.post('/compte/commandes/:id/paiement', submit, async (request, reply) => {
+      const orderId = itemId(request);
+      const path = '/compte/commandes/' + orderId;
+      return attempt(request, reply, path, async () => {
+        const customer = await commercialCustomer(pool, accounts, await signedIn(request));
+        const returnUrl = site.origin + (site.basePath ?? '') + path + '?lang=' + language(request);
+        const url = await startSlickPay(pool, payment, { orderId, customer, returnUrl });
+        return reply.redirect(url, 303);
+      });
+    });
+    app.post('/compte/commandes/:id/rapprochement', submit, async (request, reply) => {
+      const orderId = itemId(request);
+      const path = '/compte/commandes/' + orderId;
+      return attempt(request, reply, path, async () => {
+        const customer = await protectedCustomer(request);
+        const state = await reconcileSlickPay(pool, payment, { orderId, customer });
+        return to(reply, request, path, { info: state === 'confirmed' ? 'paiement-confirme' : state === 'pending'
+          ? 'paiement-attente' : 'paiement-examen' });
+      });
+    });
+  }
   space(destinations.telechargements, async (request, customer, owner) =>
     downloadsPage(language(request), owner, released ? await availableDistributions(pool, customer) : []));
   space('/compte/assistance', async (request, customer, owner) =>
@@ -132,6 +155,7 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   app.post('/compte/commandes', submit, async (request, reply) => attempt(request, reply, '/compte/commandes', async () => {
     const customer = await commercialCustomer(pool, accounts, await signedIn(request));
     const ordered = await orderOffer(pool, customer, { acceptedTerms: 'none', ...form(request) }, sale);
+    if (payment && ordered.state === 'pending-payment') return to(reply, request, '/compte/commandes/' + ordered.orderId);
     return to(reply, request, '/compte/commandes', { info: ordered.state === 'pending-review' ? 'examen' : 'commande' });
   }));
   app.post('/compte/titres/:titleId/cle', submit, async (request, reply) => attempt(request, reply, '/compte/licences', async () => {
@@ -145,6 +169,7 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
       const renewed = await renewTitle(pool, await protectedCustomer(request), titleId(request),
         { acceptedTerms: 'none', ...form(request) }, sale);
       // A paid renewal is an order until the publisher has reconciled the payment.
+      if (payment && renewed.state === 'pending-payment') return to(reply, request, '/compte/commandes/' + renewed.orderId);
       return 'orderId' in renewed ? to(reply, request, '/compte/commandes', {
         info: renewed.state === 'pending-review' ? 'examen' : 'commande' })
         : to(reply, request, '/compte/licences', { info: 'renouvellement' });

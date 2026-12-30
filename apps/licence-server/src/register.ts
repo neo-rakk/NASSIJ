@@ -14,6 +14,7 @@ import { notify } from './mail.ts';
 import { assertHolderEdition, assertNotBlocked, identityKey, lockFreeDecisions, renewalIdentityReasons, reviewReasons } from './standing.ts';
 import type { Source } from './attempts.ts';
 import { acquire, grantOffered, marketedVersion } from './versions.ts';
+import type { SlickPay } from './slickpay.ts';
 
 // D-OFFRE-004. The perpetual offer is not on sale until its legal duration is qualified.
 export const catalogue = {
@@ -241,7 +242,12 @@ export async function orderOffer(pool: Pool, customer: string, body: unknown, sa
   });
 }
 
-// Manual reconciliation by the publisher: the only payment adapter today. No online provider is simulated.
+async function assertNoOnlineInvoice(db: PoolConnection, orderId: string) {
+  const [rows] = await db.execute<RowDataPacket[]>('SELECT order_id FROM slickpay_invoice WHERE order_id=?', [orderId]);
+  if (rows.length) throw new RequestError(409, 'SLICKPAY_RECONCILIATION_REQUIRED');
+}
+
+// Manual reconciliation uses its own proof and cannot settle an order reserved by the online channel.
 export async function confirmPayment(pool: Pool, input: { orderId: string; reference: string; operator: string }) {
   return transaction(pool, async (db) => {
     const [rows] = await db.execute<Order[]>(
@@ -249,6 +255,7 @@ export async function confirmPayment(pool: Pool, input: { orderId: string; refer
     const order = rows[0];
     if (!order) throw new RequestError(404, 'NOT_FOUND');
     if (order.state !== 'pending-payment') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    await assertNoOnlineInvoice(db, order.id);
     const [used] = await db.execute<RowDataPacket[]>(
       "SELECT id FROM purchase_order WHERE payment_method='manual' AND payment_reference=?", [input.reference]);
     if (used.length) throw new RequestError(409, 'PAYMENT_ALREADY_USED');
@@ -276,9 +283,121 @@ export async function issueManualTitle(pool: Pool, input: { orderId: string; ope
     if (order.state !== 'pending-payment' || order.renews_title_id || catalogue.offers[order.offer].edition !== 'pro') {
       throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
     }
+    await assertNoOnlineInvoice(db, order.id);
     await db.execute('UPDATE purchase_order SET manual_issue_reason=? WHERE id=?', [reason.data, order.id]);
     await record(db, order.id, 'order.manual-issue', input.operator, { reason: reason.data });
     return { titleId: await fulfil(db, order, input.operator) };
+  });
+}
+
+type InvoiceOrder = Order & { price_dzd: number; payment_method: string | null };
+type InvoiceRow = RowDataPacket & {
+  invoice_id: string | null; checkout_url: string | null; merchant_account: string;
+  state: 'creating' | 'ready' | 'review' | 'confirmed'; stale_creation: number;
+};
+type InvoiceAccess = { orderId: string; customer: string } | { orderId: string; operator: string; foundInvoice?: string };
+const orderFields = 'id,customer_id,offer,state,renews_title_id,price_dzd,payment_method';
+
+async function invoiceOrder(db: Pool | PoolConnection, action: InvoiceAccess, lock = false) {
+  const [orders] = await db.execute<InvoiceOrder[]>(
+    'SELECT ' + orderFields + ' FROM purchase_order WHERE id=?' + (lock ? ' FOR UPDATE' : ''), [action.orderId]);
+  const order = orders[0];
+  if (!order || 'customer' in action && action.customer !== order.customer_id) throw new RequestError(404, 'NOT_FOUND');
+  return order;
+}
+
+async function invoiceFor(db: Pool | PoolConnection, orderId: string) {
+  const [rows] = await db.execute<InvoiceRow[]>(
+    `SELECT invoice_id,checkout_url,merchant_account,state,created_at<UTC_TIMESTAMP(3)-INTERVAL 1 MINUTE AS stale_creation
+     FROM slickpay_invoice WHERE order_id=?`, [orderId]);
+  return rows[0];
+}
+
+export async function startSlickPay(pool: Pool, provider: SlickPay, input: { orderId: string; customer: string; returnUrl: string }) {
+  const started = await transaction(pool, async (db) => {
+    const order = await invoiceOrder(db, input, true);
+    if (order.state !== 'pending-payment' || order.payment_method || order.price_dzd <= 0 ||
+      catalogue.offers[order.offer].edition !== 'pro') throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    const invoice = await invoiceFor(db, order.id);
+    if (invoice) {
+      if (invoice.merchant_account === provider.account && invoice.state === 'ready' && invoice.checkout_url) {
+        return { url: invoice.checkout_url };
+      }
+      throw new RequestError(409, 'SLICKPAY_RECONCILIATION_REQUIRED');
+    }
+    await db.execute('INSERT INTO slickpay_invoice (order_id,merchant_account) VALUES (?,?)', [order.id, provider.account]);
+    await record(db, order.id, 'order.slickpay-requested', input.customer);
+    return { order };
+  });
+  if ('url' in started && started.url) return started.url;
+  const order = started.order!;
+  try {
+    const invoice = await provider.create({ orderId: order.id, amountDzd: order.price_dzd,
+      label: order.offer === 'pro-annual' ? 'NASSIJ Pro annuel' : 'NASSIJ Pro achat définitif', returnUrl: input.returnUrl });
+    await pool.execute("UPDATE slickpay_invoice SET invoice_id=?,checkout_url=?,state='ready' WHERE order_id=? AND state='creating'",
+      [invoice.id, invoice.url, order.id]);
+    return invoice.url;
+  } catch (error) {
+    if (error instanceof RequestError && error.code === 'SLICKPAY_REQUEST_REFUSED') {
+      // A definitive refusal creates no invoice. An uncertain response must never cause a second POST.
+      await pool.execute("DELETE FROM slickpay_invoice WHERE order_id=? AND state='creating'", [order.id]);
+      throw error;
+    }
+    await pool.execute("UPDATE slickpay_invoice SET state='review' WHERE order_id=? AND state='creating'", [order.id]);
+    throw new RequestError(409, 'SLICKPAY_RECONCILIATION_REQUIRED');
+  }
+}
+
+async function flagInvoice(db: PoolConnection, orderId: string, actor: string, state: InvoiceRow['state'], reason: string) {
+  if (state !== 'review') {
+    await db.execute("UPDATE slickpay_invoice SET state='review' WHERE order_id=?", [orderId]);
+    await record(db, orderId, 'order.slickpay-review', actor, { reason });
+  }
+  return 'review' as const;
+}
+
+export async function reconcileSlickPay(pool: Pool, provider: SlickPay, action: InvoiceAccess) {
+  const order = await invoiceOrder(pool, action);
+  const invoice = await invoiceFor(pool, order.id);
+  if (!invoice || invoice.merchant_account !== provider.account) {
+    throw new RequestError(409, 'SLICKPAY_RECONCILIATION_REQUIRED');
+  }
+  if (invoice.state === 'confirmed') return 'confirmed' as const;
+  const candidate = 'operator' in action && (invoice.state === 'review' || invoice.stale_creation)
+    ? z.string().trim().regex(/^[a-zA-Z0-9_-]{1,80}$/).safeParse(action.foundInvoice).data : undefined;
+  const invoiceId = invoice.invoice_id ?? candidate;
+  if (!invoiceId) throw new RequestError(409, 'SLICKPAY_RECONCILIATION_REQUIRED');
+  const payment = await provider.read(invoiceId);
+  const actor = 'customer' in action ? action.customer : action.operator;
+  return transaction(pool, async (db) => {
+    const current = await invoiceOrder(db, action, true);
+    const bound = await invoiceFor(db, current.id);
+    if (!bound) throw new RequestError(409, 'SLICKPAY_RECONCILIATION_REQUIRED');
+    if (bound.state === 'confirmed') return 'confirmed' as const;
+    if (payment.state === 'pending') return 'pending' as const;
+    if (payment.state !== 'paid' || current.state !== 'pending-payment' || current.payment_method ||
+      payment.invoiceId !== (bound.invoice_id ?? candidate) || payment.reference !== current.id || payment.account !== bound.merchant_account ||
+      payment.currency !== 'DZD' || payment.amountDzd !== current.price_dzd) {
+      return flagInvoice(db, current.id, actor, bound.state, 'payment-evidence');
+    }
+    if (current.renews_title_id) {
+      try {
+        await ownTitle(db, current.customer_id, current.renews_title_id);
+      } catch (error) {
+        if (error instanceof RequestError && ['TITLE_SUSPENDED', 'TITLE_REVOKED'].includes(error.code)) {
+          return flagInvoice(db, current.id, actor, bound.state, error.code);
+        }
+        throw error;
+      }
+    }
+    await db.execute("UPDATE purchase_order SET payment_method='slickpay',payment_reference=?,confirmed_by=? WHERE id=?",
+      [payment.invoiceId, 'slickpay:sandbox', current.id]);
+    await db.execute("UPDATE slickpay_invoice SET state='confirmed',invoice_id=? WHERE order_id=?", [payment.invoiceId, current.id]);
+    await record(db, current.id, 'order.slickpay-confirmed', actor,
+      { invoiceId: payment.invoiceId, amountDzd: payment.amountDzd, currency: payment.currency });
+    if (current.renews_title_id) await extend(db, current, 'slickpay:sandbox');
+    else await fulfil(db, current, 'slickpay:sandbox');
+    return 'confirmed' as const;
   });
 }
 
@@ -462,10 +581,11 @@ export async function customerHistory(pool: Pool, customer: string) {
 
 export async function customerOrder(pool: Pool, customer: string, id: string) {
   const [orders] = await pool.execute<RowDataPacket[]>(
-    `SELECT id,offer,price_dzd,state,created_at,fulfilled_at,manual_issue_reason IS NOT NULL AS manual_issue,
+    `SELECT o.id,o.offer,o.price_dzd,o.state,o.created_at,o.fulfilled_at,manual_issue_reason IS NOT NULL AS manual_issue,
+       i.state AS slickpay_state,i.invoice_id IS NOT NULL AS slickpay_identified,
        FIND_IN_SET('csa-name-v1',COALESCE(review_reasons,''))>0 AS eligibility_review,
        FIND_IN_SET('identity-incomplete',COALESCE(review_reasons,''))>0 AS identity_incomplete
-     FROM purchase_order WHERE customer_id=? AND id=?`, [customer, id]);
+     FROM purchase_order o LEFT JOIN slickpay_invoice i ON i.order_id=o.id WHERE o.customer_id=? AND o.id=?`, [customer, id]);
   if (!orders[0]) throw new RequestError(404, 'NOT_FOUND');
   return orders[0];
 }
