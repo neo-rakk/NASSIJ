@@ -62,6 +62,7 @@ export function setupPage(
         'انسخوا المفتاح من رخصي. عند الإنهاء يتحقق نسيج من النطاق ويفعّل هذا التثبيت.'])
     : `<p>${t(lang, ['Identifiant de cette installation, à fournir à l’éditeur', 'معرّف هذا التثبيت، يقدم إلى الناشر'])} <code dir="ltr">${esc(config.installationId)}</code></p>
     <label>${t(lang, ['Licence signée', 'الرخصة الموقعة'])}<textarea name="licence" required maxlength="6000" dir="ltr">${esc(refused.licence ?? '')}</textarea></label>`;
+  const guidedMfa = Boolean(config.guidedSetup && config.identityKey);
   const body = notice(lang, refused.code) + (refused.code ? help(lang, [
     'Ressaisissez le secret d’installation, la clé de licence et le mot de passe si l’assistant les demande.',
     'أعيدوا إدخال سر التثبيت ومفتاح الرخصة وكلمة المرور إذا طلبها المساعد.']) : '') +
@@ -117,8 +118,10 @@ export function setupPage(
       'هذا الحساب للإدارة التقنية. تنشأ حسابات الأعضاء والمسؤولين لاحقا.']) + grid(
     field(lang, 'administrator', ['Nom', 'الاسم'], 'required maxlength="120" autocomplete="name"') +
     field(lang, 'email', ['Adresse électronique', 'البريد الإلكتروني'], 'required type="email" maxlength="254" autocomplete="username"') +
-    field(lang, 'password', ['Mot de passe (15 caractères minimum)', 'كلمة المرور (15 حرفًا على الأقل)'],
-      'required type="password" minlength="15" maxlength="128" autocomplete="new-password"'))) +
+    (guidedMfa ? help(lang, ['Vous choisirez le mot de passe et configurerez la double authentification à l’étape suivante.',
+      'ستختارون كلمة المرور وتضبطون المصادقة الثنائية في الخطوة التالية.']) :
+      field(lang, 'password', ['Mot de passe (15 caractères minimum)', 'كلمة المرور (15 حرفًا على الأقل)'],
+        'required type="password" minlength="15" maxlength="128" autocomplete="new-password"')))) +
   `<div id="setup-confirm"><h2>${t(lang, stepNames[6]!)}</h2><dl id="setup-summary" class="nj-facts"></dl>` +
   help(lang, ['La finalisation vérifie la cohérence du profil, des références et des droits d’usage, puis ferme définitivement cet assistant.',
     'عند الإنهاء يتم التحقق من توافق الملف والمراجع وحقوق الاستخدام، ثم يغلق هذا المساعد نهائيا.']) +

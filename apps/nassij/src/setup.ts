@@ -8,6 +8,7 @@ import type { AssociationConfig } from './config.ts';
 import { hashPassword } from './session.ts';
 import { civilToday, installationInput, listProfiles, validatePolicy } from './profile.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
+import { issueInvitation } from './identity/enrol.ts';
 
 type Config = AssociationConfig;
 type Installation = RowDataPacket & { id: string; mode: Config['mode']; licence_id: string; licence_token: string };
@@ -27,12 +28,16 @@ export async function installed(pool: Pool) {
 }
 
 const installationDetails = installationInput.omit({ licence: true });
+const guidedInvitation = { signed: installationInput.omit({ password: true }),
+  withKey: installationDetails.omit({ password: true }) };
 
 export async function setup(pool: Pool, config: Config, secret: string | undefined, input: unknown,
-  obtainLicence?: (nature: Nature) => Promise<string>) {
+  { obtainLicence, initialMfa = false }: { obtainLicence?: (nature: Nature) => Promise<string>; initialMfa?: boolean } = {}) {
   if (!secretMatches(secret, config.setupSecret)) throw new RequestError(403, 'SETUP_ACCESS_DENIED');
   if (await installed(pool)) throw new RequestError(409, 'ALREADY_INSTALLED');
-  const parsed = (obtainLicence ? installationDetails : installationInput).safeParse(input);
+  const schema = initialMfa ? (obtainLicence ? guidedInvitation.withKey : guidedInvitation.signed)
+    : (obtainLicence ? installationDetails : installationInput);
+  const parsed = schema.safeParse(input);
   if (!parsed.success) throw new RequestError(422, 'INVALID_INSTALLATION');
   const data = parsed.data;
   const providedLicence = 'licence' in data && typeof data.licence === 'string' ? data.licence : undefined;
@@ -42,11 +47,11 @@ export async function setup(pool: Pool, config: Config, secret: string | undefin
       result.claims.version === 2 && result.claims.change?.kind === 'renewal') throw new RequestError(422, 'LICENCE_INVALID');
   }
   const today = civilToday();
-  const passwordHash = await hashPassword(data.password);
+  const passwordHash = 'password' in data && typeof data.password === 'string' ? await hashPassword(data.password) : 'pending-enrolment';
   const organisationId = randomUUID();
   const accountId = randomUUID();
 
-  await transaction(pool, async (db) => {
+  return transaction(pool, async (db) => {
     await db.query('SELECT singleton FROM installation_guard WHERE singleton=1 FOR UPDATE');
     const [existing] = await db.query<RowDataPacket[]>('SELECT singleton FROM installation WHERE singleton=1 FOR UPDATE');
     if (existing.length) throw new RequestError(409, 'ALREADY_INSTALLED');
@@ -98,5 +103,9 @@ export async function setup(pool: Pool, config: Config, secret: string | undefin
       [accountId, config.installationId, data.administrator, data.email, passwordHash, 'technical-admin']);
     await db.execute('INSERT INTO audit_event (account_id, action) VALUES (?,?)',
       [accountId, 'installation.completed']);
+    if (initialMfa) {
+      await db.execute('INSERT INTO audit_event (account_id,action) VALUES (?,?)', [accountId, 'installation.mfa-pending']);
+      return issueInvitation(db, { accountId, technical: true });
+    }
   });
 }

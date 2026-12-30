@@ -3,7 +3,7 @@ import { Secret } from 'otpauth';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
-import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { RequestError, secretMatches } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig, SecuritySettings } from '../config.ts';
 import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from './context.ts';
 import { hashPassword, loginAttempt, tokenDigest } from '../session.ts';
@@ -19,6 +19,7 @@ const activation = invitation.extend({
 const recoveryInput = z.strictObject({ accountId: z.uuid(), reference });
 
 type EnrolmentChannel = { kind: 'application'; config: AssociationConfig } |
+  { kind: 'installation'; config: AssociationConfig } |
   { kind: 'local-recovery'; config: SecuritySettings };
 
 type Entry = RowDataPacket & { account_id: string; email: string; role: string; factor: Buffer | null; recovery_reference: string | null; participant_application_id: string | null };
@@ -37,6 +38,13 @@ async function invitationAccount(db: PoolConnection | Pool, token: string, lock:
 }
 
 async function enrolmentContext(db: PoolConnection, expected: Entry, channel: EnrolmentChannel) {
+  if (channel.kind === 'installation') {
+    const context = await requireSecurityContext(db, channel.config);
+    if (expected.role !== 'technical-admin' || await initialEnrolmentAccount(db, channel.config.installationId) !== expected.account_id) {
+      throw new RequestError(403, 'INVITATION_INVALID');
+    }
+    return context;
+  }
   if (expected.recovery_reference) return requireSecurityContext(db, channel.config);
   if (channel.kind !== 'application') throw new RequestError(403, 'INVITATION_INVALID');
   const context = await requireMutationContext(db, channel.config);
@@ -56,6 +64,27 @@ async function enrolmentContext(db: PoolConnection, expected: Entry, channel: En
     if (context.edition !== 'pro' && rows[0].primary_slot !== 1) throw new RequestError(409, 'SCAN_ACCOUNT_LIMIT');
   }
   return context;
+}
+
+export async function initialEnrolmentAccount(db: Pool | PoolConnection, installationId: string) {
+  const [rows] = await db.execute<(RowDataPacket & { id: string })[]>(
+    `SELECT a.id FROM account a WHERE a.installation_id=? AND a.role='technical-admin' AND a.enabled=0
+       AND EXISTS (SELECT 1 FROM audit_event e WHERE e.account_id=a.id AND e.action='installation.mfa-pending')
+       AND NOT EXISTS (SELECT 1 FROM audit_event e WHERE e.account_id=a.id AND e.action='installation.mfa-completed')`,
+    [installationId]);
+  return rows[0]?.id;
+}
+
+export async function resumeInitialEnrolment(pool: Pool, config: AssociationConfig, code: string | undefined) {
+  if (!config.guidedSetup || !config.identityKey || !secretMatches(code, config.setupSecret)) {
+    throw new RequestError(403, 'SETUP_ACCESS_DENIED');
+  }
+  return transaction(pool, async (db) => {
+    await requireSecurityContext(db, config);
+    const accountId = await initialEnrolmentAccount(db, config.installationId);
+    if (!accountId) throw new RequestError(409, 'ALREADY_INSTALLED');
+    return issueInvitation(db, { accountId, technical: true });
+  });
 }
 
 export async function issueInvitation(db: PoolConnection, record: { installationId: string; personId: string; name: string; email: string; participantApplicationId?: string } | {
@@ -163,11 +192,15 @@ export async function completeEnrolment(pool: Pool, key: Buffer, body: unknown, 
   await transaction(pool, async (db) => {
     const context = await enrolmentContext(db, expected, channel);
     const state = await invitationAccount(db, input.data.invitation, true);
+    const initial = state.role === 'technical-admin' &&
+      await initialEnrolmentAccount(db, channel.config.installationId) === state.account_id;
     await consumeSecondFactor(db, state.account_id, key, input.data.otp);
     await db.execute('DELETE FROM identity_recovery WHERE account_id=?', [state.account_id]);
     await db.execute('UPDATE identity_credential SET invitation_digest=NULL,invitation_until=NULL,participant_application_id=NULL WHERE account_id=?',
       [state.account_id]);
     await db.execute('UPDATE account SET enabled=1,password_hash=? WHERE id=?', [password,state.account_id]);
+    if (initial) await db.execute('INSERT INTO audit_event (account_id,action) VALUES (?,?)',
+      [state.account_id, 'installation.mfa-completed']);
     await journalIdentity(db, context, { actor: state.account_id, subject: state.account_id,
       action: state.recovery_reference ? 'identity.recovered' : 'identity.enrolled', reference: state.recovery_reference ?? undefined });
   });
