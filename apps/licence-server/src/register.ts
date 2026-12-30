@@ -36,6 +36,7 @@ export async function record(db: PoolConnection, subject: string, action: string
 
 // What the organisation says of its registration or receipt. Forms send an empty field as ''.
 const given = <T extends z.ZodType>(schema: T) => z.preprocess((value) => value === '' ? undefined : value, schema.optional());
+const officialName = given(z.string().trim().min(2).max(200).refine((value) => !/[\p{Cc}]/u.test(value)));
 const declaration = {
   registrationNumber: given(z.string().trim().max(60)),
   registrationAuthority: given(z.string().trim().max(160)),
@@ -53,6 +54,8 @@ const declare = (db: PoolConnection, customer: string, data: Declaration) => db.
 
 const registration = z.strictObject({
   organisationName: z.string().trim().min(2).max(200),
+  officialNameFr: officialName,
+  officialNameAr: officialName,
   nature: z.enum(['association', 'csa-unisport', 'csa-omnisports']),
   email: z.email().max(254).transform((value) => value.toLowerCase()),
   password: z.string().min(15).max(128),
@@ -67,8 +70,9 @@ export async function registerCustomer(pool: Pool, body: unknown) {
   const hash = await hashPassword(data.password);
   await transaction(pool, async (db) => {
     const [result] = await db.execute<ResultSetHeader>(
-      'INSERT IGNORE INTO customer (id,organisation_name,nature,email,password_hash) VALUES (?,?,?,?,?)',
-      [id, data.organisationName, data.nature, data.email, hash]);
+      `INSERT IGNORE INTO customer (id,organisation_name,official_name_fr,official_name_ar,nature,email,password_hash)
+       VALUES (?,?,?,?,?,?,?)`,
+      [id, data.organisationName, data.officialNameFr ?? null, data.officialNameAr ?? null, data.nature, data.email, hash]);
     if (!result.affectedRows) throw new RequestError(409, 'CUSTOMER_EXISTS');
     if (complete(data)) await declare(db, id, data);
     await record(db, id, 'customer.registered', id);

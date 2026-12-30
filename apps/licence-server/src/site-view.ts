@@ -332,6 +332,10 @@ export function registrationForm(lang: Language, erreur: string | undefined) {
     .map((nature) => `<option value="${nature}">${t(lang, natures[nature])}</option>`).join('');
   return publicPage(lang, '/inscription', ['Inscription', 'التسجيل'], '<div class="panel">' + send(lang, '/inscription',
     field(lang, 'organisation', ['Nom de l’organisation', 'اسم الهيئة'], 'name="organisationName" minlength="2" maxlength="200"') +
+    `<label for="denomination-fr">${t(lang, ['Dénomination officielle en français (si disponible)', 'التسمية الرسمية بالفرنسية (إن وجدت)'])}</label>
+<input id="denomination-fr" name="officialNameFr" minlength="2" maxlength="200" dir="ltr">
+<label for="denomination-ar">${t(lang, ['Dénomination officielle en arabe (si disponible)', 'التسمية الرسمية بالعربية (إن وجدت)'])}</label>
+<input id="denomination-ar" name="officialNameAr" minlength="2" maxlength="200" dir="rtl">` +
     `<label for="nature">${t(lang, ['Statut', 'الصفة'])}</label><select id="nature" name="nature">${choices}</select>` +
     declarationFields(lang, 'registration') +
     field(lang, 'email', ['Courriel', 'البريد الإلكتروني'], 'name="email" type="email" autocomplete="email"') +
