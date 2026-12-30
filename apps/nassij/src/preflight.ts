@@ -11,6 +11,16 @@ import type { AssociationConfig } from './config.ts';
 
 const inside = (path: string, root: string) => (resolve(path) + sep).startsWith(resolve(root) + sep);
 
+export function installationSecrets() {
+  const key = () => randomBytes(32).toString('base64url');
+  return { installationId: randomUUID(), setupSecret: key(), identityKey: key() };
+}
+
+export function requireNodeVersion() {
+  const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
+  if (!(major === 22 && minor >= 24 || major === 24)) throw new Error('NODE_VERSION_UNSUPPORTED');
+}
+
 // The public keys written by the recette licence server: recette instances trust these and nothing else.
 async function recetteKeys(file: string) {
   const keys = z.record(z.string().regex(/^recette-[A-Za-z0-9_-]{1,45}$/), z.string())
@@ -28,7 +38,7 @@ export async function prepareInstallation(input: { envFile: string; storage: str
   await mkdir(storage, { recursive: true, mode: 0o700 });
   await verifyPrivateStorage(storage, input.appRoot);
   await mkdir(dirname(envFile), { recursive: true, mode: 0o700 });
-  const key = () => randomBytes(32).toString('base64url');
+  const secrets = installationSecrets();
   const keys = input.recette && await recetteKeys(input.recette.keysFile);
   if (input.recette && !input.recette.licenceServer.startsWith('https://')) throw new Error('LICENCE_SERVER_MUST_USE_HTTPS');
   const content = [
@@ -38,9 +48,9 @@ export async function prepareInstallation(input: { envFile: string; storage: str
       'NASSIJ_MODE=recette'] : ['NASSIJ_MODE=production']),
     'NASSIJ_PUBLIC_ORIGIN=' + origin,
     'NASSIJ_PRIVATE_STORAGE=' + storage,
-    'NASSIJ_INSTALLATION_ID=' + randomUUID(),
-    'NASSIJ_SETUP_SECRET=' + key(),
-    'NASSIJ_IDENTITY_KEY=' + key(),
+    'NASSIJ_INSTALLATION_ID=' + secrets.installationId,
+    'NASSIJ_SETUP_SECRET=' + secrets.setupSecret,
+    'NASSIJ_IDENTITY_KEY=' + secrets.identityKey,
     '',
     '# Base de données dédiée, à renseigner.',
     'NASSIJ_DB_HOST=127.0.0.1',
@@ -97,10 +107,7 @@ export async function preflight(input: { appRoot: string; migrations: URL; env?:
   };
   const warn = (check: string, code: string) => findings.push({ check, status: 'warning', code });
 
-  await step('node', 'NODE_VERSION_UNSUPPORTED', async () => {
-    const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
-    if (!(major === 22 && minor >= 24 || major === 24)) throw new Error('NODE_VERSION_UNSUPPORTED');
-  });
+  await step('node', 'NODE_VERSION_UNSUPPORTED', async () => requireNodeVersion());
   const config = await step<AssociationConfig>('configuration', 'CONFIGURATION_INVALID', () => associationConfig(env));
   if (config) {
     await step('stockage', 'STORAGE_UNAVAILABLE', () => verifyPrivateStorage(config.privateStorage, input.appRoot));

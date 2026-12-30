@@ -115,6 +115,10 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   });
   app.get('/wizard.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(wizardScript));
   app.get('/base.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(stylesheet()));
+  app.get('/install', async (request, reply) => {
+    if (await installed(pool)) return reply.redirect(langPath('/login', request));
+    return reply.type('text/html; charset=utf-8').send(setupPage(language(request.query), await profiles(), config, {}, '/install'));
+  });
   app.get('/', async (request, reply) => {
     const lang = language(request.query);
     if (await installed(pool)) {

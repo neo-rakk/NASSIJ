@@ -15,14 +15,16 @@ if (compile.status !== 0) process.exit(compile.status ?? 1);
 await cp(new URL('packages/ui/assets/', project), new URL('packages/ui/assets/', output), { recursive: true });
 const manifest = JSON.parse(await readFile(new URL('package.json', project), 'utf8'));
 delete manifest.scripts;
+delete manifest.devDependencies;
+const compiledFiles = { recursive: true, filter: (source) => !source.endsWith('.js.map') };
 for (const name of ['nassij', 'licence-server']) {
   const source = new URL('apps/' + name + '/', project);
   const compiled = new URL('apps/' + name + '/', output);
   const release = new URL('releases/' + name + '/', output);
   await cp(new URL('migrations/', source), new URL('migrations/', compiled), { recursive: true });
   await mkdir(new URL('apps/', release), { recursive: true });
-  await cp(compiled, new URL('apps/' + name + '/', release), { recursive: true });
-  await cp(new URL('packages/', output), new URL('packages/', release), { recursive: true });
+  await cp(compiled, new URL('apps/' + name + '/', release), compiledFiles);
+  await cp(new URL('packages/', output), new URL('packages/', release), compiledFiles);
   await cp(new URL('package-lock.json', project), new URL('package-lock.json', release));
   await writeFile(new URL('package.json', release), JSON.stringify(manifest, null, 2) + '\n');
   // Entry file of Passenger hosts (cPanel), and the service templates of this application.
