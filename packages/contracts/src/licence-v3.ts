@@ -3,6 +3,7 @@
 import { compactVerify, SignJWT } from 'jose';
 import { z } from 'zod';
 import { canonicalDomain } from './domain.ts';
+import { editionServes } from './editions.ts';
 import { environmentSchema } from './licence-v1.ts';
 
 const maximumLeaseSeconds = 30 * 86400;
@@ -26,6 +27,7 @@ const claimsV3 = z.strictObject({
   installationId: z.uuid(),
   titleId: z.uuid(),
   holderId: z.uuid(),
+  holderNature: z.enum(['association', 'csa-unisport', 'csa-omnisports']).optional(),
   edition: editionSchema,
   term: termSchema,
   titleUntil: unix.optional(),
@@ -39,6 +41,7 @@ const claimsV3 = z.strictObject({
   (value.warnAt === undefined || value.warnAt >= value.nbf && value.warnAt < value.exp) &&
   (value.term === 'annual' ? value.titleUntil !== undefined && value.exp <= value.titleUntil : value.titleUntil === undefined) &&
   !(value.edition === 'essentiel' && value.term === 'perpetual') &&
+  (value.holderNature === undefined || editionServes(value.edition, value.holderNature)) &&
   canonicalDomain(value.domain, value.environment === 'recette') === value.domain);
 
 export type LeaseClaims = z.input<typeof claimsV3>;

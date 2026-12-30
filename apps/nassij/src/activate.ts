@@ -55,7 +55,8 @@ function licenceServer(value: string, mode: AssociationConfig['mode']) {
 
 async function signed(config: AssociationConfig, activationId: string, purpose: 'confirm' | 'renew' | 'release') {
   const key = await ensureInstanceKey(config.privateStorage);
-  return new SignJWT({ activationId }).setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
+  const claims = purpose === 'release' ? { activationId } : { activationId, profileBinding: true };
+  return new SignJWT(claims).setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
     .setAudience(purpose).setIssuedAt().setJti(randomUUID()).sign(key.privateKey);
 }
 

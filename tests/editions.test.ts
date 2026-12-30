@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { exportPKCS8, exportSPKI, generateKeyPair } from 'jose';
 import { publicAddress } from '../apps/licence-server/src/domain-proof.ts';
-import { assessLicence, editionOf, licenceTrust } from '../apps/nassij/src/licensing.ts';
+import { assessLicence, editionOf, licenceServesNature, licenceTrust } from '../apps/nassij/src/licensing.ts';
 import { canonicalDomain } from '../packages/contracts/src/domain.ts';
 import { editionServes, featureAvailable } from '../packages/contracts/src/editions.ts';
 import { readContinuity, signContinuity, signLease, signNotice, readNotice } from '../packages/contracts/src/licence-v3.ts';
@@ -83,6 +83,13 @@ test('bail v3 : borné, lié au domaine et à la clé de l’instance, jamais pr
   const valid = await assessLicence(token, config);
   assert.equal(valid.state, 'valid');
   assert.equal('claims' in valid && editionOf(valid.claims), 'pro');
+  assert.ok('claims' in valid && licenceServesNature(valid.claims, 'association'));
+  const bound = await assessLicence(await sign({ holderNature: 'csa-unisport' }), config);
+  assert.equal(bound.state, 'valid');
+  assert.ok('claims' in bound && licenceServesNature(bound.claims, 'csa-unisport'));
+  assert.ok('claims' in bound && !licenceServesNature(bound.claims, 'association'));
+  assert.ok('claims' in bound && !licenceServesNature(bound.claims, 'csa-omnisports'));
+  await assert.rejects(sign({ edition: 'essentiel', term: 'annual', titleUntil: now + 86400, holderNature: 'csa-unisport' }));
   assert.equal((await assessLicence(token, config, new Date((now + 86400) * 1000))).state, 'expired');
   for (const other of [{ origin: 'https://autre.example.dz' }, { instanceKey: 'z'.repeat(43) }, { origin: undefined },
     { instanceKey: undefined }, { installationId: randomUUID() }]) {
