@@ -1,11 +1,12 @@
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { bootstrapHome, createBootstrap, webInstalledSettings } from './bootstrap.ts';
+import { createBootstrap } from './bootstrap.ts';
+import { guidedConfiguration } from './installation-config.ts';
 
-if (process.env.NASSIJ_ENV_FILE) throw new Error('INSTALLATION_CONFIGURATION_SOURCE_CONFLICT');
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const home = await bootstrapHome(z.string().parse(process.env.NASSIJ_INSTALL_HOME), root);
-const configured = await webInstalledSettings(home);
+const guided = await guidedConfiguration(process.env, root);
+if (!guided) throw new Error('PRIVATE_INSTALL_HOME_REQUIRED');
+const { home, configured } = guided;
 if (configured) {
   Object.assign(process.env, configured);
   await import('./main.ts');

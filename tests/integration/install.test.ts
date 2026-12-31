@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -12,7 +12,10 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createConnection } from 'mysql2/promise';
+import type { RowDataPacket } from 'mysql2/promise';
 import { SMTPServer } from 'smtp-server';
+import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
+import { openDatabase } from '../../packages/shared/src/database.ts';
 
 const run = promisify(execFile);
 const project = fileURLToPath(new URL('../../', import.meta.url));
@@ -195,8 +198,10 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
     status = await fetch(origin + '/health').then((response) => response.status, () => 0);
   }
   assert.equal(status, 200, log);
+  assert.match((await run(process.execPath, ['--env-file=' + envFile, 'apps/nassij/src/licence.js', 'renew-due'],
+    { cwd: app, env: { PATH: process.env.PATH } })).stdout, /not-activated/);
 
-  await t.test('ZIP cPanel : accès privé, MariaDB guidée, reprise et redémarrage', async () => {
+  await t.test('ZIP cPanel : reprise guidée et avis planifiés avec Passenger arrêté', async () => {
     const root = join(folder, 'cpanel');
     const home = join(folder, 'cpanel-private');
     await mkdir(home, { mode: 0o700 });
@@ -218,6 +223,7 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
       '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1', '-out', relayCert, '-keyout', relayKey]);
     let authentications = 0;
     const messages: string[] = [];
+    const senders: string[] = [];
     const relay = new SMTPServer({
       secure: false, hideSTARTTLS: false, allowInsecureAuth: false, name: 'localhost',
       cert: await readFile(relayCert), key: await readFile(relayKey),
@@ -230,6 +236,10 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
         if (address.address === 'refuse@example.invalid') {
           return done(Object.assign(new Error('Refus fictif'), { responseCode: 550 }));
         }
+        done();
+      },
+      onMailFrom(address, _session, done) {
+        senders.push(address.address);
         done();
       },
       onData(stream, _session, done) {
@@ -318,16 +328,63 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
     assert.match(wizard, /Clé de licence/);
     assert.ok(!wizard.includes(password) && !wizard.includes(code));
     assert.match(wizard, /Envoi des courriels configuré/);
+    await ready.stop();
+    await assert.rejects(fetch(url + '/health'));
+    const cron = { cwd: root, env: { PATH: process.env.PATH, NASSIJ_INSTALL_HOME: home, NODE_EXTRA_CA_CERTS: relayCert } };
+    assert.match((await run(process.execPath, ['apps/nassij/src/licence.js', 'renew-due'], cron)).stdout, /not-activated/);
+    await assert.rejects(run(process.execPath, ['apps/nassij/src/licence.js', 'renew-due'],
+      { ...cron, env: { ...cron.env, NASSIJ_ENV_FILE: envFile } }), /INSTALLATION_CONFIGURATION_SOURCE_CONFLICT/);
     const sent = await run(process.execPath, ['--input-type=module', '-e', `
-      import { webInstalledSettings } from './apps/nassij/src/bootstrap.js';
+      import { scheduledEnvironment } from './apps/nassij/src/installation-config.js';
       import { deliverSmtp, smtpConfig } from './apps/nassij/src/communication/smtp.js';
-      const settings = await webInstalledSettings(process.env.NASSIJ_INSTALL_HOME);
+      const settings = await scheduledEnvironment();
       const mail = smtpConfig(settings);
       console.log(await deliverSmtp(mail, 'destinataire@example.invalid', 'Avis fictif', 'Texte de recette.'));
       console.log(await deliverSmtp(mail, 'refuse@example.invalid', 'Avis fictif', 'Texte de recette.'));
-    `], { cwd: root, env });
+    `], cron);
     assert.equal(sent.stdout.trim().replace(/\r\n/g, '\n'), 'accepted\nfailed');
     assert.equal(messages.length, 1);
     assert.match(messages[0]!, /Texte de recette/);
+
+    const queue = openDatabase({ host, port, database: webDatabase, user, password });
+    try {
+      await seedRecetteProfiles(queue, 'recette');
+      const [profiles] = await queue.query<RowDataPacket[]>(
+        "SELECT profile_code,version FROM profile_version WHERE qualification='fixture' ORDER BY profile_code,version LIMIT 1");
+      const installation = JSON.parse(privateState).NASSIJ_INSTALLATION_ID;
+      const organisation = randomUUID();
+      const account = randomUUID();
+      await queue.execute("INSERT INTO installation (singleton,id,mode,licence_id,licence_token) VALUES (1,?,'recette',?,'recette')",
+        [installation, randomUUID()]);
+      await queue.execute(`INSERT INTO organisation (id,installation_id,profile_code,profile_version,statutory_object,object_category,territory)
+        VALUES (?,?,?,?,'Objet fictif','culture','commune')`, [organisation, installation, profiles[0]?.profile_code, profiles[0]?.version]);
+      await queue.execute("INSERT INTO administrative_identity (organisation_id,legal_name,seat,registration_ref) VALUES (?,'Association fictive','Siège fictif','F-1')", [organisation]);
+      await queue.execute(`INSERT INTO account (id,installation_id,display_name,email,password_hash,role)
+        VALUES (?,?,'Compte fictif','destinataire@example.invalid','recette','technical-admin')`, [account, installation]);
+      const due = randomUUID();
+      const interrupted = randomUUID();
+      for (const message of [due, interrupted]) {
+        await queue.execute(`INSERT INTO communication_message (id,organisation_id,subject_fr,body_fr,audience,unreached,account_id)
+          VALUES (?,?,'Titre interne de recette','Texte interne de recette','members',0,?)`, [message, organisation, account]);
+        await queue.execute(`INSERT INTO communication_delivery (message_id,account_id,mail_state,claimed_at)
+          VALUES (?,?,'queued',IF(?,UTC_TIMESTAMP(3)-INTERVAL 6 MINUTE,NULL))`, [message, account, message === interrupted]);
+      }
+      const dispatch = () => run(process.execPath, ['apps/nassij/src/communication/operate.js'], cron);
+      const concurrent = await Promise.all([dispatch(), dispatch()]);
+      assert.deepEqual(concurrent.map(({ stdout }) => stdout.trim().slice(-1)).sort(), ['0', '1']);
+      assert.match((await dispatch()).stdout, / : 0\s*$/);
+      assert.equal(messages.length, 2);
+      assert.equal(senders.at(-1), 'recette@example.invalid');
+      assert.match(messages[1]!, /notifications/);
+      assert.doesNotMatch(messages[1]!, /interne de recette/);
+      const [states] = await queue.query<RowDataPacket[]>('SELECT message_id,mail_state,sent_at FROM communication_delivery');
+      const deliveries = new Map(states.map((row) => [row.message_id, row]));
+      assert.equal(deliveries.get(due)?.mail_state, 'sent');
+      assert.ok(deliveries.get(due)?.sent_at);
+      assert.equal(deliveries.get(interrupted)?.mail_state, 'uncertain');
+      assert.equal(deliveries.get(interrupted)?.sent_at, null);
+    } finally {
+      await queue.end();
+    }
   });
 });

@@ -22,7 +22,7 @@ export function smtpEnvironment(settings: SmtpSettings | undefined): NodeJS.Proc
   };
 }
 
-export function smtpConfig(environment: NodeJS.ProcessEnv): Smtp | undefined {
+export function smtpEnvironmentSettings(environment: NodeJS.ProcessEnv): SmtpSettings | undefined {
   const data = {
     host: environment.NASSIJ_SMTP_HOST, port: environment.NASSIJ_SMTP_PORT,
     security: environment.NASSIJ_SMTP_SECURITY, user: environment.NASSIJ_SMTP_USER,
@@ -31,7 +31,12 @@ export function smtpConfig(environment: NodeJS.ProcessEnv): Smtp | undefined {
   if (!Object.values(data).some(Boolean)) return;
   const parsed = smtpSettings.safeParse(data);
   if (!parsed.success) throw new Error('SMTP_CONFIGURATION_INVALID');
-  return { ...parsed.data, transport: 'smtp' };
+  return parsed.data;
+}
+
+export function smtpConfig(environment: NodeJS.ProcessEnv): Smtp | undefined {
+  const settings = smtpEnvironmentSettings(environment);
+  return settings && { ...settings, transport: 'smtp' };
 }
 
 function transporter(mail: SmtpSettings) {

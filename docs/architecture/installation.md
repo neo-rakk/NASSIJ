@@ -45,7 +45,18 @@ Avec `NASSIJ_IDENTITY_KEY`, que la préparation renseigne, l'administrateur tech
 
 Conserver le dossier privé et son fichier `installation.json` avec les sauvegardes de configuration. L’environnement initial et les valeurs de base y sont enregistrés après validation. Une nouvelle copie vide du paquet peut relire ce dossier lors d’un redémarrage. Les documents et ancres de production de l’éditeur restent requis pour passer le contrôle initial en mode production.
 
-Sur une installation déjà configurée, conserver `NASSIJ_ENV_FILE` et la procédure de préparation historique. Les deux modes d’entrée sont exclusifs. Le modèle `deploy/crontab.txt` correspond au mode avec fichier d’environnement. Renseigner `NASSIJ_TRUSTED_PROXY_IPS` après identification du mandataire immédiat.
+Sur une installation déjà configurée, conserver `NASSIJ_ENV_FILE` et la procédure de préparation historique. Les deux modes d’entrée sont exclusifs. Renseigner `NASSIJ_TRUSTED_PROXY_IPS` après identification du mandataire immédiat.
+
+### Tâches planifiées cPanel
+
+Dans **Avancé → Tâches Cron**, créer les tâches avec le même compte d’hébergement que l’application Node.js. Le fichier `deploy/crontab.txt` du paquet donne les commandes pour les deux modes. Remplacer les chemins d’exemple par les chemins absolus du paquet, du binaire Node.js compatible indiqué par l’hébergeur et du dossier privé ou fichier de configuration. Saisir les cinq champs d’horaire séparément, puis la commande. L’interface doit être accessible dans le forfait d’hébergement. [Documentation cPanel des tâches Cron](https://docs.cpanel.net/cpanel/advanced/cron-jobs/)
+
+- Programmer la vérification du bail à la minute 17 de chaque heure (`17 * * * *`). La commande renouvelle le bail au plus une fois par jour et retente une demande échouée au plus une fois par heure.
+- Programmer la remise des avis toutes les dix minutes (`*/10 * * * *`) si le relais SMTP ou la commande d’envoi est configuré. Après avoir créé un avis de test, vérifier l’adresse d’expédition et sa réception. Une remise incertaine reste consultable dans NASSIJ et ne repart pas automatiquement.
+
+En mode guidé, la commande utilise `NASSIJ_INSTALL_HOME` et les réglages du même fichier privé `installation.json` que l’application. Le modèle n’exige ni mot de passe dans la ligne cron, ni terminal, ni requête au site pour le réveiller. Pour une installation guidée préparée avant la prise en charge de Cron, renseigner aussi pour la tâche, si nécessaire, les chemins absolus des publications éditeur que l’hébergeur a fournis à l’application (`NASSIJ_TRUST_FILE`, `NASSIJ_REGULATORY_FILE` et, si publiée, `NASSIJ_CONTINUITY_FILE`). L’exécution sous Passenger et la réception réelle restent suivies dans [#86](https://github.com/neo-rakk/NASSIJ/issues/86).
+
+Pour revenir à un paquet guidé antérieur à cette prise en charge, désactiver les nouvelles tâches. Si la préparation initiale a été effectuée avec le nouveau paquet, sauvegarder les fichiers privés, puis supprimer uniquement la propriété `services` à la racine de `installation.json` et d’`installation-en-cours.json` en conservant leurs permissions. Remettre les réglages de l’éditeur dans l’environnement du panneau avant le redémarrage. Les réglages MariaDB, d’identité et de courriel restent dans les fichiers privés.
 
 ## VPS ou serveur propre
 
