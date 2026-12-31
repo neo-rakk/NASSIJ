@@ -45,6 +45,8 @@ test "$(curl -fsS --noproxy '*' --resolve "$domain:80:127.0.0.1" -o /dev/null -w
 pid=$(systemctl show -p MainPID --value nassij.service)
 test "$pid" -gt 0
 test "$(ps -p "$pid" -o user= | xargs)" = nassij
+test "$(sudo stat -c '%a:%U:%G' /srv/nassij/app)" = 750:root:nassij
+test "$(sudo stat -c '%a:%U:%G' /srv/nassij/app/app.cjs)" = 640:root:nassij
 test "$(sudo stat -c '%a:%U' /srv/nassij/config/mariadb-vps.json)" = 600:nassij
 database=$(sudo jq -r .database /srv/nassij/config/mariadb-vps.json)
 sudo mysql --no-defaults --protocol=socket -u root -N -e "SHOW GRANTS FOR '$database'@'127.0.0.1'" > "$fixture/grants"

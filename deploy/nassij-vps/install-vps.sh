@@ -98,7 +98,7 @@ if [[ ! -d $target/app ]]; then
   cp -a -- "$source_dir"/{app.cjs,apps,packages,package.json,package-lock.json} "$target/app-preparation/"
   (cd -- "$target/app-preparation"; npm ci --omit=dev --ignore-scripts --no-audit --no-fund) ||
     fail 'Échec de la récupération des dépendances. Relancez la même commande après avoir corrigé l’accès au registre npm.'
-  chgrp -hR nassij "$target/app-preparation"
+  chown -hR root:nassij "$target/app-preparation"
   chmod -R g+rX,o-rwx "$target/app-preparation"
   mv -T "$target/app-preparation" "$target/app"
 fi
