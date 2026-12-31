@@ -63,6 +63,9 @@ for (const [file, name] of [['NASSIJ-License-Server.zip', 'licence-server'], ['N
     if (name === 'licence-server') {
       await cp(join(project, 'docs/architecture/DEPLOIEMENT-AGT.md'), join(staging, 'DEPLOIEMENT-AGT.md'));
     }
+    if (file === 'NASSIJ-VPS.tar.gz') {
+      await cp(join(project, 'deploy/nassij-vps/install-vps.sh'), join(staging, 'install-vps.sh'));
+    }
     const origin = ['NASSIJ ' + version + ' — recette', 'Commit : ' + commit];
     if (recipeTag) origin.push('Tag de recette : ' + recipeTag);
     await writeFile(join(staging, 'VERSION.txt'), origin.join('\n') + '\n');

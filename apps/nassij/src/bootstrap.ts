@@ -15,6 +15,9 @@ import type { Language, Text } from './view.ts';
 
 const ticketName = 'acces-installation.txt';
 const planName = 'installation-en-cours.json';
+const managedDatabaseName = 'mariadb-vps.json';
+const managedDatabase = z.strictObject({ database: z.string().regex(/^[a-z0-9_]{1,64}$/),
+  user: z.string().regex(/^[a-z0-9_]{1,64}$/), password: z.string().regex(/^[0-9a-f]{64}$/) });
 // An existing plan or ticket is never replaced, including when two Passenger workers start together.
 async function createPrivate(directory: string, name: string, value: string) {
   const temporary = join(directory, '.install-' + randomUUID());
@@ -29,8 +32,8 @@ async function createPrivate(directory: string, name: string, value: string) {
 const messages: Record<string, Text> = {
   SETUP_ACCESS_DENIED: ['Vérifiez le code dans le fichier privé acces-installation.txt.', 'تحققوا من الرمز في الملف الخاص acces-installation.txt.'],
   DATABASE_FIELDS_INVALID: ['Vérifiez les trois champs de la base de données.', 'تحققوا من الحقول الثلاثة لقاعدة البيانات.'],
-  DATABASE_UNREACHABLE: ['Vérifiez la base et les droits de son utilisateur dans le panneau d’hébergement.',
-    'تحققوا من قاعدة البيانات وصلاحيات مستخدمها في لوحة الاستضافة.'],
+  DATABASE_UNREACHABLE: ['Vérifiez l’accès à la base MariaDB et les droits du compte dédié.',
+    'تحققوا من الاتصال بقاعدة MariaDB وصلاحيات الحساب المخصص لها.'],
   DATABASE_NOT_EMPTY: ['Choisissez une base dédiée et vide. Pour une reprise, utilisez la procédure de restauration.',
     'اختاروا قاعدة بيانات مخصصة وفارغة. للاسترجاع، اتبعوا إجراء الاستعادة.'],
   DATABASE_ENGINE_UNSUPPORTED: ['Choisissez une base MariaDB dans votre panneau d’hébergement.',
@@ -63,20 +66,30 @@ function smtpFields(lang: Language) {
     field(lang, 'smtpFrom', ['Adresse d’expédition', 'عنوان المرسل'], 'type="email" maxlength="254"') + '</details>';
 }
 
-function bootstrapPage(lang: Language, recette: boolean, state: { resume?: boolean; ready?: boolean; error?: string }) {
+function bootstrapPage(lang: Language, recette: boolean, state: {
+  managed?: boolean; resume?: boolean; ready?: boolean; error?: string;
+}) {
+  const databaseForm = state.managed
+    ? `<p>${t(lang, ['La base MariaDB dédiée a été créée lors de la préparation du serveur.',
+      'أُنشئت قاعدة MariaDB المخصصة أثناء إعداد الخادم.'])}</p>`
+    : field(lang, 'database', ['Nom de la base MariaDB', 'اسم قاعدة بيانات MariaDB'], 'required maxlength="64"') +
+      field(lang, 'user', ['Utilisateur de la base', 'مستخدم قاعدة البيانات'], 'required maxlength="128"') +
+      field(lang, 'password', ['Mot de passe de la base', 'كلمة مرور قاعدة البيانات'],
+        'required type="password" autocomplete="off" maxlength="1024"');
   const instruction = state.ready
-    ? `<p>${t(lang, ['Base préparée. Redémarrez l’application Node.js dans votre panneau d’hébergement, puis revenez ici.',
+    ? `<p>${t(lang, state.managed ? ['Base préparée. Attendez quelques secondes, puis reprenez l’installation.',
+      'تم إعداد قاعدة البيانات. انتظروا بضع ثوانٍ، ثم استأنفوا التثبيت.'] :
+      ['Base préparée. Redémarrez l’application Node.js dans votre panneau d’hébergement, puis revenez ici.',
       'تم إعداد قاعدة البيانات. أعيدوا تشغيل تطبيق Node.js في لوحة الاستضافة ثم عودوا إلى هذه الصفحة.'])}</p>
       <p><a href="/install?lang=${lang}">${t(lang, ['Reprendre l’installation', 'استئناف التثبيت'])}</a></p>`
-    : `<p>${t(lang, ['Ouvrez le fichier acces-installation.txt dans le dossier privé choisi dans le panneau d’hébergement.',
+    : `<p>${t(lang, state.managed ? ['Saisissez le code d’accès affiché par la commande de préparation du serveur.',
+      'أدخلوا رمز الوصول الذي عرضه أمر إعداد الخادم.'] :
+      ['Ouvrez le fichier acces-installation.txt dans le dossier privé choisi dans le panneau d’hébergement.',
       'افتحوا الملف acces-installation.txt في المجلد الخاص المحدد في لوحة الاستضافة.'])}</p>
       <form method="post" action="/install?lang=${lang}">
       ${field(lang, 'code', ['Code d’accès à l’installation', 'رمز الوصول إلى التثبيت'],
         'required type="password" autocomplete="off" maxlength="43" dir="ltr"')}
-      ${state.resume ? '' : field(lang, 'database', ['Nom de la base MariaDB', 'اسم قاعدة بيانات MariaDB'], 'required maxlength="64"') +
-        field(lang, 'user', ['Utilisateur de la base', 'مستخدم قاعدة البيانات'], 'required maxlength="128"') +
-        field(lang, 'password', ['Mot de passe de la base', 'كلمة مرور قاعدة البيانات'],
-          'required type="password" autocomplete="off" maxlength="1024"') + smtpFields(lang)}
+      ${state.resume ? '' : databaseForm + smtpFields(lang)}
       <button>${t(lang, state.resume ? ['Reprendre la préparation', 'استئناف الإعداد'] :
         ['Vérifier et préparer la base', 'التحقق من قاعدة البيانات وإعدادها'])}</button></form>`;
   const error = state.error && messages[state.error];
@@ -90,7 +103,8 @@ const fields = z.strictObject({ code: z.string().max(43), database: z.string().m
   smtpSecurity: z.string().max(10).optional(), smtpUser: z.string().max(254).optional(),
   smtpPassword: z.string().max(1024).optional(), smtpFrom: z.string().trim().max(254).optional() });
 
-export async function createBootstrap(home: string, appRoot: string, migrations: URL, environment = process.env) {
+export async function createBootstrap(home: string, appRoot: string, migrations: URL, environment = process.env,
+  onPrepared?: () => void) {
   requireNodeVersion();
   const mode = readMode(environment.NASSIJ_MODE ?? 'production');
   const origin = readOrigin(environment.NASSIJ_PUBLIC_ORIGIN, mode);
@@ -100,23 +114,32 @@ export async function createBootstrap(home: string, appRoot: string, migrations:
   await createPrivate(home, ticketName, installationSecrets().setupSecret + '\n');
   const code = (await readPrivate(home, ticketName))?.trim();
   if (!code || !/^[A-Za-z0-9_-]{43}$/.test(code)) throw new Error('INVALID_INSTALLATION_FILE');
+  const credentials = onPrepared ? await readPrivate(home, managedDatabaseName) : undefined;
+  const database = credentials === undefined ? undefined : managedDatabase.parse(JSON.parse(credentials));
+  const managed = Boolean(onPrepared);
+  if (managed && !database && !await settings(home, planName)) throw new Error('VPS_DATABASE_REQUIRED');
   const app = await createHttpApp();
   registerUiAssets(app);
   const recette = mode === 'recette';
   app.get('/health', (_request, reply) => reply.code(503).send({ status: 'installation-required', application: 'nassij' }));
   app.get('/', (request, reply) => reply.redirect('/install?lang=' + language(request.query)));
   app.get('/install', async (request, reply) => reply.type('text/html; charset=utf-8').send(bootstrapPage(language(request.query), recette,
-    { ready: Boolean(await installedSettings(home)), resume: Boolean(await settings(home, planName)) })));
+    { managed, ready: Boolean(await installedSettings(home)), resume: Boolean(await settings(home, planName)) })));
   app.post('/install', { config: { rateLimit: { max: 8, timeWindow: '1 minute' } } }, async (request, reply) => {
     const lang = language(request.query);
     const render = (status: number, state: Parameters<typeof bootstrapPage>[2]) =>
-      reply.code(status).type('text/html; charset=utf-8').send(bootstrapPage(lang, recette, state));
+      reply.code(status).type('text/html; charset=utf-8').send(bootstrapPage(lang, recette, { ...state, managed }));
+    const prepared = () => {
+      if (onPrepared) reply.raw.once('finish', onPrepared);
+      return render(200, { ready: true });
+    };
     if (request.headers.origin !== origin) throw new RequestError(403, 'ORIGIN_DENIED');
     const submitted = fields.safeParse(request.body);
     if (!submitted.success) return render(422, { error: 'DATABASE_FIELDS_INVALID' });
     const data = submitted.data;
     if (!secretMatches(data.code, code)) return render(403, { error: 'SETUP_ACCESS_DENIED' });
-    if (await installedSettings(home)) return render(200, { ready: true });
+    if (managed && [data.database, data.user, data.password].some(Boolean)) return render(422, { error: 'DATABASE_FIELDS_INVALID' });
+    if (await installedSettings(home)) return prepared();
     let plan = await settings(home, planName);
     if (!plan) {
       const secrets = installationSecrets();
@@ -133,7 +156,8 @@ export async function createBootstrap(home: string, appRoot: string, migrations:
         NASSIJ_PUBLIC_ORIGIN: origin, NASSIJ_MODE: mode, NASSIJ_PRIVATE_STORAGE: storage,
         NASSIJ_INSTALLATION_ID: secrets.installationId, NASSIJ_SETUP_SECRET: code, NASSIJ_IDENTITY_KEY: secrets.identityKey,
         NASSIJ_DB_HOST: environment.NASSIJ_DB_HOST ?? '127.0.0.1', NASSIJ_DB_PORT: environment.NASSIJ_DB_PORT ?? '3306',
-        NASSIJ_DB_NAME: data.database, NASSIJ_DB_USER: data.user, NASSIJ_DB_PASSWORD: data.password, smtp,
+        NASSIJ_DB_NAME: database?.database ?? data.database, NASSIJ_DB_USER: database?.user ?? data.user,
+        NASSIJ_DB_PASSWORD: database?.password ?? data.password, smtp,
         services: installationServices(environment),
       });
       if (!proposed.success) return render(422, { error: 'DATABASE_FIELDS_INVALID' });
@@ -170,7 +194,7 @@ export async function createBootstrap(home: string, appRoot: string, migrations:
       await link(join(home, planName), join(home, configName)).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'EEXIST') throw error;
       });
-      return render(200, { ready: true });
+      return prepared();
     } catch {
       return render(500, { resume: true, error: 'MIGRATIONS_FAILED' });
     } finally { await pool.end(); }

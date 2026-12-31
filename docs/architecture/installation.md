@@ -60,7 +60,22 @@ Pour revenir à un paquet guidé antérieur à cette prise en charge, désactive
 
 ## VPS ou serveur propre
 
-Créer un compte non privilégié, extraire dans `/srv/nassij/app`, préparer la configuration dans `/srv/nassij/`, installer `deploy/nassij.service` sous `/etc/systemd/system/` et `deploy/nginx.conf` comme site HTTPS après avoir remplacé le domaine. Avec ce mandataire, `NASSIJ_TRUSTED_PROXY_IPS=127.0.0.1`.
+### Installation guidée sur un VPS neuf
+
+Prérequis de ce parcours : Debian ou Ubuntu avec systemd et nginx, Node.js 22.24 ou 24 installé pour le système, npm, OpenSSL, curl et MariaDB local avec accès administrateur par socket `/run/mysqld/mysqld.sock`. Le domaine doit pointer vers le VPS. Préparer son certificat HTTPS et sa clé privée ainsi que les publications de confiance et de profils remises par l’éditeur. La configuration nginx utilise les répertoires `sites-available` et `sites-enabled`. [Configuration HTTPS nginx](https://nginx.org/en/docs/http/configuring_https_servers.html)
+
+1. Télécharger `NASSIJ-VPS.tar.gz` et son empreinte depuis le canal de confiance de l’éditeur. Comparer le résultat de `sha256sum NASSIJ-VPS.tar.gz` à l’empreinte fournie pour ce fichier, puis extraire l’archive dans un dossier réservé à l’opérateur. La vérification du manifeste signé fait l’objet de la procédure [de mise à jour](#mettre-à-jour-une-installation).
+2. Depuis le dossier extrait, lancer la vérification puis l’installation. Remplacer les cinq valeurs d’exemple par le domaine et les chemins absolus des quatre fichiers. Le passage de `check` à `install` conserve les mêmes paramètres.
+
+   ```sh
+   sudo bash install-vps.sh check club.exemple.dz /etc/ssl/club/fullchain.pem /etc/ssl/club/privkey.pem /root/nassij-editeur/confiance.jwt /root/nassij-editeur/profils.jwt
+   sudo bash install-vps.sh install club.exemple.dz /etc/ssl/club/fullchain.pem /etc/ssl/club/privkey.pem /root/nassij-editeur/confiance.jwt /root/nassij-editeur/profils.jwt
+   ```
+
+3. Ouvrir l’adresse FR ou AR affichée et saisir le code d’accès. L’installateur crée la base isolée et son compte. Le formulaire permet de tester et enregistrer le SMTP. Après la préparation, systemd relance l’application. Reprendre ensuite l’assistant pour saisir la clé de licence, l’identité et le profil, puis configurer le compte administrateur et son MFA.
+4. Vérifier `/health` via HTTPS, la connexion de l’administrateur et la remise d’un avis fictif. En cas d’interruption avant la fin, relancer la même commande `install` avec le même paquet et les mêmes coordonnées. Le plan privé conserve la base et les identifiants. En cas d’erreur du service, consulter `sudo journalctl -u nassij.service`.
+
+Le service s’exécute sous le compte dédié `nassij`, avec l’application et les fichiers de service en lecture seule. Nginx termine HTTPS, redirige HTTP et transmet l’adresse qu’il observe. Un VPS déjà installé conserve sa base, ses fichiers et son service. Pour la maintenance d’une installation historique avec un fichier d’environnement, continuer à utiliser `deploy/nassij.service` et `deploy/nginx.conf`. La qualification du VPS final reste suivie dans [#86](https://github.com/neo-rakk/NASSIJ/issues/86).
 
 ## Serveur de licences
 

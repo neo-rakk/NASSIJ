@@ -60,6 +60,8 @@ Les décisions [#78 §J/L/M](https://github.com/neo-rakk/NASSIJ/issues/78), [#77
 
 **P3-A — Tâches planifiées.** Les commandes du paquet pour Cron chargent le dossier privé de l’assistant ou le fichier d’environnement historique. L’avis est remis par le transport configuré, avec une prise en charge atomique par livraison. La vérification horaire du bail utilise l’activation existante et exclut les renouvellements automatiques simultanés. La recette du ZIP arrête le processus web avant le lancement des commandes. La qualification Passenger, Cron et réception sur hébergement reste suivie dans #86 Q01/Q11.
 
+**P3-B — Parcours VPS.** L’archive VPS de recette comprend l’installateur et conserve les modèles d’exploitation historiques. L’installateur contrôle le système et HTTPS, prépare un compte de service et une base dédiée, puis démarre l’assistant FR/AR sous systemd. La préparation peut reprendre avec le même paquet. La recette associe le démarrage du paquet extrait à la couverture existante du parcours clé unique, SMTP et MFA. Les publications de confiance de production et la qualification sur hébergement restent distinctes.
+
 ## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
 
 Identité unique, NIN et consentement validés par le porteur : [IDENTITE-001](docs/cdc/IDENTITE-001.md), [issue #11](https://github.com/neo-rakk/NASSIJ/issues/11). Intégration et recette à réaliser dans les chantiers actifs des lots identité, inscriptions et finance ; N3-01, N3-06, N4-01. Aucun statut de lot ni mandat de fusion n'est modifié par cette décision documentaire.
