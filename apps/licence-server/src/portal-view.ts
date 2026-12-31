@@ -218,6 +218,15 @@ function download(lang: Language, item: Distribution) {
   }
   const status = (item.maintained ? '' : ` · ${t(lang, ['non maintenue', 'لم يعد مدعومًا'])}`) +
     (item.current ? '' : ` · ${t(lang, ['obtenue avant l’échéance', 'تم الحصول عليه قبل انتهاء الرخصة'])}`);
+  if (item.update_manifest) {
+    const base = '/compte/distributions/' + esc(item.id);
+    return `<li>${version}
+      · <a href="${base}/cpanel">${t(lang, ['Télécharger pour cPanel', 'التنزيل لـ cPanel'])}</a>
+      · <a href="${base}">${t(lang, ['Télécharger pour VPS', 'التنزيل لـ VPS'])}</a>
+      · <a href="${base}/mise-a-jour">${t(lang, ['Manifeste signé', 'البيان الموقع'])}</a>
+      <p>${t(lang, basisText[item.basis])}${status}</p>
+      <p dir="auto">${esc((lang === 'ar' ? item.update_notes_ar : item.update_notes_fr) ?? '')}</p></li>`;
+  }
   return `<li><a href="/compte/distributions/${esc(item.id)}">${t(lang, ['Télécharger la version', 'تنزيل الإصدار'])} ${version}</a>
  · <a href="/compte/distributions/${esc(item.id)}/manifeste">${t(lang, ['Manifeste signé', 'البيان الموقع'])} ${version}</a>
  <p>${t(lang, basisText[item.basis])}${status} · SHA-256 : <bdi>${esc(item.sha256)}</bdi></p></li>`;

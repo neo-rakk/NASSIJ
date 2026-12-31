@@ -1,11 +1,12 @@
 // node apps/nassij/src/licence.js activate [server, or NASSIJ_LICENCE_SERVER] (key on standard input) | renew | renew-due | release |
-// verify-package <package> <signed manifest> (before an update)
+// verify-package <package> <signed manifest> [cpanel|vps] (before an update)
 import { readFile } from 'node:fs/promises';
 import { openDatabase } from '../../../packages/shared/src/database.ts';
 import { verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
 import { activate, activationStore, autoRenew, release, renew } from './activate.ts';
 import { associationConfig, associationDatabase } from './config.ts';
-import { verifyPackage } from './distribution.ts';
+import { platform } from '../../../packages/contracts/src/distribution-update-v1.ts';
+import { verifyPackage, verifyUpdatePackage } from './distribution.ts';
 import { scheduledEnvironment } from './installation-config.ts';
 import { editorKeys } from './licensing.ts';
 import { fileURLToPath } from 'node:url';
@@ -18,9 +19,15 @@ try {
   await verifyPrivateStorage(config.privateStorage, fileURLToPath(new URL('../../../', import.meta.url)));
   const store = activationStore(config.privateStorage);
   if (command === 'verify-package') {
-    const [, file, manifest] = process.argv.slice(2);
-    if (!file || !manifest) throw new Error('USAGE');
-    console.info(JSON.stringify(await verifyPackage(file, await readFile(manifest, 'utf8'), config.mode, editorKeys(config))));
+    const [, file, manifest, target, ...extra] = process.argv.slice(2);
+    if (!file || !manifest || extra.length) throw new Error('USAGE');
+    const token = await readFile(manifest, 'utf8');
+    const keys = editorKeys(config);
+    const parsed = platform.safeParse(target);
+    if (target !== undefined && !parsed.success) throw new Error('USAGE');
+    const verified = parsed.success ? await verifyUpdatePackage(file, token, parsed.data, config.mode, keys)
+      : await verifyPackage(file, token, config.mode, keys);
+    console.info(JSON.stringify(verified));
     process.exit(0);
   }
   pool = openDatabase(associationDatabase(environment));

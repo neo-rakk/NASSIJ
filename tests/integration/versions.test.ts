@@ -1,7 +1,7 @@
 // The register of acquired versions and of the distributions due to each title (D-OFFRE-005, NL-03).
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -67,6 +67,21 @@ test('versions : acquises, offertes, retirées, archivées, sans limite aux dern
   };
   const due = async (customer: string) => Object.fromEntries((await availableDistributions(pool, customer))
     .map((item) => [item.version, item.withdrawal ?? (item.maintained ? item.basis : 'archived')]));
+
+  await t.test('une seconde archive absente ou identique ne laisse aucune version publiée', async () => {
+    const cpanelFile = join(files, 'cpanel');
+    const signer = { privateKey, keyId: 'recette-versions' };
+    const publication = { file: source, version: '1.0.0', offered: true, operator,
+      update: { cpanelFile, sourceMinimum: '0.1.0', mariaDbMinimum: '10.11.0',
+        notes: { fr: 'Publication de recette', ar: 'إصدار تجريبي' } } };
+    await assert.rejects(publishDistribution(pool, signer, directory, publication), { code: 'ENOENT' });
+    assert.deepEqual(await readdir(directory), []);
+    await copyFile(source, cpanelFile);
+    await assert.rejects(publishDistribution(pool, signer, directory, publication), /INVALID_PACKAGE/);
+    assert.deepEqual(await readdir(directory), []);
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT id FROM distribution');
+    assert.deepEqual(rows, []);
+  });
 
   await publish('1.0.0', false);
   const perpetual = await holder('permanent', 'pro-perpetual');
