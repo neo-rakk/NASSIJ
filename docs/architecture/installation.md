@@ -110,6 +110,8 @@ Pour une instance pilotée par fichier de configuration, renseigner `NASSIJ_SMTP
 
 Lors du renouvellement du bail, l’instance envoie la version installée avec sa preuve d’activation. Le serveur de licences renvoie le manifeste de la version compatible disponible pour ce titre. La console technique affiche la version cible, les notes FR/AR et le prérequis MariaDB après contrôle de la signature. Une information non confirmée depuis 48 heures disparaît. Une notification ne déclenche aucun téléchargement ni changement de version.
 
+Le bouton **Préparer l’archive** lance le contrôle préalable et le téléchargement depuis le serveur de licences. Choisir le format cPanel ou VPS selon l’installation. La préparation exige au moins 32 Mio de mémoire disponible et réserve 16 Mio d’espace libre en plus de la taille de l’archive. Le dossier privé `updates` reçoit le paquet et son manifeste après vérification de la taille et de l’empreinte signées. Après une interruption, relancer la même action. La préparation ne change ni la version active ni le schéma MariaDB.
+
 1. Télécharger l’archive et son manifeste signé depuis le portail. Vérifier le manifeste commun aux deux formats avec `node apps/nassij/src/licence.js verify-package <archive> <manifeste> <cpanel|vps>` en choisissant la plateforme de l’archive. En mode guidé, fournir `NASSIJ_INSTALL_HOME` à la commande. En mode historique, passer `--env-file="$NASSIJ_ENV_FILE"` après `node`. Pour un manifeste historique d’archive unique, omettre l’argument de plateforme.
 2. Sauvegarder avec la version **en place** (`backup.js save`).
 3. Arrêter l'application. Extraire la nouvelle version dans un nouveau dossier, sans écraser l'ancien, puis `npm ci --omit=dev`.

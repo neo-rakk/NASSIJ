@@ -4,22 +4,23 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { calculateJwkThumbprint, decodeJwt, importJWK, jwtVerify } from 'jose';
 import { z } from 'zod';
-import { stableVersion } from '../../../packages/contracts/src/distribution-update-v1.ts';
+import { platform, stableVersion } from '../../../packages/contracts/src/distribution-update-v1.ts';
 import { canonicalDomain } from '../../../packages/contracts/src/domain.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { signLease, signNotice } from '../../../packages/contracts/src/licence-v3.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import type { ProofFetcher } from './domain-proof.ts';
-import { offeredUpdate } from './distribution.ts';
+import { offeredUpdate, updateArchive } from './distribution.ts';
 import { notify } from './mail.ts';
 import { digest, record } from './register.ts';
 import { assertHolderEdition, holderNature, lockFreeDecisions } from './standing.ts';
 
 export type Issuer = {
   privateKey: CryptoKey; keyId: string; leaseSeconds: number; verifyDomain: ProofFetcher;
-  updates?: boolean;
+  distributionDirectory?: string;
 };
+const archiveRequest = z.strictObject({ version: stableVersion, from: stableVersion, platform });
 const instant = (value: string | Date) => value instanceof Date ? value : new Date(value.replace(' ', 'T') + 'Z');
 const seconds = (value: Date) => Math.floor(value.getTime() / 1000);
 
@@ -97,7 +98,7 @@ export async function startActivation(pool: Pool, body: unknown) {
 }
 
 // A request from the instance: signed with its key, short-lived and usable once.
-async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'release', body: unknown) {
+async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'release' | 'update-download', body: unknown) {
   const parsed = z.strictObject({ request: z.string().min(1).max(2000) }).safeParse(body);
   if (!parsed.success) throw new RequestError(422, 'INVALID_ACTIVATION_REQUEST');
   const denied = () => new RequestError(403, 'INSTANCE_PROOF_DENIED');
@@ -115,6 +116,7 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
   let profileBinding = false;
   let expectedNature: Nature | undefined;
   let updatesFrom: string | undefined;
+  let archive: z.infer<typeof archiveRequest> | undefined;
   try {
     const { payload } = await jwtVerify(parsed.data.request, await importJWK(jwk as { kty: string }, 'EdDSA'), {
       algorithms: ['EdDSA'], typ: 'nassij-instance-request+jwt', audience: purpose, maxTokenAge: '5 minutes',
@@ -124,6 +126,7 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
     profileBinding = payload.profileBinding === true;
     expectedNature = z.enum(['association', 'csa-unisport', 'csa-omnisports']).optional().parse(payload.expectedNature);
     if (purpose === 'renew') updatesFrom = stableVersion.safeParse(payload['updatesFrom']).data;
+    if (purpose === 'update-download') archive = archiveRequest.parse(payload['archive']);
   } catch {
     throw denied();
   }
@@ -131,7 +134,7 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
     'INSERT IGNORE INTO request_nonce VALUES (?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)', [jti]);
   if (!used.affectedRows) throw new RequestError(409, 'REQUEST_REPLAYED');
   await pool.query('DELETE FROM request_nonce WHERE expires_at<UTC_TIMESTAMP(3)');
-  return { ...activation, profileBinding, expectedNature, updatesFrom };
+  return { ...activation, profileBinding, expectedNature, updatesFrom, archive };
 }
 
 async function assertExpectedNature(db: PoolConnection, title: Title, expectedNature?: Nature) {
@@ -210,7 +213,7 @@ export async function renewLease(pool: Pool, issuer: Issuer, body: unknown) {
   if (!kind) {
     const issued = await renew(pool, issuer, signed);
     if (!signed.updatesFrom) return issued;
-    const updateManifest = issuer.updates ? await offeredUpdate(pool, signed.id, signed.updatesFrom).catch(() => undefined) : null;
+    const updateManifest = issuer.distributionDirectory ? await offeredUpdate(pool, signed.id, signed.updatesFrom).catch(() => undefined) : null;
     return { ...issued, updateManifest };
   }
   return { notice: await signNotice({
@@ -218,6 +221,13 @@ export async function renewLease(pool: Pool, issuer: Issuer, body: unknown) {
     sub: signed.installation_id, installationId: signed.installation_id, jti: randomUUID(), iat: seconds(new Date()),
     titleId: signed.title_id, kind,
   }, issuer.privateKey, issuer.keyId) };
+}
+
+export async function downloadUpdate(pool: Pool, issuer: Issuer, body: unknown) {
+  if (!issuer.distributionDirectory) throw new RequestError(404, 'UPDATE_NOT_AVAILABLE');
+  const signed = await instanceRequest(pool, 'update-download', body);
+  if (!signed.archive) throw new RequestError(422, 'INVALID_ACTIVATION_REQUEST');
+  return updateArchive(pool, issuer.distributionDirectory, signed.id, signed.archive);
 }
 
 async function renew(pool: Pool, issuer: Issuer, signed: Activation & { profileBinding: boolean }, expectedNature?: Nature) {

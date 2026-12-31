@@ -22,7 +22,7 @@ async function verify(config: AssociationConfig, token: string) {
   if (!current) return;
   const release = await readUpdateManifest(token, config.mode, editorKeys(config));
   if (compareStableVersions(current, release.sourceMinimum) >= 0 && compareStableVersions(release.version, current) > 0) {
-    return { current, version: release.version, notes: release.notes, mariaDbMinimum: release.mariaDbMinimum };
+    return { current, release, token };
   }
 }
 
@@ -42,7 +42,7 @@ export async function cacheUpdate(config: AssociationConfig, token: unknown) {
   }
 }
 
-export async function availableUpdate(config: AssociationConfig) {
+export async function availableManifest(config: AssociationConfig) {
   try {
     const path = cache(config);
     const info = await stat(path);
@@ -52,6 +52,13 @@ export async function availableUpdate(config: AssociationConfig) {
   } catch {
     return undefined;
   }
+}
+
+export async function availableUpdate(config: AssociationConfig) {
+  const available = await availableManifest(config);
+  if (!available) return;
+  const { version, notes, mariaDbMinimum } = available.release;
+  return { current: available.current, version, notes, mariaDbMinimum };
 }
 
 export type UpdateAvailability = NonNullable<Awaited<ReturnType<typeof availableUpdate>>>;

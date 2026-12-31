@@ -154,6 +154,20 @@ async function current(store: Store) {
   return activation;
 }
 
+export async function openUpdateArchive(config: AssociationConfig, store: Store,
+  archive: { version: string; from: string; platform: 'cpanel' | 'vps' }) {
+  const activation = await current(store);
+  const server = licenceServer(activation.server, config.mode);
+  const key = await ensureInstanceKey(config.privateStorage);
+  const request = await new SignJWT({ activationId: activation.activationId, archive })
+    .setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
+    .setAudience('update-download').setIssuedAt().setJti(randomUUID()).sign(key.privateKey);
+  return fetch(server + '/api/v1/updates/archives', {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(120_000),
+    headers: { 'content-type': 'application/json', 'accept-encoding': 'identity' }, body: JSON.stringify({ request }),
+  });
+}
+
 async function releasedLocally(pool: Pool) {
   const [rows] = await pool.query<(RowDataPacket & { released_at: string | null })[]>(
     'SELECT released_at FROM installation WHERE singleton=1');

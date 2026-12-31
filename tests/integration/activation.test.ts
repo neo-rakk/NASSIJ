@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,7 @@ import { ensureInstanceKey } from '../../apps/nassij/src/instance.ts';
 import { applyLicence } from '../../apps/nassij/src/records.ts';
 import { assessLicence } from '../../apps/nassij/src/licensing.ts';
 import { availableUpdate, runningVersion } from '../../apps/nassij/src/update-availability.ts';
+import { readUpdateManifest, signUpdateManifest } from '../../packages/contracts/src/distribution-update-v1.ts';
 import { signLease } from '../../packages/contracts/src/licence-v3.ts';
 import { migrate, openDatabase, transaction } from '../../packages/shared/src/database.ts';
 import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
@@ -310,8 +311,40 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     assert.match(fr.body, /Mise à jour disponible/);
     assert.match(fr.body, /Recette &lt;b&gt;fictive&lt;\/b&gt;/);
     assert.match((await tech('ar', authenticatedCookie)).body, /نسخة تجريبية/);
+    const prepare = (cookie: string, selected = 'cpanel', origin = guided.config.origin) =>
+      post('/private/updates/prepare?lang=fr', { platform: selected }, cookie, origin);
+    assert.equal((await prepare('')).statusCode, 401);
+    assert.equal((await prepare(authenticatedCookie, 'cpanel', 'https://autre.example.dz')).statusCode, 403);
+    assert.equal((await prepare(authenticatedCookie, '../vps')).statusCode, 422);
+    const initialArchive = await readFile(cpanelFile);
+    const staged = await prepare(authenticatedCookie);
+    assert.equal(staged.statusCode, 303);
+    assert.match(String(staged.headers.location), /UPDATE_STAGED/);
+    const incoming = join(guided.config.privateStorage, 'updates', target + '-cpanel', 'NASSIJ.zip');
+    assert.deepEqual(await readFile(incoming), initialArchive);
+    const publishedArchive = join(storage, published.id + '.cpanel');
+    await writeFile(publishedArchive, randomBytes(initialArchive.length));
+    const altered = await prepare(authenticatedCookie);
+    assert.match(String(altered.headers.location), /PACKAGE_ALTERED/);
+    assert.deepEqual(await readFile(incoming), initialArchive);
+    await writeFile(publishedArchive, initialArchive);
+    await writeFile(incoming, randomBytes(initialArchive.length));
+    assert.match(String((await prepare(authenticatedCookie)).headers.location), /UPDATE_STAGED/);
+    assert.deepEqual(await readFile(incoming), initialArchive);
+    const availablePath = join(guided.config.privateStorage, 'update-manifest.jwt');
+    const availableToken = await readFile(availablePath, 'utf8');
+    const metadata = await readUpdateManifest(availableToken, 'recette', guided.config.keys);
+    const oversize = await signUpdateManifest({ ...metadata, files: { ...metadata.files,
+      cpanel: { ...metadata.files.cpanel, bytes: Number.MAX_SAFE_INTEGER } } }, privateKey, keyId);
+    await writeFile(availablePath, oversize);
+    assert.match(String((await prepare(authenticatedCookie)).headers.location), /UPDATE_SPACE_INSUFFICIENT/);
+    const incompatible = await signUpdateManifest({ ...metadata, mariaDbMinimum: '999.0.0' }, privateKey, keyId);
+    await writeFile(availablePath, incompatible);
+    assert.match(String((await prepare(authenticatedCookie)).headers.location), /UPDATE_DATABASE_INCOMPATIBLE/);
+    await writeFile(availablePath, availableToken);
+    assert.deepEqual(await readFile(incoming), initialArchive);
     const stale = new Date(Date.now() - 49 * 3_600_000);
-    await utimes(join(guided.config.privateStorage, 'update-manifest.jwt'), stale, stale);
+    await utimes(availablePath, stale, stale);
     assert.doesNotMatch((await tech('fr', authenticatedCookie)).body, /Mise à jour disponible/);
     assert.equal((await site.inject('/?lang=fr')).body.includes('id="setup-wizard"'), false);
 

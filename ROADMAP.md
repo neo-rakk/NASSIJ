@@ -64,7 +64,9 @@ Les décisions [#78 §J/L/M](https://github.com/neo-rakk/NASSIJ/issues/78), [#77
 
 **P3-C — Publications.** [#125](https://github.com/neo-rakk/NASSIJ/pull/125) a intégré le manifeste signé des deux archives sur `cb9d3db` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52875959620). Le manifeste couvre les empreintes, les notes FR/AR et les prérequis de migration. Les droits du catalogue et le retrait de sécurité s’appliquent aux deux formats.
 
-**P3-C — Notification.** Le renouvellement signé du bail transmet la version installée au serveur de licences. Si le titre dispose d’une distribution maintenue et compatible, la console technique peut présenter les notes FR/AR et la version minimale de MariaDB. Le cache vérifie la signature et expire après deux jours. La sauvegarde, l’exécution et la restauration intégrées restent à livrer.
+**P3-C — Notification.** [#126](https://github.com/neo-rakk/NASSIJ/pull/126) a intégré la notification signée sur `ae52389` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52910957997). La console technique présente les notes FR/AR et la version minimale de MariaDB si une version maintenue est accessible au titre. Le cache expire après deux jours.
+
+**P3-C — Préparation du paquet.** Depuis la console technique, l’administrateur peut lancer un téléchargement autorisé par le titre et précédé d’un contrôle Node.js, MariaDB, mémoire et espace disque. Le paquet est vérifié dans un dossier privé avant d’être retenu. Un fichier altéré laisse la copie déjà vérifiée disponible pour la reprise. La sauvegarde, la migration, le redémarrage et la restauration intégrés restent à livrer.
 
 ## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
 
