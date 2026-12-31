@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, statfs, writeFile } from 'node:fs/promises
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { Pool, RowDataPacket } from 'mysql2/promise';
+import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { compareStableVersions } from '../../../packages/contracts/src/distribution-update-v1.ts';
 import { activationStore, openUpdateArchive } from './activate.ts';
 import type { AssociationConfig } from './config.ts';
@@ -14,12 +14,16 @@ import { availableManifest } from './update-availability.ts';
 
 type Target = 'cpanel' | 'vps';
 
+export async function requireUpdateDatabase(db: Pool | PoolConnection, minimum: string) {
+  const [results] = await db.query<(RowDataPacket & { engine: string })[]>('SELECT VERSION() AS engine');
+  const version = /(?:^|-)\b(\d{1,4}\.\d{1,4}\.\d{1,4})-MariaDB\b/.exec(results[0]?.engine ?? '')?.[1];
+  if (!version || compareStableVersions(version, minimum) < 0) throw new Error('UPDATE_DATABASE_INCOMPATIBLE');
+}
+
 async function preflight(pool: Pool, storage: string, minimum: string, bytes: number) {
   requireNodeVersion();
   if (process.availableMemory() < 32 * 1024 * 1024) throw new Error('UPDATE_MEMORY_INSUFFICIENT');
-  const [results] = await pool.query<(RowDataPacket & { engine: string })[]>('SELECT VERSION() AS engine');
-  const version = /(?:^|-)\b(\d{1,4}\.\d{1,4}\.\d{1,4})-MariaDB\b/.exec(results[0]?.engine ?? '')?.[1];
-  if (!version || compareStableVersions(version, minimum) < 0) throw new Error('UPDATE_DATABASE_INCOMPATIBLE');
+  await requireUpdateDatabase(pool, minimum);
   const { bavail, bsize } = await statfs(storage, { bigint: true });
   if (bavail * bsize < BigInt(bytes) + 16n * 1024n * 1024n) throw new Error('UPDATE_SPACE_INSUFFICIENT');
 }

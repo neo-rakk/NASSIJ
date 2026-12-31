@@ -1,6 +1,6 @@
 {
   "entry": ["apps/*/src/{main,migrate}.ts", "apps/nassij/src/identity/operate.ts",
-    "apps/nassij/src/communication/operate.ts", "apps/nassij/src/{licence,install,bootstrap-entry,vps-preparation}.ts", "apps/licence-server/src/install.ts", "apps/*/src/backup.ts", "apps/licence-server/src/{operate,continuity}.ts", "scripts/*.ts", "tests/**/*.test.ts"],
+    "apps/nassij/src/communication/operate.ts", "apps/nassij/src/{licence,install,bootstrap-entry,vps-preparation,update}.ts", "apps/licence-server/src/install.ts", "apps/*/src/backup.ts", "apps/licence-server/src/{operate,continuity}.ts", "scripts/*.ts", "tests/**/*.test.ts"],
   "project": ["apps/**/*.ts", "packages/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"],
   "ignoreBinaries": ["taskset"]
 }

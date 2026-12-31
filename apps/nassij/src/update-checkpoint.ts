@@ -25,7 +25,7 @@ const entry = z.union([
   z.strictObject({ data: z.string().min(1).max(Math.ceil(chunkBytes / 3) * 4) }),
   z.strictObject({ end: z.int().nonnegative() }),
 ]);
-const skip = new Set(['updates', 'update-checkpoints', 'update-manifest.jwt']);
+const skip = new Set(['updates', 'update-candidates', 'update-checkpoints', 'update-manifest.jwt']);
 
 function privateName(value: string) {
   const names = value.split('/');
