@@ -152,7 +152,8 @@ export async function* readBackupContents(file: string, passphrase: string) {
 type Head = { realm: string; migrations: [string, string][] };
 
 // Restores into a dedicated database that holds nothing yet, with the same version of the application.
-export async function restore(pool: Pool, settings: Settings & { occupied: readonly string[] }) {
+export async function restore(pool: Pool, settings: Settings & { occupied: readonly string[] },
+  beforeCommit?: (db: PoolConnection) => Promise<void>) {
   checkPassphrase(settings.passphrase);
   // First pass: the whole file is authenticated before anything is written.
   let head: Head | undefined;
@@ -201,6 +202,7 @@ export async function restore(pool: Pool, settings: Settings & { occupied: reado
           entry.columns!.map(() => '?').join(',') + ')';
       } else if (entry.end !== count) throw new Error('BACKUP_UNREADABLE');
     }
+    if (beforeCommit) await beforeCommit(db);
     await db.commit();
   } catch (error) {
     await db.rollback();

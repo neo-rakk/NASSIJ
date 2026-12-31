@@ -68,7 +68,9 @@ Les décisions [#78 §J/L/M](https://github.com/neo-rakk/NASSIJ/issues/78), [#77
 
 **P3-C — Préparation du paquet.** [#127](https://github.com/neo-rakk/NASSIJ/pull/127) a intégré le préflight et le téléchargement vérifié sur `52132a7` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52914219363). L’action technique prépare le paquet autorisé dans un dossier privé. Une archive reçue altérée laisse la copie vérifiée disponible pour la reprise.
 
-**P3-C — Point de reprise.** La commande de sauvegarde peut préparer un dossier privé chiffré qui associe la base, les pièces et photos stockées dans MariaDB, la configuration effective et les fichiers locaux d’identité et d’activation. La vérification authentifie les deux volets avant une récupération vers un dossier neuf. La migration isolée, la bascule et la restauration intégrée restent à livrer.
+**P3-C — Point de reprise.** [#128](https://github.com/neo-rakk/NASSIJ/pull/128) a intégré le point de reprise chiffré sur `bbe10c4` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52916804978). Il associe la base, les pièces et photos, la configuration effective et les fichiers locaux d’identité et d’activation. La vérification authentifie les deux volets avant récupération.
+
+**P3-C — Migration isolée.** Un paquet préparé est à nouveau vérifié et extrait dans un dossier privé. La commande restaure le point de reprise dans une base MariaDB dédiée vide, puis applique les migrations de la version candidate. Un reçu transactionnel distingue la restauration terminée des tentatives interrompues. Le raccordement au service, le contrôle de santé et le rollback de la bascule restent à intégrer.
 
 ## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
 
