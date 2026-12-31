@@ -66,7 +66,9 @@ Les décisions [#78 §J/L/M](https://github.com/neo-rakk/NASSIJ/issues/78), [#77
 
 **P3-C — Notification.** [#126](https://github.com/neo-rakk/NASSIJ/pull/126) a intégré la notification signée sur `ae52389` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52910957997). La console technique présente les notes FR/AR et la version minimale de MariaDB si une version maintenue est accessible au titre. Le cache expire après deux jours.
 
-**P3-C — Préparation du paquet.** Depuis la console technique, l’administrateur peut lancer un téléchargement autorisé par le titre et précédé d’un contrôle Node.js, MariaDB, mémoire et espace disque. Le paquet est vérifié dans un dossier privé avant d’être retenu. Un fichier altéré laisse la copie déjà vérifiée disponible pour la reprise. La sauvegarde, la migration, le redémarrage et la restauration intégrés restent à livrer.
+**P3-C — Préparation du paquet.** [#127](https://github.com/neo-rakk/NASSIJ/pull/127) a intégré le préflight et le téléchargement vérifié sur `52132a7` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52914219363). L’action technique prépare le paquet autorisé dans un dossier privé. Une archive reçue altérée laisse la copie vérifiée disponible pour la reprise.
+
+**P3-C — Point de reprise.** La commande de sauvegarde peut préparer un dossier privé chiffré qui associe la base, les pièces et photos stockées dans MariaDB, la configuration effective et les fichiers locaux d’identité et d’activation. La vérification authentifie les deux volets avant une récupération vers un dossier neuf. La migration isolée, la bascule et la restauration intégrée restent à livrer.
 
 ## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
 
