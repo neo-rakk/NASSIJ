@@ -69,6 +69,7 @@ export async function createLicenceApp(pool: Pool, config: Config, migrations: U
       // Links in messages carry the folder of the site.
       origin: () => config.origin === undefined ? undefined : config.origin + (config.basePath ?? '') };
     registerCommerce(app, pool, { privateKey: config.privateKey, keyId: config.keyId,
+      updates: Boolean(config.origin && config.distributionDirectory),
       leaseSeconds: config.leaseSeconds ?? 7 * 86400, verifyDomain: options.verifyDomain ?? fetchDomainProof }, sale,
     accounts);
     if (config.mail) deliverNotices(app, pool, config.mail);

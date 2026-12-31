@@ -11,6 +11,7 @@ import { createHttpApp, RequestError, verifyPrivateStorage } from '../../../pack
 import type { AssociationConfig } from './config.ts';
 import { civilToday, listProfiles } from './profile.ts';
 import { activateForSetup, activationStore, autoRenew } from './activate.ts';
+import { availableUpdate } from './update-availability.ts';
 import { ensureInstanceKey, readChallenge } from './instance.ts';
 import { bindInstallationMode, installed, setup } from './setup.ts';
 import { login, logout, readSession, requireSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
@@ -200,12 +201,14 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     }
     const activation = await installed(pool);
     const licence = await assessLicence(activation?.licence_token, config);
+    const update = licence.state === 'valid' || licence.state === 'expiring' ? await availableUpdate(config) : undefined;
     const [periods] = await pool.query<Period[]>(
       'SELECT kind, starts_on, ends_on FROM organisation_period ORDER BY starts_on, kind',
     );
     return reply.type('text/html; charset=utf-8').send(
       consolePage(language(request.query), recette, periods, licence.state,
-        z.object({ licenceError: z.enum(['LICENCE_INVALID', 'LICENCE_RENEWAL_CONFLICT', 'LICENCE_EDITION_INCOMPATIBLE']) }).safeParse(request.query).data?.licenceError),
+        z.object({ licenceError: z.enum(['LICENCE_INVALID', 'LICENCE_RENEWAL_CONFLICT', 'LICENCE_EDITION_INCOMPATIBLE']) }).safeParse(request.query).data?.licenceError,
+        update && { ...update, portal: config.clientPortal }),
     );
   });
 

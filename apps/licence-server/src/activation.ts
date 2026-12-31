@@ -4,18 +4,21 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { calculateJwkThumbprint, decodeJwt, importJWK, jwtVerify } from 'jose';
 import { z } from 'zod';
+import { stableVersion } from '../../../packages/contracts/src/distribution-update-v1.ts';
 import { canonicalDomain } from '../../../packages/contracts/src/domain.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { signLease, signNotice } from '../../../packages/contracts/src/licence-v3.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import type { ProofFetcher } from './domain-proof.ts';
+import { offeredUpdate } from './distribution.ts';
 import { notify } from './mail.ts';
 import { digest, record } from './register.ts';
 import { assertHolderEdition, holderNature, lockFreeDecisions } from './standing.ts';
 
 export type Issuer = {
   privateKey: CryptoKey; keyId: string; leaseSeconds: number; verifyDomain: ProofFetcher;
+  updates?: boolean;
 };
 const instant = (value: string | Date) => value instanceof Date ? value : new Date(value.replace(' ', 'T') + 'Z');
 const seconds = (value: Date) => Math.floor(value.getTime() / 1000);
@@ -111,6 +114,7 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
   let jti: string;
   let profileBinding = false;
   let expectedNature: Nature | undefined;
+  let updatesFrom: string | undefined;
   try {
     const { payload } = await jwtVerify(parsed.data.request, await importJWK(jwk as { kty: string }, 'EdDSA'), {
       algorithms: ['EdDSA'], typ: 'nassij-instance-request+jwt', audience: purpose, maxTokenAge: '5 minutes',
@@ -119,6 +123,7 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
     jti = z.uuid().parse(payload.jti);
     profileBinding = payload.profileBinding === true;
     expectedNature = z.enum(['association', 'csa-unisport', 'csa-omnisports']).optional().parse(payload.expectedNature);
+    if (purpose === 'renew') updatesFrom = stableVersion.safeParse(payload['updatesFrom']).data;
   } catch {
     throw denied();
   }
@@ -126,7 +131,7 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
     'INSERT IGNORE INTO request_nonce VALUES (?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)', [jti]);
   if (!used.affectedRows) throw new RequestError(409, 'REQUEST_REPLAYED');
   await pool.query('DELETE FROM request_nonce WHERE expires_at<UTC_TIMESTAMP(3)');
-  return { ...activation, profileBinding, expectedNature };
+  return { ...activation, profileBinding, expectedNature, updatesFrom };
 }
 
 async function assertExpectedNature(db: PoolConnection, title: Title, expectedNature?: Nature) {
@@ -202,7 +207,12 @@ export async function renewLease(pool: Pool, issuer: Issuer, body: unknown) {
   const [rows] = await pool.execute<(RowDataPacket & { state: string; revoked_at: string | null })[]>(
     'SELECT a.state,t.revoked_at FROM activation a JOIN title t ON t.id=a.title_id WHERE a.id=?', [signed.id]);
   const kind = rows[0]!.revoked_at ? 'revoked' as const : rows[0]!.state === 'released' ? 'released' as const : undefined;
-  if (!kind) return renew(pool, issuer, signed);
+  if (!kind) {
+    const issued = await renew(pool, issuer, signed);
+    if (!signed.updatesFrom) return issued;
+    const updateManifest = issuer.updates ? await offeredUpdate(pool, signed.id, signed.updatesFrom).catch(() => undefined) : null;
+    return { ...issued, updateManifest };
+  }
   return { notice: await signNotice({
     version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette', aud: 'nassij-installation',
     sub: signed.installation_id, installationId: signed.installation_id, jti: randomUUID(), iat: seconds(new Date()),

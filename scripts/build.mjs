@@ -16,6 +16,7 @@ await cp(new URL('packages/ui/assets/', project), new URL('packages/ui/assets/',
 const manifest = JSON.parse(await readFile(new URL('package.json', project), 'utf8'));
 delete manifest.scripts;
 delete manifest.devDependencies;
+await writeFile(new URL('package.json', output), JSON.stringify({ type: manifest.type, version: manifest.version }) + '\n');
 const compiledFiles = { recursive: true, filter: (source) => !source.endsWith('.js.map') };
 for (const name of ['nassij', 'licence-server']) {
   const source = new URL('apps/' + name + '/', project);
