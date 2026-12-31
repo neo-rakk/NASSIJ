@@ -335,6 +335,9 @@ test('licences : offres, titres, activation par domaine, baux, libÃ©ration et rÃ
     const hours = (count: number) => new Date(Date.now() + count * 3_600_000);
     assert.equal(await autoRenew(data, main.config, main.store), 'current');
     assert.equal(await autoRenew(data, main.config, main.store, hours(25)), 'renewed');
+    const [lock] = await data.execute<(RowDataPacket & { free: number })[]>(
+      'SELECT IS_FREE_LOCK(?) AS free', ['nassij:renew:' + main.config.installationId]);
+    assert.equal(lock[0]?.free, 1);
     const held = (await main.store.read())!;
     const down: Store = { read: async () => ({ ...held, server: 'http://127.0.0.1:1' }), write: async () => {} };
     assert.equal(await autoRenew(data, main.config, down, hours(60)), 'unreachable');

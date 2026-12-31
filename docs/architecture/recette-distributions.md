@@ -89,7 +89,9 @@ node apps/nassij/src/install.js check
 
 7. Ajouter la variable `NASSIJ_ENV_FILE` (chemin absolu) dans « Setup Node.js App », redémarrer, contrôler `/health`.
 8. Suivre « Mise en service d'une instance » ci-dessous.
-9. Ajouter la tâche cron de `deploy/crontab.txt`, chemins adaptés (`$HOME/nassij`, `$HOME/nassij-config/nassij.env`, chemin complet de `node`).
+9. Ajouter la tâche cron de `deploy/crontab.txt`, avec les chemins absolus de l’application, du fichier d’environnement historique et de Node.
+
+Pour exercer l’installateur VPS livré par l’archive, utiliser une machine jetable Debian/Ubuntu disposant de systemd, nginx et MariaDB local. Vérifier l’empreinte du paquet avant extraction. Générer un certificat de recette pour un domaine `.test` et fournir le fichier public `licence-recette-publique.json` de l’éditeur de recette. Appeler `sudo bash install-vps.sh check DOMAINE CERTIFICAT CLE_TLS --recette CLES_PUBLIQUES`, puis la même commande avec `install`. Le mandataire de recette écoute sur la boucle locale et l’assistant de clé pointe vers l’éditeur de recette en boucle locale sur le port 3001. Après la préparation MariaDB, vérifier le redémarrage sous systemd et la reprise via `/install`. La procédure [VPS guidée](https://github.com/neo-rakk/NASSIJ/blob/main/docs/architecture/installation.md#installation-guid%C3%A9e-sur-un-vps-neuf) décrit les paramètres de production.
 
 ## 3. Instance sur VPS
 

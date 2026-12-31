@@ -10,6 +10,41 @@ permissions:
   contents: read
 
 jobs:
+  vps:
+    name: Installation VPS sur systemd isolé
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      MARIADB_IMAGE: mariadb@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Paquet et recette HTTPS sur machine jetable
+        run: |
+          npm run package
+          bash -n deploy/nassij-vps/install-vps.sh
+          bash -n tests/integration/vps-systemd.sh
+          sudo systemctl stop mysql.service
+          sudo install -d -m 0755 /run/mysqld
+          trap 'docker rm -f nassij-vps-ci-db >/dev/null 2>&1 || true' EXIT
+          docker run -d --name nassij-vps-ci-db --network host -v /run/mysqld:/run/mysqld \
+            -e MARIADB_ALLOW_EMPTY_ROOT_PASSWORD=1 -e MARIADB_ROOT_HOST=localhost "$MARIADB_IMAGE" --bind-address=127.0.0.1
+          for attempt in {1..45}; do
+            if docker exec nassij-vps-ci-db healthcheck.sh --connect --innodb_initialized; then
+              bash tests/integration/vps-systemd.sh dist/packages/distributions/NASSIJ-VPS.tar.gz
+              exit
+            fi
+            sleep 1
+          done
+          echo 'MariaDB VPS de recette indisponible.'
+          exit 1
+
   quality:
     name: Documentation, sécurité, types et contrats
     runs-on: ubuntu-24.04
