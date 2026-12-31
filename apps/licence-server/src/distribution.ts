@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { copyFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { decodeJwt } from 'jose';
 import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { compareStableVersions, releaseNotes, signUpdateManifest, stableVersion } from '../../../packages/contracts/src/distribution-update-v1.ts';
@@ -164,4 +165,23 @@ export async function markObtained(pool: Pool, customer: string, version: string
   await pool.execute(
     `UPDATE title_version v JOIN title t ON t.id=v.title_id SET v.obtained_at=COALESCE(v.obtained_at,UTC_TIMESTAMP(3))
      WHERE t.customer_id=? AND v.version=? AND t.revoked_at IS NULL AND t.suspended_at IS NULL AND ${current}`, [customer, version]);
+}
+
+export async function offeredUpdate(pool: Pool, activation: string, running: string) {
+  const [rows] = await pool.execute<(RowDataPacket & { version: string; update_manifest: string })[]>(
+    `SELECT d.version,d.update_manifest FROM activation a
+     JOIN title t ON t.id=a.title_id JOIN title_version v ON v.title_id=t.id
+     JOIN distribution d ON d.version=v.version
+     WHERE a.id=? AND a.state='active' AND t.revoked_at IS NULL AND t.suspended_at IS NULL AND ${current}
+       AND d.withdrawn_at IS NULL AND d.archived_at IS NULL AND d.update_manifest IS NOT NULL`, [activation]);
+  const eligible = rows.filter((row) => {
+    if (!stableVersion.safeParse(row.version).success || compareStableVersions(row.version, running) <= 0) return false;
+    try {
+      const source = stableVersion.parse(decodeJwt(row.update_manifest)['sourceMinimum']);
+      return compareStableVersions(source, running) <= 0;
+    } catch {
+      return false;
+    }
+  });
+  return eligible.sort((first, second) => compareStableVersions(second.version, first.version))[0]?.update_manifest ?? null;
 }

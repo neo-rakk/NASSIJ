@@ -15,6 +15,7 @@ import { ensureInstanceKey, writeChallenge } from './instance.ts';
 import { assessLicence, editorKeys, licenceServesNature } from './licensing.ts';
 import { publisherCheckpoint } from './publisher.ts';
 import { applyLicence } from './records.ts';
+import { cacheUpdate, runningVersion } from './update-availability.ts';
 
 const activationFile = z.strictObject({
   activationId: z.uuid(), server: z.url(), renewedAt: z.iso.datetime().optional(), attemptedAt: z.iso.datetime().optional(),
@@ -70,13 +71,15 @@ function licenceServer(value: string, mode: AssociationConfig['mode']) {
 async function signed(config: AssociationConfig, activationId: string, purpose: 'confirm' | 'renew' | 'release',
   expectedNature?: Nature) {
   const key = await ensureInstanceKey(config.privateStorage);
-  const claims = purpose === 'release' ? { activationId } : { activationId, profileBinding: true, expectedNature };
+  const updatesFrom = purpose === 'renew' ? await runningVersion() : undefined;
+  const claims = purpose === 'release' ? { activationId } : { activationId, profileBinding: true, expectedNature, updatesFrom };
   return new SignJWT(claims).setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
     .setAudience(purpose).setIssuedAt().setJti(randomUUID()).sign(key.privateKey);
 }
 
 const answer = z.union([
-  z.object({ token: z.string(), leaseUntil: z.iso.datetime().optional(), titleUntil: z.iso.datetime().optional() }),
+  z.object({ token: z.string(), leaseUntil: z.iso.datetime().optional(), titleUntil: z.iso.datetime().optional(),
+    updateManifest: z.unknown().optional() }),
   z.object({ notice: z.string() }),
 ]);
 type Issued = Extract<z.infer<typeof answer>, { token: string }>;
@@ -178,14 +181,20 @@ export async function renew(pool: Pool, config: AssociationConfig, store: Store)
   // A released instance never renews itself back; it repeats its deactivation proof until the server has it.
   if (await releasedLocally(pool)) {
     await tell(config, activation).catch(() => undefined);
+    await cacheUpdate(config, null).catch(() => undefined);
     return { stopped: 'released' as const };
   }
   const response = answer.parse(await call(activation.server, '/api/v1/leases',
     { request: await signed(config, activation.activationId, 'renew') }));
-  if ('token' in response) return install(pool, config, response);
+  if ('token' in response) {
+    const applied = await install(pool, config, response);
+    if (applied.installed) await cacheUpdate(config, response.updateManifest).catch(() => undefined);
+    return applied;
+  }
   // Applied as soon as received; only a message signed by the publisher stops the instance.
   const notice = await readNotice(response.notice, config.installationId, config.mode, editorKeys(config));
   await stop(pool, config, notice.kind === 'revoked' ? 'licence.revoked' : 'licence.released');
+  await cacheUpdate(config, null).catch(() => undefined);
   if (notice.kind === 'released') await tell(config, activation).catch(() => undefined);
   return { stopped: notice.kind };
 }

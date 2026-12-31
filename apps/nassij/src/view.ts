@@ -2,6 +2,7 @@ import { esc, t } from '../../../packages/ui/src/html.ts';
 import type { Language, Text } from '../../../packages/ui/src/html.ts';
 import { frame, htmlDocument, wordmark } from '../../../packages/ui/src/shell.ts';
 import { currentFrame } from './shell/context.ts';
+import type { UpdateAvailability } from './update-availability.ts';
 
 export { esc, t };
 export type { Language, Text };
@@ -314,11 +315,19 @@ const licenceStates: Record<string, Text> = {
 
 export function consolePage(
   lang: Language, recette: boolean, periods: { kind: string; starts_on: string; ends_on: string }[],
-  state: string, error?: string,
+  state: string, error?: string, update?: UpdateAvailability & { portal?: string },
 ) {
   const periodList = periods.map((item) => `<li>${displayLabel(lang, item.kind)} <bdi>${esc(item.starts_on)} – ${esc(item.ends_on)}</bdi></li>`).join('');
+  const updateSection = update ? `<section class="nj-card" aria-labelledby="software-update">
+    <h2 id="software-update">${t(lang, ['Mise à jour disponible', 'تحديث متاح'])}</h2>
+    <p>${t(lang, ['Version installée', 'الإصدار المثبت'])} <bdi>${esc(update.current)}</bdi> ·
+      ${t(lang, ['Version proposée', 'الإصدار المقترح'])} <bdi>${esc(update.version)}</bdi></p>
+    <p dir="auto">${esc(update.notes[lang])}</p>
+    <p>${t(lang, ['Version minimale de MariaDB', 'الحد الأدنى لإصدار MariaDB'])} <bdi>${esc(update.mariaDbMinimum)}</bdi></p>
+    ${update.portal ? `<p><a rel="noreferrer" href="${esc(update.portal)}">${t(lang, ['Consulter les téléchargements', 'عرض التنزيلات'])}</a></p>` : ''}
+    </section>` : '';
   const body = notice(lang, error) +
-    `<p role="status">${t(lang, licenceStates[state] ?? licenceStates.invalid!)}</p>
+    `<p role="status">${t(lang, licenceStates[state] ?? licenceStates.invalid!)}</p>` + updateSection + `
     <h2>${displayLabel(lang, 'periods')}</h2>` +
     (periodList ? `<ul>${periodList}</ul>` : '<p>' + t(lang, ['Aucune période enregistrée.', 'لا توجد فترات مسجلة.']) + '</p>') +
     `<p><a href="/private/audit?lang=${lang}">${displayLabel(lang, 'technical-audit')}</a></p>

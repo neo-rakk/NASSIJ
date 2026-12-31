@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,7 @@ import { authenticator } from '../../packages/shared/src/totp.ts';
 import { confirmFactor, disableFactor, startFactor } from '../../apps/licence-server/src/account.ts';
 import { continuityExport, forceRelease, revokeTitle } from '../../apps/licence-server/src/activation.ts';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
+import { publishDistribution, withdrawDistribution } from '../../apps/licence-server/src/distribution.ts';
 import { confirmPayment } from '../../apps/licence-server/src/register.ts';
 import { resumeTitle, suspendTitle } from '../../apps/licence-server/src/standing.ts';
 import { activate, activationStore, autoRenew, release, renew } from '../../apps/nassij/src/activate.ts';
@@ -26,6 +27,7 @@ import { requireMutationContext } from '../../apps/nassij/src/identity/context.t
 import { ensureInstanceKey } from '../../apps/nassij/src/instance.ts';
 import { applyLicence } from '../../apps/nassij/src/records.ts';
 import { assessLicence } from '../../apps/nassij/src/licensing.ts';
+import { availableUpdate, runningVersion } from '../../apps/nassij/src/update-availability.ts';
 import { signLease } from '../../packages/contracts/src/licence-v3.ts';
 import { migrate, openDatabase, transaction } from '../../packages/shared/src/database.ts';
 import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
@@ -80,7 +82,7 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
   // The domain proof reads the instance that the fictive DNS names, instead of going out on the network.
   const sites = new Map<string, Awaited<ReturnType<typeof createAssociationApp>>>();
   const issuer = await createLicenceApp(commercial, { mode: 'recette', keyId, privateKey, issueSecret: secret(), operatorKey: factorKey,
-    basePath: '/nassij' }, licenceMigrations, {
+    origin: 'https://licences.example.invalid', distributionDirectory: storage, basePath: '/nassij' }, licenceMigrations, {
     verifyDomain: async (domain, challenge) => {
       const site = sites.get(domain);
       const proof = site && (await site.inject('/.well-known/nassij-activation/' + challenge)).body;
@@ -281,7 +283,36 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     assert.ok('claims' in lease && lease.claims?.version === 3);
     assert.equal(lease.claims.holderNature, 'association');
     assert.equal((await persisted.read())?.server, server);
+    const current = await runningVersion();
+    assert.ok(current);
+    const [major, minor, patch] = current.split('.').map(Number);
+    const target = `${major}.${minor}.${patch! + 1}`;
+    const other = `${major}.${minor}.${patch! + 2}`;
+    const vps = join(storage, 'mise-a-jour-vps-fictive');
+    const cpanelFile = join(storage, 'mise-a-jour-cpanel-fictive');
+    await writeFile(vps, randomBytes(100));
+    await writeFile(cpanelFile, randomBytes(104));
+    const release = { file: vps, version: target, offered: true, operator: 'recette',
+      update: { cpanelFile, sourceMinimum: current, mariaDbMinimum: '10.11.0',
+        notes: { fr: 'Recette <b>fictive</b>', ar: 'نسخة تجريبية' } } };
+    const signer = { privateKey, keyId };
+    const published = await publishDistribution(commercial, signer, storage, release);
+    const newer = await publishDistribution(commercial, signer, storage,
+      { ...release, version: other, update: { ...release.update, sourceMinimum: target } });
     assert.equal(await autoRenew(guidedDb, guided.config, persisted, new Date(Date.now() + 25 * 3_600_000)), 'renewed');
+    assert.deepEqual(await availableUpdate(guided.config),
+      { current, version: target, mariaDbMinimum: release.update.mariaDbMinimum, notes: release.update.notes });
+    const authenticatedCookie = String(authenticated.headers['set-cookie']).split(';')[0]!;
+    const tech = (lang: string, cookie?: string) => site.inject({ url: '/private?lang=' + lang,
+      headers: cookie ? { cookie } : {} });
+    assert.equal((await tech('fr')).statusCode, 303);
+    const fr = await tech('fr', authenticatedCookie);
+    assert.match(fr.body, /Mise à jour disponible/);
+    assert.match(fr.body, /Recette &lt;b&gt;fictive&lt;\/b&gt;/);
+    assert.match((await tech('ar', authenticatedCookie)).body, /نسخة تجريبية/);
+    const stale = new Date(Date.now() - 49 * 3_600_000);
+    await utimes(join(guided.config.privateStorage, 'update-manifest.jwt'), stale, stale);
+    assert.doesNotMatch((await tech('fr', authenticatedCookie)).body, /Mise à jour disponible/);
     assert.equal((await site.inject('/?lang=fr')).body.includes('id="setup-wizard"'), false);
 
     await site.close();
@@ -309,6 +340,11 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     assert.ok(outcomes.some((outcome) => /^Licence : (waiting|current)$/.test(outcome)));
     assert.equal((await cron()).stdout.trim(), 'Licence : current');
     assert.equal(await renewals(), baseline + 1);
+    assert.equal((await availableUpdate(guided.config))?.version, target);
+    await withdrawDistribution(commercial, { id: published.id, reason: 'Défaut fictif', operator: 'recette', security: true });
+    await withdrawDistribution(commercial, { id: newer.id, reason: 'Fin de recette', operator: 'recette' });
+    await renew(guidedDb, guided.config, persisted);
+    assert.equal(await availableUpdate(guided.config), undefined);
   });
 
   await t.test('activation avant installation : le bail ouvre l’assistant, et les modifications sont permises', async () => {

@@ -62,7 +62,9 @@ Les décisions [#78 §J/L/M](https://github.com/neo-rakk/NASSIJ/issues/78), [#77
 
 **P3-B — Parcours VPS.** [#124](https://github.com/neo-rakk/NASSIJ/pull/124) a intégré le parcours guidé sur `e17f4a5` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52872839541). L’installateur contrôle le système et HTTPS, prépare un compte de service et une base dédiée, puis démarre l’assistant FR/AR sous systemd. La préparation peut reprendre avec le même paquet. La recette associe le démarrage du paquet extrait à la couverture existante du parcours clé unique, SMTP et MFA. Les publications de confiance de production et la qualification sur hébergement restent distinctes.
 
-**P3-C — Publications.** Le registre éditeur peut associer deux archives immuables à une version et signer leurs empreintes, leurs notes FR/AR et leurs prérequis de migration. Les droits du catalogue et le retrait de sécurité s’appliquent aux deux formats. Les instances peuvent vérifier leur archive à partir de ce manifeste. La notification administrateur puis l’exécution de la mise à jour avec sauvegarde et restauration restent à intégrer.
+**P3-C — Publications.** [#125](https://github.com/neo-rakk/NASSIJ/pull/125) a intégré le manifeste signé des deux archives sur `cb9d3db` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52875959620). Le manifeste couvre les empreintes, les notes FR/AR et les prérequis de migration. Les droits du catalogue et le retrait de sécurité s’appliquent aux deux formats.
+
+**P3-C — Notification.** Le renouvellement signé du bail transmet la version installée au serveur de licences. Si le titre dispose d’une distribution maintenue et compatible, la console technique peut présenter les notes FR/AR et la version minimale de MariaDB. Le cache vérifie la signature et expire après deux jours. La sauvegarde, l’exécution et la restauration intégrées restent à livrer.
 
 ## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
 
