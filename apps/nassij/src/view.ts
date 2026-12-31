@@ -313,9 +313,29 @@ const licenceStates: Record<string, Text> = {
   invalid: ['Licence invalide.', 'الرخصة غير صالحة.'],
 };
 
+const updateMessages: Record<string, Text> = {
+  UPDATE_STAGED: ['Archive vérifiée et conservée dans le dossier privé.', 'تم التحقق من الأرشيف وحفظه في المجلد الخاص.'],
+  UPDATE_NOT_AVAILABLE: ['La version a été retirée ou n’est plus disponible pour cette installation.',
+    'سُحب الإصدار أو لم يعد متاحًا لهذا التثبيت.'],
+  UPDATE_DATABASE_INCOMPATIBLE: ['La version de MariaDB ne satisfait pas le prérequis indiqué.',
+    'لا يستوفي إصدار MariaDB الشرط المحدد.'],
+  UPDATE_SPACE_INSUFFICIENT: ['Libérez de l’espace dans le dossier privé avant de réessayer.',
+    'حرّروا مساحة في المجلد الخاص قبل إعادة المحاولة.'],
+  UPDATE_MEMORY_INSUFFICIENT: ['La mémoire disponible est insuffisante. Réessayez quand le serveur est moins chargé.',
+    'الذاكرة المتاحة غير كافية. أعيدوا المحاولة عندما يخف حمل الخادم.'],
+  NODE_VERSION_UNSUPPORTED: ['Installez une version compatible de Node.js avant de réessayer.',
+    'ثبّتوا إصدارًا متوافقًا من Node.js قبل إعادة المحاولة.'],
+  UPDATE_ALREADY_IN_PROGRESS: ['Une préparation est déjà en cours. Revenez dans quelques instants.',
+    'هناك عملية إعداد جارية. عودوا بعد قليل.'],
+  PACKAGE_ALTERED: ['L’archive reçue diffère du manifeste signé. Vérifiez la version auprès de l’éditeur.',
+    'الأرشيف المستلم يختلف عن البيان الموقّع. تحققوا من الإصدار لدى الناشر.'],
+  UPDATE_DOWNLOAD_FAILED: ['La préparation a été interrompue. Vérifiez la connexion à l’éditeur et réessayez.',
+    'توقف الإعداد. تحققوا من الاتصال بالناشر وحاولوا مجددًا.'],
+};
+
 export function consolePage(
   lang: Language, recette: boolean, periods: { kind: string; starts_on: string; ends_on: string }[],
-  state: string, error?: string, update?: UpdateAvailability & { portal?: string },
+  state: string, error?: string, update?: UpdateAvailability & { portal?: string; vps: boolean }, updateStatus?: string,
 ) {
   const periodList = periods.map((item) => `<li>${displayLabel(lang, item.kind)} <bdi>${esc(item.starts_on)} – ${esc(item.ends_on)}</bdi></li>`).join('');
   const updateSection = update ? `<section class="nj-card" aria-labelledby="software-update">
@@ -324,9 +344,17 @@ export function consolePage(
       ${t(lang, ['Version proposée', 'الإصدار المقترح'])} <bdi>${esc(update.version)}</bdi></p>
     <p dir="auto">${esc(update.notes[lang])}</p>
     <p>${t(lang, ['Version minimale de MariaDB', 'الحد الأدنى لإصدار MariaDB'])} <bdi>${esc(update.mariaDbMinimum)}</bdi></p>
+    <form action="/private/updates/prepare?lang=${lang}" method="post">
+      <label>${t(lang, ['Type d’hébergement', 'نوع الاستضافة'])}
+        <select name="platform"><option value="cpanel"${update.vps ? '' : ' selected'}>cPanel</option>
+          <option value="vps"${update.vps ? ' selected' : ''}>VPS</option></select>
+      </label>
+      <button>${t(lang, ['Préparer l’archive', 'إعداد الأرشيف'])}</button>
+    </form>
     ${update.portal ? `<p><a rel="noreferrer" href="${esc(update.portal)}">${t(lang, ['Consulter les téléchargements', 'عرض التنزيلات'])}</a></p>` : ''}
     </section>` : '';
-  const body = notice(lang, error) +
+  const result = updateStatus && Object.hasOwn(updateMessages, updateStatus) ? updateMessages[updateStatus] : undefined;
+  const body = notice(lang, error) + (result ? `<p role="status">${t(lang, result)}</p>` : '') +
     `<p role="status">${t(lang, licenceStates[state] ?? licenceStates.invalid!)}</p>` + updateSection + `
     <h2>${displayLabel(lang, 'periods')}</h2>` +
     (periodList ? `<ul>${periodList}</ul>` : '<p>' + t(lang, ['Aucune période enregistrée.', 'لا توجد فترات مسجلة.']) + '</p>') +

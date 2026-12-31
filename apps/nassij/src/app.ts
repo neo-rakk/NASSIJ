@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
+import { platform } from '../../../packages/contracts/src/distribution-update-v1.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { assessLicence } from './licensing.ts';
 import { publisherCheckpoint } from './publisher.ts';
@@ -12,6 +13,7 @@ import type { AssociationConfig } from './config.ts';
 import { civilToday, listProfiles } from './profile.ts';
 import { activateForSetup, activationStore, autoRenew } from './activate.ts';
 import { availableUpdate } from './update-availability.ts';
+import { prepareUpdate } from './update-stage.ts';
 import { ensureInstanceKey, readChallenge } from './instance.ts';
 import { bindInstallationMode, installed, setup } from './setup.ts';
 import { login, logout, readSession, requireSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
@@ -43,6 +45,8 @@ import { setupPage, wizardScript } from './setup-view.ts';
 
 type Config = AssociationConfig;
 const formSchema = z.record(z.string(), z.string());
+const updateFailure = z.enum(['UPDATE_NOT_AVAILABLE', 'UPDATE_ALREADY_IN_PROGRESS', 'PACKAGE_ALTERED',
+  'UPDATE_DATABASE_INCOMPATIBLE', 'UPDATE_SPACE_INSUFFICIENT', 'UPDATE_MEMORY_INSUFFICIENT', 'NODE_VERSION_UNSUPPORTED']);
 
 function installationForm(body: unknown) {
   const parsed = formSchema.safeParse(body);
@@ -208,8 +212,26 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     return reply.type('text/html; charset=utf-8').send(
       consolePage(language(request.query), recette, periods, licence.state,
         z.object({ licenceError: z.enum(['LICENCE_INVALID', 'LICENCE_RENEWAL_CONFLICT', 'LICENCE_EDITION_INCOMPATIBLE']) }).safeParse(request.query).data?.licenceError,
-        update && { ...update, portal: config.clientPortal }),
+        update && { ...update, portal: config.clientPortal, vps: process.env.NASSIJ_SYSTEMD_GUIDED === '1' },
+        z.object({ updateStatus: z.string().max(80) }).safeParse(request.query).data?.updateStatus),
     );
+  });
+
+  app.post('/private/updates/prepare', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
+    await requireTechnicalAdmin(pool, token(request), Boolean(config.identityKey));
+    const parsed = z.strictObject({ platform }).safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
+    const activation = await installed(pool);
+    const licence = await assessLicence(activation?.licence_token, config);
+    const go = (status: string) => reply.redirect(langPath('/private', request) + '&updateStatus=' + status, 303);
+    if (licence.state !== 'valid' && licence.state !== 'expiring') return go('UPDATE_NOT_AVAILABLE');
+    try {
+      await prepareUpdate(pool, config, parsed.data.platform);
+      return go('UPDATE_STAGED');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : undefined;
+      return go(updateFailure.safeParse(message).data ?? 'UPDATE_DOWNLOAD_FAILED');
+    }
   });
 
   app.post('/private/licence', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {

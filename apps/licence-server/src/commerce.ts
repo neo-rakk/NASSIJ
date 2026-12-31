@@ -1,11 +1,12 @@
 // HTTP surface of the customer account and of activation. The customer pages are in portal.ts.
+import { createReadStream } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { commercialCustomer, greet, requireEnrolled, stepUp } from './account.ts';
 import type { AccountSettings } from './account.ts';
-import { confirmActivation, releaseByInstance, releaseTitle, renewLease, startActivation } from './activation.ts';
+import { confirmActivation, downloadUpdate, releaseByInstance, releaseTitle, renewLease, startActivation } from './activation.ts';
 import type { Issuer } from './activation.ts';
 import { catalogue, customerHistory, issueKey, loginCustomer, orderOffer, registerCustomer, renewTitle, requireCustomer } from './register.ts';
 
@@ -55,5 +56,10 @@ export function registerCommerce(app: FastifyInstance, pool: Pool, issuer: Issue
     reply.code(201).send(await startActivation(pool, request.body)));
   app.post('/api/v1/activations/confirm', limited, async (request) => confirmActivation(pool, issuer, request.body));
   app.post('/api/v1/leases', limited, async (request) => renewLease(pool, issuer, request.body));
+  app.post('/api/v1/updates/archives', limited, async (request, reply) => {
+    const file = await downloadUpdate(pool, issuer, request.body);
+    return reply.type('application/octet-stream').header('content-length', file.bytes)
+      .send(createReadStream(file.path));
+  });
   app.post('/api/v1/releases', limited, async (request) => releaseByInstance(pool, request.body));
 }

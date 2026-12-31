@@ -167,21 +167,40 @@ export async function markObtained(pool: Pool, customer: string, version: string
      WHERE t.customer_id=? AND v.version=? AND t.revoked_at IS NULL AND t.suspended_at IS NULL AND ${current}`, [customer, version]);
 }
 
-export async function offeredUpdate(pool: Pool, activation: string, running: string) {
-  const [rows] = await pool.execute<(RowDataPacket & { version: string; update_manifest: string })[]>(
-    `SELECT d.version,d.update_manifest FROM activation a
+type EntitledUpdate = RowDataPacket & { id: string; version: string; update_manifest: string; title_id: string };
+const updateEntitlements = `SELECT d.id,d.version,d.update_manifest,a.title_id FROM activation a
      JOIN title t ON t.id=a.title_id JOIN title_version v ON v.title_id=t.id
      JOIN distribution d ON d.version=v.version
      WHERE a.id=? AND a.state='active' AND t.revoked_at IS NULL AND t.suspended_at IS NULL AND ${current}
-       AND d.withdrawn_at IS NULL AND d.archived_at IS NULL AND d.update_manifest IS NOT NULL`, [activation]);
-  const eligible = rows.filter((row) => {
-    if (!stableVersion.safeParse(row.version).success || compareStableVersions(row.version, running) <= 0) return false;
-    try {
-      const source = stableVersion.parse(decodeJwt(row.update_manifest)['sourceMinimum']);
-      return compareStableVersions(source, running) <= 0;
-    } catch {
-      return false;
-    }
-  });
+       AND d.withdrawn_at IS NULL AND d.archived_at IS NULL AND d.update_manifest IS NOT NULL`;
+
+function supportsVersion(row: EntitledUpdate, running: string) {
+  if (!stableVersion.safeParse(row.version).success || compareStableVersions(row.version, running) <= 0) return false;
+  try {
+    const source = stableVersion.parse(decodeJwt(row.update_manifest)['sourceMinimum']);
+    return compareStableVersions(source, running) <= 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function offeredUpdate(pool: Pool, activation: string, running: string) {
+  const [rows] = await pool.execute<EntitledUpdate[]>(updateEntitlements, [activation]);
+  const eligible = rows.filter((row) => supportsVersion(row, running));
   return eligible.sort((first, second) => compareStableVersions(second.version, first.version))[0]?.update_manifest ?? null;
+}
+
+export async function updateArchive(pool: Pool, directory: string, activation: string,
+  requested: { version: string; from: string; platform: 'cpanel' | 'vps' }) {
+  const [rows] = await pool.execute<EntitledUpdate[]>(updateEntitlements + ' AND d.version=?', [activation, requested.version]);
+  const row = rows[0];
+  if (!row || !z.uuid().safeParse(row.id).success || !supportsVersion(row, requested.from)) {
+    throw new RequestError(404, 'UPDATE_NOT_AVAILABLE');
+  }
+  const path = join(directory, row.id + (requested.platform === 'cpanel' ? '.cpanel' : ''));
+  const info = await stat(path).catch(() => undefined);
+  if (!info?.isFile()) throw new RequestError(404, 'UPDATE_NOT_AVAILABLE');
+  await pool.execute('UPDATE title_version SET obtained_at=COALESCE(obtained_at,UTC_TIMESTAMP(3)) WHERE title_id=? AND version=?',
+    [row.title_id, row.version]);
+  return { path, bytes: info.size };
 }
