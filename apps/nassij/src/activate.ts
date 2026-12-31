@@ -46,11 +46,18 @@ export function activationStore(privateStorage: string): Store {
   };
 }
 
-async function call(server: string, path: string, body: object) {
-  const response = await fetch(server + path, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
-    headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+type LicencePath = '/api/v1/activations' | '/api/v1/activations/confirm' | '/api/v1/leases' | '/api/v1/releases';
+
+function requestPublisher(server: string, path: LicencePath | '/api/v1/updates/archives', body: object) {
+  return fetch(server + path, {
+    method: 'POST', redirect: 'error',
+    signal: AbortSignal.timeout(path === '/api/v1/updates/archives' ? 120_000 : 20_000),
+    headers: { 'content-type': 'application/json', 'accept-encoding': 'identity' }, body: JSON.stringify(body),
   });
+}
+
+async function call(server: string, path: LicencePath, body: object) {
+  const response = await requestPublisher(server, path, body);
   const answer = await response.json() as { error?: unknown };
   // Only the server's error code is repeated, never its text.
   if (!response.ok) throw new Error(/^[A-Z_]{3,40}$/.test(String(answer.error)) ? String(answer.error) : 'LICENCE_SERVER_REFUSED');
@@ -162,10 +169,7 @@ export async function openUpdateArchive(config: AssociationConfig, store: Store,
   const request = await new SignJWT({ activationId: activation.activationId, archive })
     .setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
     .setAudience('update-download').setIssuedAt().setJti(randomUUID()).sign(key.privateKey);
-  return fetch(server + '/api/v1/updates/archives', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(120_000),
-    headers: { 'content-type': 'application/json', 'accept-encoding': 'identity' }, body: JSON.stringify({ request }),
-  });
+  return requestPublisher(server, '/api/v1/updates/archives', { request });
 }
 
 async function releasedLocally(pool: Pool) {
