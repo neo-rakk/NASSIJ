@@ -21,7 +21,7 @@ import { registerPreinscription } from '../../apps/licence-server/src/preinscrip
 import { authenticator } from '../../packages/shared/src/totp.ts';
 import { publishDistribution, withdrawDistribution } from '../../apps/licence-server/src/distribution.ts';
 import { answerSupport } from '../../apps/licence-server/src/support.ts';
-import { verifyPackage } from '../../apps/nassij/src/distribution.ts';
+import { verifyPackage, verifyUpdatePackage } from '../../apps/nassij/src/distribution.ts';
 import { orderOffer, confirmPayment } from '../../apps/licence-server/src/register.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 import { createHttpApp } from '../../packages/shared/src/runtime.ts';
@@ -458,6 +458,36 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await assert.rejects(verifyPackage(file, manifest, 'recette', keys), /PACKAGE_ALTERED/);
     await accessible();
 
+    const cpanelFile = join(files, 'fichier-cpanel-fictif.zip');
+    const cpanelBytes = randomBytes(1024);
+    await writeFile(cpanelFile, cpanelBytes);
+    const release = { file: source, version: '0.2.0', offered: true, operator: 'operateur fictif',
+      update: { cpanelFile, sourceMinimum: '0.1.0', mariaDbMinimum: '10.11.0',
+        notes: { fr: 'Corrections de recette <b>fictives</b>', ar: 'تصحيحات تجريبية' } } };
+    const signer = { privateKey, keyId: config.keyId };
+    await assert.rejects(publishDistribution(pool, signer, distributions,
+      { ...release, update: { ...release.update, sourceMinimum: release.version } }), /INVALID_UPDATE_COMPATIBILITY/);
+    const update = await publishDistribution(pool, signer, distributions, release);
+    await assert.rejects(publishDistribution(pool, signer, distributions, release), /ALREADY_EXISTS/);
+    await page.goto(site + '/compte/telechargements');
+    assert.ok((await text()).includes(release.update.notes.fr));
+    assert.equal(await page.getByRole('link', { name: 'Télécharger pour VPS' }).count(), 1);
+    await page.goto(site + '/compte/telechargements?lang=ar');
+    assert.equal(await page.locator('html').getAttribute('dir'), 'rtl');
+    assert.ok((await text()).includes(release.update.notes.ar));
+    const updateUrl = site + '/compte/distributions/' + update.id;
+    const received = await page.request.get(updateUrl + '/cpanel');
+    assert.equal(received.status(), 200);
+    assert.deepEqual(await received.body(), cpanelBytes);
+    const updateToken = await (await page.request.get(updateUrl + '/mise-a-jour')).text();
+    const verified = await verifyUpdatePackage(cpanelFile, updateToken, 'cpanel', 'recette', keys);
+    assert.equal(verified.sourceMinimum, '0.1.0');
+    assert.equal(verified.mariaDbMinimum, '10.11.0');
+    assert.deepEqual(verified.notes, release.update.notes);
+    assert.equal((await verifyUpdatePackage(source, updateToken, 'vps', 'recette', keys)).version, '0.2.0');
+    await assert.rejects(verifyUpdatePackage(source, updateToken, 'cpanel', 'recette', keys), /PACKAGE_ALTERED/);
+    await assert.rejects(verifyUpdatePackage(source, updateToken, 'vps', 'production', keys), /UNKNOWN_LICENCE_KEY/);
+
     await register('Organisation sans titre', 'association', 'sanstitre@example.invalid');
     await login('sanstitre@example.invalid');
     assert.equal((await page.request.get(site + '/compte/distributions/' + published.id)).status(), 403);
@@ -465,11 +495,16 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
     await page.goto(site + '/compte/telechargements');
     assert.equal(await page.getByRole('link', { name: /Télécharger/ }).count(), 0);
     assert.equal((await page.request.get(site + '/compte/distributions/' + published.id)).status(), 403);
+    assert.equal((await page.request.get(updateUrl + '/cpanel')).status(), 403);
+    assert.equal((await page.request.get(updateUrl + '/mise-a-jour')).status(), 403);
 
     await withdrawDistribution(pool, { id: published.id, reason: 'défaut fictif', operator: 'operateur fictif' });
+    await withdrawDistribution(pool, { id: update.id, reason: 'défaut fictif', operator: 'operateur fictif', security: true });
     await login('portail@example.invalid');
     await page.goto(site + '/compte/telechargements');
     assert.equal(await page.getByRole('link', { name: /Télécharger/ }).count(), 0);
+    assert.equal((await page.request.get(updateUrl + '/cpanel')).status(), 404);
+    assert.equal((await page.request.get(updateUrl + '/mise-a-jour')).status(), 404);
     await accessible();
   });
 

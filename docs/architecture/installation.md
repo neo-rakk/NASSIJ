@@ -62,7 +62,7 @@ Pour revenir à un paquet guidé antérieur à cette prise en charge, désactive
 
 ### Installation guidée sur un VPS neuf
 
-Prérequis de ce parcours : Debian ou Ubuntu avec systemd et nginx, Node.js 22.24 ou 24 installé pour le système, npm, OpenSSL, curl et MariaDB local avec accès administrateur par socket `/run/mysqld/mysqld.sock`. Le domaine doit pointer vers le VPS. Préparer son certificat HTTPS et sa clé privée ainsi que les publications de confiance et de profils remises par l’éditeur. La configuration nginx utilise les répertoires `sites-available` et `sites-enabled`. [Configuration HTTPS nginx](https://nginx.org/en/docs/http/configuring_https_servers.html)
+Ce parcours exige Debian ou Ubuntu avec systemd et nginx, Node.js 22.24 ou 24 installé pour le système, npm, OpenSSL, curl et MariaDB local avec accès administrateur par socket `/run/mysqld/mysqld.sock`. Le domaine doit pointer vers le VPS. Préparer son certificat HTTPS et sa clé privée ainsi que les publications de confiance et de profils remises par l’éditeur. La configuration nginx utilise les répertoires `sites-available` et `sites-enabled`. [Configuration HTTPS nginx](https://nginx.org/en/docs/http/configuring_https_servers.html)
 
 1. Télécharger `NASSIJ-VPS.tar.gz` et son empreinte depuis le canal de confiance de l’éditeur. Comparer le résultat de `sha256sum NASSIJ-VPS.tar.gz` à l’empreinte fournie pour ce fichier, puis extraire l’archive dans un dossier réservé à l’opérateur. La vérification du manifeste signé fait l’objet de la procédure [de mise à jour](#mettre-à-jour-une-installation).
 2. Depuis le dossier extrait, lancer la vérification puis l’installation. Remplacer les cinq valeurs d’exemple par le domaine et les chemins absolus des quatre fichiers. Le passage de `check` à `install` conserve les mêmes paramètres.
@@ -108,7 +108,7 @@ Pour une instance pilotée par fichier de configuration, renseigner `NASSIJ_SMTP
 
 ## Mettre à jour une installation
 
-1. Télécharger l'archive et son manifeste depuis le portail, puis contrôler : `node --env-file="$NASSIJ_ENV_FILE" apps/nassij/src/licence.js verify-package <archive> <manifeste>`.
+1. Télécharger l’archive et son manifeste signé depuis le portail. Vérifier le manifeste commun aux deux formats avec `node apps/nassij/src/licence.js verify-package <archive> <manifeste> <cpanel|vps>` en choisissant la plateforme de l’archive. En mode guidé, fournir `NASSIJ_INSTALL_HOME` à la commande. En mode historique, passer `--env-file="$NASSIJ_ENV_FILE"` après `node`. Pour un manifeste historique d’archive unique, omettre l’argument de plateforme.
 2. Sauvegarder avec la version **en place** (`backup.js save`).
 3. Arrêter l'application. Extraire la nouvelle version dans un nouveau dossier, sans écraser l'ancien, puis `npm ci --omit=dev`.
 4. Depuis le nouveau dossier : `migrate.js`, puis `install.js check`.

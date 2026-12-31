@@ -6,7 +6,7 @@ import { openDatabase } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { continuityExport, forceRelease, releaseTitle, revokeTitle } from './activation.ts';
 import { licenceConfig, licenceDatabase } from './config.ts';
-import { archiveDistribution, publishDistribution, withdrawDistribution } from './distribution.ts';
+import { archiveDistribution, publishDistribution, updatePublication, withdrawDistribution } from './distribution.ts';
 import { answerSupport, closeSupport, supportThreads } from './support.ts';
 import { createOperator, disableOperator } from './operator.ts';
 import { approveReview, confirmPayment, refuseReview } from './register.ts';
@@ -26,7 +26,7 @@ const commands = z.discriminatedUnion('action', [
   ...(['title.suspend', 'title.resume', 'title.reinstate', 'title.allow-reissue'] as const).map((action) =>
     z.strictObject({ action: z.literal(action), titleId: z.uuid(), reason: text, operator: text })),
   z.strictObject({ action: z.literal('distribution.publish'), file: z.string().min(1), version: text,
-    offered: z.boolean(), operator: text }),
+    offered: z.boolean(), operator: text, update: updatePublication.optional() }),
   z.strictObject({ action: z.literal('distribution.withdraw'), id: z.uuid(), reason: text, operator: text,
     security: z.boolean(), replacedBy: text.optional() }),
   z.strictObject({ action: z.literal('distribution.archive'), id: z.uuid(), operator: text }),
@@ -41,7 +41,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('support.close'), requestId: z.uuid() }),
 ]);
 
-async function publish(db: Pool, command: { file: string; version: string; offered: boolean; operator: string }) {
+async function publish(db: Pool, command: Extract<z.infer<typeof commands>, { action: 'distribution.publish' }>) {
   const config = await licenceConfig();
   if (config.mode !== 'recette' || !config.distributionDirectory) throw new RequestError(409, 'DISTRIBUTION_UNAVAILABLE');
   return publishDistribution(db, config, config.distributionDirectory, command);

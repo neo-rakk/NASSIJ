@@ -7,7 +7,7 @@ import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { releaseTitle } from './activation.ts';
-import { availableDistributions, customerDistribution, obtainDistribution } from './distribution.ts';
+import { availableDistributions, customerDistribution, markObtained, obtainDistribution } from './distribution.ts';
 import { openSupport, replySupport, supportThreads } from './support.ts';
 import {
   customerAccount, customerHistory, customerOrder, endSession, issueKey, loginCustomer, orderOffer,
@@ -196,6 +196,21 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
       const found = await customerDistribution(pool, await protectedCustomer(request), itemId(request));
       return reply.type('text/plain; charset=utf-8')
         .header('content-disposition', `attachment; filename="nassij-${found.version}.manifeste"`).send(found.manifest);
+    });
+    app.get('/compte/distributions/:id/cpanel', limited, async (request, reply) => {
+      const customer = await protectedCustomer(request);
+      const found = await customerDistribution(pool, customer, itemId(request));
+      if (!found.update_manifest) throw new RequestError(404, 'NOT_FOUND');
+      await markObtained(pool, customer, found.version);
+      return reply.type('application/zip').header('cache-control', 'private, no-store')
+        .header('content-disposition', `attachment; filename="NASSIJ-${found.version}-cPanel.zip"`)
+        .send(createReadStream(join(directory, found.id + '.cpanel')));
+    });
+    app.get('/compte/distributions/:id/mise-a-jour', limited, async (request, reply) => {
+      const found = await customerDistribution(pool, await protectedCustomer(request), itemId(request));
+      if (!found.update_manifest) throw new RequestError(404, 'NOT_FOUND');
+      return reply.type('text/plain; charset=utf-8').header('cache-control', 'private, no-store')
+        .header('content-disposition', `attachment; filename="NASSIJ-${found.version}-mise-a-jour.jwt"`).send(found.update_manifest);
     });
   }
   app.post('/compte/assistance', submit, async (request, reply) => attempt(request, reply, '/compte/assistance', async () => {
