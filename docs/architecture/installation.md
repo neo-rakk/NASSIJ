@@ -100,6 +100,16 @@ Serveur de licences : mêmes commandes avec `apps/licence-server/src/backup.js` 
 
 Planification : ajouter la commande à cron avec un nom de fichier daté, et copier le résultat hors du serveur, en Algérie.
 
+### Point de reprise complet pour une mise à jour
+
+Depuis la version en place, préparer le point de reprise avec `node apps/nassij/src/backup.js checkpoint`. Exécuter sous le compte de l’application avec ses variables de configuration. En mode guidé, le dossier transmis par `NASSIJ_INSTALL_HOME` permet de relire la configuration enregistrée. En mode historique, conserver l’option `--env-file`. Fournir la phrase de sauvegarde à l’aide de `NASSIJ_BACKUP_PASSPHRASE` et la conserver à part.
+
+Le dossier indiqué par la commande contient deux fichiers chiffrés. `database.nsb` couvre la base, y compris les photos et pièces stockées dans MariaDB. `installation.nsb` contient la configuration utilisée, les fichiers privés et les preuves d’activation de l’instance, ainsi qu’une empreinte de `database.nsb`. Garder les deux fichiers et le marqueur de fin ensemble. La sauvegarde des distributions déjà téléchargées peut être effectuée séparément.
+
+Vérifier avec `node apps/nassij/src/backup.js verify-checkpoint <dossier-absolu>`. Pour récupérer les fichiers, utiliser `unpack-checkpoint <dossier-absolu> <nouveau-dossier-absolu>` sous un parent privé. La commande refuse une destination existante. Restaurer `database.nsb` dans une base dédiée vide avec la version source. Préserver le même identifiant, les clés d’instance et de configuration, et le même domaine pour un retour sur le même hébergement.
+
+Pour une bascule, effectuer la dernière capture après arrêt du service et de ses tâches planifiées. La récupération décrite ici prépare des données de reprise à part. La mise en service ou le retour de l’application restent des opérations distinctes.
+
 ## Courriels
 
 Dans l’assistant, ouvrir **Courriels SMTP** pour renseigner l’hôte du relais, le port, l’identifiant, le mot de passe et l’adresse d’envoi. Sélectionner **TLS dès la connexion** ou **STARTTLS** selon les paramètres du prestataire. L’assistant vérifie la connexion chiffrée et l’authentification avant d’enregistrer ces réglages dans le dossier privé. Après installation, vérifier l’expéditeur en envoyant un avis à une adresse de test autorisée. [Contrôle de connexion du relais](https://nodemailer.com/smtp#verifying-the-configuration)
