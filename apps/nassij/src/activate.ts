@@ -198,15 +198,27 @@ export async function autoRenew(pool: Pool, config: AssociationConfig, store: St
   if (!await store.read()) return 'not-activated' as const;
   const name = 'nassij:renew:' + config.installationId;
   const connection = await pool.getConnection();
+  let acquired: number | undefined;
   try {
     const [rows] = await connection.execute<(RowDataPacket & { acquired: number | null })[]>(
       'SELECT GET_LOCK(?, 0) AS acquired', [name]);
-    if (rows[0]?.acquired === 0) return 'waiting' as const;
-    if (rows[0]?.acquired !== 1) throw new Error('RENEWAL_LOCK_UNAVAILABLE');
+    const result = rows[0]?.acquired;
+    if (result !== 0 && result !== 1) throw new Error('RENEWAL_LOCK_UNAVAILABLE');
+    acquired = result;
+    if (acquired === 0) return 'waiting' as const;
     return await renewWhenDue(pool, config, store, now);
   } finally {
-    // Closing the session releases its lock even if the database connection failed during renewal.
-    connection.destroy();
+    if (acquired === undefined) {
+      connection.destroy();
+    } else {
+      try {
+        if (acquired === 1) await connection.execute('SELECT RELEASE_LOCK(?)', [name]);
+        connection.release();
+      } catch (error) {
+        connection.destroy();
+        throw error;
+      }
+    }
   }
 }
 
