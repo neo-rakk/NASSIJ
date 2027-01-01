@@ -68,6 +68,11 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
     const exercises = await rows(db,
       'SELECT id,starts_on,ends_on,closed_at FROM finance_exercise WHERE organisation_id=? ORDER BY starts_on DESC', org);
     const funds = await rows(db, 'SELECT id,label,restriction_text FROM finance_fund WHERE organisation_id=? ORDER BY label', org);
+    const funding = await rows(db,
+      `SELECT g.id,g.kind,g.origin,g.purpose,g.amount,g.decided_on,g.report_due_on,g.reported_on,g.reference,
+         g.report_reference,f.label AS fund FROM finance_funding g LEFT JOIN finance_fund f ON f.id=g.fund_id
+       WHERE g.organisation_id=? ORDER BY g.reported_on IS NOT NULL,g.report_due_on IS NULL,g.report_due_on,g.decided_on
+       LIMIT 200`, org);
     const balances: Row[] = [];
     for (const fund of funds) {
       const balance: string | number | null = await fundBalance(db, String(fund.id));
@@ -145,7 +150,7 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
       `SELECT f.receivable_id,f.kind,f.note,f.recorded_at FROM finance_followup f
        JOIN finance_receivable r ON r.id=f.receivable_id JOIN identity_person p ON p.id=r.person_id
        WHERE p.organisation_id=? ORDER BY f.recorded_at DESC LIMIT 500`, org);
-    return { rights, today: civilToday(), accounts, exercises, funds: balances, sections, persons, debts, payments, statement,
+    return { rights, today: civilToday(), accounts, exercises, funds: balances, funding, sections, persons, debts, payments, statement,
       expenses, trial, analytic, journal, manual, covers, budgets, results, documents, followups, tariffs, offers,
       alerts: await alerts(db, org),
       invoicing: await toInvoice(db, org,

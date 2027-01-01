@@ -110,6 +110,38 @@ function statementSection(lang: Language, data: Data) {
   return heading(lang, ['Relevé bancaire', 'الكشف البنكي']) + lines + form;
 }
 
+const fundingKinds: Record<string, Text> = {
+  donation: ['Don', 'هبة'], grant: ['Subvention', 'إعانة'], contract: ['Contrat', 'عقد'],
+};
+
+function fundingSection(lang: Language, data: Data, record: boolean) {
+  const state = (item: Data['funding'][number]) => item.reported_on
+    ? t(lang, ['Compte rendu remis le', 'سلم التقرير بتاريخ']) + ' ' + dateLine(String(item.reported_on)) + ' · ' +
+      esc(String(item.report_reference))
+    : !item.report_due_on ? t(lang, ['Aucune échéance enregistrée', 'لا يوجد أجل مسجل'])
+      : t(lang, String(item.report_due_on) < data.today ? ['Compte rendu en retard depuis le', 'التقرير متأخر منذ']
+        : ['Compte rendu attendu le', 'التقرير منتظر بتاريخ']) + ' ' + dateLine(String(item.report_due_on));
+  const rows = table(lang, ['Dons, subventions et contrats', 'الهبات والإعانات والعقود'],
+    [['Origine', 'المصدر'], ['Objet', 'الموضوع'], ['Montant', 'المبلغ'], ['Suivi', 'المتابعة']],
+    data.funding.map((item) => [t(lang, fundingKinds[String(item.kind)]!) + ' · <bdi>' + esc(String(item.origin)) + '</bdi> · ' +
+      dateLine(String(item.decided_on)) + ' · <bdi>' + esc(String(item.reference)) + '</bdi>',
+    esc(String(item.purpose)) + (item.fund ? ' · ' + esc(String(item.fund)) : ''),
+    item.amount === null ? '—' : money(item.amount),
+    state(item) + (record && !item.reported_on ? details(t(lang, ['Noter la remise du compte rendu', 'تسجيل تسليم التقرير']) +
+      ' · ' + esc(String(item.origin)), command(lang, 'funding.report', '', ['Enregistrer', 'تسجيل'],
+      hidden('fundingId', String(item.id)))) : '')]));
+  if (!record) return rows;
+  return rows + details(t(lang, ['Enregistrer un don, une subvention ou un contrat', 'تسجيل هبة أو إعانة أو عقد']),
+    command(lang, 'funding.record',
+      select(lang, 'kind', ['Nature', 'الطبيعة'], Object.entries(fundingKinds).map(([id, label]) => ({ id, label: t(lang, label) }))) +
+      input(lang, 'origin', ['Origine', 'المصدر'], 'required maxlength="160"') +
+      input(lang, 'purpose', ['Objet et conditions', 'الموضوع والشروط'], 'required maxlength="500"') +
+      amount(lang, 'amount', ['Montant, si fixé (DZD)', 'المبلغ إن كان محددا (دج)'], false) +
+      input(lang, 'decidedOn', ['Date de l’acceptation ou de la signature', 'تاريخ القبول أو التوقيع'], 'type="date" required') +
+      input(lang, 'reportDueOn', ['Compte rendu attendu le, si prévu', 'تاريخ التقرير المنتظر إن وجد'], 'type="date"') +
+      optional(lang, 'fundId', ['Fonds affecté', 'أموال مخصصة'], data.funds), ['Enregistrer', 'تسجيل']));
+}
+
 export function financePage(lang: Language, recette: boolean, data: Data, error?: string, activityRegistration = false, advancedRecovery = false) {
   const { record, approve } = data.rights;
   const open = data.debts.filter((item) => !item.cancelled_at);
@@ -351,6 +383,7 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     heading(lang, ['Règlements et produits', 'التسديدات والإيرادات']) + payments + paymentForms + statementSection(lang, data) +
     heading(lang, ['Dépenses', 'النفقات']) + expenses + expenseForm +
     heading(lang, ['Fonds affectés', 'الأموال المخصصة']) + covers + coverForms +
+    heading(lang, ['Origine des ressources', 'مصدر الموارد']) + fundingSection(lang, data, record) +
     heading(lang, ['Budget', 'الميزانية']) + budgets + budgetForm +
     heading(lang, ['Écritures manuelles', 'القيود اليدوية']) + manual + manualForm +
     heading(lang, ['Comptes et exercices', 'الحسابات والسنوات المالية']) + exercises + setup +

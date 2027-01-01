@@ -155,6 +155,23 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
     assert.equal((await h.call('/finance/statements/' + current, 'GET', undefined, auditor.cookie)).statusCode, 200);
   }
 
+  // ED-036: where a resource comes from and when an account of its use is due; nothing is booked by it.
+  const booked = (await rows('SELECT id FROM finance_entry')).length;
+  const grantFile = { action: 'funding.record', kind: 'grant', origin: 'Commune fictive', purpose: 'Matériel sportif',
+    amount: '300', decidedOn: overdueOn, reportDueOn: overdueOn };
+  await refused(auditor, grantFile, 'IDENTITY_ACCESS_DENIED');
+  await refused(treasurer, { ...grantFile, reportDueOn: year + '-01-01', decidedOn: today }, 'INVALID_DATE_RANGE');
+  const funding = await ok(treasurer, grantFile);
+  await ok(treasurer, { action: 'funding.record', kind: 'donation', origin: 'Donatrice fictive', purpose: 'Sans condition',
+    decidedOn: today });
+  const financePageFor = async (lang = 'fr') => (await h.call('/finance?lang=' + lang, 'GET', undefined, treasurer.cookie)).body;
+  assert.match(await financePageFor(), /Compte rendu en retard depuis le/);
+  await ok(treasurer, { action: 'funding.report', fundingId: funding });
+  await refused(treasurer, { action: 'funding.report', fundingId: funding }, 'REQUEST_STATE_CONFLICT');
+  assert.match(await financePageFor(), /Compte rendu remis le/);
+  assert.match(await financePageFor('ar'), /مصدر الموارد/);
+  assert.equal((await rows('SELECT id FROM finance_entry')).length, booked);
+
   // A restricted subsidy cannot pay more than it received; requester, approver and payer are separated.
   const fund = await ok(treasurer, { action: 'fund.create', label: 'Subvention fictive', restriction: 'Matériel uniquement' });
   const subsidy = await ok(treasurer, { action: 'payment.declare', payer: 'Commune fictive', method: 'transfer',
