@@ -13,7 +13,9 @@ import { journalIdentity, requireMutationContext } from '../identity/context.ts'
 import { civilToday } from '../profile.ts';
 import { assertDomainReady } from '../takeover/records.ts';
 import { decideManualEntry, manualKinds, requestManualEntry, reverseManualEntry } from './entries.ts';
+import { owned } from './ledger.ts';
 import type { Operation } from './ledger.ts';
+import { centimes } from './money.ts';
 import { decidePayment, declarePayment } from './payments.ts';
 import {
   approveReceivableAmount, cancelReceivable, createReceivable, creditReceivable, invoiceApplication, remindReceivable, rescheduleReceivable,
@@ -38,6 +40,10 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('exercise.open'), startsOn: z.iso.date(), endsOn: z.iso.date(), reference }),
   z.strictObject({ action: z.literal('exercise.close'), exerciseId: id, reference }),
   z.strictObject({ action: z.literal('fund.create'), label, restriction: text, reference }),
+  z.strictObject({ action: z.literal('funding.record'), kind: z.enum(['donation', 'grant', 'contract']), origin: label,
+    purpose: text, amount: amount.optional(), decidedOn: z.iso.date(), reportDueOn: z.iso.date().optional(),
+    fundId: id.optional(), reference }),
+  z.strictObject({ action: z.literal('funding.report'), fundingId: id, reference }),
   z.strictObject({ action: z.literal('fund.cover.request'), fundId: id, bankAccountId: id, amount, reason: text, reference }),
   z.strictObject({ action: z.literal('fund.cover.approve'), transferId: id, reference }),
   z.strictObject({ action: z.literal('fund.cover.reject'), transferId: id, reference }),
@@ -91,6 +97,7 @@ const record = 'finance.record';
 const approve = 'finance.approve';
 const rights: Record<Command['action'], Permission> = {
   'account.create': record, 'exercise.open': approve, 'exercise.close': approve, 'fund.create': record,
+  'funding.record': record, 'funding.report': record,
   'fund.cover.request': record, 'fund.cover.approve': approve, 'fund.cover.reject': approve, 'receivable.create': record,
   'application.invoice': record, 'receivable.cancel': approve, 'receivable.credit': approve, 'receivable.terms': approve,
   'receivable.remind': record, 'receivable.approve-amount': approve, 'tariff.propose': record, 'tariff.approve': approve,
@@ -152,6 +159,28 @@ async function run(operation: Operation & { context: Rights }, command: Command)
       await db.execute('INSERT INTO finance_fund VALUES (?,?,?,?,?)',
         [fund, organisation, command.label, command.restriction, command.reference]);
       return fund;
+    }
+    case 'funding.record': {
+      if (command.decidedOn > civilToday() || command.reportDueOn && command.reportDueOn < command.decidedOn) {
+        throw new RequestError(422, 'INVALID_DATE_RANGE');
+      }
+      await owned(operation, 'finance_fund', command.fundId);
+      const funding = randomUUID();
+      await db.execute(
+        `INSERT INTO finance_funding (id,organisation_id,kind,origin,purpose,amount,decided_on,report_due_on,fund_id,reference)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        [funding, organisation, command.kind, command.origin, command.purpose,
+          command.amount === undefined ? null : centimes(command.amount), command.decidedOn, command.reportDueOn ?? null,
+          command.fundId ?? null, command.reference]);
+      return funding;
+    }
+    case 'funding.report': {
+      // Said once: a second account of the same funding would silently replace the first proof.
+      const [result] = await db.execute<ResultSetHeader>(
+        `UPDATE finance_funding SET report_reference=?,reported_on=? WHERE id=? AND organisation_id=?
+         AND reported_on IS NULL`, [command.reference, civilToday(), command.fundingId, organisation]);
+      if (!result.affectedRows) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+      return command.fundingId;
     }
     case 'fund.cover.request': return requestFundCover(operation, command);
     case 'fund.cover.approve':
