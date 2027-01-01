@@ -435,7 +435,8 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     t(lang, ['Aucun encaissement en espèces ni en ligne. Un règlement n’est acquis qu’après rapprochement par une autre personne. Le plan de comptes et la fiscalité restent à valider par un professionnel.',
       'لا قبض نقدي ولا دفع إلكتروني. لا يعتبر التسديد نهائياً إلا بعد مطابقته من شخص آخر. يبقى المخطط المحاسبي والجباية للتحقق من طرف مختص.']) + '</p>' +
     alertList + invoicing + heading(lang, ['Créances', 'الديون']) +
-    (advancedRecovery ? `<p><a href="/finance/recovery?lang=${lang}">${t(lang, ['Tableau de recouvrement Pro', 'لوحة تحصيل الديون برو'])}</a></p>` +
+    (advancedRecovery ? `<p><a href="/finance/recovery?lang=${lang}">${t(lang, ['Tableau de recouvrement Pro', 'لوحة تحصيل الديون برو'])}</a> · <a href="/finance/cash?lang=${lang}">${t(lang,
+      ['Trésorerie prévisible et rapprochement assisté', 'الخزينة المتوقعة والمطابقة المساعدة'])}</a></p>` +
       (record ? campaignForm(lang) : '') + reminderRules(lang, data, data.rights.approve) :
       `<p>🔒 ${t(lang, ['Pro : tableau de recouvrement par nature et ancienneté', 'برو: لوحة تحصيل الديون حسب النوع والمدة'])}</p>`) + debts + receivableForm +
     heading(lang, ['Tarifs', 'التعريفات']) + tariffs + tariffForm +
