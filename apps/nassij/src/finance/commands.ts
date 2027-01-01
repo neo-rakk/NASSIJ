@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { receivableKinds } from './kinds.ts';
+import { remindCampaign } from './campaign.ts';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
@@ -60,6 +61,8 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('tariff.approve'), tariffId: id, reference }),
   z.strictObject({ action: z.literal('tariff.reject'), tariffId: id, reference }),
   z.strictObject({ action: z.literal('receivable.remind'), receivableId: id, note: text, reference }),
+  z.strictObject({ action: z.literal('receivable.remind-campaign'), minDaysLate: z.string().regex(/^[1-9]\d{0,2}$/),
+    kind: kinds.optional(), note: text, reference }),
   z.strictObject({ action: z.literal('receivable.reschedule'), receivableId: id, dueOn: z.iso.date(), note: text, reference }),
   z.strictObject({ action: z.literal('payment.declare'), payer: label, payerPersonId: id.optional(),
     method: z.enum(['transfer', 'ccp', 'cheque']),
@@ -101,7 +104,7 @@ const rights: Record<Command['action'], Permission> = {
   'funding.record': record, 'funding.report': record,
   'fund.cover.request': record, 'fund.cover.approve': approve, 'fund.cover.reject': approve, 'receivable.create': record,
   'application.invoice': record, 'receivable.cancel': approve, 'receivable.credit': approve, 'receivable.terms': approve,
-  'receivable.remind': record, 'receivable.approve-amount': approve, 'tariff.propose': record, 'tariff.approve': approve,
+  'receivable.remind': record, 'receivable.remind-campaign': record, 'receivable.approve-amount': approve, 'tariff.propose': record, 'tariff.approve': approve,
   'tariff.reject': approve,
   'receivable.reschedule': approve, 'payment.declare': record, 'payment.reconcile': approve, 'payment.reject': approve,
   'payment.reverse': approve, 'expense.request': record, 'refund.request': record, 'expense.approve': approve,
@@ -110,7 +113,9 @@ const rights: Record<Command['action'], Permission> = {
   'entry.reject': approve, 'entry.reverse': approve,
 };
 
-async function run(operation: Operation & { context: Rights }, command: Command): Promise<string> {
+async function run(
+  operation: Operation & { context: Rights }, config: AssociationConfig, command: Command,
+): Promise<string> {
   const { db, context } = operation;
   const organisation = context.organisationId;
   switch (command.action) {
@@ -126,6 +131,7 @@ async function run(operation: Operation & { context: Rights }, command: Command)
         [account, organisation, command.code, command.label, command.kind, command.reference]);
       return account;
     }
+    case 'receivable.remind-campaign': return remindCampaign(operation, config, command);
     case 'exercise.open': {
       if (command.endsOn <= command.startsOn) throw new RequestError(422, 'INVALID_DATE_RANGE');
       const [overlap] = await db.execute<RowDataPacket[]>(
@@ -246,7 +252,7 @@ export async function operateFinance(pool: Pool, config: AssociationConfig, inpu
     const allowed = (await liveGrants(db, actor.personId)).some((grant) => grant.permission === rights[command.action] &&
       grant.family_id === null && grant.organ_id === null);
     if (!allowed) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
-    const subject = await run({ db, context, ...actor }, command);
+    const subject = await run({ db, context, ...actor }, config, command);
     await journalIdentity(db, context,
       { actor: actor.accountId, action: 'finance.' + command.action, subject, reference: command.reference });
     return { id: subject };
