@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { createWriteStream } from 'node:fs';
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -10,7 +12,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createGzip } from 'node:zlib';
-import { generateKeyPair } from 'jose';
+import { exportSPKI, generateKeyPair, importJWK, jwtVerify } from 'jose';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
 import { pack } from 'tar-stream';
@@ -20,6 +22,7 @@ import { cacheUpdate, runningVersion } from '../../apps/nassij/src/update-availa
 import { extractUpdateArchive } from '../../apps/nassij/src/update-archive.ts';
 import { prepareUpdateCandidate } from '../../apps/nassij/src/update-candidate.ts';
 import { saveCheckpoint } from '../../apps/nassij/src/update-checkpoint.ts';
+import { readActiveDeployment, readPendingDeployment, setPendingDeployment } from '../../apps/nassij/src/update-deployment-state.ts';
 import { signUpdateManifest } from '../../packages/contracts/src/distribution-update-v1.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 
@@ -134,6 +137,7 @@ test('mise à jour sur base isolée depuis les archives compilées cPanel et VPS
   const [kept] = await occupied.pool.query<RowDataPacket[]>('SELECT id FROM donnees_existantes');
   assert.equal(kept[0]?.id, 7);
 
+  const candidates = new Map<string, string>();
   for (const [platform, target] of [['cpanel', cpanel], ['vps', vps]] as const) {
     const candidate = () => prepareUpdateCandidate(config, { ...input, target: target.settings, platform });
     await assert.rejects(candidate(), { code: 'ER_NO_SUCH_TABLE' });
@@ -142,6 +146,7 @@ test('mise à jour sur base isolée depuis les archives compilées cPanel et VPS
     await target.pool.query('CREATE TABLE reprise_recette (id INT PRIMARY KEY)');
     await target.pool.query('INSERT INTO reprise_recette VALUES (1)');
     const completed = await candidate();
+    candidates.set(platform, completed.directory);
     assert.equal(await readFile(ready, 'utf8'), version + '\n');
     assert.equal((await candidate()).directory, completed.directory);
     const [data] = await target.pool.query<RowDataPacket[]>('SELECT id,licence_id,recette_migration FROM installation');
@@ -157,4 +162,119 @@ test('mise à jour sur base isolée depuis les archives compilées cPanel et VPS
   const [untouched] = await source.pool.query<RowDataPacket[]>('SELECT * FROM installation');
   assert.equal(untouched[0]?.licence_id, licenceId);
   assert.equal(untouched[0]?.recette_migration, undefined);
+
+  await t.test('redémarrage guidé : report tant que le service tourne, retour puis bascule',
+    { skip: process.platform !== 'linux' }, async () => {
+      const standby = await database();
+      const home = directory;
+      const candidate = candidates.get('cpanel')!;
+      await symlink(join(compiled, 'node_modules'), join(candidate, 'app', 'node_modules'));
+      const cfg = (target: typeof source.settings, storage: string) => ({
+        NASSIJ_DB_HOST: target.host, NASSIJ_DB_PORT: String(target.port), NASSIJ_DB_NAME: target.database,
+        NASSIJ_DB_USER: target.user, NASSIJ_DB_PASSWORD: target.password, NASSIJ_MODE: 'recette',
+        NASSIJ_PUBLIC_ORIGIN: config.origin, NASSIJ_PRIVATE_STORAGE: storage, NASSIJ_INSTALLATION_ID: installationId,
+        NASSIJ_SETUP_SECRET: randomBytes(32).toString('base64url'), NASSIJ_IDENTITY_KEY: randomBytes(32).toString('base64url'),
+      });
+      await writeFile(join(home, 'installation.json'), JSON.stringify(cfg(source.settings, privateStorage)), { mode: 0o600 });
+      await writeFile(join(candidate, 'deployment-env.json'),
+        JSON.stringify(cfg(occupied.settings, join(candidate, 'recovery', 'private'))), { mode: 0o600 });
+
+      const reserve = createServer();
+      reserve.listen(0, '127.0.0.1');
+      await once(reserve, 'listening');
+      const listen = (reserve.address() as { port: number }).port;
+      await new Promise<void>((resolve) => reserve.close(() => resolve()));
+      const uri = 'http://127.0.0.1:' + listen;
+      const environment = { PATH: process.env.PATH, NASSIJ_INSTALL_HOME: home, NASSIJ_PORT: String(listen),
+        NASSIJ_BACKUP_PASSPHRASE: passphrase,
+        NASSIJ_LICENCE_PUBLIC_KEYS: JSON.stringify({ [keyId]: await exportSPKI(publicKey) }) };
+      const launch = async () => {
+        const child = spawn(process.execPath, ['-e', "require('./app.cjs')"], { cwd: compiled, env: environment });
+        let output = '';
+        child.stdout.on('data', (data: Buffer) => { output += data.toString(); });
+        child.stderr.on('data', (data: Buffer) => { output += data.toString(); });
+        const stop = async () => {
+          if (child.exitCode !== null || child.signalCode !== null) return;
+          const ended = once(child, 'close');
+          child.kill();
+          await ended;
+        };
+        dispose.push(stop);
+        for (let i = 0; i < 100; i++) {
+          if (await fetch(uri + '/health').then((res) => res.ok, () => false)) return { stop, output: () => output };
+          if (child.exitCode !== null) break;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        assert.fail(output || 'Processus compilé sans réponse de santé');
+      };
+
+      await setPendingDeployment(home, { directory: candidate, version, trying: false });
+      const old = await launch();
+      assert.match(old.output(), /retour à la version précédente/);
+      assert.equal(await readActiveDeployment(home), undefined);
+      assert.equal(await readPendingDeployment(home), undefined);
+      const settings = join(home, 'standby.json');
+      await writeFile(settings, JSON.stringify(standby.settings), { mode: 0o600 });
+      const queue = () => run(process.execPath, ['apps/nassij/src/update.js', 'queue', 'cpanel', settings],
+        { cwd: compiled, env: environment });
+      await assert.rejects(queue(), /UPDATE_SERVICE_RUNNING/);
+      await old.stop();
+
+      const next = `${major}.${minor}.${patch! + 2}`;
+      await writeFile(manifest, JSON.stringify({ ...JSON.parse(await readFile(manifest, 'utf8')), version: next }));
+      await writeFile(join(fixture, 'apps', 'nassij', 'migrations', '999-recette-update.sql'),
+        "ALTER TABLE installation ADD COLUMN IF NOT EXISTS recette_migration VARCHAR(32);\n" +
+        "UPDATE installation SET recette_migration='bascule recetee' WHERE singleton=1;\n");
+      const staged = join(privateStorage, 'updates', next + '-cpanel');
+      await mkdir(staged, { recursive: true, mode: 0o700 });
+      const newZip = join(staged, 'NASSIJ.zip');
+      await run('zip', ['-qr', newZip, '.'], { cwd: fixture });
+      const encrypted = await signUpdateManifest({
+        environment: 'recette', iss: 'urn:nassij:licences:recette', iat: 1,
+        version: next, sourceMinimum: current, mariaDbMinimum: '10.11.0',
+        notes: { fr: 'Version de bascule fictive', ar: 'نسخة تجريبية' },
+        files: { cpanel: await digest(newZip), vps: await digest(tarPath) },
+      }, privateKey, keyId);
+      const content = await readFile(newZip);
+      const signingKey = await importJWK(instance.publicJwk, 'EdDSA');
+      const publisher = createServer(async (request, response) => {
+        try {
+          assert.equal(request.url, '/api/v1/updates/archives');
+          const chunks: Buffer[] = [];
+          for await (const part of request) chunks.push(part as Buffer);
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          const { payload } = await jwtVerify(body.request, signingKey, { audience: 'update-download', algorithms: ['EdDSA'] });
+          assert.equal(payload.activationId, activation.activationId);
+          assert.deepEqual(payload['archive'], { from: current, version: next, platform: 'cpanel' });
+          response.writeHead(200, { 'content-length': content.length }).end(content);
+        } catch {
+          response.writeHead(403).end();
+        }
+      });
+      publisher.listen(0, '127.0.0.1');
+      await once(publisher, 'listening');
+      dispose.push(() => { publisher.closeAllConnections(); return new Promise<void>((resolve) => publisher.close(() => resolve())); });
+      await activationStore(privateStorage).write({ ...activation, renewedAt: new Date().toISOString(),
+        server: 'http://127.0.0.1:' + (publisher.address() as { port: number }).port });
+      await cacheUpdate(config, encrypted);
+      assert.equal(JSON.parse((await queue()).stdout).version, next);
+      assert.equal((await readPendingDeployment(home))?.version, next);
+      const switched = await launch();
+      assert.equal((await readActiveDeployment(home))?.version, next);
+      assert.equal(await readPendingDeployment(home), undefined);
+      const [applied] = await standby.pool.query<RowDataPacket[]>('SELECT id,licence_id,recette_migration FROM installation');
+      assert.deepEqual({ ...applied[0] }, { id: installationId, licence_id: licenceId, recette_migration: 'bascule recetee' });
+      const state = await run(process.execPath, ['--input-type=module', '-e',
+        "import { scheduledEnvironment } from './apps/nassij/src/installation-config.js'; console.log((await scheduledEnvironment()).NASSIJ_DB_NAME)"],
+      { cwd: compiled, env: environment });
+      assert.equal(state.stdout.trim(), standby.settings.database);
+      await standby.pool.execute("INSERT INTO audit_event (action) VALUES ('update.recette.apres-bascule')");
+      await switched.stop();
+      const restarted = await launch();
+      assert.equal((await readActiveDeployment(home))?.version, next);
+      await restarted.stop();
+      const [after] = await standby.pool.query<RowDataPacket[]>(
+        "SELECT id FROM audit_event WHERE action='update.recette.apres-bascule'");
+      assert.equal(after.length, 1);
+    });
 });

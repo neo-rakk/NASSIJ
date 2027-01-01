@@ -74,7 +74,9 @@ function installationForm(body: unknown) {
 type Period = RowDataPacket & { kind: string; starts_on: string; ends_on: string };
 type Audit = RowDataPacket & { action: string; occurred_at: string };
 
-export async function createAssociationApp(pool: Pool, config: Config, options: { appRoot: string; migrations: URL }) {
+export async function createAssociationApp(pool: Pool, config: Config, options: {
+  appRoot: string; migrations: URL; starting?: () => boolean; checkingStartup?: () => boolean;
+}) {
   await requireMigrations(pool, 'nassij', options.migrations);
   await verifyPrivateStorage(config.privateStorage, options.appRoot);
   config.instanceKey = (await ensureInstanceKey(config.privateStorage)).thumbprint;
@@ -92,6 +94,12 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     }
   });
   const app = await createHttpApp(config.proxyPeers);
+  const starting = options.starting;
+  if (starting) app.addHook('onRequest', async (request, reply) => {
+    if (starting() && !(options.checkingStartup?.() && request.url === '/health')) {
+      return reply.code(503).header('retry-after', '10').send({ status: 'updating' });
+    }
+  });
   const recette = config.mode === 'recette';
   const secure = config.origin.startsWith('https:');
   if (secure) app.addHook('onRequest', async (_request, reply) => {
@@ -262,11 +270,19 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     return reply.type('text/css; charset=utf-8').send(/^#[\da-f]{6}$/i.test(accent) ? ':root{--accent:' + accent + '}' : '');
   });
   // Lease renewal needs no cron and no permanent worker: the running server checks hourly whether a day has passed.
-  const renewIfDue = () => void autoRenew(pool, config, renewals)
-    .catch(() => app.log.error({ code: 'LICENCE_RENEWAL_FAILED' }));
+  let renewal: Promise<unknown> | undefined;
+  const renewIfDue = () => {
+    if (options.starting?.() || renewal) return;
+    renewal = autoRenew(pool, config, renewals)
+      .catch(() => app.log.error({ code: 'LICENCE_RENEWAL_FAILED' }))
+      .finally(() => { renewal = undefined; });
+  };
   const timer = setInterval(renewIfDue, 3_600_000).unref();
   app.addHook('onReady', async () => renewIfDue());
-  app.addHook('onClose', async () => clearInterval(timer));
+  app.addHook('onClose', async () => {
+    clearInterval(timer);
+    await renewal;
+  });
   registerInitialSecurity(app, pool, config, requireOrigin);
   registerIdentity(app, pool, config, token, requireOrigin);
   registerGovernance(app, pool, config, token, requireOrigin);
@@ -279,7 +295,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   registerEdition(app, pool, config, token);
   await registerCards(app, pool, config, token, requireOrigin);
   await registerSite(app, pool, config, token, requireOrigin);
-  registerCommunication(app, pool, config, token, requireOrigin);
+  registerCommunication(app, pool, config, token, requireOrigin, options.starting);
   await registerImports(app, pool, config, token, requireOrigin);
   registerTakeover(app, pool, config, token, requireOrigin);
   registerAssets(app, pool, config, token, requireOrigin);
