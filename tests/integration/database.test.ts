@@ -799,7 +799,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
   });
 
   const [emissions] = await commercial.pool.query<(RowDataPacket & { total: number })[]>('SELECT COUNT(*) AS total FROM licence_issuance');
-  assert.equal(Number(emissions[0]?.total), 7);
+  assert.equal(Number(emissions[0]?.total), 8);
 });
 
 test('Recettes métier sur MariaDB : gouvernance, activités, finance, imports et sport', { timeout: 420_000 }, async (t) => {
