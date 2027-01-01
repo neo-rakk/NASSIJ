@@ -64,6 +64,14 @@ Compléments et réserves détaillés dans la [consolidation du lot 3](lot-3-con
 - Pas d'annulation d'une inscription confirmée : l'affectation peut être terminée, les conséquences financières relèvent du lot 4.
 - Le site public (contenu, actualités, présentation) relève du lot 5.
 
+## Dossiers sportifs (ED-029)
+
+Dans un CSA Pro, ouvrir **Activités → Configuration sportive → Dossiers sportifs**. Le responsable d’activités peut définir les justificatifs requis pour chaque discipline avec la référence de la décision applicable. Enregistrer l’affiliation, la licence sportive ou l’assurance déjà délivrée, avec l’organisme émetteur, la période de validité et la copie privée ou le lieu de conservation. La vérification revient à un autre responsable. La date civile d’Algérie détermine le statut affiché. Un renouvellement ajoute une nouvelle preuve et un retrait conserve l’historique.
+
+Seules les personnes qui cumulent la gestion globale des activités et celle des personnes accèdent aux détails des justificatifs d’aptitude côté gestion. Conserver une preuve limitée à l’aptitude, sans diagnostic. Le sportif et ses représentants ou lecteurs autorisés retrouvent leurs preuves dans **Mes activités → Mes dossiers sportifs**. Le paiement ne confère aucun droit de consultation. Les pièces sont servies depuis le dossier privé. L’export filtré restitue les métadonnées accessibles et l’historique, tandis que la sauvegarde de la base conserve les pièces pour la restauration.
+
+L’expiration du bail suspend les mutations et conserve les lectures et exports autorisés. La validité réelle des documents et les règles de chaque discipline relèvent de la structure et de #86.
+
 ## Preuves
 
 `tests/integration/activities.ts`, exécuté sur MariaDB pour un CSA et une association fictifs : droits refusés, concurrence sur la dernière place, pièces refusées, cloisonnement entre familles, archives, contrôle axe FR/AR à 360 px et dépôt réel par navigateur.

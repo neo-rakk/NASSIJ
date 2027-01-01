@@ -18,6 +18,8 @@ Les décisions [#78 §J/L/M](https://github.com/neo-rakk/NASSIJ/issues/78), [#77
 
 **Matrice de référence V1.1 (46 exigences) : 25 T / 19 P / 2 N**, soit 54,3 % entièrement développées et recettées, et 44/46 au moins partiellement implémentées. Compteur historique des 54 lignes : 25 T / 19 P / 8 N / 2 H. Six extensions Pro non livrées sont reportées V1.2 : ED-018 automatisation avancée, ED-027 pédagogie avancée, ED-037 paiement métier en ligne, ED-046 connecteurs communication, ED-048 rapports avancés, ED-050 API/intégrations externes. ED-029 dossiers sportifs et ED-031 compétitions/déplacements restent N/V1.1. Les 19 P restent à finaliser. Les mandats additionnels #78 restent hors décompte ; aucune qualification réelle acquise, 46 Q0 sur le périmètre historique applicable, six QX V1.1/Q0 futur et deux H. Voir [EDITIONS-001](docs/cdc/EDITIONS-001.md).
 
+**Objectif commercial.** Le porteur demande 39 fonctionnalités Gratuit et 60 Pro opérationnelles et recettées avant ouverture. La matrice de référence compte 31 exigences communes, 9 extensions Pro pour associations et CSA, et 6 exigences réservées aux CSA Pro. La consolidation rattachera chaque fonctionnalité commerciale à une exigence V1.1 et à sa preuve, avec le profil applicable. Les six reports restent en V1.2. L’écart de granularité est suivi dans [EDITIONS-001](docs/cdc/EDITIONS-001.md).
+
 **Ordre séquentiel obligatoire :**
 1. #47 et S1 déjà terminés ; conserver les acquis.
 2. #78 P1 : vitrine premium FR/AR, portail client et éditeur sur nassij.org ; P2 : serveur de licences, éligibilité et SlickPay éditeur (vente de licences, distincte d'ED-037).
@@ -77,6 +79,8 @@ Les décisions [#78 §J/L/M](https://github.com/neo-rakk/NASSIJ/issues/78), [#77
 **P3-C — Planification.** [#131](https://github.com/neo-rakk/NASSIJ/pull/131) a intégré la console de maintenance FR/AR sur `43a4cfa` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/53089171989). Le VPS guidé demande le redémarrage et le parcours cPanel indique les étapes dans le panneau. La recette Linux enchaîne les deux formats compilés et vérifie l’annulation, le retrait du paquet et la préservation des écritures après mise à jour.
 
 **P3 — Distributions.** Le build de recette protège les modules et le lanceur par minification en conservant leurs chemins. La CI contrôle le contenu des archives, leur reproductibilité et l’exécution des paquets. Les archives des instances sont récupérables avec leurs sommes et leur notice. L’usage en production relève des preuves externes de #86 et, pour le paquet éditeur, de la réconciliation des retouches AGT.
+
+**Reprise métier.** [#132](https://github.com/neo-rakk/NASSIJ/pull/132) est intégrée sur `ca98aa5` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/53091099800). P1 à P3 sont livrés côté logiciel. Reprise de [#106 S2](https://github.com/neo-rakk/NASSIJ/issues/106) depuis le patch conservé sur `a78739d4`, puis ED-030 et ED-031 avant la gouvernance CSA et les autres exigences V1.1. La qualification terrain suit #86 et AGT gère la réconciliation de la vitrine.
 
 ## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
 

@@ -40,7 +40,7 @@ type Section = Row & {label:string;discipline:string|null;discipline_id:string|n
 type Group = Row & {section_id:string;label:string;season:string;discipline_id:string|null;category_id:string|null;season_id:string|null;
   kind:'group'|'team'|null;archived_at:string|null;section_archived:string|null};
 
-async function manager(db:PoolConnection,session:string|undefined) {
+export async function sportManager(db:PoolConnection,session:string|undefined) {
   const actor=await individualActor(db,session);
   const grants=await liveGrants(db,actor.personId);
   if (!grants.some(grant=>grant.permission==='activities.manage'&&grant.family_id===null&&grant.organ_id===null)) {
@@ -75,7 +75,7 @@ async function discipline(db:PoolConnection,organisation:string,disciplineId:str
   if (row.archived_at&&!allowArchived) throw new RequestError(409,'REQUEST_STATE_CONFLICT');
   return row;
 }
-async function operationalDiscipline(db:PoolConnection,config:AssociationConfig,context:{organisationId:string;profile:string;version:number},disciplineId:string) {
+export async function operationalDiscipline(db:PoolConnection,config:AssociationConfig,context:{organisationId:string;profile:string;version:number},disciplineId:string) {
   const row=await discipline(db,context.organisationId,disciplineId);
   if (!row.declaration_key||!(await qualifiedDeclarations(db,config,context)).some(entry=>entry.key===row.declaration_key))
     throw new RequestError(409,'PROFILE_INCONSISTENT');
@@ -87,7 +87,7 @@ export async function operateSportCatalogue(pool:Pool,config:AssociationConfig,s
   const command=parsed.data;
   return transaction(pool,async db=>{
     const context=await requireMutationContext(db,config);
-    const actor=await manager(db,session);
+    const actor=await sportManager(db,session);
     requireFeature(context,'ED-028');
     const org=context.organisationId;
     let subject:string=randomUUID();
@@ -192,7 +192,7 @@ export async function operateSportCatalogue(pool:Pool,config:AssociationConfig,s
 
 async function sportReadContext(db:PoolConnection,config:AssociationConfig,session:string|undefined) {
   const context=await requireSecurityContext(db,config);
-  await manager(db,session);
+  await sportManager(db,session);
   const {rights,nature}=await installedEdition(db,config);
   // No licence expiry may conceal a previously recorded sporting history.
   if (!nature||!featureAvailable('ED-028','pro',nature)) throw new RequestError(409,'PROFILE_ACTIVITY_FORBIDDEN');

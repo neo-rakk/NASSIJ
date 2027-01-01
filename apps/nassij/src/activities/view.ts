@@ -613,7 +613,7 @@ export function claimsPage(lang:Language,recette:boolean,data:Data<typeof claimD
     '<p>'+link(lang,'/activities/mine',t(lang,['Mes activités','نشاطاتي']))+'</p>'+form+heading(lang,['Mes demandes','طلباتي'])+history,recette,path);
 }
 
-export function minePage(lang: Language, recette: boolean, data: Data<typeof myActivities>, error?: string) {
+export function minePage(lang: Language, recette: boolean, data: Data<typeof myActivities>, error?: string, sport=false) {
   const sessionName=(session:Record<string,unknown>)=>session.title_fr?title(lang,session):esc(String(session.label));
   const cancelled=(value:unknown)=>value?' · '+t(lang,['Annulée','ملغاة']):'';
   const content = data.map((person) => `<section class="panel"><h2>${esc(person.name)}</h2>` +
@@ -642,6 +642,7 @@ export function minePage(lang: Language, recette: boolean, data: Data<typeof myA
       'البرنامج والسجل الشخصيان، بما في ذلك آخر 200 ملف نشاط. لا يعد العرض إذنا بالدخول؛ يتم التحقق من التذكرة والدفع والحقوق عند الدخول.'])+'</p>'+
     '<p>' + link(lang, '/identity', t(lang, ['Retour à mon dossier', 'العودة إلى ملفي'])) + ' · '+link(lang,'/cards/tickets/mine',t(lang,['Mes billets','تذاكري']))+' · '+link(lang,'/activities/claims',t(lang,['Rattacher un dossier public','ربط ملف عام']))+' · '+
       link(lang,'/finance/mine',t(lang,['Mes reçus','وصولاتي']))+' · '+
-      link(lang,'/activities/attestations/mine',t(lang,['Mes attestations','شهاداتي']))+'</p>' + content,
+      link(lang,'/activities/attestations/mine',t(lang,['Mes attestations','شهاداتي']))+
+      (sport?' · '+link(lang,'/activities/sport/dossiers/mine',t(lang,['Mes dossiers sportifs','ملفاتي الرياضية'])):'')+'</p>' + content,
   recette, '/activities/mine');
 }
