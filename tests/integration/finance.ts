@@ -483,8 +483,20 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
       late)).length, 1);
     assert.equal((await rows(`SELECT f.id FROM finance_followup f JOIN finance_receivable r ON r.id=f.receivable_id
       WHERE r.person_id=? AND f.note='Rappel de recette'`, child)).length, 0, 'nobody to reach, nothing recorded');
+    // A plan splits exactly what is left, and moves the deadline to its last part.
+    const firstDueOn = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10);
+    const plan = { action: 'receivable.plan', receivableId: late, count: '3', firstDueOn, note: 'Accord de recette' };
+    await refused(treasurer, plan, 'IDENTITY_ACCESS_DENIED');
+    await refused(president, { ...plan, firstDueOn: today }, 'INVALID_DATE_RANGE');
+    await ok(president, plan);
+    const [parts] = await rows(`SELECT COUNT(*) AS parts,SUM(i.amount) AS total,MAX(i.due_on)=MAX(r.due_on) AS ends
+      FROM finance_installment i JOIN finance_receivable r ON r.id=i.receivable_id WHERE r.id=?`, late);
+    assert.deepEqual([Number(parts!.parts), Number(parts!.total), Number(parts!.ends)], [3, 5000, 1]);
+    assert.match((await h.call('/finance', 'GET', undefined, president.cookie)).body, /Échéancier/);
   } else {
     await refused(treasurer, campaign, 'PRO_FEATURE_REQUIRED');
+    await refused(president, { action: 'receivable.plan', receivableId: randomUUID(), count: '3', firstDueOn: year + '-12-31',
+      note: 'Accord de recette' }, 'PRO_FEATURE_REQUIRED');
   }
 
   // Concurrent commands never pay or collect the same money twice.
