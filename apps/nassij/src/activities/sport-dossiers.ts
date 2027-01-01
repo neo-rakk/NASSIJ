@@ -16,7 +16,7 @@ import { scanUploads } from './public.ts';
 import type { Upload } from './public.ts';
 import { operationalDiscipline, sportManager } from './sport-catalogue.ts';
 const kinds=['affiliation','licence','club-insurance','person-insurance','aptitude'] as const;
-type SportRecordKind=typeof kinds[number];
+export type SportRecordKind=typeof kinds[number];
 const clubKind=(kind:SportRecordKind)=>kind==='affiliation'||kind==='club-insurance';
 const id=z.uuid();
 const text=(max:number)=>z.string().trim().min(1).max(max);
@@ -46,6 +46,14 @@ async function one<T extends Row>(db:PoolConnection,sql:string,values:(string|nu
   return rows[0];
 }
 const list=async<T extends RowDataPacket>(db:PoolConnection,sql:string,values:(string|number|null)[])=>(await db.execute<T[]>(sql,values))[0];
+
+export async function validSportEvidence(db:PoolConnection,organisation:string,discipline:string,person:string,
+  kind:SportRecordKind,from:string,through=from) {
+  const [proof]=await list<Row>(db,`SELECT id FROM sport_record WHERE organisation_id=? AND discipline_id=? AND kind=?
+    AND subject_key=? AND verified_at IS NOT NULL AND withdrawn_at IS NULL AND valid_from<=? AND (valid_until IS NULL OR valid_until>=?)
+    ORDER BY valid_from DESC,id LIMIT 1`,[organisation,discipline,kind,clubKind(kind)?organisation:person,from,through]);
+  return proof?.id??null;
+}
 async function readContext(db:PoolConnection,config:AssociationConfig) {
   const context=await requireSecurityContext(db,config);
   const {nature,rights}=await installedEdition(db,config);

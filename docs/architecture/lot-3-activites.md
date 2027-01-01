@@ -78,6 +78,14 @@ Créer la campagne d’examen dans les activités puis ouvrir **Grades → Exame
 
 Pour un candidat confirmé, consigner la réussite, l’échec ou l’absence avec le procès-verbal. Une réussite exige le grade préalable de la bonne discipline et les justificatifs requis, vérifiés et valides à la date de l’examen. Enregistrer ensuite le grade sur la décision distincte de l’autorité. En cas de correction, retirer d’abord le grade actif, puis le résultat, et consigner le résultat corrigé avec sa référence. Le registre conserve les grades externes déjà enregistrés. Les candidats et les lecteurs autorisés consultent les résultats depuis leur dossier sportif. La preuve de compétence réelle suit #86.
 
+## Compétitions et déplacements (ED-031)
+
+Le responsable du CSA ajoute la compétition au calendrier du club, choisit une discipline déclarée et inscrit les sportifs existants. NASSIJ vérifie les justificatifs requis par la structure pendant toute la période de compétition et détecte les doubles inscriptions et chevauchements pour un sportif. La liste se consulte et s’imprime depuis la compétition. Après la fin, consigner les résultats en mentionnant la preuve disponible. Une correction ajoute une version à l’historique.
+
+Renseigner le point de départ, les horaires et le transport prévu. Pour une compétition à l’étranger, saisir les références des deux accords préalables avant de confirmer le déplacement et publier la convocation. La preuve de ces accords et les autres obligations restent à qualifier sur les dossiers réels. [Décret exécutif 15-74, annexe, article 4](https://www.joradp.dz/FTP/jo-francais/2015/F2015011.pdf)
+
+La convocation est visible aux sportifs inscrits et aux personnes qui peuvent les représenter ou consulter leurs dossiers. Elle donne l’heure et le lieu de rendez-vous et des consignes FR/AR. Une nouvelle publication conserve la référence et le contenu de la précédente. L’annulation reste visible dans le calendrier et retire l’itinéraire et la convocation de l’espace personnel.
+
 ## Preuves
 
 `tests/integration/activities.ts`, exécuté sur MariaDB pour un CSA et une association fictifs : droits refusés, concurrence sur la dernière place, pièces refusées, cloisonnement entre familles, archives, contrôle axe FR/AR à 360 px et dépôt réel par navigateur.

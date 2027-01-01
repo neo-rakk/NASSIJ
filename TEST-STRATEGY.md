@@ -121,3 +121,7 @@ La recette d'intégration `tests/integration/sport-catalogue.ts` installe un CSA
 ### S3 / ED-030 — examens et attributions (#106)
 
 `tests/integration/sport-exams.ts` exerce le paramétrage d’une campagne sportive, les candidats confirmés, un grade préalable dans la bonne discipline et un justificatif sportif vérifié. Le procès-verbal de résultat et la décision d’attribution sont contrôlés séparément. Le scénario vérifie aussi le refus d’un conflit d’intérêts, les doublons, le retrait du grade avant correction du résultat, l’historique individuel et la lecture après expiration du bail. La migration 057 rejoint la chaîne de mise à niveau.
+
+### S4 / ED-031 — compétitions et déplacements (#106)
+
+`tests/integration/sport-competitions.ts` contrôle le calendrier, le formulaire en heure d’Algérie, le refus d’une preuve manquante, la double inscription et le chevauchement de compétitions. Le scénario couvre le résultat et sa correction, la liste imprimable, le cloisonnement des convocations et déplacements, les références d’accord pour une compétition à l’étranger et l’annulation. Le cas d’expiration vérifie la consultation de l’historique sans nouvelle mutation. La migration 058 participe à la recette de mise à niveau.

@@ -12,6 +12,7 @@ import { authorisedFamilyMembers } from '../identity/representation.ts';
 import { civilToday } from '../profile.ts';
 import { insertGrade } from './commands.ts';
 import { operationalDiscipline, sportManager } from './sport-catalogue.ts';
+import { validSportEvidence } from './sport-dossiers.ts';
 
 const id=z.uuid();
 const label=(max:number)=>z.string().trim().min(1).max(max);
@@ -74,11 +75,7 @@ async function eligibility(db:PoolConnection,organisation:string,program:Program
   const evidence=proofKinds.parse(typeof program.evidence_kinds==='string'?JSON.parse(program.evidence_kinds):program.evidence_kinds);
   const proof:Record<string,string|null>={};
   for(const kind of evidence) {
-    const found=await rows<Row>(db,`SELECT id FROM sport_record WHERE organisation_id=? AND discipline_id=? AND kind=?
-      AND subject_key=? AND verified_at IS NOT NULL AND withdrawn_at IS NULL AND valid_from<=? AND (valid_until IS NULL OR valid_until>=?)
-      ORDER BY valid_from DESC,id LIMIT 1`,[organisation,program.discipline_id,kind,
-      kind==='affiliation'||kind==='club-insurance'?organisation:person,program.exam_on,program.exam_on]);
-    proof[kind]=found[0]?.id??null;
+    proof[kind]=await validSportEvidence(db,organisation,program.discipline_id,person,kind,program.exam_on);
   }
   return {priorGrade:prior[0]?.id??null,proof,eligible:(!program.prior_grade||Boolean(prior[0]))&&Object.values(proof).every(Boolean)};
 }
