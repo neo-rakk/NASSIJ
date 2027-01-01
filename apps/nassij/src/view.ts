@@ -30,6 +30,9 @@ const labels: Record<string, Text> = {
   season: ['Saison', 'الموسم'],
   'fiscal-year': ['Exercice', 'السنة المالية'],
   'installation.completed': ['Installation terminée', 'اكتمل التثبيت'],
+  'operator.proposed': ['Acte opérateur proposé', 'عمل مشغل مقترح'],
+  'operator.countersigned': ['Acte opérateur validé', 'عمل مشغل مصادق عليه'],
+  'operator.refused': ['Acte opérateur refusé', 'عمل مشغل مرفوض'],
   'installation.preparatory': ['Structure en constitution', 'منظمة قيد التأسيس'],
   'constitution.recorded': ['Preuves de constitution enregistrées', 'سجلت إثباتات التأسيس'],
   'session.created': ['Connexion réussie', 'تسجيل دخول ناجح'],
@@ -434,7 +437,8 @@ export function consolePage(
     `<p role="status">${t(lang, licenceStates[state] ?? licenceStates.invalid!)}</p>` + updateProgressView(lang, progress) + preparation + updateSection + `
     <h2>${displayLabel(lang, 'periods')}</h2>` +
     (periodList ? `<ul>${periodList}</ul>` : '<p>' + t(lang, ['Aucune période enregistrée.', 'لا توجد فترات مسجلة.']) + '</p>') +
-    `<p><a href="/private/audit?lang=${lang}">${displayLabel(lang, 'technical-audit')}</a></p>
+    `<p><a href="/operator?lang=${lang}">${t(lang, ['Actes de l’opérateur', 'أعمال المشغل'])}</a></p>
+    <p><a href="/private/audit?lang=${lang}">${displayLabel(lang, 'technical-audit')}</a></p>
     <form action="/private/export?lang=${lang}" method="post"><button>${t(lang, ['Exporter les données', 'تصدير البيانات'])}</button></form>
     <details><summary>${t(lang, ['Renouveler la licence', 'تجديد الرخصة'])}</summary>
     <form action="/private/licence?lang=${lang}" method="post">

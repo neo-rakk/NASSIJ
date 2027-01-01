@@ -55,3 +55,7 @@ npm run identity:operate  # JSON sur l'entrée standard
 ## Reste à réaliser
 
 Imports CSV/Excel et domaines métier (R07 à R09).
+
+## Parcours navigateur (D-135)
+
+Les étapes 1 et 4 peuvent aussi être proposées sur `/operator` et validées par la personne désignée sur `/countersign`.

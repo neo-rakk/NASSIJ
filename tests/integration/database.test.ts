@@ -42,6 +42,7 @@ import { importScenarios } from './import.ts';
 import { governanceAudit } from './governance-audit.ts';
 import { governanceScenarios } from './governance-consolidation.ts';
 import { identityScenarios } from './identity.test-support.ts';
+import { operatorScenarios } from './operator.ts';
 import { operatePeople } from '../../apps/nassij/src/identity/people.ts';
 import { baseInstallation, scenarios } from '../scenarios.ts';
 
@@ -267,7 +268,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       '017-finance-controls.sql', '018-editions.sql', '019-identity-nin.sql', '021-mandatory-fees.sql',
       '022-tariffs.sql', '023-site.sql', '024-communication.sql',
       '025-site-events.sql', '026-takeover.sql', '028-section-perimeter.sql', '029-assets.sql', '030-archives.sql', '031-third-party-debts.sql',
-      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql', '036-asset-use.sql', '037-sport-catalogue.sql', '039-business-notice-outbox.sql', '040-asset-reservations.sql', '042-import-mappings.sql', '043-archive-files.sql', '044-request-engine.sql', '045-scanner-accounts.sql', '046-scanner-scopes.sql', '047-scanner-periods.sql', '048-reader-equipment.sql', '049-card-template.sql', '050-activity-tickets.sql', '051-ticket-event-entry.sql', '052-session-offer-attendance.sql', '053-registration-claim.sql', '054-participant-invitation-context.sql', '055-participant-attestations.sql', '056-sport-dossiers.sql', '057-sport-exams.sql', '058-sport-competitions.sql', '059-bank-statement.sql', '060-preparatory-structure.sql']) {
+      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql', '036-asset-use.sql', '037-sport-catalogue.sql', '039-business-notice-outbox.sql', '040-asset-reservations.sql', '042-import-mappings.sql', '043-archive-files.sql', '044-request-engine.sql', '045-scanner-accounts.sql', '046-scanner-scopes.sql', '047-scanner-periods.sql', '048-reader-equipment.sql', '049-card-template.sql', '050-activity-tickets.sql', '051-ticket-event-entry.sql', '052-session-offer-attendance.sql', '053-registration-claim.sql', '054-participant-invitation-context.sql', '055-participant-attestations.sql', '056-sport-dossiers.sql', '057-sport-exams.sql', '058-sport-competitions.sql', '059-bank-statement.sql', '060-preparatory-structure.sql', '061-operator-request.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -576,6 +577,27 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
     assert.equal(setup.statusCode, 201, setup.body);
     assert.equal((await app.inject({ method: 'POST', url: '/login', headers: { origin: config.origin }, payload: loginBody })).statusCode, 401);
     await identityScenarios(app, appDb.pool, config, appDb.config, root);
+
+  });
+
+  await t.test('D-135 — actes opérateur proposés au navigateur et contresignés', async (sub) => {
+    const appDb = await provision(sub, 'operator');
+    await migrate(appDb.pool, 'nassij', nassijMigrations);
+    await seedRecetteProfiles(appDb.pool, 'recette');
+    const id = randomUUID();
+    const now = Math.floor(Date.now() / 1000);
+    const licence = await signLicenceV2({
+      version: 2, installationId: id, sub: id, jti: randomUUID(), environment: 'recette',
+      iss: 'urn:nassij:licences:recette', aud: 'nassij-installation', iat: now, nbf: now, exp: now + 3600, options: [],
+    }, privateKey, keyId);
+    const config = { mode: 'recette' as const, origin, installationId: id, setupSecret: secret(),
+      keys, privateStorage: storage, identityKey: randomBytes(32) };
+    const app = await createAssociationApp(appDb.pool, config, { appRoot: root, migrations: nassijMigrations });
+    sub.after(() => app.close());
+    const setup = await app.inject({ method: 'POST', url: '/api/v1/installation',
+      headers: { origin, 'x-nassij-setup': config.setupSecret }, payload: { ...baseInstallation, licence } });
+    assert.equal(setup.statusCode, 201, setup.body);
+    await operatorScenarios(app, appDb.pool, config);
   });
 
   // A real instance stays closed to governance until an authenticated publication qualifies it.
