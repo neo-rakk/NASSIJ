@@ -87,6 +87,17 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
     const payments = await rows(db,
       `SELECT id,payer,method,external_reference,amount,received_on,state FROM finance_payment WHERE organisation_id=?
        ORDER BY state='declared' DESC,received_on DESC LIMIT 200`, org);
+    // One declared settlement per statement line may be proposed; several means a person has to look.
+    const statement = await rows(db,
+      `SELECT s.operated_on,s.amount,s.bank_reference,s.label,a.code,
+         COUNT(p.id) AS matches,MIN(p.id) AS payment_id,MIN(p.state) AS state,MIN(p.payer) AS payer,
+         (SELECT COUNT(*) FROM finance_payment o WHERE o.bank_id=s.bank_id AND o.external_reference=s.bank_reference
+           AND o.state IN ('declared','reconciled')) AS same_reference
+       FROM finance_statement_line s JOIN finance_account a ON a.id=s.bank_id
+       LEFT JOIN finance_payment p ON p.bank_id=s.bank_id AND p.external_reference=s.bank_reference AND p.amount=s.amount
+         AND p.state IN ('declared','reconciled')
+       WHERE s.organisation_id=? GROUP BY s.id,s.operated_on,s.amount,s.bank_reference,s.label,a.code
+       ORDER BY s.operated_on DESC,s.id LIMIT 200`, org);
     const expenses = await rows(db,
       `SELECT id,label,payee,amount,state,proof_reference FROM finance_expense WHERE organisation_id=?
        ORDER BY FIELD(state,'requested','approved','paid','rejected','reversed'),label LIMIT 200`, org);
@@ -134,7 +145,7 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
       `SELECT f.receivable_id,f.kind,f.note,f.recorded_at FROM finance_followup f
        JOIN finance_receivable r ON r.id=f.receivable_id JOIN identity_person p ON p.id=r.person_id
        WHERE p.organisation_id=? ORDER BY f.recorded_at DESC LIMIT 500`, org);
-    return { rights, today: civilToday(), accounts, exercises, funds: balances, sections, persons, debts, payments,
+    return { rights, today: civilToday(), accounts, exercises, funds: balances, sections, persons, debts, payments, statement,
       expenses, trial, analytic, journal, manual, covers, budgets, results, documents, followups, tariffs, offers,
       alerts: await alerts(db, org),
       invoicing: await toInvoice(db, org,

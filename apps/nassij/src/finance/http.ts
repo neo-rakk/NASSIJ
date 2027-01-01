@@ -8,6 +8,7 @@ import type { AssociationConfig } from '../config.ts';
 import { language } from '../view.ts';
 import { maxFileBytes } from '../activities/limits.ts';
 import { operateFinance } from './commands.ts';
+import { importStatement } from './bank-statement.ts';
 import { attachDocument, readDocument } from './documents.ts';
 import { financeCommand } from './form.ts';
 import { dinars } from './money.ts';
@@ -99,6 +100,26 @@ export async function registerFinance(
           throw new RequestError(413, 'DOCUMENT_TOO_LARGE');
         });
         await attachDocument(pool, config, subject, data, session(request));
+      } catch (error) {
+        if (!(error instanceof RequestError)) throw error;
+        suffix = '&error=' + error.code;
+      }
+      return reply.redirect('/finance?lang=' + language(request.query) + suffix, 303);
+    });
+    scope.post('/finance/bank-statement', submit, async (request, reply) => {
+      let suffix = '';
+      try {
+        const part = await request.file();
+        if (!part) throw new RequestError(422, 'DOCUMENT_MISSING');
+        const data = await part.toBuffer().catch(() => {
+          throw new RequestError(413, 'DOCUMENT_TOO_LARGE');
+        });
+        const text = (name: string) => {
+          const field = part.fields[name];
+          return field && !Array.isArray(field) && field.type === 'field' ? String(field.value) : undefined;
+        };
+        await importStatement(pool, config, { bankAccountId: text('bankAccountId'), reference: text('reference') }, data,
+          session(request));
       } catch (error) {
         if (!(error instanceof RequestError)) throw error;
         suffix = '&error=' + error.code;

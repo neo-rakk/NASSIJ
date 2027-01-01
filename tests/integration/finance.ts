@@ -92,6 +92,29 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
     bankAccountId: bank, amount: '1', revenueAccountId: revenue }).then(async (id) => {
     await refused(president, { action: 'payment.reject', paymentId: id }, 'DECIDER_CONFLICT');
   });
+  // ED-033: a statement is compared with declarations; importing it reconciles nothing and re-importing adds nothing.
+  const statement = (who: User, body: string, language = 'fr') => {
+    const boundary = 'releve';
+    const part = (name: string, value: string) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+    return app.inject({ method: 'POST', url: '/finance/bank-statement?lang=' + language, headers: { origin: config.origin,
+      cookie: who.cookie, 'content-type': 'multipart/form-data; boundary=' + boundary }, payload: part('bankAccountId', bank) +
+      part('reference', reference) + `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="releve.csv"\r\n` +
+      `Content-Type: text/csv\r\n\r\n${body}\r\n--${boundary}--\r\n` });
+  };
+  const sheet = 'date;montant;référence;libellé\n' + today + ';900,00;VIR-1;Virement groupé\n' + today + ';12;INCONNU;Origine à identifier';
+  const held = async () => Number((await rows('SELECT COUNT(*) AS total FROM finance_statement_line'))[0]!.total);
+  assert.match(String((await statement(auditor, sheet)).headers.location), /IDENTITY_ACCESS_DENIED/);
+  assert.match(String((await statement(treasurer, 'date;montant\n' + today + ';1')).headers.location), /STATEMENT_COLUMNS_MISSING/);
+  assert.match(String((await statement(treasurer, sheet + '\n' + today + ';-5;FRAIS;Débit', 'ar')).headers.location),
+    /lang=ar&error=STATEMENT_LINE_INVALID/);
+  assert.equal(await held(), 0);
+  assert.equal((await statement(treasurer, sheet)).headers.location, '/finance?lang=fr');
+  assert.equal((await statement(treasurer, sheet)).headers.location, '/finance?lang=fr');
+  assert.equal(await held(), 2);
+  assert.equal((await rows('SELECT state FROM finance_payment WHERE id=?', grouped))[0]!.state, 'declared');
+  const compared = await h.call('/finance', 'GET', undefined, president.cookie);
+  assert.match(compared.body, /Correspond à un règlement déclaré/);
+  assert.match(compared.body, /Aucun règlement déclaré/);
   await ok(president, { action: 'payment.reconcile', paymentId: grouped });
   await refused(president, { action: 'payment.reconcile', paymentId: grouped }, 'REQUEST_STATE_CONFLICT');
   await refused(president, { action: 'receivable.cancel', receivableId: first }, 'REQUEST_STATE_CONFLICT');
