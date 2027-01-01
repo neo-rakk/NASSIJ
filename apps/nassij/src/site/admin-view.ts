@@ -28,6 +28,7 @@ const snippets: [Text, string][] = [
   [['Titre', 'عنوان'], '## '], [['Sous-titre', 'عنوان فرعي'], '### '], [['Liste', 'قائمة'], '- '],
   [['Liste numérotée', 'قائمة مرقمة'], '1. '], [['Citation', 'اقتباس'], '> '], [['Encadré', 'إطار تنبيه'], '! '],
   [['Bouton', 'زر'], '=> Libellé | https://'], [['Séparateur', 'فاصل'], '---'],
+  [['Deux colonnes (Pro)', 'عمودان (برو)'], '|| Gauche | Droite'],
 ];
 const writing = (lang: Language) => '<p class="nj-insert" hidden>' + snippets.map(([label, text]) =>
   `<button type="button" class="secondary" data-insert="${esc(text)}">${t(lang, label)}</button>`).join(' ') + '</p>' +

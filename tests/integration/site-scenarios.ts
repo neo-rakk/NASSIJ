@@ -129,6 +129,11 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.match((await get('/')).body, /href="\/site\/pages\/charte\?lang=fr"/);
 
 
+  // ED-045: the side by side layout is a Pro writing option.
+  const columns = { action: 'page.save', slug: 'colonnes-fictives', titleFr: 'Colonnes', bodyFr: '|| un | deux' };
+  if (free) await refused(editor, columns, 'PRO_FEATURE_REQUIRED');
+  else assert.equal((await h.call('/api/v1/site/commands', 'POST', columns, editor.cookie)).statusCode, 200);
+
   // ED-045: reusable bilingual page templates are an optional Pro creation command.
   const template = { action: 'page.template', slug: 'modele-participation', templateId: 'participation' };
   const templateCount = async () => Number((await pool.execute<RowDataPacket[]>(
