@@ -142,6 +142,18 @@ function fundingSection(lang: Language, data: Data, record: boolean) {
       optional(lang, 'fundId', ['Fonds affecté', 'أموال مخصصة'], data.funds), ['Enregistrer', 'تسجيل']));
 }
 
+function campaignForm(lang: Language) {
+  return details(t(lang, ['Relancer les retards en une fois (Pro)', 'تذكير المتأخرين دفعة واحدة (برو)']), '<p>' +
+    t(lang, ['Un avis interne sans montant est déposé pour chaque débiteur disposant d’un compte. Les autres ne sont pas notés comme relancés. Aucune pénalité ni effet sur les droits.',
+      'يودع إشعار داخلي دون مبلغ لكل مدين له حساب. لا يسجل تذكير لمن لا حساب له. لا غرامة ولا أثر على الحقوق.']) + '</p>' +
+    command(lang, 'receivable.remind-campaign',
+      input(lang, 'minDaysLate', ['Retard minimal en jours', 'أدنى تأخير بالأيام'],
+        'type="number" min="1" max="999" value="30" required') +
+      select(lang, 'kind', ['Nature', 'الطبيعة'], [{ id: '', label: t(lang, ['Toutes', 'الكل']) },
+        ...recoveryKinds.filter((id) => id !== 'all').map((id) => ({ id, label: t(lang, recoveryKindLabels[id]) }))]) +
+      note(lang), ['Relancer', 'تذكير']));
+}
+
 export function financePage(lang: Language, recette: boolean, data: Data, error?: string, activityRegistration = false, advancedRecovery = false) {
   const { record, approve } = data.rights;
   const open = data.debts.filter((item) => !item.cancelled_at);
@@ -378,7 +390,8 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     t(lang, ['Aucun encaissement en espèces ni en ligne. Un règlement n’est acquis qu’après rapprochement par une autre personne. Le plan de comptes et la fiscalité restent à valider par un professionnel.',
       'لا قبض نقدي ولا دفع إلكتروني. لا يعتبر التسديد نهائياً إلا بعد مطابقته من شخص آخر. يبقى المخطط المحاسبي والجباية للتحقق من طرف مختص.']) + '</p>' +
     alertList + invoicing + heading(lang, ['Créances', 'الديون']) +
-    (advancedRecovery ? `<p><a href="/finance/recovery?lang=${lang}">${t(lang, ['Tableau de recouvrement Pro', 'لوحة تحصيل الديون برو'])}</a></p>` :
+    (advancedRecovery ? `<p><a href="/finance/recovery?lang=${lang}">${t(lang, ['Tableau de recouvrement Pro', 'لوحة تحصيل الديون برو'])}</a></p>` +
+      (record ? campaignForm(lang) : '') :
       `<p>🔒 ${t(lang, ['Pro : tableau de recouvrement par nature et ancienneté', 'برو: لوحة تحصيل الديون حسب النوع والمدة'])}</p>`) + debts + receivableForm +
     heading(lang, ['Tarifs', 'التعريفات']) + tariffs + tariffForm +
     heading(lang, ['Règlements et produits', 'التسديدات والإيرادات']) + payments + paymentForms + statementSection(lang, data) +

@@ -471,6 +471,22 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   await ok(president, { action: 'payment.reverse', paymentId: contestedPayment });
   await balanced();
 
+  // ED-038: one run reminds the late debtors who can be reached, once a day, and only in the Pro edition.
+  const campaign = { action: 'receivable.remind-campaign', minDaysLate: '1', note: 'Rappel de recette' };
+  if (canRecover) {
+    const late = await ok(treasurer, debt(payer.personId, '50'));
+    await refused(auditor, campaign, 'IDENTITY_ACCESS_DENIED');
+    await ok(treasurer, campaign);
+    await ok(treasurer, campaign);
+    assert.equal((await rows("SELECT id FROM finance_followup WHERE receivable_id=? AND kind='reminder'", late)).length, 1);
+    assert.equal((await rows("SELECT id FROM communication_message WHERE business_kind='finance.reminder' AND business_source=?",
+      late)).length, 1);
+    assert.equal((await rows(`SELECT f.id FROM finance_followup f JOIN finance_receivable r ON r.id=f.receivable_id
+      WHERE r.person_id=? AND f.note='Rappel de recette'`, child)).length, 0, 'nobody to reach, nothing recorded');
+  } else {
+    await refused(treasurer, campaign, 'PRO_FEATURE_REQUIRED');
+  }
+
   // Concurrent commands never pay or collect the same money twice.
   const outcomes = async (commands: [User, Body][]) =>
     (await Promise.all(commands.map(([who, command]) => send(who, command)))).map((item) => item.statusCode).sort();
