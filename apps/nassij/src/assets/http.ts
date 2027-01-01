@@ -8,6 +8,7 @@ import { assetRegister, operateAssets } from './commands.ts';
 import { assetsPage } from './view.ts';
 import { assetUseDesk, operateAssetUse } from './operations.ts';
 import { assetOperationsPage } from './operations-view.ts';
+import { assetUsage, usageCsv, usagePage } from './usage.ts';
 
 const form = z.record(z.string(), z.string());
 
@@ -22,6 +23,16 @@ export function registerAssets(
     if (!parsed.success) throw new RequestError(404,'NOT_FOUND');
     return parsed.data.id;
   };
+  app.get('/assets/usage', async (request, reply) => {
+    const data = await assetUsage(pool, config, session(request));
+    return reply.header('Cache-Control', 'no-store').type('text/html; charset=utf-8')
+      .send(usagePage(language(request.query), config.mode === 'recette', data));
+  });
+  app.get('/assets/usage.csv', async (request, reply) => {
+    const data = await assetUsage(pool, config, session(request));
+    return reply.header('Cache-Control', 'no-store').header('Content-Disposition', 'attachment; filename="usage-materiel.csv"')
+      .type('text/csv; charset=utf-8').send(usageCsv(language(request.query), data));
+  });
   app.get('/assets/operations/:id', async (request,reply) => {
     const error=z.object({error:z.string().max(50).optional()}).safeParse(request.query).data?.error;
     const data=await assetUseDesk(pool,config,session(request),idOf(request),request.query);

@@ -67,6 +67,8 @@ export function assetsPage(lang: Language, recette: boolean, data: Data, error?:
   const body = notice(lang, error) +
     `<p>${t(lang, ['L’inventaire décrit les biens. Il n’écrit rien en comptabilité et ne calcule aucun amortissement.',
       'يصف الجرد الممتلكات. لا يسجل أي قيد محاسبي ولا يحسب أي اهتلاك.'])}</p>` +
+    '<p><a href="/assets/usage?lang=' + lang + '">' +
+    t(lang, ['Usage, calendrier et export (Pro)', 'الاستعمال والرزنامة والتصدير (برو)']) + '</a></p>' +
     (data.record ? addForm(lang) : '') +
     (data.assets.length ? `<ul>${data.assets.map((asset) => item(lang, data, asset)).join('')}</ul>`
       : `<p>${t(lang, ['Aucun bien inscrit.', 'لا يوجد أي ملك مسجل.'])}</p>`);
