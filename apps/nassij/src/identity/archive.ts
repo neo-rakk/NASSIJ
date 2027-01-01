@@ -44,7 +44,7 @@ const activityRecords = [
   table('finance_line', 'entry_id,position'), table('finance_receivable'), table('finance_payment'),
   table('finance_allocation', 'payment_id,receivable_id'), table('finance_expense'),
   table('finance_manual'), table('finance_manual_line', 'manual_id,position'), table('finance_fund_transfer'),
-  table('finance_budget'), table('finance_followup'), table('finance_statement_line'), table('operator_request'), table('finance_funding'), table('finance_installment', 'plan_id,position'),
+  table('finance_budget'), table('finance_followup'), table('finance_statement_line'), table('operator_request'), table('finance_funding'), table('finance_installment', 'plan_id,position'), table('finance_reminder_rule'),
   table('document_model'), table('document_series', 'organisation_id,prefix,year'), table('document_issued'),
   table('asset'), table('asset_event'), table('asset_use'), table('asset_use_return'), table('asset_reservation'), table('asset_reservation_event'),
   table('third_party_debt'), table('takeover_record'), table('takeover_import_mapping'),

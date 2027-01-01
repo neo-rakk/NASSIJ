@@ -7,6 +7,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { chromium } from 'playwright-core';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { financeAggregates } from '../../apps/nassij/src/dashboard/aggregates.ts';
+import { runReminderRules } from '../../apps/nassij/src/finance/campaign.ts';
 import { financeIndicators } from '../../apps/nassij/src/dashboard/indicators.ts';
 import { assertWithinBudget } from '../../apps/nassij/src/finance/spending.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
@@ -483,6 +484,23 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
       late)).length, 1);
     assert.equal((await rows(`SELECT f.id FROM finance_followup f JOIN finance_receivable r ON r.id=f.receivable_id
       WHERE r.person_id=? AND f.note='Rappel de recette'`, child)).length, 0, 'nobody to reach, nothing recorded');
+    // A recorded rule is carried out by the scheduled task, at most once a day and never beyond its ceiling.
+    const planned = await ok(treasurer, debt(payer.personId, '20'));
+    const rule = { action: 'reminder-rule.create', minDaysLate: '1', repeatDays: '7', maxReminders: '2', channel: 'inbox',
+      note: 'Rappel planifié' };
+    await refused(treasurer, rule, 'IDENTITY_ACCESS_DENIED');
+    const ruleId = await ok(president, rule);
+    const reminded = async () => (await rows(
+      "SELECT id FROM finance_followup WHERE receivable_id=? AND note='Rappel planifié'", planned)).length;
+    assert.ok((await runReminderRules(pool, config)).sent >= 1);
+    assert.equal((await runReminderRules(pool, config)).rules, 0);
+    assert.equal(await reminded(), 1);
+    await pool.query('UPDATE finance_reminder_rule SET last_run_on=NULL');
+    await runReminderRules(pool, config);
+    assert.equal(await reminded(), 1, 'within the interval');
+    await ok(president, { action: 'reminder-rule.stop', ruleId });
+    await pool.query('UPDATE finance_reminder_rule SET last_run_on=NULL');
+    assert.equal((await runReminderRules(pool, config)).rules, 0);
     // A plan splits exactly what is left, and moves the deadline to its last part.
     const firstDueOn = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10);
     const plan = { action: 'receivable.plan', receivableId: late, count: '3', firstDueOn, note: 'Accord de recette' };

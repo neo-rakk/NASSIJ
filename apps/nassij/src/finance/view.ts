@@ -154,6 +154,30 @@ function campaignForm(lang: Language) {
       note(lang), ['Relancer', 'تذكير']));
 }
 
+function reminderRules(lang: Language, data: Data, approve: boolean) {
+  const kinds = [{ id: '', label: t(lang, ['Toutes', 'الكل']) },
+    ...recoveryKinds.filter((id) => id !== 'all').map((id) => ({ id, label: t(lang, recoveryKindLabels[id]) }))];
+  const existing = list(lang, data.reminderRules.map((rule) => t(lang, ['Après', 'بعد']) + ' ' + rule.min_days_late + ' ' +
+    t(lang, ['jours de retard, tous les', 'يوما من التأخير، كل']) + ' ' + rule.repeat_days + ' ' +
+    t(lang, ['jours, au plus', 'يوما، بحد أقصى']) + ' ' + rule.max_reminders + ' · ' +
+    t(lang, rule.mail ? ['avis interne et courriel', 'إشعار داخلي وبريد'] : ['avis interne', 'إشعار داخلي']) + ' · <bdi>' +
+    esc(String(rule.note)) + '</bdi>' + (approve ? command(lang, 'reminder-rule.stop', '', ['Arrêter', 'إيقاف'],
+      hidden('ruleId', String(rule.id))) : '')));
+  return details(t(lang, ['Relances planifiées (Pro)', 'التذكيرات المبرمجة (برو)']), '<p>' +
+    t(lang, ['La tâche planifiée du serveur exécute chaque règle au plus une fois par jour. Sans tâche planifiée, rien n’est envoyé.',
+      'تنفذ المهمة المبرمجة في الخادم كل قاعدة مرة واحدة على الأكثر يوميا. دون مهمة مبرمجة لا يرسل شيء.']) + '</p>' +
+    existing + (approve ? command(lang, 'reminder-rule.create',
+      input(lang, 'minDaysLate', ['Retard minimal en jours', 'أدنى تأخير بالأيام'], 'type="number" min="1" max="999" value="30" required') +
+      select(lang, 'kind', ['Nature', 'الطبيعة'], kinds) +
+      input(lang, 'repeatDays', ['Intervalle entre deux relances (jours)', 'الفاصل بين تذكيرين (بالأيام)'],
+        'type="number" min="7" max="999" value="15" required') +
+      input(lang, 'maxReminders', ['Nombre maximal de relances par dette', 'أقصى عدد للتذكيرات لكل دين'],
+        'type="number" min="1" max="12" value="3" required') +
+      select(lang, 'channel', ['Canal', 'القناة'], [{ id: 'inbox', label: t(lang, ['Avis interne', 'إشعار داخلي']) },
+        { id: 'mail', label: t(lang, ['Avis interne et courriel', 'إشعار داخلي وبريد']) }]) +
+      note(lang), ['Planifier', 'برمجة']) : ''));
+}
+
 // Only the latest plan, and only while the debt still ends where it ends.
 function planLines(lang: Language, data: Data, debt: string, dueOn: string, paid: number) {
   const all = data.installments.filter((part) => part.receivable_id === debt);
@@ -412,7 +436,7 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
       'لا قبض نقدي ولا دفع إلكتروني. لا يعتبر التسديد نهائياً إلا بعد مطابقته من شخص آخر. يبقى المخطط المحاسبي والجباية للتحقق من طرف مختص.']) + '</p>' +
     alertList + invoicing + heading(lang, ['Créances', 'الديون']) +
     (advancedRecovery ? `<p><a href="/finance/recovery?lang=${lang}">${t(lang, ['Tableau de recouvrement Pro', 'لوحة تحصيل الديون برو'])}</a></p>` +
-      (record ? campaignForm(lang) : '') :
+      (record ? campaignForm(lang) : '') + reminderRules(lang, data, data.rights.approve) :
       `<p>🔒 ${t(lang, ['Pro : tableau de recouvrement par nature et ancienneté', 'برو: لوحة تحصيل الديون حسب النوع والمدة'])}</p>`) + debts + receivableForm +
     heading(lang, ['Tarifs', 'التعريفات']) + tariffs + tariffForm +
     heading(lang, ['Règlements et produits', 'التسديدات والإيرادات']) + payments + paymentForms + statementSection(lang, data) +
