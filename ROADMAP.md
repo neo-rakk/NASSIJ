@@ -72,7 +72,9 @@ Les décisions [#78 §J/L/M](https://github.com/neo-rakk/NASSIJ/issues/78), [#77
 
 **P3-C — Migration isolée.** [#129](https://github.com/neo-rakk/NASSIJ/pull/129) a intégré l’extraction privée et la reprise des migrations sur `4505230` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52964458940). Un reçu transactionnel distingue la restauration terminée des tentatives interrompues.
 
-**P3-C — Bascule au redémarrage.** Le parcours guidé peut préparer à froid une bascule sur une base dédiée avec un point de reprise frais et des dépendances verrouillées. Le démarrage vérifie la santé de la candidate avant d’autoriser ses routes. Un échec pendant cette tentative ramène au service précédent avec sa base intacte. Le déclenchement et la planification depuis la console restent à intégrer. La qualification sur hébergeurs finaux relève de #86.
+**P3-C — Bascule au redémarrage.** [#130](https://github.com/neo-rakk/NASSIJ/pull/130) a intégré la bascule sur `a2e6b06` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/53086807746). Le parcours guidé prépare à froid une copie dédiée. La recette Linux valide le retour au service précédent en cas d’échec de démarrage et la conservation des écritures et des droits après bascule. Le déclenchement et la planification depuis la console restent à intégrer. La qualification sur hébergeurs finaux relève de #86.
+
+**P3-C — Planification.** La console technique FR/AR permet de programmer la version préparée avec une base dédiée vide. Le démarrage revalide le paquet et reprend le service précédent si sa préparation échoue. Le VPS guidé demande son redémarrage à systemd et le parcours cPanel indique les étapes dans le panneau. La recette Linux des deux archives doit confirmer les enchaînements de versions et les refus avant intégration.
 
 ## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
 

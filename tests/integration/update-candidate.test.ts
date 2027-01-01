@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { createGzip } from 'node:zlib';
 import { exportSPKI, generateKeyPair, importJWK, jwtVerify } from 'jose';
@@ -23,6 +23,8 @@ import { extractUpdateArchive } from '../../apps/nassij/src/update-archive.ts';
 import { prepareUpdateCandidate } from '../../apps/nassij/src/update-candidate.ts';
 import { saveCheckpoint } from '../../apps/nassij/src/update-checkpoint.ts';
 import { readActiveDeployment, readPendingDeployment, setPendingDeployment } from '../../apps/nassij/src/update-deployment-state.ts';
+import { cancelScheduledUpdate, scheduleUpdate, updateProgress } from '../../apps/nassij/src/update-plan.ts';
+import { consolePage } from '../../apps/nassij/src/view.ts';
 import { signUpdateManifest } from '../../packages/contracts/src/distribution-update-v1.ts';
 import { migrate, openDatabase } from '../../packages/shared/src/database.ts';
 
@@ -102,7 +104,7 @@ test('mise à jour sur base isolée depuis les archives compilées cPanel et VPS
   await cp(compiled, fixture, { recursive: true, filter: (path) => basename(path) !== 'node_modules' });
   const manifest = join(fixture, 'package.json');
   await writeFile(manifest, JSON.stringify({ ...JSON.parse(await readFile(manifest, 'utf8')), version }));
-  await writeFile(join(fixture, 'apps', 'nassij', 'migrations', '999-recette-update.sql'),
+  await writeFile(join(fixture, 'apps', 'nassij', 'migrations', '998-recette-update.sql'),
     "ALTER TABLE installation ADD COLUMN IF NOT EXISTS recette_migration VARCHAR(32);\n" +
     "UPDATE installation SET recette_migration='copie migree' WHERE singleton=1 AND EXISTS (SELECT 1 FROM reprise_recette);\n");
 
@@ -188,20 +190,20 @@ test('mise à jour sur base isolée depuis les archives compilées cPanel et VPS
       const environment = { PATH: process.env.PATH, NASSIJ_INSTALL_HOME: home, NASSIJ_PORT: String(listen),
         NASSIJ_BACKUP_PASSPHRASE: passphrase,
         NASSIJ_LICENCE_PUBLIC_KEYS: JSON.stringify({ [keyId]: await exportSPKI(publicKey) }) };
-      const launch = async () => {
-        const child = spawn(process.execPath, ['-e', "require('./app.cjs')"], { cwd: compiled, env: environment });
+      const launch = async (service: NodeJS.ProcessEnv = environment) => {
+        const child = spawn(process.execPath, ['-e', "require('./app.cjs')"], { cwd: compiled, env: service });
+        const ended = once(child, 'close');
         let output = '';
         child.stdout.on('data', (data: Buffer) => { output += data.toString(); });
         child.stderr.on('data', (data: Buffer) => { output += data.toString(); });
         const stop = async () => {
           if (child.exitCode !== null || child.signalCode !== null) return;
-          const ended = once(child, 'close');
           child.kill();
           await ended;
         };
         dispose.push(stop);
         for (let i = 0; i < 100; i++) {
-          if (await fetch(uri + '/health').then((res) => res.ok, () => false)) return { stop, output: () => output };
+          if (await fetch(uri + '/health').then((res) => res.ok, () => false)) return { stop, ended, output: () => output };
           if (child.exitCode !== null) break;
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
@@ -222,7 +224,7 @@ test('mise à jour sur base isolée depuis les archives compilées cPanel et VPS
 
       const next = `${major}.${minor}.${patch! + 2}`;
       await writeFile(manifest, JSON.stringify({ ...JSON.parse(await readFile(manifest, 'utf8')), version: next }));
-      await writeFile(join(fixture, 'apps', 'nassij', 'migrations', '999-recette-update.sql'),
+      await writeFile(join(fixture, 'apps', 'nassij', 'migrations', '998-recette-update.sql'),
         "ALTER TABLE installation ADD COLUMN IF NOT EXISTS recette_migration VARCHAR(32);\n" +
         "UPDATE installation SET recette_migration='bascule recetee' WHERE singleton=1;\n");
       const staged = join(privateStorage, 'updates', next + '-cpanel');
@@ -235,8 +237,10 @@ test('mise à jour sur base isolée depuis les archives compilées cPanel et VPS
         notes: { fr: 'Version de bascule fictive', ar: 'نسخة تجريبية' },
         files: { cpanel: await digest(newZip), vps: await digest(tarPath) },
       }, privateKey, keyId);
-      const content = await readFile(newZip);
+      let content = await readFile(newZip);
+      let expectedArchive = { from: current, version: next, platform: 'cpanel' };
       const signingKey = await importJWK(instance.publicJwk, 'EdDSA');
+      let offered = false;
       const publisher = createServer(async (request, response) => {
         try {
           assert.equal(request.url, '/api/v1/updates/archives');
@@ -245,8 +249,9 @@ test('mise à jour sur base isolée depuis les archives compilées cPanel et VPS
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
           const { payload } = await jwtVerify(body.request, signingKey, { audience: 'update-download', algorithms: ['EdDSA'] });
           assert.equal(payload.activationId, activation.activationId);
-          assert.deepEqual(payload['archive'], { from: current, version: next, platform: 'cpanel' });
-          response.writeHead(200, { 'content-length': content.length }).end(content);
+          assert.deepEqual(payload['archive'], expectedArchive);
+          if (offered) response.writeHead(200, { 'content-length': content.length }).end(content);
+          else response.writeHead(404).end();
         } catch {
           response.writeHead(403).end();
         }
@@ -257,9 +262,44 @@ test('mise à jour sur base isolée depuis les archives compilées cPanel et VPS
       await activationStore(privateStorage).write({ ...activation, renewedAt: new Date().toISOString(),
         server: 'http://127.0.0.1:' + (publisher.address() as { port: number }).port });
       await cacheUpdate(config, encrypted);
-      assert.equal(JSON.parse((await queue()).stdout).version, next);
-      assert.equal((await readPendingDeployment(home))?.version, next);
+
+      const env = { ...environment, ...cfg(source.settings, privateStorage) };
+      const form = { platform: 'cpanel' as const, version: next, starts: '', confirmation: 'yes' as const,
+        database: standby.settings.database, user: standby.settings.user, password: standby.settings.password };
+      const operator = randomUUID();
+      const schedule = () => scheduleUpdate(source.pool, config, env, operator, form);
+      await assert.rejects(scheduleUpdate(source.pool, config, env, operator,
+        { ...form, database: source.settings.database }), /UPDATE_SOURCE_DATABASE_FORBIDDEN/);
+      await assert.rejects(scheduleUpdate(source.pool, config, env, operator,
+        { ...form, database: occupied.settings.database, user: occupied.settings.user, password: occupied.settings.password }),
+      /UPDATE_TARGET_NOT_EMPTY/);
+      await schedule();
+      await assert.rejects(schedule(), /UPDATE_ALREADY_IN_PROGRESS/);
+      const planned = await updateProgress(home);
+      assert.ok(planned?.plan);
+      assert.equal(planned.plan.version, next);
+      assert.doesNotMatch(JSON.stringify(planned), new RegExp(standby.settings.password));
+      const fr = consolePage('fr', true, [], 'valid', undefined, undefined, undefined, planned);
+      const ar = consolePage('ar', true, [], 'valid', undefined, undefined, undefined, planned);
+      assert.match(fr, /arrêtez puis redémarrez.*cPanel/);
+      assert.match(ar, /dir="rtl"/);
+      assert.match(ar, /أوقفوا تطبيق/);
+      await cancelScheduledUpdate(env, planned.plan.id);
+      assert.equal(await updateProgress(home), undefined);
+
+      await schedule();
+      const refused = await launch();
+      assert.match(refused.output(), /UPDATE_NOT_AVAILABLE/);
+      assert.equal((await updateProgress(home))?.result?.outcome, 'failed');
+      assert.equal(await readActiveDeployment(home), undefined);
+      const [empty] = await standby.pool.query<RowDataPacket[]>('SHOW TABLES');
+      assert.equal(empty.length, 0);
+      await refused.stop();
+
+      offered = true;
+      await schedule();
       const switched = await launch();
+      assert.equal((await updateProgress(home))?.result?.outcome, 'applied');
       assert.equal((await readActiveDeployment(home))?.version, next);
       assert.equal(await readPendingDeployment(home), undefined);
       const [applied] = await standby.pool.query<RowDataPacket[]>('SELECT id,licence_id,recette_migration FROM installation');
@@ -276,5 +316,46 @@ test('mise à jour sur base isolée depuis les archives compilées cPanel et VPS
       const [after] = await standby.pool.query<RowDataPacket[]>(
         "SELECT id FROM audit_event WHERE action='update.recette.apres-bascule'");
       assert.equal(after.length, 1);
+
+      // A second upgrade runs from the active program, even though the launcher still belongs to the first version.
+      const active = await readActiveDeployment(home);
+      assert.ok(active);
+      const vpsConfig = { ...config, privateStorage: join(active.directory, 'recovery', 'private') };
+      const vpsEnvironment = { ...environment, NASSIJ_SYSTEMD_GUIDED: '1' };
+      const vpsStandby = await database();
+      const final = `${major}.${minor}.${patch! + 3}`;
+      await writeFile(manifest, JSON.stringify({ ...JSON.parse(await readFile(manifest, 'utf8')), version: final }));
+      await writeFile(join(fixture, 'apps', 'nassij', 'migrations', '999-recette-bascule.sql'),
+        "UPDATE installation SET recette_migration='deuxieme bascule' WHERE singleton=1;\n");
+      const vpsStage = join(vpsConfig.privateStorage, 'updates', final + '-vps');
+      await mkdir(vpsStage, { recursive: true, mode: 0o700 });
+      const newTar = join(vpsStage, 'NASSIJ.tar.gz');
+      await run('tar', ['-czf', newTar, '-C', fixture, '.']);
+      const vpsManifest = await signUpdateManifest({
+        environment: 'recette', iss: 'urn:nassij:licences:recette', iat: 1,
+        version: final, sourceMinimum: next, mariaDbMinimum: '10.11.0', notes: { fr: 'Mise à jour VPS', ar: 'تحديث الخادم' },
+        files: { cpanel: await digest(newZip), vps: await digest(newTar) },
+      }, privateKey, keyId);
+      const fromActive = (name: string) => pathToFileURL(join(active.directory, 'app', 'apps', 'nassij', 'src', name + '.js')).href;
+      const vpsCache = await import(fromActive('update-availability')) as typeof import('../../apps/nassij/src/update-availability.ts');
+      const vpsSchedule = await import(fromActive('update-plan')) as typeof import('../../apps/nassij/src/update-plan.ts');
+      await vpsCache.cacheUpdate(vpsConfig, vpsManifest);
+      expectedArchive = { from: next, version: final, platform: 'vps' };
+      content = await readFile(newTar);
+      const service = await launch(vpsEnvironment);
+      await vpsSchedule.scheduleUpdate(standby.pool, vpsConfig, { ...vpsEnvironment, ...cfg(standby.settings, vpsConfig.privateStorage) },
+        operator, { ...form, platform: 'vps', version: final,
+          database: vpsStandby.settings.database, user: vpsStandby.settings.user, password: vpsStandby.settings.password });
+      const deadline = AbortSignal.timeout(30_000);
+      await Promise.race([service.ended, once(deadline, 'abort').then(() => assert.fail('Redémarrage VPS non demandé'))]);
+      const updated = await launch(vpsEnvironment);
+      assert.equal((await readActiveDeployment(home))?.version, final);
+      assert.equal((await updateProgress(home))?.result?.outcome, 'applied');
+      const [renewed] = await vpsStandby.pool.query<RowDataPacket[]>('SELECT id,licence_id,recette_migration FROM installation');
+      assert.deepEqual({ ...renewed[0] }, { id: installationId, licence_id: licenceId, recette_migration: 'deuxieme bascule' });
+      const [preserved] = await vpsStandby.pool.query<RowDataPacket[]>(
+        "SELECT id FROM audit_event WHERE action='update.recette.apres-bascule'");
+      assert.equal(preserved.length, 1);
+      await updated.stop();
     });
 });

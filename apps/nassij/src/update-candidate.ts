@@ -30,12 +30,12 @@ const migrationsIn = (root: string) => pathToFileURL(join(root, 'apps', 'nassij'
 
 export async function prepareUpdateCandidate(config: AssociationConfig, input: {
   sourceDatabase: string; target: Target; checkpoint: string; passphrase: string;
-  migrations: URL; platform: z.infer<typeof platform>;
+  migrations: URL; platform: z.infer<typeof platform>; sourceVersion?: string;
 }) {
   requireNodeVersion();
   const target = databaseConfig.strict().parse(input.target);
   if (target.database.toLowerCase() === input.sourceDatabase.toLowerCase()) throw new Error('UPDATE_SOURCE_DATABASE_FORBIDDEN');
-  const available = await availableManifest(config);
+  const available = await availableManifest(config, input.sourceVersion);
   if (!available) throw new Error('UPDATE_NOT_AVAILABLE');
   const { current, release, token } = available;
   const checkpoint = await verifyCheckpoint(input.checkpoint, input.passphrase);

@@ -17,8 +17,8 @@ export function runningVersion() {
 const cache = (config: AssociationConfig) => join(config.privateStorage, 'update-manifest.jwt');
 const freshFor = 48 * 3_600_000;
 
-async function verify(config: AssociationConfig, token: string) {
-  const current = await runningVersion();
+async function verify(config: AssociationConfig, token: string, sourceVersion?: string) {
+  const current = sourceVersion ?? await runningVersion();
   if (!current) return;
   const release = await readUpdateManifest(token, config.mode, editorKeys(config));
   if (compareStableVersions(current, release.sourceMinimum) >= 0 && compareStableVersions(release.version, current) > 0) {
@@ -42,13 +42,13 @@ export async function cacheUpdate(config: AssociationConfig, token: unknown) {
   }
 }
 
-export async function availableManifest(config: AssociationConfig) {
+export async function availableManifest(config: AssociationConfig, sourceVersion?: string) {
   try {
     const path = cache(config);
     const info = await stat(path);
     const age = Date.now() - Math.floor(info.mtimeMs);
     if (!info.isFile() || info.size > 50_000 || age < 0 || age >= freshFor) return;
-    return await verify(config, await readFile(path, 'utf8'));
+    return await verify(config, await readFile(path, 'utf8'), sourceVersion);
   } catch {
     return undefined;
   }
