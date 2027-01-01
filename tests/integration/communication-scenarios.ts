@@ -1,3 +1,4 @@
+import { runCampaigns } from '../../apps/nassij/src/communication/commands.ts';
 // Lot 5, second slice: messages to members, their e-mail notices and requests written from the public site.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -135,6 +136,26 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
   }
   assert.match((await get('/communication/messages?lang=fr', secretary)).body, /remise incertaine, à vérifier/);
   assert.match((await get('/communication/messages?lang=ar', secretary)).body, /تسليم غير مؤكد/);
+
+  // ED-045: a message prepared for later leaves once, and can be withdrawn before it does.
+  const later = { ...message, subjectFr: 'Avis programmé', sendAt: '2099-01-01T10:00' };
+  if (!hasFeature((await installedEdition(pool, config)).rights, 'ED-045')) {
+    await refused(secretary, later, 'PRO_FEATURE_REQUIRED');
+  } else {
+    await refused(secretary, { ...later, sendAt: '2000-01-01T10:00' }, 'INVALID_DATE_RANGE');
+    const planned = await send(secretary, later);
+    assert.equal(planned.statusCode, 200, planned.body);
+    const withdrawn = String((await send(secretary, { ...later, subjectFr: 'Avis retiré' })).json().id);
+    assert.equal((await send(secretary, { action: 'campaign.cancel', campaignId: withdrawn })).statusCode, 200);
+    assert.equal(await runCampaigns(pool, config), 0);
+    assert.match((await get('/communication/messages', secretary)).body, /Envois programmés/);
+    await pool.query('UPDATE communication_campaign SET send_at=UTC_TIMESTAMP(3)-INTERVAL 1 MINUTE');
+    // The running server may take it first; either way it leaves exactly once.
+    await runCampaigns(pool, config);
+    await new Promise((done) => setTimeout(done, 200));
+    assert.equal((await rows("SELECT id FROM communication_message WHERE subject_fr='Avis programmé'")).length, 1);
+    assert.equal((await rows("SELECT id FROM communication_message WHERE subject_fr='Avis retiré'")).length, 0);
+  }
 
   // Business producers have a separate internal contract; there is no API for arbitrary accounts or business text.
   const notice: BusinessNoticeInput = { kind: 'finance.reminder', sourceId: randomUUID(),

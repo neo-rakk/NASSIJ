@@ -7,7 +7,7 @@ import type { AssociationConfig } from '../config.ts';
 import { menuPages, publishedSite, viewer } from '../site/queries.ts';
 import { layout } from '../site/view.ts';
 import { language, t } from '../view.ts';
-import { operateCommunication, writeContact } from './commands.ts';
+import { operateCommunication, runCampaigns, writeContact } from './commands.ts';
 import { dispatchNotices } from './dispatch.ts';
 import { inbox, markRead, senderRegister } from './queries.ts';
 import { contactForm, inboxPage, messagesPage } from './view.ts';
@@ -43,7 +43,7 @@ export function registerCommunication(
   let running: Promise<unknown> = Promise.resolve();
   const dispatch = () => {
     if (starting?.()) return;
-    running = running.then(() => dispatchNotices(pool, config))
+    running = running.then(() => runCampaigns(pool, config)).then(() => dispatchNotices(pool, config))
       .catch(() => app.log.error({ code: 'MAIL_DISPATCH_FAILED' }));
   };
   const timer = setInterval(dispatch, 60_000).unref();

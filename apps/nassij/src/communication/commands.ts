@@ -8,7 +8,7 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { individualActor, liveGrants } from '../identity/access.ts';
 import { ageOn, civilMajority } from '../identity/civil.ts';
-import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
+import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import { representativesOf } from '../identity/representation.ts';
 import { civilToday } from '../profile.ts';
 
@@ -25,7 +25,10 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('message.send'), subjectFr: text(160), subjectAr: text(160).optional(),
     bodyFr: text(4000), bodyAr: text(4000).optional(), audience: z.enum(['members', 'section', 'group']),
-    targetId: z.uuid().optional() }),
+    targetId: z.uuid().optional(),
+    // Local time in Algiers, as a date and time field gives it.
+    sendAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional() }),
+  z.strictObject({ action: z.literal('campaign.cancel'), campaignId: z.uuid() }),
   z.strictObject({ action: z.literal('contact.handle'), requestId: z.uuid() }),
   z.strictObject({ action: z.literal('contact.erase'), requestId: z.uuid() }),
 ]);
@@ -69,6 +72,75 @@ async function recipients(db: PoolConnection, organisation: string, command: Sen
   return { accounts: [...reached], unreached };
 }
 
+// Algeria is UTC+1 throughout the year.
+const instant = (local: string) => {
+  const at = Date.parse(local + ':00Z') - 3_600_000;
+  if (Number.isNaN(at) || at <= Date.now()) throw new RequestError(422, 'INVALID_DATE_RANGE');
+  return new Date(at).toISOString().slice(0, 19).replace('T', ' ');
+};
+
+type Content = Omit<Send, 'action' | 'sendAt'>;
+
+async function post(db: PoolConnection, config: AssociationConfig, organisation: string, author: string, command: Content) {
+  const to = await recipients(db, organisation, { ...command, action: 'message.send' });
+  const id = randomUUID();
+  await db.execute(`INSERT INTO communication_message (id,organisation_id,subject_fr,subject_ar,body_fr,body_ar,audience,
+    target_id,unreached,account_id) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+  [id, organisation, command.subjectFr, command.subjectAr ?? null, command.bodyFr, command.bodyAr ?? null,
+    command.audience, command.targetId ?? null, to.unreached, author]);
+  for (const account of to.accounts) {
+    await db.execute('INSERT INTO communication_delivery (message_id,account_id,mail_state) VALUES (?,?,?)',
+      [id, account, config.mail ? 'queued' : 'none']);
+  }
+  return id;
+}
+
+type Campaign = RowDataPacket & {
+  id: string; subject_fr: string; subject_ar: string | null; body_fr: string; body_ar: string | null;
+  audience: Send['audience']; target_id: string | null; account_id: string;
+};
+
+// Sends what is due. Whoever prepared it must still be allowed to send when it leaves; otherwise it is marked and kept.
+export async function runCampaigns(pool: Pool, config: AssociationConfig) {
+  const [due] = await pool.query<Campaign[]>(`SELECT * FROM communication_campaign
+    WHERE message_id IS NULL AND cancelled_at IS NULL AND failure IS NULL AND send_at<=UTC_TIMESTAMP(3)
+    ORDER BY send_at,id LIMIT 20`);
+  let sent = 0;
+  for (const campaign of due) {
+    try {
+      sent += await transaction(pool, async (db) => {
+        const context = await requireMutationContext(db, config);
+        requireFeature(context, 'ED-045');
+        const [claim] = await db.execute<RowDataPacket[]>(`SELECT id FROM communication_campaign
+          WHERE id=? AND organisation_id=? AND message_id IS NULL AND cancelled_at IS NULL FOR UPDATE`,
+        [campaign.id, context.organisationId]);
+        if (!claim.length) return 0;
+        const [people] = await db.execute<(RowDataPacket & { person_id: string })[]>(
+          `SELECT p.person_id FROM account_person p JOIN account a ON a.id=p.account_id AND a.enabled=1 WHERE a.id=?`,
+          [campaign.account_id]);
+        if (!people[0] || !(await liveGrants(db, people[0].person_id)).some((grant) =>
+          grant.permission === 'communication.send' && grant.family_id === null && grant.organ_id === null)) {
+          throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+        }
+        const message = await post(db, config, context.organisationId, campaign.account_id, {
+          subjectFr: campaign.subject_fr, subjectAr: campaign.subject_ar ?? undefined, bodyFr: campaign.body_fr,
+          bodyAr: campaign.body_ar ?? undefined, audience: campaign.audience, targetId: campaign.target_id ?? undefined });
+        await db.execute('UPDATE communication_campaign SET message_id=? WHERE id=?', [message, campaign.id]);
+        await journalIdentity(db, context, { actor: campaign.account_id, action: 'communication.campaign.send', subject: campaign.id });
+        return 1;
+      });
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      // A suspended licence is temporary; the other refusals need a person.
+      if (error.code !== 'LICENCE_REQUIRED') {
+        await pool.execute('UPDATE communication_campaign SET failure=? WHERE id=? AND message_id IS NULL',
+          [error.code.slice(0, 50), campaign.id]);
+      }
+    }
+  }
+  return sent;
+}
+
 export async function operateCommunication(
   pool: Pool, config: AssociationConfig, input: unknown, session: string | undefined,
 ) {
@@ -82,16 +154,24 @@ export async function operateCommunication(
     const actor = await sender(db, session);
     let id: string;
     if (command.action === 'message.send') {
-      const to = await recipients(db, context.organisationId, command);
-      id = randomUUID();
-      await db.execute(`INSERT INTO communication_message (id,organisation_id,subject_fr,subject_ar,body_fr,body_ar,audience,
-        target_id,unreached,account_id) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-      [id, context.organisationId, command.subjectFr, command.subjectAr ?? null, command.bodyFr, command.bodyAr ?? null,
-        command.audience, command.targetId ?? null, to.unreached, actor.accountId]);
-      for (const account of to.accounts) {
-        await db.execute('INSERT INTO communication_delivery (message_id,account_id,mail_state) VALUES (?,?,?)',
-          [id, account, config.mail ? 'queued' : 'none']);
+      const { sendAt, subjectFr, subjectAr, bodyFr, bodyAr, audience, targetId } = command;
+      const content = { subjectFr, subjectAr, bodyFr, bodyAr, audience, targetId };
+      if (!sendAt) id = await post(db, config, context.organisationId, actor.accountId, content);
+      else {
+        requireFeature(await requireMutationContext(db, config), 'ED-045');
+        // The audience must make sense now; who is in it is decided when it leaves.
+        await recipients(db, context.organisationId, command);
+        id = randomUUID();
+        await db.execute(`INSERT INTO communication_campaign (id,organisation_id,subject_fr,subject_ar,body_fr,body_ar,audience,
+          target_id,send_at,account_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3))`,
+        [id, context.organisationId, content.subjectFr, content.subjectAr ?? null, content.bodyFr, content.bodyAr ?? null,
+          content.audience, content.targetId ?? null, instant(sendAt), actor.accountId]);
       }
+    } else if (command.action === 'campaign.cancel') {
+      id = command.campaignId;
+      const [result] = await db.execute<ResultSetHeader>(`UPDATE communication_campaign SET cancelled_at=UTC_TIMESTAMP(3)
+        WHERE id=? AND organisation_id=? AND message_id IS NULL AND cancelled_at IS NULL`, [id, context.organisationId]);
+      if (!result.affectedRows) throw new RequestError(404, 'NOT_FOUND');
     } else {
       id = command.requestId;
       const [result] = await db.execute<ResultSetHeader>(command.action === 'contact.erase'
