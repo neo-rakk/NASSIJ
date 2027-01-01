@@ -10,6 +10,7 @@ import { associationConfig, associationDatabase } from './config.ts';
 import { smtpEnvironmentSettings, smtpSettings, verifySmtp } from './communication/smtp.ts';
 import { configName, configuration, installationServices, installedSettings, readPrivate, settings, toEnvironment } from './installation-config.ts';
 import { installationSecrets, requireNodeVersion } from './preflight.ts';
+import { seedRecetteProfiles } from './recette-profiles.ts';
 import { field, language, page, t } from './view.ts';
 import type { Language, Text } from './view.ts';
 
@@ -191,6 +192,7 @@ export async function createBootstrap(home: string, appRoot: string, migrations:
     const pool = openDatabase(associationDatabase(env));
     try {
       await migrate(pool, 'nassij', migrations);
+      if (recette && environment.NODE_ENV !== 'production') await seedRecetteProfiles(pool, mode);
       await link(join(home, planName), join(home, configName)).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'EEXIST') throw error;
       });
