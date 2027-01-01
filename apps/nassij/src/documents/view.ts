@@ -78,7 +78,7 @@ export function documentPage(lang: Language, recette: boolean, data: Awaited<Ret
   const item = data.document;
   return page(lang, ['Document', 'وثيقة'], '<article class="panel"><p><bdi dir="ltr">' + esc(item.number) + '</bdi> · <bdi dir="ltr">' +
     esc(item.issued_on) + '</bdi></p><h2><bdi>' + esc(lang === 'ar' ? item.title_ar : item.title_fr) +
-    '</bdi></h2><p style="white-space:pre-wrap">' + esc(lang === 'ar' ? item.body_ar : item.body_fr) + '</p>' +
+    '</bdi></h2><p>' + esc(lang === 'ar' ? item.body_ar : item.body_fr).replace(/\r?\n/g, '<br>') + '</p>' +
     (item.cancelled_at ? '<p><strong>' + t(lang, ['Document annulé', 'وثيقة ملغاة']) + '</strong> · <bdi>' +
       esc(item.cancel_reason ?? '') + '</bdi></p>' : '') + '<p><small>' + t(lang, notSignature) + '</small></p></article>' +
     (data.manage && !item.cancelled_at ? form(lang, 'document.cancel',
