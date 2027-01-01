@@ -157,7 +157,8 @@ function campaignForm(lang: Language) {
 // Only the latest plan, and only while the debt still ends where it ends.
 function planLines(lang: Language, data: Data, debt: string, dueOn: string, paid: number) {
   const all = data.installments.filter((part) => part.receivable_id === debt);
-  const parts = all.filter((part) => part.plan_id === all[0]?.plan_id);
+  const parts = all.filter((part) => part.plan_id === all[0]?.plan_id)
+    .sort((a, b) => Number(a.position) - Number(b.position));
   if (!parts.length || String(parts.at(-1)!.due_on) !== dueOn) return '';
   let expected = Number(parts[0]!.covered_before);
   return details(t(lang, ['Échéancier', 'جدول الدفع']), list(lang, parts.map((part) => {
