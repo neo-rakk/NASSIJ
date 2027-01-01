@@ -302,6 +302,16 @@ async function recording({ app, pool, config, club, freeLicence, record, finance
     assert.match(page.body,/الإعارة والصيانة/);
     const historicalHold={...reservation,operationId:randomUUID(),startsOn:tomorrow,dueOn:tomorrow,quantity:1};
     assert.equal((await uses(historicalHold)).statusCode,200);
+    const usage = await call('/assets/usage', 'GET', undefined, treasurer);
+    const usageFile = await call('/assets/usage.csv', 'GET', undefined, treasurer);
+    assert.equal((await call('/assets/usage', 'GET', undefined, secretary)).statusCode, 403);
+    if (freeLicence) {
+      assert.match(usage.body, /PRO_FEATURE_REQUIRED/);
+    } else {
+      assert.equal(usage.statusCode, 200, usage.body);
+      assert.match(usage.body, /Calendrier des sorties et retours/);
+      assert.match(usageFile.body, /"Unités prêtées"/);
+    }
     const damaged={...partial,operationId:randomUUID(),quantity:5,state:'damaged'};
     if (freeLicence) {
       await pool.query('UPDATE installation SET licence_token=?',[freeLicence]);
