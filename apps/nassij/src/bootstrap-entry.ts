@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { createBootstrap } from './bootstrap.ts';
 import { guidedConfiguration } from './installation-config.ts';
+import { bootInstalledDeployment } from './update-boot.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const guided = await guidedConfiguration(process.env, root);
@@ -12,8 +13,7 @@ const { home, configured } = guided;
 const systemd = process.env.NASSIJ_SYSTEMD_GUIDED === '1';
 if (configured) {
   if (systemd) await rm(join(home, 'mariadb-vps.json'), { force: true });
-  Object.assign(process.env, configured);
-  await import('./main.ts');
+  await bootInstalledDeployment(home, configured);
 } else {
   const restart = systemd ? () => process.kill(process.pid, 'SIGTERM') : undefined;
   const app = await createBootstrap(home, root, new URL('../migrations/', import.meta.url), process.env, restart);

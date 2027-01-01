@@ -126,6 +126,18 @@ Pour contrôler une migration à part, créer une base MariaDB dédiée vide don
 
 La commande revalide l’archive, limite son extraction aux dossiers du programme et refuse les liens et chemins spéciaux. Elle restaure le point de reprise avec les migrations source, puis applique les migrations de l’archive à la copie. Relancer les mêmes paramètres après une interruption. Une base préexistante ou un plan différent est refusé. En cas de migration irrécupérable, préparer une autre base vide et garder la base initiale en service. Le résultat indique le dossier candidat et sa base pour le contrôle de la bascule.
 
+### Bascule à froid d’une installation guidée
+
+Le programme doit utiliser le fichier d’entrée `app.cjs` et le dossier de configuration `NASSIJ_INSTALL_HOME`. Préparer l’archive dans la console et une base dédiée vide sur le même serveur MariaDB. Conserver les identifiants de la nouvelle base dans le fichier JSON privé décrit ci-dessus.
+
+1. Arrêter le service depuis le panneau d’hébergement ou le gestionnaire systemd. Laisser finir les tâches planifiées démarrées. La commande refuse de commencer tant qu’un processus NASSIJ est encore actif.
+2. Depuis le dossier du programme actuellement actif, avec la configuration du service et `NASSIJ_BACKUP_PASSPHRASE`, lancer `node apps/nassij/src/update.js queue <cpanel|vps> <fichier-JSON-absolu>`. Après une première bascule, `active-release.json` indique le dossier qui contient `app/`. La commande vérifie de nouveau l’accès au paquet, capture un point de reprise frais, restaure la copie, applique les migrations et installe les dépendances verrouillées. En cas d’interruption, relancer cette commande avant de redémarrer le service.
+3. Redémarrer avec le même fichier d’entrée. Si la santé du programme candidat est confirmée, NASSIJ publie la nouvelle version et les tâches planifiées utilisent sa configuration. Une tentative échouée revient au programme et à la base précédents avant la réouverture des accès.
+
+Le redémarrage du programme source avant la fin de la préparation annule la bascule en cours. Préparer une nouvelle base vide pour une tentative ultérieure. Après une bascule réussie et la reprise des saisies, un retour à l’ancienne base demande une reprise des nouvelles écritures. Ce retour tardif suit la procédure de restauration contrôlée.
+
+### Mise à jour manuelle d’une installation historique
+
 1. Télécharger l’archive et son manifeste signé depuis le portail. Vérifier le manifeste commun aux deux formats avec `node apps/nassij/src/licence.js verify-package <archive> <manifeste> <cpanel|vps>` en choisissant la plateforme de l’archive. En mode guidé, fournir `NASSIJ_INSTALL_HOME` à la commande. En mode historique, passer `--env-file="$NASSIJ_ENV_FILE"` après `node`. Pour un manifeste historique d’archive unique, omettre l’argument de plateforme.
 2. Sauvegarder avec la version **en place** (`backup.js save`).
 3. Arrêter l'application. Extraire la nouvelle version dans un nouveau dossier, sans écraser l'ancien, puis `npm ci --omit=dev`.

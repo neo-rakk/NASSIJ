@@ -1,10 +1,12 @@
-import { constants } from 'node:fs';
-import { open, realpath } from 'node:fs/promises';
-import { isAbsolute, join, sep } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
 import { smtpEnvironment, smtpSettings } from './communication/smtp.ts';
+import { deployedEnvironment, readActiveDeployment } from './update-deployment-state.ts';
+import { readPrivate } from './private-installation-file.ts';
+export { readPrivate } from './private-installation-file.ts';
 
 export const configName = 'installation.json';
 const services = z.strictObject({
@@ -38,20 +40,6 @@ export const configuration = z.strictObject({
   services: services.optional(),
 });
 type Settings = z.infer<typeof configuration>;
-
-export async function readPrivate(directory: string, name: string) {
-  const file = await open(join(directory, name), constants.O_RDONLY | constants.O_NOFOLLOW).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error;
-    return undefined;
-  });
-  if (!file) return;
-  try {
-    const info = await file.stat();
-    if (!info.isFile() || info.size > 16_384 || (info.mode & 0o077) !== 0 ||
-      (process.getuid && info.uid !== process.getuid())) throw new Error('INVALID_INSTALLATION_FILE');
-    return await file.readFile('utf8');
-  } finally { await file.close(); }
-}
 
 export async function settings(directory: string, name: string): Promise<Settings | undefined> {
   const value = await readPrivate(directory, name);
@@ -90,5 +78,6 @@ export async function scheduledEnvironment(environment = process.env) {
   const guided = await guidedConfiguration(environment, appRoot);
   if (!guided) return environment;
   if (!guided.configured) throw new Error('INSTALLATION_REQUIRED');
-  return guided.configured;
+  const active = await readActiveDeployment(guided.home);
+  return active ? deployedEnvironment(guided.home, guided.configured, active) : guided.configured;
 }

@@ -70,7 +70,9 @@ Les décisions [#78 §J/L/M](https://github.com/neo-rakk/NASSIJ/issues/78), [#77
 
 **P3-C — Point de reprise.** [#128](https://github.com/neo-rakk/NASSIJ/pull/128) a intégré le point de reprise chiffré sur `bbe10c4` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52916804978). Il associe la base, les pièces et photos, la configuration effective et les fichiers locaux d’identité et d’activation. La vérification authentifie les deux volets avant récupération.
 
-**P3-C — Migration isolée.** Un paquet préparé est à nouveau vérifié et extrait dans un dossier privé. La commande restaure le point de reprise dans une base MariaDB dédiée vide, puis applique les migrations de la version candidate. Un reçu transactionnel distingue la restauration terminée des tentatives interrompues. Le raccordement au service, le contrôle de santé et le rollback de la bascule restent à intégrer.
+**P3-C — Migration isolée.** [#129](https://github.com/neo-rakk/NASSIJ/pull/129) a intégré l’extraction privée et la reprise des migrations sur `4505230` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/52964458940). Un reçu transactionnel distingue la restauration terminée des tentatives interrompues.
+
+**P3-C — Bascule au redémarrage.** Le parcours guidé peut préparer à froid une bascule sur une base dédiée avec un point de reprise frais et des dépendances verrouillées. Le démarrage vérifie la santé de la candidate avant d’autoriser ses routes. Un échec pendant cette tentative ramène au service précédent avec sa base intacte. Le déclenchement et la planification depuis la console restent à intégrer. La qualification sur hébergeurs finaux relève de #86.
 
 ## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
 
