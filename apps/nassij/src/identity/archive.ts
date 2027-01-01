@@ -61,7 +61,7 @@ const activityRecords = [
   table('site_page'), table('site_post'), table('site_section', 'section_id'),
   ['site_media', `SELECT id,mime,size,sha256,alt_fr,alt_ar,consent_reference,account_id,created_at,removed_at
      FROM site_media ORDER BY id`],
-  table('communication_message'), table('communication_delivery', 'message_id,account_id'), table('contact_request'),
+  table('communication_message'), table('communication_campaign'), table('communication_delivery', 'message_id,account_id'), table('contact_request'),
 ] as const;
 
 export async function identityArchive(pool: Pool, session: string | undefined, incident?: string) {

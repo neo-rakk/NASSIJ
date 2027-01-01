@@ -38,9 +38,16 @@ ${targets(register.sections, 'section', ['Une section', 'فرع'])}${targets(reg
     field('subjectAr', ['Objet (arabe)', 'الموضوع (بالعربية)'], `maxlength="160" ${arabic}`) +
     area('bodyFr', ['Message (français)', 'الرسالة (بالفرنسية)'], 'required maxlength="4000"') +
     area('bodyAr', ['Message (arabe)', 'الرسالة (بالعربية)'], `maxlength="4000" ${arabic}`) +
+    field('sendAt', ['Programmer à (heure d’Alger, Pro, facultatif)', 'برمجة الإرسال (بتوقيت الجزائر، برو، اختياري)'],
+      'type="datetime-local"') +
     button(lang, ['Envoyer', 'إرسال']));
+  const planned = register.campaigns.map((row) => `<li><bdi>${esc(row.subject_fr)}</bdi> · ${dateLine(row.send_at)}${row.failure
+    ? ' · <strong>' + t(lang, ['Non envoyée : droits ou destinataires à revoir', 'لم ترسل: راجعوا الصلاحيات أو المرسل إليهم']) + '</strong>'
+    : ''}${action(lang, '/communication/messages', hidden('action', 'campaign.cancel') + hidden('campaignId', row.id) +
+      button(lang, ['Annuler la programmation', 'إلغاء البرمجة']))}</li>`).join('');
   const sent = register.sent.map((row) => `<li><bdi>${esc(row.subject_fr)}</bdi> · ${dateLine(row.created_at)} ·
-${row.total} ${t(lang, ['comptes destinataires', 'حساب مرسل إليه'])} · ${row.seen} ${t(lang, ['lus', 'مقروءة'])} ·
+${row.total} ${t(lang, ['comptes destinataires', 'حساب مرسل إليه'])} · ${row.seen} ${t(lang, ['lus', 'مقروءة'])}
+(${row.total ? Math.round(Number(row.seen) * 100 / row.total) : 0} %) ·
 ${row.mailed} ${t(lang, ['courriels remis à l’envoi', 'رسالة إلكترونية أحيلت للإرسال'])} ·
 ${row.failed} ${t(lang, ['en échec', 'فاشلة'])} · ${row.uncertain} ${t(lang, ['remise incertaine, à vérifier', 'تسليم غير مؤكد، يتطلب التحقق'])}${row.unreached ? ' · <strong>' + row.unreached + ' ' +
     t(lang, ['personnes sans compte : à prévenir autrement', 'أشخاص بلا حساب: يجب إعلامهم بوسيلة أخرى']) + '</strong>' : ''}</li>`).join('');
@@ -54,6 +61,8 @@ ${row.handled_at ? '' : action(lang, '/communication/messages', hidden('action',
     (mail ? '' : '<p class="notice">' + t(lang, ['L’envoi de courriels n’est pas configuré : les messages se lisent dans l’espace personnel.',
       'إرسال البريد غير مهيأ: تقرأ الرسائل في الفضاء الشخصي.']) + '</p>') +
     `<h2>${t(lang, ['Nouveau message', 'رسالة جديدة'])}</h2>${form}
+${planned ? '<h2>' + t(lang, ['Envois programmés', 'الإرسال المبرمج']) +
+    '</h2><ul>' + planned + '</ul>' : ''}
 <h2>${t(lang, ['Messages envoyés', 'الرسائل المرسلة'])}</h2><ul>${sent}</ul>
 <h2>${t(lang, ['Demandes reçues du site', 'الطلبات الواردة من الموقع'])}</h2><ul>${contacts}</ul>`, recette, '/communication/messages');
 }

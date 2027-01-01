@@ -41,6 +41,10 @@ export async function senderRegister(pool: Pool, session: string | undefined) {
   const [groups] = await pool.query<(RowDataPacket & { id: string; label: string })[]>(
     `SELECT g.id,CONCAT(s.label,' · ',g.label,' · ',g.season) AS label FROM activity_group g
      JOIN activity_section s ON s.id=g.section_id WHERE g.archived_at IS NULL ORDER BY label LIMIT 500`);
-  return { sent, contacts, sections, groups };
+  const [campaigns] = await pool.query<(RowDataPacket & {
+    id: string; subject_fr: string; send_at: string; failure: string | null;
+  })[]>(`SELECT id,subject_fr,send_at,failure FROM communication_campaign
+    WHERE message_id IS NULL AND cancelled_at IS NULL ORDER BY send_at LIMIT 50`);
+  return { sent, contacts, sections, groups, campaigns };
 }
 export type SenderRegister = Awaited<ReturnType<typeof senderRegister>>;
