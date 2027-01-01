@@ -1,4 +1,4 @@
-// Supporting documents of money out, manual entries, fund covers and settlements.
+// Supporting documents of money out, manual entries, fund covers, settlements and funding dossiers.
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { transaction } from '../../../../packages/shared/src/database.ts';
@@ -14,7 +14,8 @@ const perSubject = 5;
 const subjects = `SELECT id FROM finance_expense WHERE id=? AND organisation_id=?
   UNION ALL SELECT id FROM finance_manual WHERE id=? AND organisation_id=?
   UNION ALL SELECT id FROM finance_payment WHERE id=? AND organisation_id=?
-  UNION ALL SELECT t.id FROM finance_fund_transfer t JOIN finance_fund f ON f.id=t.fund_id WHERE t.id=? AND f.organisation_id=?`;
+  UNION ALL SELECT t.id FROM finance_fund_transfer t JOIN finance_fund f ON f.id=t.fund_id WHERE t.id=? AND f.organisation_id=?
+  UNION ALL SELECT id FROM finance_funding WHERE id=? AND organisation_id=?`;
 
 export async function attachDocument(
   pool: Pool, config: AssociationConfig, subject: string, data: Buffer, session: string | undefined,
@@ -25,7 +26,7 @@ export async function attachDocument(
     const actor = await individualActor(db, session);
     requireAny(await liveGrants(db, actor.personId), ['finance.record', 'finance.approve']);
     const [found] = await db.execute<RowDataPacket[]>(subjects,
-      Array.from({ length: 4 }, () => [subject, context.organisationId]).flat());
+      Array.from({ length: 5 }, () => [subject, context.organisationId]).flat());
     if (!found.length) throw new RequestError(404, 'NOT_FOUND');
     const mime = sniff(data);
     const [used] = await db.execute<(RowDataPacket & { subject: number; total: string })[]>(
