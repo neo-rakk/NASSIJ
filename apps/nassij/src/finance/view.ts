@@ -261,6 +261,7 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     persons(lang, data, 'payeePersonId', ['Fiche du bénéficiaire', 'بطاقة المستفيد']) + amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']) +
     choices(lang, data, 'expenseAccountId', ['Compte de charge', 'حساب العبء'], 'expense') +
     optional(lang, 'sectionId', ['Section', 'الفرع'], data.sections) + optional(lang, 'fundId', ['Fonds affecté', 'أموال مخصصة'], data.funds) +
+    optional(lang, 'offerId', ['Activité', 'النشاط'], data.offers) +
     input(lang, 'proofReference', ['Référence du justificatif', 'مرجع الوثيقة'], 'required maxlength="120"'), ['Soumettre', 'إرسال'])) : '';
   const setup = (record ? details(t(lang, ['Ajouter un compte', 'إضافة حساب']), command(lang, 'account.create',
     input(lang, 'code', ['Numéro du plan comptable', 'رقم الحساب'], 'required inputmode="numeric" maxlength="20" dir="ltr"') +
@@ -490,6 +491,19 @@ export function statementsPage(lang: Language, recette: boolean, data: Awaited<R
     data.lines.map((item) => [esc(String(item.code)), dateLine(String(item.entry_date)), String(item.number),
       esc(String(item.title)), esc(String(item.reference)), money(item.debit), money(item.credit)]));
   const id = esc(String(data.period.id));
+  const analytic = ([
+    ['section', ['Analytique par section', 'المحاسبة التحليلية حسب الفرع'], ['Sans section', 'بدون فرع']],
+    ['activity', ['Analytique par activité', 'المحاسبة التحليلية حسب النشاط'], ['Sans activité', 'بدون نشاط']],
+    ['funding', ['Analytique par financement', 'المحاسبة التحليلية حسب التمويل'], ['Ressources non affectées', 'موارد غير مخصصة']],
+  ] as const).map(([key, caption, none]) => {
+    const group = data.analytic[key];
+    const add = (side: 'revenue' | 'expense') => group.reduce((total, item) => total + Number(item[side]), 0);
+    return table(lang, [...caption], [['Rubrique', 'البند'], ['Produits', 'الإيرادات'], ['Charges', 'الأعباء'], ['Résultat', 'النتيجة']],
+      [...group.map((item) => [item.label === null ? t(lang, [...none]) : '<bdi>' + esc(String(lang === 'ar' ? item.label_ar : item.label)) + '</bdi>',
+        money(item.revenue), money(item.expense), money(Number(item.revenue) - Number(item.expense))]),
+      [t(lang, ['Total consolidé', 'المجموع الموحد']), money(add('revenue')), money(add('expense')),
+        money(add('revenue') - add('expense'))]]);
+  }).join('');
   return page(lang, ['États de l’exercice', 'قوائم السنة المالية'],
     `<p>${dateLine(String(data.period.starts_on))} – ${dateLine(String(data.period.ends_on))} · ` +
     (data.period.closed_at ? t(lang, ['clos', 'مغلقة']) : t(lang, ['ouvert, provisoire', 'مفتوحة، مؤقتة'])) + '</p><p>' +
@@ -504,6 +518,7 @@ export function statementsPage(lang: Language, recette: boolean, data: Awaited<R
     total(['Total créditeur avec résultat', 'المجموع الدائن مع النتيجة'], -sum(liabilities) + result) +
     heading(lang, ['Compte de résultat (classes 6 et 7)', 'حساب النتائج (الصنفان 6 و7)']) +
     statement(['Produits', 'الإيرادات'], inClass('7'), -1) + statement(['Charges', 'الأعباء'], inClass('6'), 1) +
+    heading(lang, ['Comptabilité analytique', 'المحاسبة التحليلية']) + analytic +
     heading(lang, ['Impayés individuels à ce jour', 'الديون غير المسددة إلى اليوم']) +
     table(lang, ['Impayés', 'غير المسدد'], [['Personne', 'الشخص'], ['Objet', 'الموضوع'], ['Échéance', 'الأجل'], ['Ancienneté', 'المدة'],
       ['Reste dû', 'الباقي'], ['Relances', 'التذكيرات']],

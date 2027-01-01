@@ -48,7 +48,7 @@ export async function createReceivable(
   const entry = await post(operation, 'sales', civilToday(), command.label, command.reference, [
     { ledger: await ledger(operation, command.receivableAccountId, 'receivable'), debit: due, section },
     { ledger: await ledger(operation, command.revenueAccountId, 'revenue'), credit: due, section },
-  ]);
+  ], { offer });
   const receivable = randomUUID();
   await operation.db.execute(
     `INSERT INTO finance_receivable (id,person_id,kind,label,amount,due_on,entry_id,account_id,application_id,reference,
@@ -137,12 +137,13 @@ export async function creditReceivable(
   const amount = centimes(command.amount);
   if (Number(receivable.credited) + amount > Number(receivable.amount)) throw new RequestError(409, 'OVERPAYMENT');
   if ((await receivableBalance(operation.db, receivable.id)).pending) throw new RequestError(409, 'PAYMENTS_PENDING');
-  const [lines] = await operation.db.execute<(RowDataPacket & { ledger_id: string; section_id: string | null })[]>(
-    'SELECT ledger_id,section_id FROM finance_line WHERE entry_id=? ORDER BY position', [receivable.entry_id]);
+  const [lines] = await operation.db.execute<(RowDataPacket & { ledger_id: string; section_id: string | null; offer_id: string | null })[]>(
+    `SELECT n.ledger_id,n.section_id,e.offer_id FROM finance_line n JOIN finance_entry e ON e.id=n.entry_id
+     WHERE n.entry_id=? ORDER BY n.position`, [receivable.entry_id]);
   await post(operation, 'sales', civilToday(), 'Avoir', command.reference, [
     { ledger: lines[1]!.ledger_id, debit: amount, section: lines[1]!.section_id },
     { ledger: lines[0]!.ledger_id, credit: amount, section: lines[0]!.section_id },
-  ]);
+  ], { offer: lines[0]!.offer_id });
   await operation.db.execute('UPDATE finance_receivable SET credited=credited+? WHERE id=?', [amount, receivable.id]);
   await followUp(operation, receivable.id, 'credit', command.note, command.reference, { amount });
   return receivable.id;

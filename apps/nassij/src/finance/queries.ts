@@ -237,7 +237,20 @@ export async function statements(pool: Pool, session: string | undefined, exerci
        FROM finance_receivable r JOIN identity_person p ON p.id=r.person_id
        WHERE p.organisation_id=? AND r.cancelled_at IS NULL) owed WHERE paid<due AND due_on<? ORDER BY name,due_on`,
       [String(period.organisation_id), civilToday()]);
-    return { period, lines, balance, arrears, today: civilToday(), club: isSportsClub(String(period.profile_code)) };
+    // The same posted lines read three ways: each reading adds up to the one result of the organisation.
+    const breakdown = (key: string, name: string, arabic: string, join: string) => rows(db,
+      `SELECT ${name} AS label,${arabic} AS label_ar,
+         SUM(IF(l.kind='revenue',CAST(n.credit AS SIGNED)-CAST(n.debit AS SIGNED),0)) AS revenue,
+         SUM(IF(l.kind='expense',CAST(n.debit AS SIGNED)-CAST(n.credit AS SIGNED),0)) AS expense
+       FROM finance_line n JOIN finance_entry e ON e.id=n.entry_id JOIN finance_account l ON l.id=n.ledger_id ${join}
+       WHERE e.exercise_id=? AND l.kind IN ('revenue','expense') GROUP BY ${key},${name},${arabic} ORDER BY ${name} IS NULL,${name}`,
+      [exercise]);
+    const analytic = {
+      section: await breakdown('s.id', 's.label', 's.label', 'LEFT JOIN activity_section s ON s.id=n.section_id'),
+      activity: await breakdown('o.id', 'o.title_fr', 'o.title_ar', 'LEFT JOIN activity_offer o ON o.id=e.offer_id'),
+      funding: await breakdown('f.id', 'f.label', 'f.label', 'LEFT JOIN finance_fund f ON f.id=n.fund_id'),
+    };
+    return { period, lines, balance, arrears, analytic, today: civilToday(), club: isSportsClub(String(period.profile_code)) };
   });
 }
 

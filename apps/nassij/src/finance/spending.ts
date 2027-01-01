@@ -13,7 +13,7 @@ import { requireReceivable } from './receivables.ts';
 
 type Spending = {
   label: string; payee: string; payeePersonId?: string; amount: string; expenseAccountId: string; sectionId?: string;
-  fundId?: string; proofReference: string; reference: string;
+  fundId?: string; offerId?: string | undefined; proofReference: string; reference: string;
 };
 export async function requestExpense(operation: Operation, command: Spending) {
   if (command.payeePersonId) {
@@ -24,11 +24,11 @@ export async function requestExpense(operation: Operation, command: Spending) {
   const expense = randomUUID();
   await operation.db.execute(
     `INSERT INTO finance_expense (id,organisation_id,label,payee,payee_person_id,amount,expense_id,section_id,fund_id,
-       proof_reference,requested_account,reference) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+       proof_reference,requested_account,reference,offer_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [expense, operation.context.organisationId, command.label, command.payee, command.payeePersonId ?? null,
       centimes(command.amount), await ledger(operation, command.expenseAccountId, 'expense'),
       await owned(operation, 'activity_section', command.sectionId), fund, command.proofReference, operation.accountId,
-      command.reference]);
+      command.reference, await owned(operation, 'activity_offer', command.offerId)]);
   return expense;
 }
 
@@ -47,26 +47,28 @@ export async function requestRefund(
     "SELECT SUM(amount) AS total FROM finance_expense WHERE receivable_id=? AND state IN ('requested','approved')",
     [receivable.id]);
   if (amount > balance.paid - balance.due - Number(open[0]!.total ?? 0)) throw new RequestError(409, 'REFUND_EXCEEDED');
-  const [lines] = await operation.db.execute<(RowDataPacket & { ledger_id: string })[]>(
-    'SELECT ledger_id FROM finance_line WHERE entry_id=? AND position=0', [receivable.entry_id]);
+  const [lines] = await operation.db.execute<(RowDataPacket & { ledger_id: string; offer_id: string | null })[]>(
+    `SELECT n.ledger_id,e.offer_id FROM finance_line n JOIN finance_entry e ON e.id=n.entry_id
+     WHERE n.entry_id=? AND n.position=0`, [receivable.entry_id]);
   const refund = randomUUID();
   await operation.db.execute(
     `INSERT INTO finance_expense (id,organisation_id,label,payee,payee_person_id,amount,expense_id,receivable_id,
-       proof_reference,requested_account,reference) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+       proof_reference,requested_account,reference,offer_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     [refund, operation.context.organisationId, 'Remboursement', command.payee, command.payeePersonId ?? null, amount,
-      lines[0]!.ledger_id, receivable.id, command.proofReference, operation.accountId, command.reference]);
+      lines[0]!.ledger_id, receivable.id, command.proofReference, operation.accountId, command.reference,
+      lines[0]!.offer_id]);
   return refund;
 }
 
 type Expense = RowDataPacket & {
   state: string; amount: number; label: string; expense_id: string; section_id: string | null; fund_id: string | null;
   requested_account: string; approved_account: string | null; paid_account: string | null; entry_id: string | null;
-  payee: string; payee_person_id: string | null; receivable_person: string | null;
+  payee: string; payee_person_id: string | null; receivable_person: string | null; offer_id: string | null;
 };
 async function requireExpense(operation: Operation, expense: string) {
   const [rows] = await operation.db.execute<Expense[]>(
     `SELECT e.state,e.amount,e.label,e.expense_id,e.section_id,e.fund_id,e.requested_account,e.approved_account,
-       e.paid_account,e.entry_id,e.payee,e.payee_person_id,r.person_id AS receivable_person FROM finance_expense e
+       e.paid_account,e.entry_id,e.offer_id,e.payee,e.payee_person_id,r.person_id AS receivable_person FROM finance_expense e
      LEFT JOIN finance_receivable r ON r.id=e.receivable_id WHERE e.id=? AND e.organisation_id=? FOR UPDATE`,
     [expense, operation.context.organisationId]);
   if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
@@ -125,7 +127,7 @@ export async function payExpense(
   const entry = await post(operation, 'purchases', command.paidOn, expense.label, command.reference, [
     { ledger: expense.expense_id, debit: due, section: expense.section_id, fund: expense.fund_id },
     { ledger: await ledger(operation, command.bankAccountId, 'bank'), credit: due, fund: expense.fund_id },
-  ]);
+  ], { offer: expense.offer_id });
   await operation.db.execute("UPDATE finance_expense SET state='paid',paid_account=?,entry_id=? WHERE id=?",
     [operation.accountId, entry, command.expenseId]);
 }
