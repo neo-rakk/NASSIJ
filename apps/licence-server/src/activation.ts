@@ -4,26 +4,30 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { calculateJwkThumbprint, decodeJwt, importJWK, jwtVerify } from 'jose';
 import { z } from 'zod';
+import { platform, stableVersion } from '../../../packages/contracts/src/distribution-update-v1.ts';
 import { canonicalDomain } from '../../../packages/contracts/src/domain.ts';
-import { editionServes } from '../../../packages/contracts/src/editions.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { signLease, signNotice } from '../../../packages/contracts/src/licence-v3.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import type { ProofFetcher } from './domain-proof.ts';
+import { offeredUpdate, updateArchive } from './distribution.ts';
 import { notify } from './mail.ts';
 import { digest, record } from './register.ts';
+import { assertHolderEdition, holderNature, lockFreeDecisions } from './standing.ts';
 
 export type Issuer = {
   privateKey: CryptoKey; keyId: string; leaseSeconds: number; verifyDomain: ProofFetcher;
+  distributionDirectory?: string;
 };
+const archiveRequest = z.strictObject({ version: stableVersion, from: stableVersion, platform });
 const instant = (value: string | Date) => value instanceof Date ? value : new Date(value.replace(' ', 'T') + 'Z');
 const seconds = (value: Date) => Math.floor(value.getTime() / 1000);
 
 type Title = RowDataPacket & {
   id: string; customer_id: string; edition: 'essentiel' | 'pro'; term: 'annual' | 'perpetual';
   valid_until: string | null; revoked_at: string | null; suspended_at: string | null; software_version: string;
-  generation: number; nature: Nature;
+  generation: number;
 };
 type Activation = RowDataPacket & {
   id: string; title_id: string; installation_id: string; domain: string; instance_jwk: unknown; thumbprint: string;
@@ -31,15 +35,14 @@ type Activation = RowDataPacket & {
   lease_until: string | null;
 };
 const titleSelect = `SELECT t.id,t.customer_id,t.edition,t.term,t.valid_until,t.revoked_at,t.suspended_at,t.software_version,
-  t.generation,
-  c.nature FROM title t JOIN customer c ON c.id=t.customer_id`;
+  t.generation FROM title t`;
 
-function assertUsable(title: Title) {
+async function assertUsable(db: PoolConnection, title: Title) {
   if (title.revoked_at) throw new RequestError(409, 'TITLE_REVOKED');
   // No new proof while suspended: the lease in place simply ends.
   if (title.suspended_at) throw new RequestError(409, 'TITLE_SUSPENDED');
   if (title.valid_until && instant(title.valid_until) <= new Date()) throw new RequestError(409, 'TITLE_EXPIRED');
-  if (!editionServes(title.edition, title.nature)) throw new RequestError(409, 'OFFER_NOT_ELIGIBLE');
+  await assertHolderEdition(db, title.customer_id, title.edition);
 }
 
 // Another installation holds the title, or a lease it received is still running. The very instance that released a
@@ -71,10 +74,11 @@ export async function startActivation(pool: Pool, body: unknown) {
   if (!domain) throw new RequestError(422, 'INVALID_DOMAIN');
   const thumbprint = await calculateJwkThumbprint(data.instanceKey);
   return transaction(pool, async (db) => {
+    await lockFreeDecisions(db);
     const [titles] = await db.execute<Title[]>(titleSelect + ' WHERE t.key_digest=? FOR UPDATE', [digest(data.licenceKey)]);
     const title = titles[0];
     if (!title) throw new RequestError(403, 'LICENCE_KEY_DENIED');
-    assertUsable(title);
+    await assertUsable(db, title);
     // The same instance asking again for the domain it holds resumes its activation.
     const [held] = await db.execute<Activation[]>(
       "SELECT id,challenge FROM activation WHERE title_id=? AND state='active' AND installation_id=? AND domain=? AND thumbprint=?",
@@ -94,7 +98,7 @@ export async function startActivation(pool: Pool, body: unknown) {
 }
 
 // A request from the instance: signed with its key, short-lived and usable once.
-async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'release', body: unknown) {
+async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'release' | 'update-download', body: unknown) {
   const parsed = z.strictObject({ request: z.string().min(1).max(2000) }).safeParse(body);
   if (!parsed.success) throw new RequestError(422, 'INVALID_ACTIVATION_REQUEST');
   const denied = () => new RequestError(403, 'INSTANCE_PROOF_DENIED');
@@ -109,12 +113,20 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
   if (!activation) throw denied();
   const jwk = typeof activation.instance_jwk === 'string' ? JSON.parse(activation.instance_jwk) as object : activation.instance_jwk;
   let jti: string;
+  let profileBinding = false;
+  let expectedNature: Nature | undefined;
+  let updatesFrom: string | undefined;
+  let archive: z.infer<typeof archiveRequest> | undefined;
   try {
     const { payload } = await jwtVerify(parsed.data.request, await importJWK(jwk as { kty: string }, 'EdDSA'), {
       algorithms: ['EdDSA'], typ: 'nassij-instance-request+jwt', audience: purpose, maxTokenAge: '5 minutes',
       requiredClaims: ['iat', 'jti'],
     });
     jti = z.uuid().parse(payload.jti);
+    profileBinding = payload.profileBinding === true;
+    expectedNature = z.enum(['association', 'csa-unisport', 'csa-omnisports']).optional().parse(payload.expectedNature);
+    if (purpose === 'renew') updatesFrom = stableVersion.safeParse(payload['updatesFrom']).data;
+    if (purpose === 'update-download') archive = archiveRequest.parse(payload['archive']);
   } catch {
     throw denied();
   }
@@ -122,10 +134,16 @@ async function instanceRequest(pool: Pool, purpose: 'confirm' | 'renew' | 'relea
     'INSERT IGNORE INTO request_nonce VALUES (?,UTC_TIMESTAMP(3)+INTERVAL 1 HOUR)', [jti]);
   if (!used.affectedRows) throw new RequestError(409, 'REQUEST_REPLAYED');
   await pool.query('DELETE FROM request_nonce WHERE expires_at<UTC_TIMESTAMP(3)');
-  return activation;
+  return { ...activation, profileBinding, expectedNature, updatesFrom, archive };
 }
 
-async function lease(db: PoolConnection, issuer: Issuer, title: Title, activation: Activation, generation: number) {
+async function assertExpectedNature(db: PoolConnection, title: Title, expectedNature?: Nature) {
+  if (expectedNature && await holderNature(db, title.customer_id) !== expectedNature) {
+    throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');
+  }
+}
+
+async function lease(db: PoolConnection, issuer: Issuer, title: Title, activation: Activation, generation: number, profileBinding: boolean) {
   const now = seconds(new Date());
   const titleUntil = title.valid_until ? seconds(instant(title.valid_until)) : undefined;
   const exp = Math.min(now + issuer.leaseSeconds, titleUntil ?? Number.MAX_SAFE_INTEGER);
@@ -135,7 +153,9 @@ async function lease(db: PoolConnection, issuer: Issuer, title: Title, activatio
     sub: activation.installation_id, installationId: activation.installation_id, jti, iat: now, nbf: now, exp,
     // Daily renewals: two days left means they have been failing.
     warnAt: exp - Math.min(2 * 86400, Math.ceil((exp - now) / 2)),
-    titleId: title.id, holderId: title.customer_id, edition: title.edition, term: title.term, titleUntil,
+    titleId: title.id, holderId: title.customer_id,
+    holderNature: profileBinding ? await holderNature(db, title.customer_id) : undefined,
+    edition: title.edition, term: title.term, titleUntil,
     softwareVersion: title.software_version, domain: activation.domain, instanceKey: activation.thumbprint, generation,
   }, issuer.privateKey, issuer.keyId);
   // The longest lease ever signed for this installation decides when its domain and title are free again.
@@ -156,7 +176,7 @@ async function lockedTitle(db: PoolConnection, id: string) {
 export async function confirmActivation(pool: Pool, issuer: Issuer, body: unknown) {
   const pending = await instanceRequest(pool, 'confirm', body);
   // A confirmation whose answer was lost is asked again: the same activation receives a lease, nothing else moves.
-  if (pending.state === 'active') return renew(pool, issuer, pending);
+  if (pending.state === 'active') return renew(pool, issuer, pending, pending.expectedNature);
   if (pending.state !== 'pending' || instant(pending.challenge_expires_at) <= new Date()) {
     throw new RequestError(409, 'CHALLENGE_EXPIRED');
   }
@@ -165,8 +185,10 @@ export async function confirmActivation(pool: Pool, issuer: Issuer, body: unknow
     throw new RequestError(409, 'DOMAIN_NOT_PROVED');
   }
   return transaction(pool, async (db) => {
+    await lockFreeDecisions(db);
     const title = await lockedTitle(db, pending.title_id);
-    assertUsable(title);
+    await assertUsable(db, title);
+    await assertExpectedNature(db, title, pending.expectedNature);
     // The external proof may have completed after the challenge expired. Recheck under the title lock.
     const [rows] = await db.execute<Activation[]>(
       "SELECT * FROM activation WHERE id=? AND state='pending' AND challenge_expires_at>UTC_TIMESTAMP(3) FOR UPDATE", [pending.id]);
@@ -178,7 +200,7 @@ export async function confirmActivation(pool: Pool, issuer: Issuer, body: unknow
     await db.execute("UPDATE activation SET state='active',generation=?,activated_at=UTC_TIMESTAMP(3) WHERE id=?",
       [generation, pending.id]);
     await record(db, title.id, 'activation.confirmed', 'instance:' + pending.thumbprint, { domain: pending.domain, generation });
-    return lease(db, issuer, title, rows[0], generation);
+    return lease(db, issuer, title, rows[0], generation, pending.profileBinding);
   });
 }
 
@@ -188,7 +210,12 @@ export async function renewLease(pool: Pool, issuer: Issuer, body: unknown) {
   const [rows] = await pool.execute<(RowDataPacket & { state: string; revoked_at: string | null })[]>(
     'SELECT a.state,t.revoked_at FROM activation a JOIN title t ON t.id=a.title_id WHERE a.id=?', [signed.id]);
   const kind = rows[0]!.revoked_at ? 'revoked' as const : rows[0]!.state === 'released' ? 'released' as const : undefined;
-  if (!kind) return renew(pool, issuer, signed);
+  if (!kind) {
+    const issued = await renew(pool, issuer, signed);
+    if (!signed.updatesFrom) return issued;
+    const updateManifest = issuer.distributionDirectory ? await offeredUpdate(pool, signed.id, signed.updatesFrom).catch(() => undefined) : null;
+    return { ...issued, updateManifest };
+  }
   return { notice: await signNotice({
     version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette', aud: 'nassij-installation',
     sub: signed.installation_id, installationId: signed.installation_id, jti: randomUUID(), iat: seconds(new Date()),
@@ -196,13 +223,22 @@ export async function renewLease(pool: Pool, issuer: Issuer, body: unknown) {
   }, issuer.privateKey, issuer.keyId) };
 }
 
-async function renew(pool: Pool, issuer: Issuer, signed: Activation) {
+export async function downloadUpdate(pool: Pool, issuer: Issuer, body: unknown) {
+  if (!issuer.distributionDirectory) throw new RequestError(404, 'UPDATE_NOT_AVAILABLE');
+  const signed = await instanceRequest(pool, 'update-download', body);
+  if (!signed.archive) throw new RequestError(422, 'INVALID_ACTIVATION_REQUEST');
+  return updateArchive(pool, issuer.distributionDirectory, signed.id, signed.archive);
+}
+
+async function renew(pool: Pool, issuer: Issuer, signed: Activation & { profileBinding: boolean }, expectedNature?: Nature) {
   return transaction(pool, async (db) => {
+    await lockFreeDecisions(db);
     const title = await lockedTitle(db, signed.title_id);
-    assertUsable(title);
+    await assertUsable(db, title);
+    await assertExpectedNature(db, title, expectedNature);
     const [rows] = await db.execute<Activation[]>("SELECT * FROM activation WHERE id=? AND state='active' FOR UPDATE", [signed.id]);
     if (!rows[0]) throw new RequestError(409, 'ACTIVATION_RELEASED');
-    return lease(db, issuer, title, rows[0], rows[0].generation!);
+    return lease(db, issuer, title, rows[0], rows[0].generation!, signed.profileBinding);
   });
 }
 

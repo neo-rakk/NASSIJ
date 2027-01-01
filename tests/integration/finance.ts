@@ -44,8 +44,9 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const president = await user('president', 'finance.approve', 'finance.record');
   const auditor = await user('commissaire', 'finance.read');
   const payer = await user('parent');
-  const year = civilToday().slice(0, 4);
   const today = civilToday();
+  const year = today.slice(0, 4);
+  const overdueOn = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
 
   // Fictive chart: real numbers are validated by a professional.
   const account = (code: string, kind: string) => ok(treasurer, { action: 'account.create', code, label: 'Compte fictif ' + code, kind });
@@ -59,7 +60,7 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const child = await h.create('person.create', 'Enfant débiteur');
   const sibling = await h.create('person.create', 'Autre enfant');
   const debt = (personId: string, amount: string) => ({ action: 'receivable.create', personId, kind: 'contribution',
-    label: 'Cotisation fictive', amount, dueOn: year + '-01-31', receivableAccountId: debtors, revenueAccountId: revenue });
+    label: 'Cotisation fictive', amount, dueOn: overdueOn, receivableAccountId: debtors, revenueAccountId: revenue });
   // Nothing is posted outside an open exercise.
   await refused(treasurer, debt(child, '1000'), 'PERIOD_CLOSED');
   await refused(treasurer, { action: 'exercise.open', startsOn: year + '-01-01', endsOn: year + '-12-31' }, 'IDENTITY_ACCESS_DENIED');
@@ -113,9 +114,7 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
     assert.match(overview.body, /600,50 DZD/);
     assert.match(overview.body, /0,50 DZD/);
     assert.doesNotMatch(overview.body, /Autre enfant/); // reconciled and cancelled
-    const delay = Math.round((Date.parse(today) - Date.parse(year + '-01-31')) / 86_400_000);
-    const bucket = delay <= 0 ? 'current' : delay <= 30 ? '1-30' : delay <= 60 ? '31-60' : delay <= 90 ? '61-90' : '91+';
-    assert.match((await recovery(treasurer, '?age=' + encodeURIComponent(bucket))).body, /Enfant débiteur/);
+    assert.match((await recovery(treasurer, '?age=1-30')).body, /Enfant débiteur/);
     assert.doesNotMatch((await recovery(auditor, '?kind=activity')).body, /Enfant débiteur/);
     assert.doesNotMatch((await recovery(auditor, '?page=2')).body, /Enfant débiteur/);
     const arabic = await recovery(president, '?lang=ar');
@@ -161,7 +160,8 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   await refused(treasurer, entry('reclassification', [charges, '10'], [bank, '10']), 'MANUAL_ENTRY_REFUSED');
   await refused(treasurer, entry('accrual', [charges, '10'], [revenue, '10']), 'MANUAL_ENTRY_REFUSED');
   await refused(treasurer, entry('accrual', [debtors, '10'], [reserve, '10']), 'MANUAL_ENTRY_REFUSED');
-  await refused(treasurer, entry('opening', [bank, '10'], [reserve, '10'], { entryDate: today === year + '-01-01' ? year + '-01-02' : today }),
+  const nonOpeningDay = today === year + '-01-01' ? past + '-12-31' : today;
+  await refused(treasurer, entry('opening', [bank, '10'], [reserve, '10'], { entryDate: nonOpeningDay }),
     'MANUAL_ENTRY_REFUSED');
   await refused(treasurer, { ...fees, lines: [{ accountId: charges, debit: '10' }, { accountId: bank, credit: '9' }] },
     'ENTRY_UNBALANCED');

@@ -29,7 +29,7 @@ function formCommand(form: Record<string, string>) {
 
 export function registerCommunication(
   app: FastifyInstance, pool: Pool, config: AssociationConfig, session: (request: FastifyRequest) => string | undefined,
-  origin: (request: FastifyRequest) => Promise<void>,
+  origin: (request: FastifyRequest) => Promise<void>, starting?: () => boolean,
 ) {
   const recette = config.mode === 'recette';
   const body = (request: FastifyRequest) => {
@@ -42,6 +42,7 @@ export function registerCommunication(
   // Notices leave shortly after sending, without a permanent worker; a failure waits for the next pass.
   let running: Promise<unknown> = Promise.resolve();
   const dispatch = () => {
+    if (starting?.()) return;
     running = running.then(() => dispatchNotices(pool, config))
       .catch(() => app.log.error({ code: 'MAIL_DISPATCH_FAILED' }));
   };

@@ -1,12 +1,14 @@
 // Commercial register and activation by domain, on real MariaDB. Customers, domains and references are fictive.
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { generateKeyPair, SignJWT } from 'jose';
+import { promisify } from 'node:util';
+import { exportSPKI, generateKeyPair, SignJWT } from 'jose';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
 import { Secret } from 'otpauth';
@@ -14,9 +16,10 @@ import { authenticator } from '../../packages/shared/src/totp.ts';
 import { confirmFactor, disableFactor, startFactor } from '../../apps/licence-server/src/account.ts';
 import { continuityExport, forceRelease, revokeTitle } from '../../apps/licence-server/src/activation.ts';
 import { createLicenceApp } from '../../apps/licence-server/src/app.ts';
+import { publishDistribution, withdrawDistribution } from '../../apps/licence-server/src/distribution.ts';
 import { confirmPayment } from '../../apps/licence-server/src/register.ts';
 import { resumeTitle, suspendTitle } from '../../apps/licence-server/src/standing.ts';
-import { activate, autoRenew, release, renew } from '../../apps/nassij/src/activate.ts';
+import { activate, activationStore, autoRenew, release, renew } from '../../apps/nassij/src/activate.ts';
 import type { Store } from '../../apps/nassij/src/activate.ts';
 import { createAssociationApp } from '../../apps/nassij/src/app.ts';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
@@ -24,6 +27,8 @@ import { requireMutationContext } from '../../apps/nassij/src/identity/context.t
 import { ensureInstanceKey } from '../../apps/nassij/src/instance.ts';
 import { applyLicence } from '../../apps/nassij/src/records.ts';
 import { assessLicence } from '../../apps/nassij/src/licensing.ts';
+import { availableUpdate, runningVersion } from '../../apps/nassij/src/update-availability.ts';
+import { readUpdateManifest, signUpdateManifest } from '../../packages/contracts/src/distribution-update-v1.ts';
 import { signLease } from '../../packages/contracts/src/licence-v3.ts';
 import { migrate, openDatabase, transaction } from '../../packages/shared/src/database.ts';
 import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
@@ -31,6 +36,7 @@ import { harness } from './identity-consolidation.ts';
 import { baseInstallation } from '../scenarios.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const run = promisify(execFile);
 const nassijMigrations = new URL('../../apps/nassij/migrations/', import.meta.url);
 const licenceMigrations = new URL('../../apps/licence-server/migrations/', import.meta.url);
 const secret = () => randomBytes(24).toString('hex');
@@ -50,7 +56,7 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
   cleanup.push(() => rm(storage, { recursive: true, force: true }));
   const suffix = randomBytes(5).toString('hex');
 
-  async function database(label: string) {
+  async function provision(label: string) {
     const name = 'nassij_' + suffix + '_' + label;
     const user = 'ac_' + suffix + '_' + label;
     const accountPassword = secret();
@@ -63,8 +69,10 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
       await admin.query('DROP DATABASE IF EXISTS `' + name + '`');
       await admin.query(`DROP USER IF EXISTS '${user}'@'%'`);
     });
-    return pool;
+    return { pool, name, user, accountPassword };
   }
+
+  const database = async (label: string) => (await provision(label)).pool;
 
   const { privateKey, publicKey } = await generateKeyPair('EdDSA', { extractable: true });
   const keyId = 'recette-activation';
@@ -75,7 +83,7 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
   // The domain proof reads the instance that the fictive DNS names, instead of going out on the network.
   const sites = new Map<string, Awaited<ReturnType<typeof createAssociationApp>>>();
   const issuer = await createLicenceApp(commercial, { mode: 'recette', keyId, privateKey, issueSecret: secret(), operatorKey: factorKey,
-    basePath: '/nassij' }, licenceMigrations, {
+    origin: 'https://licences.example.invalid', distributionDirectory: storage, basePath: '/nassij' }, licenceMigrations, {
     verifyDomain: async (domain, challenge) => {
       const site = sites.get(domain);
       const proof = site && (await site.inject('/.well-known/nassij-activation/' + challenge)).body;
@@ -102,6 +110,7 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
 
   async function customer(nature: string, email: string) {
     const created = await call('POST', '/api/v1/customers', { organisationName: 'Client fictif ' + email,
+      officialNameFr: 'Client fictif', officialNameAr: 'هيئة تجريبية',
       registrationNumber: 'FICTIF-' + email, registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature, email, password });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const session = await call('POST', '/api/v1/customer/session', { email, password });
@@ -178,9 +187,206 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     new SignJWT({ activationId }).setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
       .setAudience(purpose).setIssuedAt().setJti(randomUUID()).sign((await ensureInstanceKey(privateStorage)).privateKey);
 
+  await t.test('assistant FR/AR : profil, clé unique, MFA guidée, reprise et renouvellement', async () => {
+    const holder = await customer('association', 'assistant@example.invalid');
+    const titleId = (await holder.order('essentiel')).body.titleId!;
+    const licenceKey = await holder.key(titleId);
+    const { pool: guidedDb, name, user, accountPassword } = await provision('guided');
+    await migrate(guidedDb, 'nassij', nassijMigrations);
+    await seedRecetteProfiles(guidedDb, 'recette');
+    const guided = await instance('assistant.example.dz', 'guided');
+    guided.config.licenceServer = server;
+    guided.config.guidedSetup = true;
+    guided.config.identityKey = randomBytes(32);
+    const site = await serve(guidedDb, guided.config);
+    const textFields = Object.fromEntries(Object.entries(baseInstallation)
+      .filter(([name, value]) => !['licence', 'password'].includes(name) && typeof value === 'string'));
+    const fields = {
+      ...textFields, setupSecret: guided.config.setupSecret, licenceKey, installationMode: 'new',
+      disciplines: '', seasonStart: baseInstallation.season.start, seasonEnd: baseInstallation.season.end,
+      fiscalStart: baseInstallation.fiscalYear.start, fiscalEnd: baseInstallation.fiscalYear.end,
+      'technical-audit': 'yes', periods: 'yes',
+    };
+    const submit = (changes: Record<string, string> = {}, origin = guided.config.origin, lang = 'fr') =>
+      site.inject({ method: 'POST', url: '/setup?lang=' + lang,
+        headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
+        payload: new URLSearchParams({ ...fields, ...changes }).toString() });
+    const french = await site.inject('/?lang=fr');
+    assert.match(french.body, /Clé de licence/);
+    assert.match(french.body, /name="licenceKey"[^>]*type="password"/);
+    assert.doesNotMatch(french.body, /name="licence"|Identifiant de cette installation/);
+    assert.doesNotMatch(french.body, /name="password"/);
+    const arabic = await site.inject('/?lang=ar');
+    assert.match(arabic.body, /مفتاح الرخصة/);
+    assert.match(arabic.body, /dir="rtl"/);
+
+    assert.equal((await submit({}, 'https://autre.example.dz')).statusCode, 403);
+    assert.match((await submit({ setupSecret: secret() })).body, /Vérifiez le secret/);
+    assert.match((await submit({ licenceKey: 'incorrecte' }, guided.config.origin, 'ar')).body, /تحققوا من المفتاح/);
+    const conflict = await submit({ profile: 'csa-unisport', purpose: 'sport', disciplines: 'Judo', approval: 'AGR-FICTIF' });
+    assert.equal(conflict.statusCode, 422);
+    assert.match(conflict.body, /profil juridique choisi/);
+    assert.ok(!conflict.body.includes(licenceKey));
+    const [active] = await commercial.query<RowDataPacket[]>(
+      "SELECT id FROM activation WHERE title_id=? AND state='active'", [titleId]);
+    assert.equal(active.length, 0);
+    const persisted = activationStore(guided.config.privateStorage);
+    assert.equal(await persisted.read(), undefined);
+
+    const results = await Promise.all([submit(), submit()]);
+    assert.deepEqual(results.map((result) => result.statusCode).sort(), [303, 409]);
+    assert.ok(results.every((result) => !result.body.includes(licenceKey)));
+    const completedSetup = results.find((result) => result.statusCode === 303)!;
+    assert.match(String(completedSetup.headers.location), /\/install\/security/);
+    assert.match(String(completedSetup.headers['set-cookie']), /Path=\/install; HttpOnly; SameSite=Strict; Max-Age=3600; Secure/);
+    const post = (path: string, body: Record<string, string> = {}, cookie = '', origin = guided.config.origin) =>
+      site.inject({ method: 'POST', url: path, headers: { origin, cookie, 'content-type': 'application/x-www-form-urlencoded' },
+        payload: new URLSearchParams(body).toString() });
+    assert.equal((await post('/login', { email: baseInstallation.email, password: baseInstallation.password })).statusCode, 401);
+    assert.notEqual((await post('/install/security/start')).statusCode, 200);
+    assert.equal((await post('/install/security/resume', { code: secret() })).statusCode, 403);
+    const resumed = await post('/install/security/resume', { code: guided.config.setupSecret });
+    assert.equal(resumed.statusCode, 303);
+    const cookie = String(resumed.headers['set-cookie']).split(';')[0]!;
+    const originalCookie = String(completedSetup.headers['set-cookie']).split(';')[0]!;
+    assert.notEqual(cookie, originalCookie);
+    assert.notEqual((await post('/install/security/start', {}, originalCookie)).statusCode, 200);
+    assert.equal((await post('/install/security/start', {}, cookie, 'https://autre.example.dz')).statusCode, 403);
+    const started = await post('/install/security/start?lang=ar', {}, cookie);
+    assert.equal(started.statusCode, 200);
+    assert.match(started.body, /dir="rtl"/);
+    assert.match(started.body, /<svg/);
+    assert.match(String(started.headers['cache-control']), /no-store/);
+    const manualSeed = /id="initial-mfa-key" dir="ltr">([A-Z2-7]+)<\/code>/.exec(started.body)?.[1];
+    assert.ok(manualSeed);
+    const seed = Secret.fromBase32(manualSeed);
+    const totp = authenticator(seed, baseInstallation.email);
+    const otp = totp.generate();
+    const credentials = { password: baseInstallation.password, otp };
+    const ready = await post('/install/security/complete', credentials, cookie);
+    assert.equal(ready.statusCode, 200);
+    assert.match(String(ready.headers['set-cookie']), /Max-Age=0/);
+    assert.match(ready.body, /Installation terminée/);
+    assert.ok(!ready.body.includes(manualSeed));
+    assert.equal((await post('/install/security/resume', { code: guided.config.setupSecret })).statusCode, 409);
+    assert.equal((await post('/login', { ...credentials, email: baseInstallation.email })).statusCode, 401,
+      'un code déjà consommé ne vaut pas connexion');
+    const authenticated = await post('/login', { ...credentials, email: baseInstallation.email,
+      otp: totp.generate({ timestamp: Date.now() + 30_000 }) });
+    assert.equal(authenticated.statusCode, 303);
+    const [factors] = await guidedDb.query<(RowDataPacket & { factor: Buffer; invitation_digest: Buffer | null })[]>(
+      'SELECT factor,invitation_digest FROM identity_credential');
+    assert.equal(factors[0]?.invitation_digest, null);
+    assert.equal(factors[0]?.factor.includes(Buffer.from(seed.buffer)), false);
+    const [installation] = await guidedDb.query<(RowDataPacket & { licence_token: string })[]>('SELECT licence_token FROM installation');
+    assert.equal(installation.length, 1);
+    const lease = await assessLicence(installation[0]?.licence_token, guided.config);
+    assert.ok('claims' in lease && lease.claims?.version === 3);
+    assert.equal(lease.claims.holderNature, 'association');
+    assert.equal((await persisted.read())?.server, server);
+    const current = await runningVersion();
+    assert.ok(current);
+    const [major, minor, patch] = current.split('.').map(Number);
+    const target = `${major}.${minor}.${patch! + 1}`;
+    const other = `${major}.${minor}.${patch! + 2}`;
+    const vps = join(storage, 'mise-a-jour-vps-fictive');
+    const cpanelFile = join(storage, 'mise-a-jour-cpanel-fictive');
+    await writeFile(vps, randomBytes(100));
+    await writeFile(cpanelFile, randomBytes(104));
+    const release = { file: vps, version: target, offered: true, operator: 'recette',
+      update: { cpanelFile, sourceMinimum: current, mariaDbMinimum: '10.11.0',
+        notes: { fr: 'Recette <b>fictive</b>', ar: 'نسخة تجريبية' } } };
+    const signer = { privateKey, keyId };
+    const published = await publishDistribution(commercial, signer, storage, release);
+    const newer = await publishDistribution(commercial, signer, storage,
+      { ...release, version: other, update: { ...release.update, sourceMinimum: target } });
+    assert.equal(await autoRenew(guidedDb, guided.config, persisted, new Date(Date.now() + 25 * 3_600_000)), 'renewed');
+    assert.deepEqual(await availableUpdate(guided.config),
+      { current, version: target, mariaDbMinimum: release.update.mariaDbMinimum, notes: release.update.notes });
+    const authenticatedCookie = String(authenticated.headers['set-cookie']).split(';')[0]!;
+    const tech = (lang: string, cookie?: string) => site.inject({ url: '/private?lang=' + lang,
+      headers: cookie ? { cookie } : {} });
+    assert.equal((await tech('fr')).statusCode, 303);
+    const fr = await tech('fr', authenticatedCookie);
+    assert.match(fr.body, /Mise à jour disponible/);
+    assert.match(fr.body, /Recette &lt;b&gt;fictive&lt;\/b&gt;/);
+    assert.match((await tech('ar', authenticatedCookie)).body, /نسخة تجريبية/);
+    const prepare = (cookie: string, selected = 'cpanel', origin = guided.config.origin) =>
+      post('/private/updates/prepare?lang=fr', { platform: selected }, cookie, origin);
+    assert.equal((await prepare('')).statusCode, 401);
+    assert.equal((await prepare(authenticatedCookie, 'cpanel', 'https://autre.example.dz')).statusCode, 403);
+    assert.equal((await prepare(authenticatedCookie, '../vps')).statusCode, 422);
+    const initialArchive = await readFile(cpanelFile);
+    const staged = await prepare(authenticatedCookie);
+    assert.equal(staged.statusCode, 303);
+    assert.match(String(staged.headers.location), /UPDATE_STAGED/);
+    const incoming = join(guided.config.privateStorage, 'updates', target + '-cpanel', 'NASSIJ.zip');
+    assert.deepEqual(await readFile(incoming), initialArchive);
+    const publishedArchive = join(storage, published.id + '.cpanel');
+    await writeFile(publishedArchive, randomBytes(initialArchive.length));
+    const altered = await prepare(authenticatedCookie);
+    assert.match(String(altered.headers.location), /PACKAGE_ALTERED/);
+    assert.deepEqual(await readFile(incoming), initialArchive);
+    await writeFile(publishedArchive, initialArchive);
+    await writeFile(incoming, randomBytes(initialArchive.length));
+    assert.match(String((await prepare(authenticatedCookie)).headers.location), /UPDATE_STAGED/);
+    assert.deepEqual(await readFile(incoming), initialArchive);
+    const availablePath = join(guided.config.privateStorage, 'update-manifest.jwt');
+    const availableToken = await readFile(availablePath, 'utf8');
+    const metadata = await readUpdateManifest(availableToken, 'recette', guided.config.keys);
+    const oversize = await signUpdateManifest({ ...metadata, files: { ...metadata.files,
+      cpanel: { ...metadata.files.cpanel, bytes: Number.MAX_SAFE_INTEGER } } }, privateKey, keyId);
+    await writeFile(availablePath, oversize);
+    assert.match(String((await prepare(authenticatedCookie)).headers.location), /UPDATE_SPACE_INSUFFICIENT/);
+    const incompatible = await signUpdateManifest({ ...metadata, mariaDbMinimum: '999.0.0' }, privateKey, keyId);
+    await writeFile(availablePath, incompatible);
+    assert.match(String((await prepare(authenticatedCookie)).headers.location), /UPDATE_DATABASE_INCOMPATIBLE/);
+    await writeFile(availablePath, availableToken);
+    assert.deepEqual(await readFile(incoming), initialArchive);
+    const stale = new Date(Date.now() - 49 * 3_600_000);
+    await utimes(availablePath, stale, stale);
+    assert.doesNotMatch((await tech('fr', authenticatedCookie)).body, /Mise à jour disponible/);
+    assert.equal((await site.inject('/?lang=fr')).body.includes('id="setup-wizard"'), false);
+
+    await site.close();
+    sites.delete(new URL(guided.config.origin).hostname);
+    const home = join(storage, 'cron-guided');
+    await mkdir(home, { mode: 0o700 });
+    await writeFile(join(home, 'installation.json'), JSON.stringify({
+      NASSIJ_MODE: 'recette', NASSIJ_PUBLIC_ORIGIN: guided.config.origin,
+      NASSIJ_INSTALLATION_ID: guided.config.installationId, NASSIJ_PRIVATE_STORAGE: guided.config.privateStorage,
+      NASSIJ_SETUP_SECRET: randomBytes(32).toString('base64url'), NASSIJ_IDENTITY_KEY: guided.config.identityKey.toString('base64url'),
+      NASSIJ_DB_HOST: host, NASSIJ_DB_PORT: String(port), NASSIJ_DB_NAME: name, NASSIJ_DB_USER: user,
+      NASSIJ_DB_PASSWORD: accountPassword, services: { NASSIJ_LICENCE_PUBLIC_KEYS: JSON.stringify({ [keyId]: await exportSPKI(publicKey) }) },
+    }), { mode: 0o600 });
+    const held = (await persisted.read())!;
+    await persisted.write({ ...held, renewedAt: new Date(Date.now() - 25 * 3_600_000).toISOString() });
+    const renewals = async () => {
+      const [rows] = await guidedDb.query<RowDataPacket[]>("SELECT COUNT(*) AS total FROM audit_event WHERE action='licence.renewed'");
+      return Number(rows[0]?.total);
+    };
+    const baseline = await renewals();
+    const cron = () => run(process.execPath, ['dist/apps/nassij/src/licence.js', 'renew-due'],
+      { cwd: root, env: { PATH: process.env.PATH, NASSIJ_INSTALL_HOME: home } });
+    const outcomes = (await Promise.all([cron(), cron()])).map(({ stdout }) => stdout.trim());
+    assert.equal(outcomes.filter((outcome) => outcome === 'Licence : renewed').length, 1);
+    assert.ok(outcomes.some((outcome) => /^Licence : (waiting|current)$/.test(outcome)));
+    assert.equal((await cron()).stdout.trim(), 'Licence : current');
+    assert.equal(await renewals(), baseline + 1);
+    assert.equal((await availableUpdate(guided.config))?.version, target);
+    await withdrawDistribution(commercial, { id: published.id, reason: 'Défaut fictif', operator: 'recette', security: true });
+    await withdrawDistribution(commercial, { id: newer.id, reason: 'Fin de recette', operator: 'recette' });
+    await renew(guidedDb, guided.config, persisted);
+    assert.equal(await availableUpdate(guided.config), undefined);
+  });
+
   await t.test('activation avant installation : le bail ouvre l’assistant, et les modifications sont permises', async () => {
     const before = await activation();
     assert.equal(before.installed, false);
+    assert.ok('lease' in before && before.lease);
+    const bound = await assessLicence(before.lease, main.config);
+    assert.ok('claims' in bound && bound.claims?.version === 3);
+    assert.equal(bound.claims.holderNature, 'association');
     const setup = await app.inject({ method: 'POST', url: '/api/v1/installation',
       headers: { origin: main.config.origin, 'x-nassij-setup': main.config.setupSecret },
       payload: { ...baseInstallation, licence: 'lease' in before ? before.lease : '' } });
@@ -198,6 +404,9 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     const hours = (count: number) => new Date(Date.now() + count * 3_600_000);
     assert.equal(await autoRenew(data, main.config, main.store), 'current');
     assert.equal(await autoRenew(data, main.config, main.store, hours(25)), 'renewed');
+    const [lock] = await data.execute<(RowDataPacket & { free: number })[]>(
+      'SELECT IS_FREE_LOCK(?) AS free', ['nassij:renew:' + main.config.installationId]);
+    assert.equal(lock[0]?.free, 1);
     const held = (await main.store.read())!;
     const down: Store = { read: async () => ({ ...held, server: 'http://127.0.0.1:1' }), write: async () => {} };
     assert.equal(await autoRenew(data, main.config, down, hours(60)), 'unreachable');
@@ -336,11 +545,12 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
     await data.query('UPDATE installation SET licence_token=?,released_at=NULL WHERE singleton=1', ['']);
     const [people] = await data.query<(RowDataPacket & { total: number })[]>('SELECT COUNT(*) AS total FROM audit_event');
     let order = Math.floor(Date.now() / 1000) - 60;
-    const apply = async (titleId: string, edition: 'pro' | 'essentiel') => {
+    const apply = async (titleId: string, edition: 'pro' | 'essentiel',
+      holderNature?: 'association' | 'csa-unisport') => {
       const iat = ++order;
       const token = await signLease({ version: 3, environment: 'recette', iss: 'urn:nassij:licences:recette',
         aud: 'nassij-installation', sub: main.config.installationId, installationId: main.config.installationId,
-        jti: randomUUID(), iat, nbf: iat, exp: iat + 3600, titleId, holderId, edition, term: 'annual',
+        jti: randomUUID(), iat, nbf: iat, exp: iat + 3600, titleId, holderId, holderNature, edition, term: 'annual',
         titleUntil: iat + 3600, softwareVersion: '0.1.0', domain: 'nouveau.example.dz',
         instanceKey: main.config.instanceKey!, generation: 1 }, privateKey, keyId);
       const assessed = await assessLicence(token, main.config);
@@ -352,10 +562,12 @@ test('licences : offres, titres, activation par domaine, baux, libération et r�
       });
     };
     const pro = randomUUID();
-    await apply(pro, 'pro');
+    await assert.rejects(apply(pro, 'pro', 'csa-unisport'), /LICENCE_EDITION_INCOMPATIBLE/);
+    await apply(pro, 'pro', 'association');
+    await assert.rejects(apply(randomUUID(), 'pro'), /LICENCE_RENEWAL_CONFLICT/);
     // The same title never loses its edition; a different title of the same holder, entered on purpose, may.
-    await assert.rejects(apply(pro, 'essentiel'), /LICENCE_RENEWAL_CONFLICT/);
-    await apply(randomUUID(), 'essentiel');
+    await assert.rejects(apply(pro, 'essentiel', 'association'), /LICENCE_RENEWAL_CONFLICT/);
+    await apply(randomUUID(), 'essentiel', 'association');
     await mutate();
     const [after] = await data.query<(RowDataPacket & { total: number })[]>('SELECT COUNT(*) AS total FROM audit_event');
     assert.ok(Number(after[0]!.total) >= Number(people[0]!.total));

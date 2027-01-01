@@ -15,6 +15,9 @@ const stepNames: Text[] = [
 const errorStep: Record<string, number> = {
   SETUP_ACCESS_DENIED: 1, LICENCE_INVALID: 1, LICENCE_EDITION_INCOMPATIBLE: 2, PROFILE_UNQUALIFIED: 2,
   PROFILE_INCONSISTENT: 2, PROFILE_FEATURE_FORBIDDEN: 4, PROFILE_FEATURE_REQUIRED: 4, INVALID_DATE_RANGE: 3,
+  LICENCE_KEY_DENIED: 1, LICENCE_SERVER_UNAVAILABLE: 1, PUBLIC_DOMAIN_REQUIRED: 1,
+  DOMAIN_NOT_PROVED: 1, CHALLENGE_EXPIRED: 1, ACTIVATION_IN_USE: 1, RELEASE_PENDING: 1,
+  TITLE_EXPIRED: 1, TITLE_SUSPENDED: 1, TITLE_REVOKED: 1, OFFER_NOT_ELIGIBLE: 1,
 };
 
 const group = (lang: Language, step: number, content: string) =>
@@ -45,16 +48,24 @@ function prerequisites(lang: Language, config: AssociationConfig) {
 
 export function setupPage(
   lang: Language, profiles: Awaited<ReturnType<typeof listProfiles>>, config: AssociationConfig,
-  refused: { code?: string; licence?: string } = {},
+  refused: { code?: string; licence?: string } = {}, route = '/',
 ) {
   const profileOptions = profiles.map((p) => `<option value="${esc(p.code)}" ${p.available ? '' : 'disabled'}>${displayLabel(lang, p.code)}${
     p.available ? '' : ' · ' + t(lang, ['Qualification en attente', 'التأهيل قيد الانتظار'])}</option>`).join('');
   const failed = refused.code ? errorStep[refused.code] : undefined;
   const select = (name: string, label: Text, content: string) =>
     `<div class="field"><label for="${name}">${t(lang, label)}</label><select id="${name}" name="${name}" required>${content}</select></div>`;
+  const licence = config.licenceServer
+    ? field(lang, 'licenceKey', ['Clé de licence', 'مفتاح الرخصة'],
+      'type="password" required minlength="43" maxlength="43" autocomplete="off" spellcheck="false" dir="ltr"') +
+      help(lang, ['Copiez la clé depuis Mes licences. À la finalisation, NASSIJ vérifiera le domaine et activera cette installation.',
+        'انسخوا المفتاح من رخصي. عند الإنهاء يتحقق نسيج من النطاق ويفعّل هذا التثبيت.'])
+    : `<p>${t(lang, ['Identifiant de cette installation, à fournir à l’éditeur', 'معرّف هذا التثبيت، يقدم إلى الناشر'])} <code dir="ltr">${esc(config.installationId)}</code></p>
+    <label>${t(lang, ['Licence signée', 'الرخصة الموقعة'])}<textarea name="licence" required maxlength="6000" dir="ltr">${esc(refused.licence ?? '')}</textarea></label>`;
+  const guidedMfa = Boolean(config.guidedSetup && config.identityKey);
   const body = notice(lang, refused.code) + (refused.code ? help(lang, [
-    'Votre saisie est conservée, sauf le secret d’installation et le mot de passe.',
-    'تم الاحتفاظ بما أدخلتم، ما عدا سر التثبيت وكلمة المرور.']) : '') +
+    'Ressaisissez le secret d’installation, la clé de licence et le mot de passe si l’assistant les demande.',
+    'أعيدوا إدخال سر التثبيت ومفتاح الرخصة وكلمة المرور إذا طلبها المساعد.']) : '') +
   `<p id="setup-resumed" class="notice" hidden>${t(lang, ['Saisie reprise depuis ce navigateur.', 'تم استرجاع ما أدخلتم من هذا المتصفح.'])}
 <button type="button" class="nj-btn is-secondary" id="setup-restart">${t(lang, ['Recommencer', 'البدء من جديد'])}</button></p>` +
   `<div id="setup-steps">${steps(lang, stepNames.map((name) => t(lang, name)), 0)}</div>
@@ -66,10 +77,11 @@ export function setupPage(
   group(lang, 1,
     help(lang, ['La licence donne les droits d’usage. Elle ne choisit pas le profil juridique de l’organisation.',
       'تمنح الرخصة حقوق الاستخدام، ولا تحدد الملف القانوني للمنظمة.']) +
-    `<p>${t(lang, ['Identifiant de cette installation, à fournir à l’éditeur', 'معرّف هذا التثبيت، يقدم إلى الناشر'])} <code dir="ltr">${esc(config.installationId)}</code></p>` +
     field(lang, 'setupSecret', ['Secret d’installation', 'سر التثبيت'], 'type="password" required maxlength="256" autocomplete="off"') +
-    help(lang, ['Il se trouve dans le fichier de configuration du serveur (NASSIJ_SETUP_SECRET).', 'يوجد في ملف إعدادات الخادم (NASSIJ_SETUP_SECRET).']) +
-    `<label>${t(lang, ['Licence signée', 'الرخصة الموقعة'])}<textarea name="licence" required maxlength="6000" dir="ltr">${esc(refused.licence ?? '')}</textarea></label>`) +
+    help(lang, config.guidedSetup ? ['Saisissez le même code que pour la préparation de la base.',
+      'أدخلوا الرمز نفسه المستخدم عند إعداد قاعدة البيانات.'] :
+      ['Il se trouve dans le fichier de configuration du serveur (NASSIJ_SETUP_SECRET).',
+        'يوجد في ملف إعدادات الخادم (NASSIJ_SETUP_SECRET).']) + licence) +
   group(lang, 2, grid(
     select('profile', ['Profil réglementaire', 'الملف التنظيمي'], '<option value=""></option>' + profileOptions) +
     select('territory', ['Portée', 'النطاق'], options(lang, territories.options)) +
@@ -106,15 +118,17 @@ export function setupPage(
       'هذا الحساب للإدارة التقنية. تنشأ حسابات الأعضاء والمسؤولين لاحقا.']) + grid(
     field(lang, 'administrator', ['Nom', 'الاسم'], 'required maxlength="120" autocomplete="name"') +
     field(lang, 'email', ['Adresse électronique', 'البريد الإلكتروني'], 'required type="email" maxlength="254" autocomplete="username"') +
-    field(lang, 'password', ['Mot de passe (15 caractères minimum)', 'كلمة المرور (15 حرفًا على الأقل)'],
-      'required type="password" minlength="15" maxlength="128" autocomplete="new-password"'))) +
+    (guidedMfa ? help(lang, ['Vous choisirez le mot de passe et configurerez la double authentification à l’étape suivante.',
+      'ستختارون كلمة المرور وتضبطون المصادقة الثنائية في الخطوة التالية.']) :
+      field(lang, 'password', ['Mot de passe (15 caractères minimum)', 'كلمة المرور (15 حرفًا على الأقل)'],
+        'required type="password" minlength="15" maxlength="128" autocomplete="new-password"')))) +
   `<div id="setup-confirm"><h2>${t(lang, stepNames[6]!)}</h2><dl id="setup-summary" class="nj-facts"></dl>` +
   help(lang, ['La finalisation vérifie la cohérence du profil, des références et des droits d’usage, puis ferme définitivement cet assistant.',
     'عند الإنهاء يتم التحقق من توافق الملف والمراجع وحقوق الاستخدام، ثم يغلق هذا المساعد نهائيا.']) +
   help(lang, ['Les sections, les groupes et la gouvernance se configurent ensuite, depuis l’application.',
     'تضبط الأقسام والأفواج والحوكمة لاحقا من داخل التطبيق.']) +
   `<button>${t(lang, ['Vérifier et finaliser', 'التحقق والإنهاء'])}</button></div></form><script defer src="/wizard.js"></script>`;
-  return page(lang, ['Installer NASSIJ', 'تثبيت نسيج'], `<div class="nj-setup">${body}</div>`, config.mode === 'recette');
+  return page(lang, ['Installer NASSIJ', 'تثبيت نسيج'], `<div class="nj-setup">${body}</div>`, config.mode === 'recette', route);
 }
 
 // The draft never holds a password, the installation secret or the licence.

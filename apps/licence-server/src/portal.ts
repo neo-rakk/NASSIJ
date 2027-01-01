@@ -7,21 +7,22 @@ import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../packages/shared/src/runtime.ts';
 import { releaseTitle } from './activation.ts';
-import { availableDistributions, customerDistribution, obtainDistribution } from './distribution.ts';
+import { availableDistributions, customerDistribution, markObtained, obtainDistribution } from './distribution.ts';
 import { openSupport, replySupport, supportThreads } from './support.ts';
 import {
-  customerAccount, customerHistory, endSession, issueKey, loginCustomer, orderOffer,
-  registerCustomer, renewTitle, requireCustomer,
+  customerAccount, customerHistory, customerOrder, endSession, issueKey, loginCustomer, orderOffer,
+  reconcileSlickPay, registerCustomer, renewTitle, requireCustomer, startSlickPay,
 } from './register.ts';
 import type { Sale } from './register.ts';
-import { registerUiAssets } from '../../../packages/ui/src/assets.ts';
+import type { SlickPay } from './slickpay.ts';
 import { web } from './web.ts';
+import { registerPublicSite } from './public-site.ts';
 import {
   downloadsPage, enrolmentAccount, factorEnrolment, licencesPage, orderPage, ordersPage, overviewPage, recoveryCodes,
   securityPage, shownKey, supportPage,
 } from './portal-view.ts';
 import {
-  documentationPage, featuresPage, helpPage, home, loginForm, pricingPage, recoveryForm, registrationForm, resetForm,
+  loginForm, recoveryForm, registrationForm, resetForm,
   verificationForm,
 } from './site-view.ts';
 import { customerTransfers } from './insights.ts';
@@ -33,19 +34,26 @@ import type { AccountSettings } from './account.ts';
 
 type Owner = Awaited<ReturnType<typeof customerAccount>>;
 type Shield = Parameters<typeof securityPage>[2];
+const destinations = { telechargements: '/compte/telechargements', commandes: '/compte/commandes' } as const;
+type Destination = keyof typeof destinations;
+const loginQuery = z.object({ destination: z.enum(['telechargements', 'commandes']).optional() }).catch({});
+const destinationOf = (request: FastifyRequest) => loginQuery.parse(request.query).destination;
 
 export function registerPortal(app: FastifyInstance, pool: Pool,
-  site: { origin?: string; basePath?: string; distributionDirectory?: string }, sale: Sale, accounts: AccountSettings) {
+  site: { origin?: string; basePath?: string; distributionDirectory?: string }, sale: Sale, accounts: AccountSettings,
+  preinscription: boolean, payment?: SlickPay) {
   const { cookie, session, to, html, submit, attempt: refusal, form, id: itemId, language, notice, source, remember } =
     web(site, 'nassij_portal', '');
   // An ended session sends back to the login page.
-  const attempt = (request: FastifyRequest, reply: FastifyReply, back: string, work: () => Promise<unknown>) =>
+  const attempt = (request: FastifyRequest, reply: FastifyReply, back: string, work: () => Promise<unknown>,
+    loginDestination?: Destination) =>
     refusal(request, reply, back, async () => {
       try {
         return await work();
       } catch (error) {
         if (!back.startsWith('/compte') || !(error instanceof RequestError) || error.code !== 'LOGIN_DENIED') throw error;
-        return to(reply, request, '/connexion', { erreur: error.code });
+        return to(reply, request, '/connexion', { erreur: error.code,
+          ...(loginDestination && { destination: loginDestination }) });
       }
     });
   const signedIn = (request: FastifyRequest) => requireCustomer(pool, 'Bearer ' + session(request));
@@ -68,54 +76,77 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     Object.fromEntries(names.filter((name) => values[name]).map((name) => [name, values[name]!]));
   registerAccountPages();
 
-  registerUiAssets(app);
-  for (const [path, view] of [['/', home], ['/fonctionnalites', featuresPage], ['/tarifs', pricingPage],
-    ['/documentation', documentationPage], ['/aide', helpPage]] as const) {
-    app.get(path, async (request, reply) => html(reply, view(language(request))));
-  }
+  registerPublicSite(app, { portal: true, preinscription });
   app.get('/inscription', async (request, reply) =>
     html(reply, registrationForm(language(request), notice(request).erreur)));
   app.get('/connexion', async (request, reply) =>
-    html(reply, loginForm(language(request), notice(request))));
+    html(reply, loginForm(language(request), notice(request), destinationOf(request))));
   app.post('/inscription', submit, async (request, reply) => attempt(request, reply, '/inscription', async () => {
     await greet(pool, accounts, (await registerCustomer(pool, form(request))).id);
     return to(reply, request, '/connexion', { info: 'compte' });
   }));
   app.post('/connexion', { ...submit, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
-    async (request, reply) => attempt(request, reply, '/connexion', async () => {
-      const { token } = await loginCustomer(pool, fields(form(request), 'email', 'password', 'code'), source(request),
-        accounts.factorKey);
-      const device = await rememberDevice(pool, 'customer', form(request).email ?? '');
-      return to(reply.header('set-cookie', cookie(token, 3600)).header('set-cookie', remember(device)), request, '/compte');
-    }));
+    async (request, reply) => {
+      const destination = destinationOf(request);
+      try {
+        const { token } = await loginCustomer(pool, fields(form(request), 'email', 'password', 'code'), source(request),
+          accounts.factorKey);
+        const device = await rememberDevice(pool, 'customer', form(request).email ?? '');
+        return to(reply.header('set-cookie', cookie(token, 3600)).header('set-cookie', remember(device)), request,
+          destination ? destinations[destination] : '/compte');
+      } catch (error) {
+        if (!(error instanceof RequestError)) throw error;
+        return to(reply, request, '/connexion', { erreur: error.code,
+          ...(destination && { destination }) });
+      }
+    });
   app.post('/deconnexion', submit, async (request, reply) => {
     await endSession(pool, session(request));
     return to(reply.header('set-cookie', cookie('', 0)), request, '/connexion');
   });
   // Every page of the customer space: before enrolment, only the account's security is shown.
   function space(path: string, view: (request: FastifyRequest, customer: string, owner: Owner, shield: Shield) => Promise<string>) {
+    const destination = (Object.keys(destinations) as Destination[]).find((key) => destinations[key] === path);
     app.get(path, async (request, reply) => attempt(request, reply, '/compte', async () => {
       const customer = await signedIn(request);
       const shield = await security(customer);
       const owner = await customerAccount(pool, customer);
       if (!shield.factor) return html(reply, enrolmentAccount(language(request), owner, shield, notice(request)));
       return html(reply, await view(request, customer, owner, shield));
-    }));
+    }, destination));
   }
   const released = site.distributionDirectory;
   space('/compte', async (request, customer, owner) => overviewPage(language(request), owner,
     await customerHistory(pool, customer), await supportThreads(pool, customer), notice(request)));
   space('/compte/licences', async (request, customer, owner) => licencesPage(language(request), owner,
     await customerHistory(pool, customer), sale, await customerTransfers(pool, customer), notice(request)));
-  space('/compte/commandes', async (request, customer, owner) =>
+  space(destinations.commandes, async (request, customer, owner) =>
     ordersPage(language(request), owner, await customerHistory(pool, customer), sale, notice(request)));
-  space('/compte/commandes/:id', async (request, customer, owner) => {
-    // Looked up among the customer's own orders: another one's is simply not found.
-    const order = (await customerHistory(pool, customer)).orders.find((row) => row.id === itemId(request));
-    if (!order) throw new RequestError(404, 'NOT_FOUND');
-    return orderPage(language(request), owner, order);
-  });
-  space('/compte/telechargements', async (request, customer, owner) =>
+  space('/compte/commandes/:id', async (request, customer, owner) =>
+    orderPage(language(request), owner, await customerOrder(pool, customer, itemId(request)), Boolean(payment), notice(request)));
+  if (payment) {
+    app.post('/compte/commandes/:id/paiement', submit, async (request, reply) => {
+      const orderId = itemId(request);
+      const path = '/compte/commandes/' + orderId;
+      return attempt(request, reply, path, async () => {
+        const customer = await commercialCustomer(pool, accounts, await signedIn(request));
+        const returnUrl = site.origin + (site.basePath ?? '') + path + '?lang=' + language(request);
+        const url = await startSlickPay(pool, payment, { orderId, customer, returnUrl });
+        return reply.redirect(url, 303);
+      });
+    });
+    app.post('/compte/commandes/:id/rapprochement', submit, async (request, reply) => {
+      const orderId = itemId(request);
+      const path = '/compte/commandes/' + orderId;
+      return attempt(request, reply, path, async () => {
+        const customer = await protectedCustomer(request);
+        const state = await reconcileSlickPay(pool, payment, { orderId, customer });
+        return to(reply, request, path, { info: state === 'confirmed' ? 'paiement-confirme' : state === 'pending'
+          ? 'paiement-attente' : 'paiement-examen' });
+      });
+    });
+  }
+  space(destinations.telechargements, async (request, customer, owner) =>
     downloadsPage(language(request), owner, released ? await availableDistributions(pool, customer) : []));
   space('/compte/assistance', async (request, customer, owner) =>
     supportPage(language(request), owner, await supportThreads(pool, customer), notice(request)));
@@ -124,19 +155,23 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   app.post('/compte/commandes', submit, async (request, reply) => attempt(request, reply, '/compte/commandes', async () => {
     const customer = await commercialCustomer(pool, accounts, await signedIn(request));
     const ordered = await orderOffer(pool, customer, { acceptedTerms: 'none', ...form(request) }, sale);
+    if (payment && ordered.state === 'pending-payment') return to(reply, request, '/compte/commandes/' + ordered.orderId);
     return to(reply, request, '/compte/commandes', { info: ordered.state === 'pending-review' ? 'examen' : 'commande' });
   }));
   app.post('/compte/titres/:titleId/cle', submit, async (request, reply) => attempt(request, reply, '/compte/licences', async () => {
     const owner = await commercialCustomer(pool, accounts, await reauthenticated(request));
-    const { licenceKey } = await issueKey(pool, owner, titleId(request));
+    const { licenceKey } = await issueKey(pool, titleId(request),
+      { customer: owner, replace: form(request).replace === 'yes' }, accounts.factorKey);
     return html(reply, shownKey(language(request), licenceKey));
   }));
   app.post('/compte/titres/:titleId/renouvellement', submit, async (request, reply) =>
     attempt(request, reply, '/compte/licences', async () => {
       const renewed = await renewTitle(pool, await protectedCustomer(request), titleId(request),
-        { acceptedTerms: form(request).acceptedTerms ?? 'none' }, sale);
+        { acceptedTerms: 'none', ...form(request) }, sale);
       // A paid renewal is an order until the publisher has reconciled the payment.
-      return 'orderId' in renewed ? to(reply, request, '/compte/commandes', { info: 'commande' })
+      if (payment && renewed.state === 'pending-payment') return to(reply, request, '/compte/commandes/' + renewed.orderId);
+      return 'orderId' in renewed ? to(reply, request, '/compte/commandes', {
+        info: renewed.state === 'pending-review' ? 'examen' : 'commande' })
         : to(reply, request, '/compte/licences', { info: 'renouvellement' });
     }));
   app.post('/compte/titres/:titleId/liberation', submit, async (request, reply) =>
@@ -161,6 +196,21 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
       const found = await customerDistribution(pool, await protectedCustomer(request), itemId(request));
       return reply.type('text/plain; charset=utf-8')
         .header('content-disposition', `attachment; filename="nassij-${found.version}.manifeste"`).send(found.manifest);
+    });
+    app.get('/compte/distributions/:id/cpanel', limited, async (request, reply) => {
+      const customer = await protectedCustomer(request);
+      const found = await customerDistribution(pool, customer, itemId(request));
+      if (!found.update_manifest) throw new RequestError(404, 'NOT_FOUND');
+      await markObtained(pool, customer, found.version);
+      return reply.type('application/zip').header('cache-control', 'private, no-store')
+        .header('content-disposition', `attachment; filename="NASSIJ-${found.version}-cPanel.zip"`)
+        .send(createReadStream(join(directory, found.id + '.cpanel')));
+    });
+    app.get('/compte/distributions/:id/mise-a-jour', limited, async (request, reply) => {
+      const found = await customerDistribution(pool, await protectedCustomer(request), itemId(request));
+      if (!found.update_manifest) throw new RequestError(404, 'NOT_FOUND');
+      return reply.type('text/plain; charset=utf-8').header('cache-control', 'private, no-store')
+        .header('content-disposition', `attachment; filename="NASSIJ-${found.version}-mise-a-jour.jwt"`).send(found.update_manifest);
     });
   }
   app.post('/compte/assistance', submit, async (request, reply) => attempt(request, reply, '/compte/assistance', async () => {

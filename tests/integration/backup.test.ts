@@ -1,7 +1,7 @@
 // Backup and restore of a database, without the database server's own tools. Fictitious data only.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -13,6 +13,9 @@ import { loginCustomer, orderOffer, registerCustomer } from '../../apps/licence-
 import { backup, restore } from '../../packages/shared/src/backup.ts';
 import { migrate, openDatabase, transaction } from '../../packages/shared/src/database.ts';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
+import { activationStore } from '../../apps/nassij/src/activate.ts';
+import { ensureInstanceKey, readInstanceKey } from '../../apps/nassij/src/instance.ts';
+import { saveCheckpoint, unpackCheckpoint, verifyCheckpoint } from '../../apps/nassij/src/update-checkpoint.ts';
 import { cardFromToken, cardState } from '../../apps/nassij/src/cards/service.ts';
 import { configuredEventEntry, eventPolicy, ticketFromToken, ticketState } from '../../apps/nassij/src/cards/tickets.ts';
 import { encodeCard, encodeTicket } from '../../apps/nassij/src/cards/token.ts';
@@ -58,7 +61,8 @@ test('sauvegarde chiffrée et restauration sur une base vide', { timeout: 120_00
   const factorKey = randomBytes(32);
   const email = 'sauvegarde@example.invalid';
   const { id } = await registerCustomer(source,
-    { organisationName: 'Association fictive — جمعية', registrationNumber: 'FICTIF-1', registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature: 'association', email, password });
+    { organisationName: 'Association fictive — جمعية', officialNameFr: 'Association fictive', officialNameAr: 'جمعية تجريبية',
+      registrationNumber: 'FICTIF-1', registrationAuthority: 'Autorité fictive', registrationScope: 'commune', registrationWilaya: 16, nature: 'association', email, password });
   const sale = { termsVersion: 'recette-1', offerUnqualified: false };
   await orderOffer(source, id, { offer: 'essentiel', acceptedTerms: 'recette-1' }, sale);
   const session = (await loginCustomer(source, { email, password }, { address: '192.0.2.1' })).token;
@@ -143,6 +147,7 @@ test('ED-005/024/025/053 — sauvegarde chiffrée et restauration NASSIJ : fichi
   await source.execute(
     `INSERT INTO installation (singleton,id,mode,licence_id,licence_token,installed_at)
      VALUES (1,?,'recette',?,'token-fictif',UTC_TIMESTAMP(3))`, [installId, licenceId]);
+  await source.execute("INSERT INTO licence_history (id,installation_id,action) VALUES (?,?,'activated')", [licenceId, installId]);
   await source.execute(
     `INSERT INTO organisation (id,installation_id,profile_code,profile_version,statutory_object,object_category,territory)
      VALUES (?,?,'association-commune',2,'Objet fictif','culture','commune')`, [orgId, installId]);
@@ -293,4 +298,47 @@ test('ED-005/024/025/053 — sauvegarde chiffrée et restauration NASSIJ : fichi
   });
   assert.deepEqual(await dump(target,'ticket_event_entry'),await dump(source,'ticket_event_entry'));
 
+  await t.test('point de reprise complet : base, identité, activation et données privées', async () => {
+    const privateStorage = join(folder, 'private');
+    await mkdir(join(privateStorage, 'archives'), { recursive: true, mode: 0o700 });
+    await mkdir(join(privateStorage, 'updates'), { mode: 0o700 });
+    const privateBytes = randomBytes(140_000);
+    await writeFile(join(privateStorage, 'archives', 'justificatif.bin'), privateBytes);
+    await writeFile(join(privateStorage, 'updates', 'archive-deja-telechargee'), 'contenu de recette');
+    const instance = await ensureInstanceKey(privateStorage);
+    const activation = { activationId: randomUUID(), server: 'https://editeur.example.invalid' };
+    await activationStore(privateStorage).write(activation);
+    const sealed = await saveCheckpoint(source, { privateStorage, installationId: installId, migrations: nassijMigrations,
+      version: '1.1.0', passphrase, environment: { NASSIJ_INSTALLATION_ID: installId, NASSIJ_PUBLIC_ORIGIN: config.origin,
+        NASSIJ_IDENTITY_KEY: localKey.toString('base64url'), NASSIJ_BACKUP_PASSPHRASE: passphrase } });
+    assert.deepEqual(await verifyCheckpoint(sealed.directory, passphrase), { installationId: installId, version: '1.1.0', rows: written.rows });
+    const recover = join(folder, 'recuperation');
+    await assert.rejects(unpackCheckpoint(sealed.directory, 'autre phrase fictive', recover), /BACKUP_UNREADABLE/);
+    await assert.rejects(stat(recover), { code: 'ENOENT' });
+    await unpackCheckpoint(sealed.directory, passphrase, recover);
+    const material = JSON.parse(await readFile(join(recover, 'configuration.json'), 'utf8'));
+    assert.equal(material.NASSIJ_IDENTITY_KEY, localKey.toString('base64url'));
+    assert.equal(material.NASSIJ_PUBLIC_ORIGIN, config.origin);
+    assert.equal(material.NASSIJ_BACKUP_PASSPHRASE, undefined);
+    const recoveredStorage = join(recover, 'private');
+    assert.equal((await readInstanceKey(recoveredStorage))?.thumbprint, instance.thumbprint);
+    assert.deepEqual(await activationStore(recoveredStorage).read(), activation);
+    assert.deepEqual(await readFile(join(recoveredStorage, 'archives', 'justificatif.bin')), privateBytes);
+    await assert.rejects(stat(join(recoveredStorage, 'updates')), { code: 'ENOENT' });
+    const encrypted = await readFile(join(sealed.directory, 'installation.nsb'));
+    assert.ok(!encrypted.includes(privateBytes.subarray(0, 64)));
+    assert.ok(!encrypted.includes(localKey.toString('base64url')));
+
+    const restoredDatabase = await database();
+    const savedDatabase = join(sealed.directory, 'database.nsb');
+    await restore(restoredDatabase, { ...settings, file: savedDatabase });
+    for (const table of ['installation', 'member_card_photo', 'archive_file', 'licence_history']) {
+      assert.deepEqual(await dump(restoredDatabase, table), await dump(source, table), table);
+    }
+    assert.equal((await dump(restoredDatabase, 'session')).length, 0);
+    const captured = await readFile(savedDatabase);
+    captured[captured.length - 1] = captured.at(-1)! ^ 1;
+    await writeFile(savedDatabase, captured);
+    await assert.rejects(verifyCheckpoint(sealed.directory, passphrase), /CHECKPOINT_UNREADABLE/);
+  });
 });

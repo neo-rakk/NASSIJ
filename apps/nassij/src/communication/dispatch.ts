@@ -3,15 +3,22 @@
 import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { deliverWithStatus } from '../../../../packages/shared/src/mail.ts';
 import type { AssociationConfig } from '../config.ts';
+import { deliverSmtp } from './smtp.ts';
 
 const attempts = 5;
-type Due = RowDataPacket & { message_id: string; account_id: string; email: string; legal_name: string };
+type Delivery = RowDataPacket & { message_id: string; account_id: string };
+type Due = Delivery & { email: string; legal_name: string };
 
 export async function dispatchNotices(pool: Pool, config: AssociationConfig) {
   // The claim is durable before the external operation. A process interruption leaves the outcome unknown.
   // Do not re-submit such a notice: the mail command has no provider idempotency key or delivery receipt.
-  await pool.execute(`UPDATE communication_delivery SET mail_state='uncertain'
-    WHERE mail_state='queued' AND claimed_at<UTC_TIMESTAMP(3)-INTERVAL 5 MINUTE`);
+  const [expired] = await pool.query<Delivery[]>(`SELECT message_id,account_id FROM communication_delivery
+    WHERE mail_state='queued' AND claimed_at<UTC_TIMESTAMP(3)-INTERVAL 5 MINUTE
+    ORDER BY claimed_at,message_id,account_id LIMIT 100`);
+  for (const row of expired) {
+    await pool.execute(`UPDATE communication_delivery SET mail_state='uncertain' WHERE message_id=? AND account_id=?
+      AND mail_state='queued' AND claimed_at<UTC_TIMESTAMP(3)-INTERVAL 5 MINUTE`, [row.message_id, row.account_id]);
+  }
   const mail = config.mail;
   if (!mail) return 0;
   const [rows] = await pool.query<Due[]>(
@@ -35,7 +42,8 @@ export async function dispatchNotices(pool: Pool, config: AssociationConfig) {
     ].join('\n\n') + '\n';
     // Neither the freely typed editorial subject nor the business subject leaves the private instance.
     const subject = due.legal_name + ' : Nouveau message / رسالة جديدة';
-    const outcome = await deliverWithStatus(mail, due.email, subject, body);
+    const outcome = 'transport' in mail
+      ? await deliverSmtp(mail, due.email, subject, body) : await deliverWithStatus(mail, due.email, subject, body);
     if (outcome === 'accepted') {
       const [result] = await pool.execute<ResultSetHeader>(`UPDATE communication_delivery SET mail_state='sent',sent_at=UTC_TIMESTAMP(3)
         WHERE message_id=? AND account_id=? AND mail_state='queued' AND claimed_at IS NOT NULL`, [due.message_id, due.account_id]);

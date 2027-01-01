@@ -49,7 +49,7 @@ function withoutBasePath(url: string, basePath: string) {
 
 // Root addresses written by the pages and redirects get the folder. User text cannot match: its quotes are escaped.
 const withBasePath = (html: string, basePath: string) =>
-  html.replace(/(\s(?:href|action|src)=")\/(?!\/)/g, '$1' + basePath + '/');
+  html.replace(/(\s(?:href|action|src|srcset)=")\/(?!\/)/g, '$1' + basePath + '/');
 
 export async function verifyPrivateStorage(location: string, appRoot: string) {
   const directory = await realpath(location);

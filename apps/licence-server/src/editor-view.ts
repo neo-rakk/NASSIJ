@@ -88,42 +88,81 @@ const reviewReason: Record<string, Text> = {
   'revoked-before': ['Licence suspendue ou révoquée pour cette organisation', 'رخصة معلقة أو ملغاة لهذه الهيئة'],
   duplicate: ['Organisation peut-être déjà titulaire d’une licence', 'قد تكون الهيئة حائزة على رخصة'],
   flagged: ['Organisation signalée par l’éditeur', 'هيئة أبلغ عنها الناشر'],
+  'csa-name-v1': ['La dénomination évoque un CSA. Vérifiez la nature juridique sur pièces.',
+    'توحي التسمية بنادٍ رياضي هاوٍ. تحققوا من الصفة القانونية بالوثائق.'],
+  'identity-incomplete': ['La déclaration est incomplète. Vérifiez l’identité juridique sur pièces.',
+    'التصريح ناقص. تحققوا من الهوية القانونية بالوثائق.'],
 };
 
 // A held free request: what was declared, why it is held, and the publisher's decision with its motive.
 function reviewCard(lang: Language, order: Overview['orders'][number]) {
   const id = esc(String(order.id));
-  const reasons = String(order.review_reasons).split(',').map((reason) => `<li>${t(lang, reviewReason[reason]!)}</li>`).join('');
+  const reasons = String(order.review_reasons).split(',').map((reason) => `<li>${t(lang, reviewReason[reason] ??
+    ['Vérification par l’éditeur requise', 'يلزم تحقق الناشر'])}</li>`).join('');
   const declared = [order.registration_number, order.registration_authority,
     t(lang, scopes[String(order.registration_scope)] ?? ['—', '—']),
     t(lang, ['wilaya ', 'ولاية ']) + String(order.registration_wilaya)]
     .map((value) => '<bdi>' + esc(String(value)) + '</bdi>').join(' · ');
+  const names = ([['fr', order.official_name_fr], ['ar', order.official_name_ar]] as const)
+    .filter(([, value]) => typeof value === 'string' && value)
+    .map(([language, value]) => `<bdi lang="${language}">${esc(String(value))}</bdi>`).join(' · ');
   const decide = (path: string, key: string, summary: Text, label: Text) => fold(lang, summary,
     sensitive(lang, `/editeur/commandes/${id}/${path}`, key + id,
+      `<input type="hidden" name="registrationRevision" value="${Number(order.registration_revision)}">` +
       motive(lang, key + 'motive-' + id, ['Pièces examinées et motif', 'الوثائق المدروسة والسبب']),
       ['Votre mot de passe pour décider', 'كلمة المرور للقرار'], label));
   return `<article class="nj-card"><h2>${t(lang, ['Licence gratuite à examiner', 'رخصة مجانية للدراسة'])}</h2>` + owner(order) +
-    `<p>${t(lang, natures[order.nature as Nature])}</p><p>${t(lang, ['Déclaré, non vérifié :', 'مصرح به وغير متحقق منه:'])} ${declared}</p>` +
+    `<p>${t(lang, natures[order.nature as Nature])}</p>` +
+    (names ? `<p>${t(lang, ['Dénominations officielles déclarées', 'التسميات الرسمية المصرح بها'])} · ${names}</p>` : '') +
+    `<p>${t(lang, ['Déclaré, non vérifié :', 'مصرح به وغير متحقق منه:'])} ${declared}</p>` +
     `<ul>${reasons}</ul>` + decide('accord', 'g-', ['Accorder', 'الموافقة'], ['Délivrer la licence', 'إصدار الرخصة']) +
     decide('refus', 'x-', ['Refuser', 'الرفض'], ['Refuser la demande', 'رفض الطلب']) + '</article>';
 }
 
-export function ordersView(lang: Language, operator: string, orders: Overview['orders'], notice: Notice) {
+export function ordersView(lang: Language, operator: string, orders: Overview['orders'], notice: Notice, online = false) {
   return editorPage(lang, operator, 'orders', grid(lang, orders.map((order) => {
     if (order.state === 'pending-review') return reviewCard(lang, order);
     const id = esc(String(order.id));
+    if (order.slickpay_state) {
+      const invoice = order.slickpay_id ? '<bdi>' + esc(String(order.slickpay_id)) + '</bdi>' :
+        t(lang, ['Référence fournisseur en attente', 'مرجع المزود قيد الانتظار']);
+      return `<article class="nj-card"><h2>SlickPay · ${price(lang, Number(order.price_dzd))}</h2>` + owner(order) +
+        `<p>${invoice}</p>` + (online ? sensitive(lang, `/editeur/commandes/${id}/rapprochement`, id, order.slickpay_id ? ''
+          : field(lang, 'invoice-' + id, ['Référence de la facture retrouvée chez SlickPay', 'مرجع الفاتورة المسترجعة من سليك باي'],
+            'name="invoice" maxlength="80" dir="ltr"'),
+          ['Votre mot de passe', 'كلمة مروركم'], ['Vérifier le paiement chez SlickPay', 'التحقق من الدفع لدى سليك باي']) : '') +
+        '</article>';
+    }
+    const manualIssue = order.offer !== 'essentiel' && !order.renews_title_id ? fold(lang,
+      ['Délivrance manuelle', 'إصدار يدوي'],
+      sensitive(lang, `/editeur/commandes/${id}/delivrance`, 'manual-' + id,
+        motive(lang, 'manual-motive-' + id, ['Motif et référence de la décision', 'سبب القرار ومرجعه'], 'reason', 10),
+        ['Votre mot de passe pour délivrer', 'كلمة المرور للإصدار'],
+        ['Délivrer sur décision', 'الإصدار بناء على قرار'],
+        ['Confirmer la délivrance de cette licence sans encaissement ?', 'هل تؤكدون إصدار هذه الرخصة دون تحصيل؟'])) : '';
     return `<article class="nj-card"><h2>${t(lang, offers[order.offer as Offer])} · ${price(lang, Number(order.price_dzd))}</h2>` +
-      owner(order) + `<p>${day(order.created_at)}</p>` + sensitive(lang, `/editeur/commandes/${id}/paiement`, id,
+      owner(order) + `<p>${day(order.created_at)}</p>` +
+      (order.renews_title_id ? `<p>${t(lang, ['Renouvellement annuel', 'تجديد سنوي'])}</p>` : '') +
+      sensitive(lang, `/editeur/commandes/${id}/paiement`, id,
       field(lang, 'reference-' + id, ['Référence du paiement reçu', 'مرجع الدفع المستلم'], 'name="reference" minlength="3" maxlength="120"'),
-      ['Votre mot de passe', 'كلمة مروركم'], ['Confirmer le paiement', 'تأكيد الدفع']) + '</article>';
+      ['Votre mot de passe', 'كلمة مروركم'], ['Confirmer le paiement', 'تأكيد الدفع']) + manualIssue + '</article>';
   })), notice);
 }
 
 function titleCard(lang: Language, title: Overview['titles'][number]) {
   const id = esc(String(title.id));
   const name = `${t(lang, title.edition === 'essentiel' ? offers.essentiel : title.term === 'annual' ? offers['pro-annual'] : offers['pro-perpetual'])}`;
+  const expired = title.valid_until && Date.parse(String(title.valid_until).replace(' ', 'T') + 'Z') <= Date.now();
   const heading = `<h2>${name} ${title.revoked_at ? badge(t(lang, ['Licence révoquée', 'رخصة ملغاة']), 'danger')
-    : title.suspended_at ? badge(t(lang, ['Licence suspendue', 'رخصة معلقة']), 'warn') : ''}</h2>`;
+    : title.suspended_at ? badge(t(lang, ['Licence suspendue', 'رخصة معلقة']), 'warn')
+      : expired ? badge(t(lang, ['Expirée', 'منتهية']), 'warn') : badge(t(lang, ['Active', 'سارية']), 'ok')}</h2>`;
+  const term = `<p>${title.valid_until
+    ? t(lang, ['Échéance', 'تاريخ الانتهاء']) + ' · ' + day(title.valid_until)
+    : t(lang, ['Usage permanent', 'استعمال دائم'])}</p>`;
+  const delivery = title.manual_issue_reason
+    ? `<p>${t(lang, ['Délivrance manuelle', 'إصدار يدوي'])} · <bdi>${esc(String(title.manual_issue_reason))}</bdi></p>`
+    : title.payment_method ? `<p>${t(lang, ['Paiement confirmé', 'دفع مؤكد'])} · <bdi>${esc(String(title.payment_reference))}</bdi></p>`
+      : title.edition === 'essentiel' ? `<p>${t(lang, ['Délivrance gratuite', 'إصدار مجاني'])}</p>` : '';
   // Every decision carries a motive and the password, and is journalled under the publisher's address.
   const decision = (path: string, key: string, summary: Text, label: Text, question?: Text) => fold(lang, summary,
     sensitive(lang, `/editeur/titres/${id}/${path}`, key + id, motive(lang, key + 'motive-' + id, ['Motif de la décision', 'سبب القرار']),
@@ -134,7 +173,7 @@ function titleCard(lang: Language, title: Overview['titles'][number]) {
     const allow = title.reissue_allowed_at ? `<p>${t(lang, ['Nouvelle délivrance autorisée.', 'الإصدار الجديد مرخص.'])}</p>`
       : decision('nouvelle-delivrance', 'a-', ['Autoriser une nouvelle délivrance', 'الترخيص بإصدار جديد'],
         ['Autoriser', 'ترخيص']);
-    return `<article class="nj-card">${heading}${owner(title)}` + decision('reactivation', 'b-',
+    return `<article class="nj-card">${heading}${owner(title)}${term}${delivery}` + decision('reactivation', 'b-',
       ['Réactiver la licence', 'إعادة تفعيل الرخصة'], ['Réactiver', 'إعادة التفعيل']) + allow + '</article>';
   }
   const suspension = title.suspended_at
@@ -155,7 +194,10 @@ function titleCard(lang: Language, title: Overview['titles'][number]) {
     motive(lang, 'revoke-' + id, ['Motif de la révocation', 'سبب الإلغاء']),
     ['Votre mot de passe pour révoquer', 'كلمة المرور للإلغاء'], ['Révoquer la licence', 'إلغاء الرخصة'],
     ['Révoquer définitivement cette licence ?', 'إلغاء هذه الرخصة نهائيا؟']));
-  return `<article class="nj-card">${heading}${owner(title)}${installation}${release}${forced}${suspension}${revoke}</article>`;
+  const key = title.suspended_at ? '' : fold(lang, ['Clé de licence', 'مفتاح الرخصة'],
+    sensitive(lang, `/editeur/titres/${id}/cle`, 'key-' + id, '',
+      ['Votre mot de passe pour afficher', 'كلمة المرور للعرض'], ['Afficher la clé', 'إظهار المفتاح']));
+  return `<article class="nj-card">${heading}${owner(title)}${term}${delivery}${installation}${key}${release}${forced}${suspension}${revoke}</article>`;
 }
 
 export function licencesView(lang: Language, operator: string, titles: Overview['titles'],
@@ -170,10 +212,45 @@ export function licencesView(lang: Language, operator: string, titles: Overview[
 
 export function organisationsView(lang: Language, operator: string, list: Awaited<ReturnType<typeof organisationList>>,
   page: number, notice: Notice) {
+  const names = (row: typeof list.rows[number]) => {
+    const id = esc(String(row.id));
+    return fold(lang, ['Actualiser les dénominations', 'تحديث التسميات'],
+      sensitive(lang, `/editeur/organisations/${id}/denominations`, 'names-' + id,
+        `<input type="hidden" name="registrationRevision" value="${Number(row.registration_revision)}">
+<label for="name-fr-${id}">${t(lang, ['Dénomination officielle en français', 'التسمية الرسمية بالفرنسية'])}</label>
+<input id="name-fr-${id}" name="officialNameFr" dir="ltr" minlength="2" maxlength="200" value="${esc(String(row.official_name_fr ?? ''))}">
+<label for="name-ar-${id}">${t(lang, ['Dénomination officielle en arabe', 'التسمية الرسمية بالعربية'])}</label>
+<input id="name-ar-${id}" name="officialNameAr" dir="rtl" minlength="2" maxlength="200" value="${esc(String(row.official_name_ar ?? ''))}">` +
+        motive(lang, 'name-motif-' + id, ['Justificatif examiné et motif', 'الوثيقة المدروسة والسبب'], 'reason', 10),
+      ['Votre mot de passe pour actualiser', 'كلمة المرور للتحديث'], ['Enregistrer les dénominations', 'تسجيل التسميات']));
+  };
+  const status = (organisation: typeof list.rows[number]) => {
+    const id = esc(String(organisation.id));
+    if (organisation.confirmed_nature) {
+      return badge(t(lang, natures[organisation.confirmed_nature as Nature]), 'warn') +
+        fold(lang, ['Rectifier le constat', 'تصحيح الإثبات'],
+          sensitive(lang, `/editeur/organisations/${id}/rectification-csa`, 'csa-correction-' + id,
+            motive(lang, 'csa-correction-motif-' + id, ['Justificatif de rectification et motif', 'وثيقة التصحيح والسبب'], 'reason', 10),
+            ['Votre mot de passe pour rectifier', 'كلمة المرور للتصحيح'], ['Rectifier le constat', 'تصحيح الإثبات'],
+            ['Enregistrer la rectification ?', 'تسجيل التصحيح؟']));
+    }
+    if (!organisation.registration_number || !organisation.registration_authority) return '—';
+    return fold(lang, ['Confirmer le statut CSA', 'تأكيد صفة النادي الرياضي الهاوي'],
+      `<p><bdi>${esc(String(organisation.registration_authority))}</bdi> · <bdi>${esc(String(organisation.registration_number))}</bdi></p>` +
+      sensitive(lang, `/editeur/organisations/${id}/confirmation-csa`, 'csa-' + id,
+        `<label for="classification-${id}">${t(lang, ['Statut constaté', 'الصفة المثبتة'])}</label>
+<select id="classification-${id}" name="nature" required><option value=""></option>
+<option value="csa-unisport">${t(lang, natures['csa-unisport'])}</option>
+<option value="csa-omnisports">${t(lang, natures['csa-omnisports'])}</option></select>` +
+        motive(lang, 'csa-motif-' + id, ['Justificatif examiné et motif', 'الوثيقة المدروسة والسبب'], 'reason', 10),
+      ['Votre mot de passe pour confirmer', 'كلمة المرور للتأكيد'], ['Confirmer le statut CSA', 'تأكيد الصفة'],
+      ['Bloquer les nouvelles opérations Gratuit pour ce CSA ?', 'إيقاف العمليات المجانية الجديدة لهذا النادي؟']));
+  };
   return editorPage(lang, operator, 'organisations', (list.rows.length ? table(t(lang, ['Organisations clientes', 'الهيئات الزبونة']),
-    [t(lang, ['Organisation', 'الهيئة']), t(lang, ['Statut', 'الصفة']), t(lang, ['Courriel', 'البريد']), t(lang, ['Inscrite le', 'تاريخ التسجيل']), t(lang, ['Licences', 'الرخص'])],
+    [t(lang, ['Organisation', 'الهيئة']), t(lang, ['Statut déclaré', 'الصفة المصرح بها']), t(lang, ['Courriel', 'البريد']),
+      t(lang, ['Inscrite le', 'تاريخ التسجيل']), t(lang, ['Licences', 'الرخص']), t(lang, ['Vérification', 'التحقق'])],
     list.rows.map((row) => ['<bdi>' + esc(String(row.organisation_name)) + '</bdi>', t(lang, natures[row.nature as Nature]),
-      '<bdi>' + esc(String(row.email)) + '</bdi>', day(row.created_at), String(row.licences)])) : nothing(lang)) +
+      '<bdi>' + esc(String(row.email)) + '</bdi>', day(row.created_at), String(row.licences), status(row) + names(row)])) : nothing(lang)) +
     pagination(lang, page, list.more, (target) => '/editeur/organisations?page=' + target + (lang === 'ar' ? '&lang=ar' : '')), notice);
 }
 
@@ -186,6 +263,9 @@ const actions: Record<string, Text> = {
   'order.review-refused': ['Demande refusée après examen', 'رفض الطلب بعد الدراسة'],
   'customer.review-flagged': ['Organisation signalée', 'الإبلاغ عن هيئة'],
   'customer.review-unflagged': ['Signalement levé', 'رفع الإبلاغ'],
+  'customer.csa-confirmed': ['Statut CSA confirmé', 'تأكيد صفة النادي الرياضي الهاوي'],
+  'customer.csa-corrected': ['Constat CSA rectifié', 'تصحيح إثبات صفة النادي الرياضي الهاوي'],
+  'customer.official-names-corrected': ['Dénominations officielles actualisées', 'تحديث التسميات الرسمية'],
   'title.suspended': ['Licence suspendue', 'تعليق رخصة'],
   'title.resumed': ['Suspension levée', 'رفع التعليق'],
   'title.reinstated': ['Licence réactivée', 'إعادة تفعيل رخصة'],
@@ -194,6 +274,12 @@ const actions: Record<string, Text> = {
   'title.renewed': ['Licence renouvelée', 'تجديد رخصة'],
   'title.revoked': ['Licence révoquée', 'إلغاء رخصة'],
   'title.key-issued': ['Clé de licence générée', 'إنشاء مفتاح الرخصة'],
+  'title.key-recovered': ['Clé de licence consultée', 'عرض مفتاح الرخصة'],
+  'title.key-replaced': ['Clé de licence remplacée', 'استبدال مفتاح الرخصة'],
+  'order.manual-issue': ['Délivrance manuelle autorisée', 'الترخيص بالإصدار اليدوي'],
+  'order.slickpay-requested': ['Facture SlickPay demandée', 'طُلبت فاتورة سليك باي'],
+  'order.slickpay-review': ['Paiement SlickPay à vérifier', 'دفع سليك باي يحتاج إلى تحقق'],
+  'order.slickpay-confirmed': ['Paiement SlickPay rapproché', 'تمت مطابقة دفع سليك باي'],
   'activation.requested': ['Activation demandée', 'طلب تفعيل'],
   'activation.confirmed': ['Activation confirmée', 'تأكيد التفعيل'],
   'activation.released': ['Domaine libéré', 'تحرير نطاق'],

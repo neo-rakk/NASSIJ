@@ -4,6 +4,10 @@ import { importPKCS8 } from 'jose';
 import { z } from 'zod';
 import { databaseConfig } from '../../../packages/shared/src/database.ts';
 import { readMode, readPublicUrl } from '../../../packages/shared/src/runtime.ts';
+import { slickPaySettings } from './slickpay.ts';
+
+const proxies = (value = '') => new Set(value.split(',').map((ip) => ip.trim()).filter(Boolean)
+  .map((ip) => z.string().refine((candidate) => isIP(candidate) !== 0).parse(ip)));
 
 export function licenceDatabase() {
   const e = process.env;
@@ -18,7 +22,13 @@ export function licenceDatabase() {
 
 export async function licenceConfig(e: NodeJS.ProcessEnv = process.env) {
   const mode = readMode(e.LICENCE_MODE);
-  if (mode === 'production') return { mode } as const;
+  if (mode === 'production') {
+    if (!e.LICENCE_PREINSCRIPTION_DIR) return { mode } as const;
+    const site = readPublicUrl(z.string().parse(e.LICENCE_ORIGIN), mode);
+    const directory = z.string().refine(isAbsolute).parse(e.LICENCE_PREINSCRIPTION_DIR);
+    const command = z.string().refine(isAbsolute).parse(e.LICENCE_MAIL_COMMAND);
+    return { mode, ...site, prelaunch: { directory, command }, proxyPeers: proxies(e.LICENCE_TRUSTED_PROXY_IPS) } as const;
+  }
   const keyId = z.string().regex(/^recette-[A-Za-z0-9_-]{1,45}$/).parse(e.LICENCE_RECETTE_KEY_ID);
   const privateKey = await importPKCS8(z.string().min(1).parse(e.LICENCE_RECETTE_PRIVATE_KEY), 'EdDSA');
   const issueSecret = z.string().min(32).max(256).parse(e.LICENCE_RECETTE_ISSUE_SECRET);
@@ -37,8 +47,7 @@ export async function licenceConfig(e: NodeJS.ProcessEnv = process.env) {
     command: z.string().refine(isAbsolute).parse(e.LICENCE_MAIL_COMMAND), from: z.email().max(254).parse(e.LICENCE_MAIL_FROM),
   } : undefined;
   // Immediate reverse proxies whose forwarded client address is believed; without them limits see the proxy.
-  const proxyPeers = new Set((e.LICENCE_TRUSTED_PROXY_IPS ?? '').split(',').map((ip) => ip.trim()).filter(Boolean)
-    .map((ip) => z.string().refine((candidate) => isIP(candidate) !== 0).parse(ip)));
+  const proxyPeers = proxies(e.LICENCE_TRUSTED_PROXY_IPS);
   return { mode, keyId, privateKey, issueSecret, leaseSeconds, origin, basePath, distributionDirectory, operatorKey, mail,
-    proxyPeers } as const;
+    proxyPeers, slickPay: slickPaySettings(e) } as const;
 }

@@ -1,7 +1,6 @@
 // The customer space of the portal, French and Arabic. Same rules as the API: these pages only present them.
 import { badge, card, emptyState, stats, table } from '../../../packages/ui/src/kit.ts';
 import { editionServes } from '../../../packages/contracts/src/editions.ts';
-import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { catalogue } from './register.ts';
 import type { customerAccount, customerHistory, Sale } from './register.ts';
 import type { Distribution } from './distribution.ts';
@@ -9,7 +8,7 @@ import type { supportThreads } from './support.ts';
 import type { customerTransfers } from './insights.ts';
 import {
   area, button, day, esc, field, fold, link, natures, offers, price, publicPage, send, spacePage, t,
-  declarationFields } from './layout.ts';
+  declarationFields, officialNameFields } from './layout.ts';
 import type { Language, Offer, Text } from './layout.ts';
 import { newPassword } from './site-view.ts';
 import type { Notice } from './web.ts';
@@ -72,7 +71,12 @@ const codeField = (lang: Language, id: string) => field(lang, id, ['Code à usag
   'name="code" autocomplete="one-time-code" maxlength="40" dir="ltr"');
 
 // The licence (commercial right) and the lease of the installation (technical proof) are shown apart.
-function titleCard(lang: Language, row: History['titles'][number], sale: Sale) {
+function declarationToComplete(lang: Language, owner: Owner, id: string) {
+  return (owner.declared ? '' : declarationFields(lang, id)) +
+    officialNameFields(lang, id + '-designation', Boolean(owner.hasNameFr), Boolean(owner.hasNameAr));
+}
+
+function titleCard(lang: Language, owner: Owner, row: History['titles'][number], sale: Sale) {
   const id = String(row.id);
   const lines = [row.revoked_at ? t(lang, ['Licence révoquée', 'رخصة ملغاة'])
     : row.valid_until ? t(lang, ['Licence jusqu’au ', 'الرخصة صالحة إلى ']) + day(row.valid_until)
@@ -88,18 +92,31 @@ function titleCard(lang: Language, row: History['titles'][number], sale: Sale) {
   const password = (suffix: string, label: Text) => field(lang, suffix + '-' + id, label,
     'name="password" type="password" autocomplete="current-password"') + codeField(lang, suffix + '-code-' + id);
   const ending = row.term === 'annual' && row.valid_until && end(row.valid_until) - Date.now() <= 60 * 86_400_000;
+  const reveal = row.has_key ? ['Afficher la clé', 'إظهار المفتاح'] as const : ['Générer une clé', 'إنشاء مفتاح'] as const;
+  const replacement = row.has_key ? fold(lang, ['Remplacer une clé perdue', 'استبدال مفتاح مفقود'],
+    send(lang, `/compte/titres/${id}/cle`,
+      '<input type="hidden" name="replace" value="yes">' +
+      password('replace', ['Mot de passe pour remplacer', 'كلمة المرور للاستبدال']) +
+      button(lang, ['Remplacer la clé', 'استبدال المفتاح'], 'is-danger',
+        ['Le remplacement invalide la clé précédente pour les nouvelles activations. Continuer ?',
+          'يُبطل الاستبدال المفتاح السابق للتفعيلات الجديدة. هل تتابعون؟']))) : '';
+  const access = row.has_key && !row.recoverable_key
+    ? `<p>${t(lang, ['La clé historique peut encore servir à l’activation si vous l’avez conservée.',
+      'يمكنكم مواصلة التفعيل بالمفتاح السابق إذا احتفظتم به.'])}</p>`
+    : fold(lang, ['Clé de licence', 'مفتاح الرخصة'], send(lang, `/compte/titres/${id}/cle`,
+      password('key', ['Mot de passe du compte', 'كلمة مرور الحساب']) + button(lang, [reveal[0], reveal[1]])));
   // Suspended: no key and no renewal, but the domain can still be released.
   const actions = row.revoked_at ? '' : (row.suspended_at ? '' :
-    fold(lang, ['Clé de licence', 'مفتاح الرخصة'], send(lang, `/compte/titres/${id}/cle`,
-      password('key', ['Mot de passe du compte', 'كلمة مرور الحساب']) + button(lang, ['Générer une clé', 'إنشاء مفتاح']))) +
+    access + replacement +
     (ending ? send(lang, `/compte/titres/${id}/renouvellement`,
+      (row.edition === 'essentiel' ? declarationToComplete(lang, owner, 'renew-' + id) : '') +
       `<label class="check"><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
       `${t(lang, ['J’accepte les conditions de recette', 'أقبل شروط التجربة'])}</label>` +
       button(lang, row.edition === 'essentiel' ? ['Renouveler gratuitement', 'تجديد مجاني']
         : ['Demander le renouvellement', 'طلب التجديد'])) : '')) +
     (active ? fold(lang, ['Libérer ce domaine', 'تحرير هذا النطاق'],
-      `<p>${t(lang, ['L’installation cessera de modifier. Sauvegardez avant. Les données restent chez vous, consultables et exportables. Vous pourrez ensuite activer un autre domaine.',
-        'سيتوقف التثبيت عن التعديل. أنشئوا نسخة احتياطية أولا. تبقى البيانات لديكم قابلة للاطلاع والتصدير. يمكنكم بعدها تفعيل نطاق آخر.'])}</p>` +
+      `<p>${t(lang, ['Sauvegardez vos données avant de libérer ce domaine. Pour activer un autre domaine avec la même clé, attendez que la désactivation soit vérifiée ou que le bail affiché expire. Les données de l’ancienne installation restent consultables et exportables.',
+        'أنشئوا نسخة احتياطية قبل تحرير هذا النطاق. لتفعيل نطاق آخر بالمفتاح نفسه، انتظروا التحقق من التعطيل أو انتهاء عقد التشغيل المعروض. تبقى بيانات التثبيت السابق قابلة للاطلاع والتصدير.'])}</p>` +
       send(lang, `/compte/titres/${id}/liberation`,
         field(lang, 'reason-' + id, ['Motif', 'السبب'], 'name="reason" minlength="3" maxlength="300"') +
         `<label class="check"><input type="checkbox" name="confirm" value="yes" required> ` +
@@ -112,7 +129,7 @@ function titleCard(lang: Language, row: History['titles'][number], sale: Sale) {
 
 export function licencesPage(lang: Language, owner: Owner, history: History, sale: Sale,
   transfers: Awaited<ReturnType<typeof customerTransfers>>, notice: Notice) {
-  const cards = latest(history).map((row) => titleCard(lang, row, sale)).join('');
+  const cards = latest(history).map((row) => titleCard(lang, owner, row, sale)).join('');
   const released = transfers.length ? table(t(lang, ['Libérations et transferts', 'التحرير والتحويل']),
     [t(lang, ['Domaine', 'النطاق']), t(lang, ['Libéré le', 'تاريخ التحرير']), t(lang, ['Motif', 'السبب']), t(lang, ['Désactivation', 'التعطيل'])],
     transfers.map((item) => ['<bdi>' + esc(String(item.domain)) + '</bdi>', day(item.released_at),
@@ -123,13 +140,13 @@ export function licencesPage(lang: Language, owner: Owner, history: History, sal
       `<a class="nj-btn" href="${link(lang, '/compte/commandes')}">${t(lang, ['Commander une licence', 'طلب رخصة'])}</a>`)) + released, notice);
 }
 
-function orderForm(lang: Language, nature: Nature, sale: Sale, declared: boolean) {
+function orderForm(lang: Language, owner: Owner, sale: Sale) {
   const choices = (Object.keys(catalogue.offers) as Offer[])
-    .filter((code) => (catalogue.offers[code].onSale || sale.offerUnqualified) && editionServes(catalogue.offers[code].edition, nature))
+    .filter((code) => (catalogue.offers[code].onSale || sale.offerUnqualified) && editionServes(catalogue.offers[code].edition, owner.nature))
     .map((code) => `<label class="check"><input type="radio" name="offer" value="${code}" required> ${t(lang, offers[code])}, ` +
       `${price(lang, catalogue.offers[code].priceDzd)}</label>`).join('');
   return `<section class="nj-card"><h2>${t(lang, ['Nouvelle commande', 'طلب جديد'])}</h2>` + send(lang, '/compte/commandes', choices +
-    (declared || !editionServes('essentiel', nature) ? '' : declarationFields(lang, 'order')) +
+    (editionServes('essentiel', owner.nature) ? declarationToComplete(lang, owner, 'order') : '') +
     `<label class="check"><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
     `${t(lang, ['J’accepte les conditions de recette', 'أقبل شروط التجربة'])} (<bdi>${esc(sale.termsVersion)}</bdi>)</label>` +
     button(lang, ['Commander', 'اطلب'])) +
@@ -145,14 +162,14 @@ export function ordersPage(lang: Language, owner: Owner, history: History, sale:
   const rows = history.orders.map((order) => [day(order.created_at), t(lang, offers[order.offer as Offer]),
     price(lang, Number(order.price_dzd)), orderState(lang, String(order.state)),
     `<a href="${link(lang, '/compte/commandes/' + String(order.id))}">${t(lang, ['Récapitulatif', 'الملخص'])}</a>`]);
-  return clientPage(lang, owner, 'orders', ['Mes commandes', 'طلباتي'], orderForm(lang, owner.nature, sale, Boolean(owner.declared)) +
+  return clientPage(lang, owner, 'orders', ['Mes commandes', 'طلباتي'], orderForm(lang, owner, sale) +
     (rows.length ? table(t(lang, ['Historique des commandes', 'سجل الطلبات']),
       [t(lang, ['Date', 'التاريخ']), t(lang, ['Offre', 'العرض']), t(lang, ['Montant', 'المبلغ']), t(lang, ['État', 'الحالة']), t(lang, ['Justificatif', 'الإثبات'])], rows)
       : emptyState(t(lang, ['Aucune commande pour le moment.', 'لا يوجد طلب بعد.']))), notice);
 }
 
 // What the register knows about one order. Not an invoice: no fiscal rule has been qualified.
-export function orderPage(lang: Language, owner: Owner, order: History['orders'][number]) {
+export function orderPage(lang: Language, owner: Owner, order: History['orders'][number], online: boolean, notice: Notice) {
   const lines: [Text, string][] = [
     [['Organisation', 'الهيئة'], '<bdi>' + esc(owner.organisationName) + '</bdi>'],
     [['Numéro de commande', 'رقم الطلب'], '<bdi>' + esc(String(order.id)) + '</bdi>'],
@@ -162,9 +179,29 @@ export function orderPage(lang: Language, owner: Owner, order: History['orders']
     [['État', 'الحالة'], orderState(lang, String(order.state))],
     ...order.fulfilled_at ? [[['Délivrée le', 'تاريخ التسليم'], day(order.fulfilled_at)] as [Text, string]] : [],
   ];
+  const missing = order.state === 'pending-review' && order.identity_incomplete
+    ? `<p class="notice">${t(lang, ['Certaines informations officielles manquent. L’éditeur peut examiner les justificatifs pour poursuivre la demande.',
+      'بعض البيانات الرسمية ناقصة. يمكن للناشر دراسة الوثائق لمواصلة الطلب.'])}</p>` : '';
+  const manualIssue = order.manual_issue
+    ? `<p>${t(lang, ['Licence délivrée sur décision de l’éditeur. Aucun encaissement enregistré.',
+      'صدرت الرخصة بقرار الناشر. لم يسجل أي تحصيل.'])}</p>` : '';
+  const path = '/compte/commandes/' + String(order.id);
+  const checkout = online && order.state === 'pending-payment' && Number(order.price_dzd) > 0
+    ? `<h2>${t(lang, ['Paiement SlickPay en recette', 'دفع عبر سليك باي في بيئة الاختبار'])}</h2>` +
+      (!order.slickpay_state || order.slickpay_state === 'ready'
+        ? send(lang, path + '/paiement', button(lang, ['Ouvrir le paiement de test', 'فتح الدفع التجريبي']))
+        : `<p>${t(lang, ['Paiement à vérifier. Contactez l’assistance si la confirmation tarde.',
+          'يتطلب الدفع التحقق. اتصلوا بالمساعدة إذا تأخر التأكيد.'])}</p>`) +
+      (order.slickpay_identified
+        ? send(lang, path + '/rapprochement', button(lang, ['Vérifier le paiement', 'التحقق من الدفع'], 'is-secondary')) : '')
+    : '';
+  const eligibility = order.state === 'pending-review' && order.eligibility_review
+    ? `<p class="notice">${t(lang, ['L’éditeur doit vérifier le statut juridique de votre organisation avant de délivrer la licence gratuite. Les associations peuvent contacter l’assistance au sujet des justificatifs. Un club sportif amateur relève de Pro.',
+      'يتحقق الناشر من الصفة القانونية لهيئتكم قبل إصدار الرخصة المجانية. يمكن للجمعيات الاتصال بالمساعدة بخصوص الوثائق. تحتاج النوادي الرياضية الهاوية إلى النسخة المحترفة.'])}</p>
+<p><a href="${link(lang, '/compte/assistance')}">${t(lang, ['Contacter l’assistance', 'الاتصال بالمساعدة'])}</a></p>` : '';
   return clientPage(lang, owner, 'orders', ['Récapitulatif de commande', 'ملخص الطلب'],
     '<div class="panel"><dl class="nj-facts">' + lines.map(([label, value]) => `<dt>${t(lang, label)}</dt><dd>${value}</dd>`).join('') +
-    `</dl><p>${t(lang, ['Ce récapitulatif ne vaut pas facture.', 'هذا الملخص لا يعد فاتورة.'])}</p></div>`);
+    `</dl>${missing}${eligibility}${manualIssue}${checkout}<p>${t(lang, ['Ce récapitulatif ne vaut pas facture.', 'هذا الملخص لا يعد فاتورة.'])}</p></div>`, notice);
 }
 
 const basisText = {
@@ -181,6 +218,15 @@ function download(lang: Language, item: Distribution) {
   }
   const status = (item.maintained ? '' : ` · ${t(lang, ['non maintenue', 'لم يعد مدعومًا'])}`) +
     (item.current ? '' : ` · ${t(lang, ['obtenue avant l’échéance', 'تم الحصول عليه قبل انتهاء الرخصة'])}`);
+  if (item.update_manifest) {
+    const base = '/compte/distributions/' + esc(item.id);
+    return `<li>${version}
+      · <a href="${base}/cpanel">${t(lang, ['Télécharger pour cPanel', 'التنزيل لـ cPanel'])}</a>
+      · <a href="${base}">${t(lang, ['Télécharger pour VPS', 'التنزيل لـ VPS'])}</a>
+      · <a href="${base}/mise-a-jour">${t(lang, ['Manifeste signé', 'البيان الموقع'])}</a>
+      <p>${t(lang, basisText[item.basis])}${status}</p>
+      <p dir="auto">${esc((lang === 'ar' ? item.update_notes_ar : item.update_notes_fr) ?? '')}</p></li>`;
+  }
   return `<li><a href="/compte/distributions/${esc(item.id)}">${t(lang, ['Télécharger la version', 'تنزيل الإصدار'])} ${version}</a>
  · <a href="/compte/distributions/${esc(item.id)}/manifeste">${t(lang, ['Manifeste signé', 'البيان الموقع'])} ${version}</a>
  <p>${t(lang, basisText[item.basis])}${status} · SHA-256 : <bdi>${esc(item.sha256)}</bdi></p></li>`;
@@ -256,8 +302,12 @@ export function recoveryCodes(lang: Language, codes: string[]) {
       'يعوض كل رمز رمز المرة الواحدة مرة واحدة. دونوها: لن تعرض مجددا.'])}</p><output>${codes.map(esc).join('<br>')}</output>` + back(lang));
 }
 
-export function shownKey(lang: Language, key: string) {
-  return publicPage(lang, '/compte', ['Clé de licence', 'مفتاح الرخصة'],
-    `<p>${t(lang, ['Cette clé n’est affichée qu’une fois. Elle remplace toute clé précédente.',
-      'يظهر هذا المفتاح مرة واحدة ويلغي أي مفتاح سابق.'])}</p><output>${esc(key)}</output>` + back(lang));
+export function shownKey(lang: Language, key: string, path: '/compte/licences' | '/editeur/licences' = '/compte/licences') {
+  return publicPage(lang, path, ['Clé de licence', 'مفتاح الرخصة'],
+    `<p>${t(lang, ['Cette clé permet d’activer une installation NASSIJ. Vous pouvez la retrouver après réauthentification.',
+      'يتيح هذا المفتاح تفعيل تثبيت NASSIJ. يمكنكم استرجاعه بعد إعادة المصادقة.'])}</p>
+    <output id="licence-key" dir="ltr">${esc(key)}</output>
+    <p><button type="button" data-copy-target="licence-key">${t(lang, ['Copier la clé', 'نسخ المفتاح'])}</button></p>
+    <p role="status" id="licence-key-status"></p>
+    <p><a href="${link(lang, path)}">${t(lang, ['Revenir aux licences', 'العودة إلى الرخص'])}</a></p>`);
 }

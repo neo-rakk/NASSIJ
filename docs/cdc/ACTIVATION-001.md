@@ -63,6 +63,8 @@ Portail client : édition, titre masqué, version acquise, statut et périodes, 
 
 ## 8. Insertion dans la feuille de route
 
+Une instance compatible demande la liaison au profil dans sa requête signée de confirmation ou de renouvellement. Le serveur peut alors inclure la nature juridique du titulaire dans le bail v3 signé, en appliquant les constats CSA du registre éditeur. Les anciens clients continuent de recevoir les baux v3 sans champ supplémentaire. La nature liée au bail est contrôlée à l’installation, lors d’une transition et avant une mutation ou un import de reprise. Une instance qui détient déjà un bail lié conserve ce contrôle lors d’un remplacement. La lecture et l’export restent autorisés selon les règles historiques lorsque le profil ou le bail ne permet plus les mutations.
+
 Le contrat de licence v2 et ADR-003/004 sont historiques et actuellement hors ligne : l'évolution versionnée du contrat, du modèle des droits d'édition, du titre d'achat, de la liaison au domaine et des baux est une adaptation transversale à auditer avant mise à disposition commerciale. Ne pas détourner les champs existants ni transformer les licences historiques de recette en droits réels. Définir migration et compatibilité, transition des installations existantes, durées et preuves ; intégrer la vérification côté serveur dès la fondation des modules, puis portail/activation/transfert complets au lot 6 ; recette réelle au lot 7. Les lots déjà audités ne sont pas déclarés conformes rétroactivement à cette nouvelle cible. Aucun code, paiement, ancre réelle ou déploiement par la présente décision.
 
 ## Réalisation au 26 décembre 2026

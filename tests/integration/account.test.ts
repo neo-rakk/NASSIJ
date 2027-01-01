@@ -128,6 +128,8 @@ test('comptes clients : adresse vérifiée, double authentification, récupérat
   await t.test('double authentification obligatoire, puis adresse vérifiée, avant toute commande', async () => {
     await page.goto(origin + '/inscription');
     await page.getByLabel('Nom de l’organisation').fill('Association fictive des comptes');
+    await page.getByLabel(/Dénomination officielle en français/).fill('Association fictive des comptes');
+    await page.getByLabel(/Dénomination officielle en arabe/).fill('جمعية الحسابات التجريبية');
     await page.getByLabel(/Numéro d’enregistrement/).fill('FICTIF-RECEPISSE-1');
     await page.getByLabel(/Autorité qui l’a délivré/).fill('Autorité fictive');
     await page.getByLabel('Portée de l’organisation').selectOption('commune');

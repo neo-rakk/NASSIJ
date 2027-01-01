@@ -1,8 +1,8 @@
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig, SecuritySettings } from '../config.ts';
-import { assessLicence, editionOf } from '../licensing.ts';
-import { editionServes, featureAvailable } from '../../../../packages/contracts/src/editions.ts';
+import { assessLicence, editionOf, licenceServesNature } from '../licensing.ts';
+import { featureAvailable } from '../../../../packages/contracts/src/editions.ts';
 import type { Edition, FeatureId, Nature } from '../../../../packages/contracts/src/editions.ts';
 import { civilToday, listProfiles } from '../profile.ts';
 import { publisherCheckpoint } from '../publisher.ts';
@@ -49,14 +49,15 @@ export async function installedEdition(db: Pool | PoolConnection, config: Associ
     WHERE i.id=? AND i.mode=?`, [config.installationId, config.mode]);
   const installed = rows[0];
   const licence = await assessLicence(installed?.licence_token, config);
-  const edition = 'claims' in licence && licence.claims ? editionOf(licence.claims) : undefined;
+  const claims = 'claims' in licence ? licence.claims : undefined;
+  const edition = claims ? editionOf(claims) : undefined;
   const state = installed?.released_at ? 'released' : licence.state;
   const profile = edition && installed && (state === 'valid' || state === 'expiring')
     ? (await listProfiles(db, civilToday(), config.mode, config.publication))
       .find((candidate) => candidate.code === installed.profile_code && candidate.version === installed.profile_version &&
         candidate.available)
     : undefined;
-  const rights = edition && profile && editionServes(edition, profile.nature) ? { edition, nature: profile.nature } : undefined;
+  const rights = edition && claims && profile && licenceServesNature(claims, profile.nature) ? { edition, nature: profile.nature } : undefined;
   return { edition, state, rights, nature: installed?.nature,
     expiresAt: 'claims' in licence && licence.claims ? licence.claims.exp : undefined };
 }
@@ -93,7 +94,7 @@ export async function requireMutationContext(db: PoolConnection, config: Associa
     throw new RequestError(409, 'LICENCE_MUTATIONS_UNAVAILABLE');
   }
   const edition = editionOf(licence.claims);
-  if (!editionServes(edition, profile.nature)) throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');
+  if (!licenceServesNature(licence.claims, profile.nature)) throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');
   await assertClock(db, organisation.seen_at);
   return {
     organisationId: organisation.organisation_id, profile: profile.code, version: profile.version,

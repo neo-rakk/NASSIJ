@@ -4,7 +4,8 @@ import { readLicenceV1, environmentSchema } from '../../../packages/contracts/sr
 import { readLicenceV2 } from '../../../packages/contracts/src/licence-v2.ts';
 import { readContinuity, readLease } from '../../../packages/contracts/src/licence-v3.ts';
 import { canonicalDomain } from '../../../packages/contracts/src/domain.ts';
-import type { Edition } from '../../../packages/contracts/src/editions.ts';
+import { editionServes } from '../../../packages/contracts/src/editions.ts';
+import type { Edition, Nature } from '../../../packages/contracts/src/editions.ts';
 import { fingerprint, publicationHeader } from './publisher.ts';
 
 const licenceIdSet = z.array(z.uuid()).max(10000).refine((ids) => new Set(ids).size === ids.length);
@@ -67,6 +68,9 @@ export type Verified = Awaited<ReturnType<typeof readLegacy>> | Awaited<ReturnTy
 
 // Historical licences (versions 1 and 2) never carried an edition: they open the common functions only.
 export const editionOf = (claims: Verified): Edition => claims.version === 3 ? claims.edition : 'essentiel';
+export const licenceServesNature = (claims: Verified, nature: Nature) =>
+  editionServes(editionOf(claims), nature) &&
+  (claims.version !== 3 || claims.holderNature === undefined || claims.holderNature === nature);
 
 // What a continuity declaration lifts for this lease: its end date, and its domain if the declaration says so.
 // It grants nothing else, and only to a purchased title.

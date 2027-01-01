@@ -10,6 +10,7 @@ import { regulatoryPublication } from './regulatory.ts';
 import type { GovernanceConstraint } from './regulatory.ts';
 import type { NinKeys } from './identity/nin-vault.ts';
 import type { Mail } from '../../../packages/shared/src/mail.ts';
+import { smtpConfig } from './communication/smtp.ts';
 import { readEditorFile } from './publisher.ts';
 import { readMode, readOrigin } from '../../../packages/shared/src/runtime.ts';
 
@@ -30,6 +31,8 @@ export type AssociationConfig = {
   setupSecret: string;
   officialSite?: string;
   clientPortal?: string;
+  licenceServer?: string;
+  guidedSetup?: boolean;
   privateStorage: string;
   cardPhotoPolicy?: string;
   cardAccessRetentionDays?: number;
@@ -51,7 +54,7 @@ export type AssociationConfig = {
   // Antivirus command reading a file on its standard input, such as clamdscan. Without it no file is scanned.
   documentScanner?: string;
   // The server's sendmail-compatible command. Without it, messages are only read after signing in.
-  mail?: Mail;
+  mail?: Mail | NonNullable<ReturnType<typeof smtpConfig>>;
   // Local keys protecting national identification numbers. Without them none is collected.
   ninKeys?: NinKeys;
 };
@@ -106,6 +109,8 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
     cardPhotoPolicy: e.NASSIJ_CARD_PHOTO_POLICY ? z.string().trim().min(1).max(120).parse(e.NASSIJ_CARD_PHOTO_POLICY) : undefined,
     officialSite: publicHttps(e.NASSIJ_OFFICIAL_SITE),
     clientPortal: publicHttps(e.NASSIJ_CLIENT_PORTAL),
+    licenceServer: e.NASSIJ_LICENCE_SERVER || (e.NASSIJ_INSTALL_HOME && mode === 'production' ? 'https://nassij.org' : undefined),
+    guidedSetup: Boolean(e.NASSIJ_INSTALL_HOME),
     privateStorage: z.string().min(1).parse(e.NASSIJ_PRIVATE_STORAGE),
     keys: new Map(),
     proxyPeers: new Set((e.NASSIJ_TRUSTED_PROXY_IPS ?? '').split(',').map((ip) => ip.trim()).filter(Boolean)
@@ -119,7 +124,8 @@ export async function associationConfig(e = process.env): Promise<AssociationCon
   if (e.NASSIJ_DOCUMENT_SCANNER !== undefined) {
     config.documentScanner = z.string().refine(isAbsolute).parse(e.NASSIJ_DOCUMENT_SCANNER);
   }
-  if (e.NASSIJ_MAIL_COMMAND !== undefined) {
+  config.mail = smtpConfig(e);
+  if (!config.mail && e.NASSIJ_MAIL_COMMAND !== undefined) {
     config.mail = { command: z.string().refine(isAbsolute).parse(e.NASSIJ_MAIL_COMMAND),
       from: z.email().max(254).parse(e.NASSIJ_MAIL_FROM) };
   }

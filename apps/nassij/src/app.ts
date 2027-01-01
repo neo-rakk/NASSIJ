@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
+import { platform } from '../../../packages/contracts/src/distribution-update-v1.ts';
 import { transaction } from '../../../packages/shared/src/database.ts';
 import { assessLicence } from './licensing.ts';
 import { publisherCheckpoint } from './publisher.ts';
@@ -10,12 +11,17 @@ import { requireMigrations } from '../../../packages/shared/src/database.ts';
 import { createHttpApp, RequestError, verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from './config.ts';
 import { civilToday, listProfiles } from './profile.ts';
-import { activationStore, autoRenew } from './activate.ts';
+import { activateForSetup, activationStore, autoRenew } from './activate.ts';
+import { availableUpdate } from './update-availability.ts';
+import { prepareUpdate } from './update-stage.ts';
+import { cancelScheduledUpdate, scheduleForm, scheduleUpdate, updateProgress } from './update-plan.ts';
 import { ensureInstanceKey, readChallenge } from './instance.ts';
 import { bindInstallationMode, installed, setup } from './setup.ts';
 import { login, logout, readSession, requireSession, requireTechnicalAdmin, sessionCookie } from './session.ts';
 import { registerImports } from './takeover/import-http.ts';
 import { registerIdentity } from './identity/http.ts';
+import { initialEnrolmentAccount } from './identity/enrol.ts';
+import { initialSecurityCookie, registerInitialSecurity } from './initial-security.ts';
 import { registerGovernance } from './governance/http.ts';
 import { registerFinance } from './finance/http.ts';
 import { registerConfiguration } from './configuration/http.ts';
@@ -40,16 +46,21 @@ import { setupPage, wizardScript } from './setup-view.ts';
 
 type Config = AssociationConfig;
 const formSchema = z.record(z.string(), z.string());
+const updateFailure = z.enum(['UPDATE_NOT_AVAILABLE', 'UPDATE_ALREADY_IN_PROGRESS', 'PACKAGE_ALTERED',
+  'UPDATE_DATABASE_INCOMPATIBLE', 'UPDATE_SPACE_INSUFFICIENT', 'UPDATE_MEMORY_INSUFFICIENT', 'NODE_VERSION_UNSUPPORTED']);
+const scheduleFailure = z.union([updateFailure, z.enum(['UPDATE_STAGE_REQUIRED', 'UPDATE_GUIDED_INSTALL_REQUIRED',
+  'UPDATE_SCHEDULE_DATE', 'UPDATE_SOURCE_DATABASE_FORBIDDEN', 'UPDATE_PLATFORM_MISMATCH', 'UPDATE_TARGET_NOT_EMPTY'])]);
 
 function installationForm(body: unknown) {
   const parsed = formSchema.safeParse(body);
   if (!parsed.success) throw new RequestError(422, 'INVALID_INSTALLATION');
   const {
-    setupSecret, disciplines, approval, seasonStart, seasonEnd, fiscalStart, fiscalEnd,
+    setupSecret, licenceKey, disciplines, approval, seasonStart, seasonEnd, fiscalStart, fiscalEnd,
     'technical-audit': audit, periods, installationMode, foundedOn, approvedOn, operatingFrom, ...fields
   } = parsed.data;
   return {
     setupSecret,
+    licenceKey,
     input: {
       ...fields,
       approval: approval?.trim() || undefined,
@@ -66,7 +77,9 @@ function installationForm(body: unknown) {
 type Period = RowDataPacket & { kind: string; starts_on: string; ends_on: string };
 type Audit = RowDataPacket & { action: string; occurred_at: string };
 
-export async function createAssociationApp(pool: Pool, config: Config, options: { appRoot: string; migrations: URL }) {
+export async function createAssociationApp(pool: Pool, config: Config, options: {
+  appRoot: string; migrations: URL; starting?: () => boolean; checkingStartup?: () => boolean; environment?: NodeJS.ProcessEnv;
+}) {
   await requireMigrations(pool, 'nassij', options.migrations);
   await verifyPrivateStorage(config.privateStorage, options.appRoot);
   config.instanceKey = (await ensureInstanceKey(config.privateStorage)).thumbprint;
@@ -84,6 +97,12 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     }
   });
   const app = await createHttpApp(config.proxyPeers);
+  const starting = options.starting;
+  if (starting) app.addHook('onRequest', async (request, reply) => {
+    if (starting() && !(options.checkingStartup?.() && request.url === '/health')) {
+      return reply.code(503).header('retry-after', '10').send({ status: 'updating' });
+    }
+  });
   const recette = config.mode === 'recette';
   const secure = config.origin.startsWith('https:');
   if (secure) app.addHook('onRequest', async (_request, reply) => {
@@ -95,7 +114,11 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     if (request.headers.origin !== config.origin) throw new RequestError(403, 'ORIGIN_DENIED');
   };
   const rateLimit = { max: 8, timeWindow: '1 minute' };
+  const updateHome = options.environment?.NASSIJ_INSTALL_HOME;
+  const vps = options.environment?.NASSIJ_SYSTEMD_GUIDED === '1';
   const profiles = () => listProfiles(pool, civilToday(), config.mode, config.publication);
+  const renewals = activationStore(config.privateStorage);
+  const initialMfa = Boolean(config.guidedSetup && config.identityKey);
 
   registerUiAssets(app);
   registerFrame(app, pool, config, token);
@@ -113,9 +136,17 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   });
   app.get('/wizard.js', async (_request, reply) => reply.type('text/javascript; charset=utf-8').send(wizardScript));
   app.get('/base.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(stylesheet()));
+  app.get('/install', async (request, reply) => {
+    if (await installed(pool)) return reply.redirect(langPath(initialMfa && await initialEnrolmentAccount(pool, config.installationId)
+      ? '/install/security' : '/login', request));
+    return reply.type('text/html; charset=utf-8').send(setupPage(language(request.query), await profiles(), config, {}, '/install'));
+  });
   app.get('/', async (request, reply) => {
     const lang = language(request.query);
     if (await installed(pool)) {
+      if (initialMfa && await initialEnrolmentAccount(pool, config.installationId)) {
+        return reply.redirect(langPath('/install/security', request));
+      }
       const home = await homePage(pool, config, token(request), request.query);
       if (home) return reply.header('content-security-policy', home.csp).type('text/html; charset=utf-8').send(home.html);
       if (token(request)) return reply.redirect(langPath('/private', request));
@@ -127,6 +158,9 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   // Once the public site holds "/", the sign-in form stays reachable here.
   app.get('/login', async (request, reply) => {
     if (!await installed(pool)) return reply.redirect(langPath('/', request));
+    if (initialMfa && await initialEnrolmentAccount(pool, config.installationId)) {
+      return reply.redirect(langPath('/install/security', request));
+    }
     if (token(request)) return reply.redirect(langPath('/private', request));
     return reply.type('text/html; charset=utf-8').send(
       loginPage(language(request.query), recette, undefined, Boolean(config.identityKey), '/login'));
@@ -140,8 +174,13 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
 
   app.post('/setup', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
     try {
-      const { setupSecret, input } = installationForm(request.body);
-      await setup(pool, config, setupSecret, input);
+      const { setupSecret, licenceKey, input } = installationForm(request.body);
+      const invite = await setup(pool, config, setupSecret, input, { initialMfa, obtainLicence: config.licenceServer
+        ? (nature) => activateForSetup(config, renewals, licenceKey, nature) : undefined });
+      if (invite) {
+        return reply.header('set-cookie', initialSecurityCookie(secure, invite.invitation))
+          .redirect(langPath('/install/security', request), 303);
+      }
       return reply.redirect(langPath('/', request), 303);
     } catch (error) {
       if (!(error instanceof RequestError)) throw error;
@@ -179,13 +218,65 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     }
     const activation = await installed(pool);
     const licence = await assessLicence(activation?.licence_token, config);
+    const update = licence.state === 'valid' || licence.state === 'expiring' ? await availableUpdate(config) : undefined;
     const [periods] = await pool.query<Period[]>(
       'SELECT kind, starts_on, ends_on FROM organisation_period ORDER BY starts_on, kind',
     );
     return reply.type('text/html; charset=utf-8').send(
       consolePage(language(request.query), recette, periods, licence.state,
-        z.object({ licenceError: z.enum(['LICENCE_INVALID', 'LICENCE_RENEWAL_CONFLICT', 'LICENCE_EDITION_INCOMPATIBLE']) }).safeParse(request.query).data?.licenceError),
+        z.object({ licenceError: z.enum(['LICENCE_INVALID', 'LICENCE_RENEWAL_CONFLICT', 'LICENCE_EDITION_INCOMPATIBLE']) }).safeParse(request.query).data?.licenceError,
+        update && { ...update, portal: config.clientPortal, vps, schedulable: Boolean(updateHome) && process.platform === 'linux' },
+        z.object({ updateStatus: z.string().max(80) }).safeParse(request.query).data?.updateStatus,
+        updateHome ? await updateProgress(updateHome) : undefined),
     );
+  });
+
+  app.post('/private/updates/prepare', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
+    await requireTechnicalAdmin(pool, token(request), Boolean(config.identityKey));
+    const parsed = z.strictObject({ platform }).safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
+    const activation = await installed(pool);
+    const licence = await assessLicence(activation?.licence_token, config);
+    const go = (status: string) => reply.redirect(langPath('/private', request) + '&updateStatus=' + status, 303);
+    if (licence.state !== 'valid' && licence.state !== 'expiring') return go('UPDATE_NOT_AVAILABLE');
+    try {
+      await prepareUpdate(pool, config, parsed.data.platform);
+      return go('UPDATE_STAGED');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : undefined;
+      return go(updateFailure.safeParse(message).data ?? 'UPDATE_DOWNLOAD_FAILED');
+    }
+  });
+
+  app.post('/private/updates/schedule', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
+    const account = await requireTechnicalAdmin(pool, token(request), true);
+    const parsed = scheduleForm.safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
+    const go = (status: string) => reply.redirect(langPath('/private', request) + '&updateStatus=' + status, 303);
+    if (!updateHome || !options.environment) return go('UPDATE_GUIDED_INSTALL_REQUIRED');
+    const activation = await installed(pool);
+    const licence = await assessLicence(activation?.licence_token, config);
+    if (licence.state !== 'valid' && licence.state !== 'expiring') return go('UPDATE_NOT_AVAILABLE');
+    try {
+      await scheduleUpdate(pool, config, options.environment, account, parsed.data);
+      return go('UPDATE_SCHEDULED');
+    } catch (error) {
+      return go(scheduleFailure.safeParse(error instanceof Error ? error.message : undefined).data ?? 'UPDATE_TARGET_UNAVAILABLE');
+    }
+  });
+
+  app.post('/private/updates/cancel', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
+    await requireTechnicalAdmin(pool, token(request), true);
+    const parsed = z.strictObject({ id: z.uuid() }).safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422, 'INVALID_REQUEST');
+    const path = langPath('/private', request) + '&updateStatus=';
+    if (!updateHome || !options.environment) return reply.redirect(path + 'UPDATE_GUIDED_INSTALL_REQUIRED', 303);
+    try {
+      await cancelScheduledUpdate(options.environment, parsed.data.id);
+      return reply.redirect(path + 'UPDATE_CANCELLED', 303);
+    } catch {
+      return reply.redirect(path + 'UPDATE_ALREADY_IN_PROGRESS', 303);
+    }
   });
 
   app.post('/private/licence', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
@@ -216,12 +307,20 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     return reply.type('text/css; charset=utf-8').send(/^#[\da-f]{6}$/i.test(accent) ? ':root{--accent:' + accent + '}' : '');
   });
   // Lease renewal needs no cron and no permanent worker: the running server checks hourly whether a day has passed.
-  const renewals = activationStore(config.privateStorage);
-  const renewIfDue = () => void autoRenew(pool, config, renewals)
-    .catch(() => app.log.error({ code: 'LICENCE_RENEWAL_FAILED' }));
+  let renewal: Promise<unknown> | undefined;
+  const renewIfDue = () => {
+    if (options.starting?.() || renewal) return;
+    renewal = autoRenew(pool, config, renewals)
+      .catch(() => app.log.error({ code: 'LICENCE_RENEWAL_FAILED' }))
+      .finally(() => { renewal = undefined; });
+  };
   const timer = setInterval(renewIfDue, 3_600_000).unref();
   app.addHook('onReady', async () => renewIfDue());
-  app.addHook('onClose', async () => clearInterval(timer));
+  app.addHook('onClose', async () => {
+    clearInterval(timer);
+    await renewal;
+  });
+  registerInitialSecurity(app, pool, config, requireOrigin);
   registerIdentity(app, pool, config, token, requireOrigin);
   registerGovernance(app, pool, config, token, requireOrigin);
   await registerFinance(app, pool, config, token, requireOrigin);
@@ -233,7 +332,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   registerEdition(app, pool, config, token);
   await registerCards(app, pool, config, token, requireOrigin);
   await registerSite(app, pool, config, token, requireOrigin);
-  registerCommunication(app, pool, config, token, requireOrigin);
+  registerCommunication(app, pool, config, token, requireOrigin, options.starting);
   await registerImports(app, pool, config, token, requireOrigin);
   registerTakeover(app, pool, config, token, requireOrigin);
   registerAssets(app, pool, config, token, requireOrigin);

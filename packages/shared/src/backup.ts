@@ -52,19 +52,35 @@ function checkPassphrase(passphrase: string) {
   if (passphrase.length < 15) throw new Error('PASSPHRASE_TOO_SHORT');
 }
 
-export async function backup(pool: Pool, settings: Settings) {
-  checkPassphrase(settings.passphrase);
-  await requireMigrations(pool, settings.realm, settings.migrations);
+export async function writeBackupContents(file: string, passphrase: string, lines: AsyncIterable<string>) {
+  checkPassphrase(passphrase);
   const salt = randomBytes(saltBytes);
   const iv = randomBytes(ivBytes);
   const header = Buffer.concat([magic, salt, iv]);
-  const handle = await open(settings.file, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+  const handle = await open(file, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
     throw error.code === 'EEXIST' ? new Error('ALREADY_EXISTS') : error;
   });
-  const db = await pool.getConnection();
-  let count = 0;
+  let complete = false;
   try {
     await handle.write(header);
+    const cipher = createCipheriv('aes-256-gcm', derive(passphrase, salt), iv).setAAD(header);
+    await pipeline(Readable.from(lines), createGzip(), cipher, createWriteStream(file, { flags: 'r+', start: header.length }));
+    await handle.write(cipher.getAuthTag(), 0, tagBytes, (await handle.stat()).size);
+    await handle.sync();
+    complete = true;
+  } finally {
+    await handle.close();
+    if (!complete) await rm(file, { force: true });
+  }
+}
+
+export async function backup(pool: Pool, settings: Settings) {
+  checkPassphrase(settings.passphrase);
+  await requireMigrations(pool, settings.realm, settings.migrations);
+  const db = await pool.getConnection();
+  let count = 0;
+  let written = false;
+  try {
     await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     await db.query('START TRANSACTION WITH CONSISTENT SNAPSHOT');
     const found = await tables(db);
@@ -85,25 +101,25 @@ export async function backup(pool: Pool, settings: Settings) {
       }
       yield JSON.stringify({ end: count }) + '\n';
     }
-    const cipher = createCipheriv('aes-256-gcm', derive(settings.passphrase, salt), iv).setAAD(header);
-    await pipeline(Readable.from(lines()), createGzip(), cipher,
-      createWriteStream(settings.file, { flags: 'r+', start: header.length }));
-    // The authentication tag closes the file.
-    await handle.write(cipher.getAuthTag(), 0, tagBytes, (await handle.stat()).size);
+    await writeBackupContents(settings.file, settings.passphrase, lines());
+    written = true;
     await db.commit();
   } catch (error) {
-    await db.rollback();
-    await rm(settings.file, { force: true });
+    try {
+      await db.rollback();
+    } finally {
+      if (written) await rm(settings.file, { force: true });
+    }
     throw error;
   } finally {
     db.release();
-    await handle.close();
   }
   return { rows: count };
 }
 
 // The decrypted, decompressed lines of a backup. It fails at the end if a single byte was altered.
-async function* read(file: string, passphrase: string) {
+export async function* readBackupContents(file: string, passphrase: string) {
+  checkPassphrase(passphrase);
   const size = (await stat(file)).size;
   const handle = await open(file, 'r');
   const header = Buffer.alloc(headerBytes);
@@ -127,18 +143,22 @@ async function* read(file: string, passphrase: string) {
     await done;
   } catch {
     throw new Error('BACKUP_UNREADABLE');
+  } finally {
+    gunzip.destroy();
+    await done.catch(() => undefined);
   }
 }
 
 type Head = { realm: string; migrations: [string, string][] };
 
 // Restores into a dedicated database that holds nothing yet, with the same version of the application.
-export async function restore(pool: Pool, settings: Settings & { occupied: readonly string[] }) {
+export async function restore(pool: Pool, settings: Settings & { occupied: readonly string[] },
+  beforeCommit?: (db: PoolConnection) => Promise<void>) {
   checkPassphrase(settings.passphrase);
   // First pass: the whole file is authenticated before anything is written.
   let head: Head | undefined;
   let last = '';
-  for await (const line of read(settings.file, settings.passphrase)) {
+  for await (const line of readBackupContents(settings.file, settings.passphrase)) {
     head ??= JSON.parse(line) as Head;
     last = line;
   }
@@ -163,7 +183,7 @@ export async function restore(pool: Pool, settings: Settings & { occupied: reado
     let insert = '';
     let binary: boolean[] = [];
     let first = true;
-    for await (const line of read(settings.file, settings.passphrase)) {
+    for await (const line of readBackupContents(settings.file, settings.passphrase)) {
       if (first) {
         first = false;
         continue;
@@ -182,6 +202,7 @@ export async function restore(pool: Pool, settings: Settings & { occupied: reado
           entry.columns!.map(() => '?').join(',') + ')';
       } else if (entry.end !== count) throw new Error('BACKUP_UNREADABLE');
     }
+    if (beforeCommit) await beforeCommit(db);
     await db.commit();
   } catch (error) {
     await db.rollback();
