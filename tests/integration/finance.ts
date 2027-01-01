@@ -44,8 +44,8 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const president = await user('president', 'finance.approve', 'finance.record');
   const auditor = await user('commissaire', 'finance.read');
   const payer = await user('parent');
-  const year = civilToday().slice(0, 4);
   const today = civilToday();
+  const year = today.slice(0, 4);
 
   // Fictive chart: real numbers are validated by a professional.
   const account = (code: string, kind: string) => ok(treasurer, { action: 'account.create', code, label: 'Compte fictif ' + code, kind });
@@ -161,7 +161,8 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   await refused(treasurer, entry('reclassification', [charges, '10'], [bank, '10']), 'MANUAL_ENTRY_REFUSED');
   await refused(treasurer, entry('accrual', [charges, '10'], [revenue, '10']), 'MANUAL_ENTRY_REFUSED');
   await refused(treasurer, entry('accrual', [debtors, '10'], [reserve, '10']), 'MANUAL_ENTRY_REFUSED');
-  await refused(treasurer, entry('opening', [bank, '10'], [reserve, '10'], { entryDate: today === year + '-01-01' ? year + '-01-02' : today }),
+  const nonOpeningDay = today === year + '-01-01' ? past + '-12-31' : today;
+  await refused(treasurer, entry('opening', [bank, '10'], [reserve, '10'], { entryDate: nonOpeningDay }),
     'MANUAL_ENTRY_REFUSED');
   await refused(treasurer, { ...fees, lines: [{ accountId: charges, debit: '10' }, { accountId: bank, credit: '9' }] },
     'ENTRY_UNBALANCED');
