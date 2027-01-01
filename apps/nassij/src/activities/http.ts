@@ -291,9 +291,12 @@ export async function registerActivities(
     catch(error) { next.set('error',refused(error).code); }
     return reply.redirect(dossier+'?'+next.toString(),303);
   };
-  app.post(dossier+'/record',limited,submitDossier(recordDossier));
+  await app.register(async scope=>{
+    await scope.register(multipart,{limits:{fileSize:maxFileBytes,files:1,fields:16,fieldSize:4096,parts:18}});
+    scope.post(dossier+'/record',limited,submitDossier(recordDossier));
+    scope.post(dossierApi+'/record',limited,async(request,reply)=>reply.header('Cache-Control','no-store').send(await recordDossier(request)));
+  });
   app.post(dossier+'/command',submit,submitDossier(changeDossier));
-  app.post(dossierApi+'/record',limited,async(request,reply)=>reply.header('Cache-Control','no-store').send(await recordDossier(request)));
   app.post(dossierApi+'/command',submit,async(request,reply)=>reply.header('Cache-Control','no-store').send(await changeDossier(request)));
   app.post('/activities/command', submit, async (request, reply) => {
     const form = body(request);
