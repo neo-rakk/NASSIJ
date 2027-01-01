@@ -2,6 +2,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { collectBaseRecords } from '../records.ts';
+import { outsideSportDocuments, outsideSportFiles } from '../archives/scope.ts';
 import { individualActor, reference, requireGrant } from './access.ts';
 
 const governanceTables = [
@@ -46,12 +47,13 @@ const activityRecords = [
   table('finance_budget'), table('finance_followup'),
   table('asset'), table('asset_event'), table('asset_use'), table('asset_use_return'), table('asset_reservation'), table('asset_reservation_event'),
   table('third_party_debt'), table('takeover_record'), table('takeover_import_mapping'),
-  table('archive_document'), table('archive_move'),
-  ['archive_file', 'SELECT id,document_id,mime,size,sha256,account_id,uploaded_at FROM archive_file ORDER BY id'],
+  ['archive_document', `SELECT * FROM archive_document d WHERE ${outsideSportDocuments} ORDER BY id`], table('archive_move'),
+  ['archive_file', `SELECT id,document_id,mime,size,sha256,account_id,uploaded_at FROM archive_file f WHERE ${outsideSportFiles} ORDER BY id`],
   table('request_catalog'), table('workflow_request'), table('workflow_request_event'),
   ['workflow_request_file', 'SELECT id,request_id,mime,size,sha256,account_id,uploaded_at FROM workflow_request_file ORDER BY id'],
   table('sport_discipline'), table('sport_category'), table('sport_season'),
   table('sport_section', 'section_id'), table('sport_group', 'group_id'), table('sport_group_history'),
+  table('sport_record_requirement', 'discipline_id,kind'),
   ['finance_document',
     'SELECT id,subject_id,mime,size,sha256,account_id,uploaded_at FROM finance_document ORDER BY id'],
   ['site_setting', 'SELECT * FROM site_setting ORDER BY organisation_id,version'],

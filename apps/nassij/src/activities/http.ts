@@ -3,11 +3,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { featureAvailable } from '../../../../packages/contracts/src/editions.ts';
 import type { AssociationConfig } from '../config.ts';
 import { publicFrame } from '../site/http.ts';
 import { language } from '../view.ts';
 import { currentFrame } from '../shell/context.ts';
 import { editionSuggestion } from '../edition.ts';
+import { installedEdition } from '../identity/context.ts';
 import { ticketForDisplay } from '../cards/tickets.ts';
 import { printTicket } from '../cards/ticket-view.ts';
 import { operateActivities } from './commands.ts';
@@ -15,6 +17,8 @@ import { claimDesk,requestClaim } from './claims.ts';
 import { activityCommand } from './form.ts';
 import { operateSportCatalogue, sportCatalogue, sportDirectory, sportHistory, sportScope } from './sport-catalogue.ts';
 import { sportCataloguePage, sportDirectoryPage, sportHistoryPage } from './sport-view.ts';
+import { createSportRecord, dossierScope, mySportDossiers, operateSportDossier, readSportProof, sportDossierDesk } from './sport-dossiers.ts';
+import { sportDossierMinePage, sportDossierPage } from './sport-dossier-view.ts';
 import { maxFileBytes, maxFiles } from './limits.ts';
 import {
   collectionPolicy, completeApplication, followHousehold, submitApplication, withdrawConsent,
@@ -218,8 +222,12 @@ export async function registerActivities(
     .send(await requestClaim(pool,config,session(request),request.body)));
   app.get('/api/v1/activities/claims',async(request,reply)=>reply.header('Cache-Control','no-store')
     .send(await claimDesk(pool,config,session(request))));
-  app.get('/activities/mine', async (request, reply) =>
-    show(reply.header('Cache-Control','no-store'), minePage(language(request.query), recette, await myActivities(pool, session(request)), err(request))));
+  app.get('/activities/mine', async (request, reply) => {
+    const data = await myActivities(pool, session(request));
+    const { nature } = await installedEdition(pool, config);
+    return show(reply.header('Cache-Control','no-store'), minePage(language(request.query), recette, data, err(request),
+      Boolean(nature && featureAvailable('ED-029', 'pro', nature))));
+  });
 
   const submit = { preHandler: origin, bodyLimit: 64 * 1024, config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
   app.get('/activities/sport', async (request,reply) => {
@@ -250,6 +258,46 @@ export async function registerActivities(
   });
   app.post('/api/v1/activities/sport/commands',submit,async request =>
     operateSportCatalogue(pool,config,session(request),request.body));
+
+  const dossier = '/activities/sport/dossiers';
+  const dossierApi = '/api/v1' + dossier;
+  app.get(dossier, async (request, reply) => show(reply.header('Cache-Control','no-store'),
+    sportDossierPage(language(request.query), recette, await sportDossierDesk(pool, config, session(request), request.query),err(request))));
+  app.get(dossierApi, async (request, reply) => reply.header('Cache-Control','no-store')
+    .send(await sportDossierDesk(pool, config, session(request), request.query)));
+  app.get(dossierApi+'/export', async (request, reply) => {
+    const {scope,records,requirements}=await sportDossierDesk(pool,config,session(request),request.query,true);
+    return reply.header('Cache-Control','no-store').header('Content-Disposition','attachment; filename="dossiers-sportifs.json"')
+      .send({scope,records,requirements});
+  });
+  app.get(dossier+'/mine', async (request, reply) => show(reply.header('Cache-Control','no-store'),
+    sportDossierMinePage(language(request.query),recette,await mySportDossiers(pool,config,session(request),request.query))));
+  app.get(dossierApi+'/mine', async (request, reply) => reply.header('Cache-Control','no-store')
+    .send(await mySportDossiers(pool,config,session(request),request.query)));
+  app.get(dossier+'/files/:id', async (request, reply) => {
+    const proof=await readSportProof(pool,config,session(request),param(request));
+    return reply.header('Cache-Control','no-store').header('Content-Disposition','attachment').type(proof.mime).send(proof.content);
+  });
+  const recordDossier=async(request:FastifyRequest)=>{
+    const {fields,uploads}=await readParts(request);
+    return createSportRecord(pool,config,session(request),fields,uploads);
+  };
+  const changeDossier=(request:FastifyRequest)=>operateSportDossier(pool,config,session(request),request.body);
+  const submitDossier=(operation:typeof changeDossier)=>async(request:FastifyRequest,reply:FastifyReply)=>{
+    const scope=dossierScope(request.query);
+    const next=new URLSearchParams({lang:language(request.query)});
+    for(const [key,value] of Object.entries(scope)) if(value) next.set(key,String(value));
+    try { await operation(request); }
+    catch(error) { next.set('error',refused(error).code); }
+    return reply.redirect(dossier+'?'+next.toString(),303);
+  };
+  await app.register(async scope=>{
+    await scope.register(multipart,{limits:{fileSize:maxFileBytes,files:1,fields:16,fieldSize:4096,parts:18}});
+    scope.post(dossier+'/record',limited,submitDossier(recordDossier));
+    scope.post(dossierApi+'/record',limited,async(request,reply)=>reply.header('Cache-Control','no-store').send(await recordDossier(request)));
+  });
+  app.post(dossier+'/command',submit,submitDossier(changeDossier));
+  app.post(dossierApi+'/command',submit,async(request,reply)=>reply.header('Cache-Control','no-store').send(await changeDossier(request)));
   app.post('/activities/command', submit, async (request, reply) => {
     const form = body(request);
     const target = returnPath.test(form.returnTo ?? '') ? form.returnTo! : '/activities';

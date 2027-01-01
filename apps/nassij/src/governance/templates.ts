@@ -4,6 +4,7 @@ import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
+import { outsideSportDocuments } from '../archives/scope.ts';
 import { enqueueBusinessNotice } from '../communication/business.ts';
 import { coversOrgan, individualActor, liveGrants } from '../identity/access.ts';
 import { requireMutationContext } from '../identity/context.ts';
@@ -55,8 +56,8 @@ export async function governanceTemplates(pool: Pool, session: string | undefine
       `SELECT id,title,due_at,state,organ_code,function_code,organ_id,evidence_expected,evidence_ref
        FROM governance_obligation WHERE organisation_id=? ORDER BY state,due_at,id LIMIT 100`, [identity.id]);
     const [archives] = await db.execute<ArchiveSummary[]>(
-      `SELECT id,kind,title,document_date,location,reference FROM archive_document
-       WHERE organisation_id=? ORDER BY recorded_at DESC,id LIMIT 50`, [identity.id]);
+      `SELECT id,kind,title,document_date,location,reference FROM archive_document d
+       WHERE organisation_id=? AND ${outsideSportDocuments} ORDER BY recorded_at DESC,id LIMIT 50`, [identity.id]);
     const [exercises] = await db.execute<(RowDataPacket & { id: string; starts_on: string; ends_on: string; closed_at: string | null })[]>(
       'SELECT id,starts_on,ends_on,closed_at FROM finance_exercise WHERE organisation_id=? ORDER BY starts_on DESC LIMIT 5',
       [identity.id]);
@@ -113,8 +114,8 @@ export async function handoverDossier(pool: Pool, session: string | undefined, o
       'SELECT subject_type,subject_id,finding FROM governance_dependency WHERE office_id=? ORDER BY subject_type,subject_id LIMIT 100',
       [officeId]);
     const [archives] = await db.execute<ArchiveSummary[]>(
-      `SELECT id,kind,title,document_date,location,reference FROM archive_document
-       WHERE organisation_id=? ORDER BY recorded_at DESC,id LIMIT 50`, [identity.id]);
+      `SELECT id,kind,title,document_date,location,reference FROM archive_document d
+       WHERE organisation_id=? AND ${outsideSportDocuments} ORDER BY recorded_at DESC,id LIMIT 50`, [identity.id]);
     return {
       today: civilToday(),
       identity,

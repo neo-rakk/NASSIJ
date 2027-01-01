@@ -11,6 +11,7 @@ import { coversOrgan, individualActor, liveGrants, reference } from '../identity
 import { journalIdentity, requireFeature, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 import { civilToday } from '../profile.ts';
 import { provenances, recordOrigin, takeoverState } from '../takeover/records.ts';
+import { outsideSportDocuments, outsideSportFiles } from './scope.ts';
 
 export const documentKinds = ['statutes', 'approval', 'minutes', 'correspondence', 'agreement', 'accounting', 'register',
   'other'] as const;
@@ -69,7 +70,8 @@ export async function operateArchives(pool: Pool, config: AssociationConfig, ses
     } else {
       subject = command.documentId;
       const [rows] = await db.execute<RowDataPacket[]>(
-        'SELECT id FROM archive_document d WHERE id=? AND organisation_id=? AND NOT EXISTS (SELECT 1 FROM archive_file f JOIN activity_attestation a ON a.file_id=f.id WHERE f.document_id=d.id) FOR UPDATE', [subject, organisation]);
+        `SELECT id FROM archive_document d WHERE id=? AND organisation_id=? AND ${outsideSportDocuments}
+         AND NOT EXISTS (SELECT 1 FROM archive_file f JOIN activity_attestation a ON a.file_id=f.id WHERE f.document_id=d.id) FOR UPDATE`, [subject, organisation]);
       if (!rows.length) throw new RequestError(404, 'NOT_FOUND');
       await db.execute('UPDATE archive_document SET location=? WHERE id=?', [command.location, subject]);
       await db.execute('INSERT INTO archive_move (id,document_id,location,reference,account_id) VALUES (?,?,?,?,?)',
@@ -100,7 +102,8 @@ export async function insertArchiveFile(
   db: PoolConnection, config: AssociationConfig, organisation: string, documentId: string, data: Buffer, accountId: string,
 ) {
   const [found] = await db.execute<RowDataPacket[]>(
-    'SELECT id FROM archive_document d WHERE id=? AND organisation_id=? AND NOT EXISTS (SELECT 1 FROM archive_file f JOIN activity_attestation a ON a.file_id=f.id WHERE f.document_id=d.id) FOR UPDATE', [documentId, organisation]);
+    `SELECT id FROM archive_document d WHERE id=? AND organisation_id=? AND ${outsideSportDocuments}
+     AND NOT EXISTS (SELECT 1 FROM archive_file f JOIN activity_attestation a ON a.file_id=f.id WHERE f.document_id=d.id) FOR UPDATE`, [documentId, organisation]);
   if (!found.length) throw new RequestError(404, 'NOT_FOUND');
   const mime = sniff(data);
   const [used] = await db.execute<(RowDataPacket & { doc: number; total: string })[]>(
@@ -131,7 +134,8 @@ export async function readArchiveFile(
     const context = await requireSecurityContext(db, config);
     const actor = await keeper(db, session);
     const [rows] = await db.execute<(RowDataPacket & { mime: string; content: Buffer; sha256: string })[]>(
-      'SELECT mime,content,sha256 FROM archive_file f WHERE id=? AND organisation_id=? AND NOT EXISTS (SELECT 1 FROM activity_attestation a WHERE a.file_id=f.id)', [fileId, context.organisationId]);
+      `SELECT mime,content,sha256 FROM archive_file f WHERE id=? AND organisation_id=? AND ${outsideSportFiles}
+       AND NOT EXISTS (SELECT 1 FROM activity_attestation a WHERE a.file_id=f.id)`, [fileId, context.organisationId]);
     if (!rows[0]) throw new RequestError(404, 'NOT_FOUND');
     await journalIdentity(db, context, { actor: actor.accountId, action: 'archive.file.read', subject: fileId });
     return rows[0];
@@ -151,11 +155,13 @@ export async function archiveRegister(pool: Pool, config: AssociationConfig, ses
     const context = await requireSecurityContext(db, config);
     await keeper(db, session);
     const [documents] = await db.execute<ArchivedDocument[]>(
-      'SELECT * FROM archive_document d WHERE organisation_id=? AND NOT EXISTS (SELECT 1 FROM archive_file f JOIN activity_attestation a ON a.file_id=f.id WHERE f.document_id=d.id) ORDER BY recorded_at DESC,title LIMIT 500',
+      `SELECT * FROM archive_document d WHERE organisation_id=? AND ${outsideSportDocuments}
+       AND NOT EXISTS (SELECT 1 FROM archive_file f JOIN activity_attestation a ON a.file_id=f.id) ORDER BY recorded_at DESC,title LIMIT 500`,
       [context.organisationId]);
     const [files] = await db.execute<ArchivedFile[]>(
       `SELECT id,document_id,mime,size,sha256,uploaded_at FROM archive_file f
-       WHERE organisation_id=? AND NOT EXISTS (SELECT 1 FROM activity_attestation a WHERE a.file_id=f.id) ORDER BY uploaded_at DESC,id LIMIT 1000`,
+       WHERE organisation_id=? AND ${outsideSportFiles}
+         AND NOT EXISTS (SELECT 1 FROM activity_attestation a WHERE a.file_id=f.id) ORDER BY uploaded_at DESC,id LIMIT 1000`,
       [context.organisationId]);
     return { documents, files };
   });
