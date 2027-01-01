@@ -43,6 +43,8 @@ const groups: { label: NavGroup['label']; items: Entry[] }[] = [
     { href: '/takeover/import', label: ['Importer l’existant', 'استيراد الموجود'], icon: 'file',
       when: broad('people.manage', 'family.manage', 'activities.manage', 'finance.record', 'governance.manage') },
     { href: '/archives', label: ['Documents et archives', 'الوثائق والأرشيف'], icon: 'file', when: broad('governance.manage') },
+    { href: '/documents', label: ['Modèles et documents', 'النماذج والوثائق'], icon: 'file',
+      when: broad('governance.read', 'governance.manage') },
     { href: '/identity/review', label: ['Demandes familiales', 'طلبات الأسر'], icon: 'people',
       when: (rights) => rights.any.has('family.decide') },
     { href: '/governance', label: ['Gouvernance', 'الحوكمة'], icon: 'governance', when: governance },
