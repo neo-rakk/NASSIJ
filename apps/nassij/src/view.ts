@@ -30,6 +30,8 @@ const labels: Record<string, Text> = {
   season: ['Saison', 'الموسم'],
   'fiscal-year': ['Exercice', 'السنة المالية'],
   'installation.completed': ['Installation terminée', 'اكتمل التثبيت'],
+  'installation.preparatory': ['Structure en constitution', 'منظمة قيد التأسيس'],
+  'constitution.recorded': ['Preuves de constitution enregistrées', 'سجلت إثباتات التأسيس'],
   'session.created': ['Connexion réussie', 'تسجيل دخول ناجح'],
   'session.revoked': ['Session fermée', 'تم إنهاء الجلسة'],
   'licence.renewed': ['Licence renouvelée', 'تم تجديد الرخصة'],
@@ -247,6 +249,8 @@ const errors: Record<string, Text> = {
   INVITATION_INVALID: ['Invitation absente, expirée ou déjà utilisée.', 'الدعوة غير صالحة أو منتهية أو مستخدمة.'],
   REGULATORY_CONTEXT_STALE: ['Le référentiel réglementaire actif doit être vérifié.', 'يجب التحقق من المرجع التنظيمي النشط.'],
   LICENCE_MUTATIONS_UNAVAILABLE: ['La licence actuelle ne permet pas cette modification.', 'الرخصة الحالية لا تسمح بهذا التعديل.'],
+  STRUCTURE_IN_CONSTITUTION: ['La structure est en constitution : enregistrez ses preuves depuis la console technique avant toute activité.',
+    'المنظمة قيد التأسيس: سجلوا إثباتاتها من لوحة التحكم التقنية قبل أي نشاط.'],
   IDENTITY_KEY_REQUIRED: ['L’enrôlement doit être configuré par l’exploitant.', 'يجب على المشغّل إعداد التسجيل.'],
   FAMILY_CONFLICT_OF_INTEREST: ['Un autre responsable habilité doit instruire cette demande.', 'يجب أن يراجع الطلب مسؤول مفوض آخر.'],
   REQUEST_NOT_EFFECTIVE: ['La date d’effet est encore à venir.', 'تاريخ السريان لم يحن بعد.'],
@@ -380,8 +384,21 @@ function updateProgressView(lang: Language, progress: UpdateProgress) {
 export function consolePage(
   lang: Language, recette: boolean, periods: { kind: string; starts_on: string; ends_on: string }[],
   state: string, error?: string, update?: UpdateAvailability & { portal?: string; vps: boolean; schedulable?: boolean }, updateStatus?: string,
-  progress?: UpdateProgress,
+  progress?: UpdateProgress, constitution?: { approval: boolean },
 ) {
+  const preparation = constitution ? `<section class="nj-card" aria-labelledby="constitution">
+    <h2 id="constitution">${t(lang, ['Structure en constitution', 'منظمة قيد التأسيس'])}</h2>
+    <p>${t(lang, [`L’activité normale reste fermée. Quand la structure détient ses pièces, reportez leurs vraies références : statuts adoptés, récépissé d’enregistrement${constitution.approval ? ', agrément' : ''}. NASSIJ ne tient pas l’assemblée et ne délivre aucune pièce.`,
+      `النشاط العادي مغلق. عندما تحوز المنظمة وثائقها، انقلوا مراجعها الحقيقية: القانون الأساسي المصادق عليه ووصل التسجيل${constitution.approval ? ' والاعتماد' : ''}. نسيج لا يعقد الجمعية ولا يصدر أي وثيقة.`])}</p>
+    <form action="/private/constitution?lang=${lang}" method="post">
+      <label>${t(lang, ['Référence d’enregistrement', 'مرجع التسجيل'])}<input name="registration" maxlength="100" required></label>
+      ${constitution.approval ? `<label>${t(lang, ['Référence d’agrément', 'مرجع الاعتماد'])}<input name="approval" maxlength="100" required></label>` : ''}
+      <label>${t(lang, ['Référence des statuts', 'مرجع القانون الأساسي'])}<input name="statutes" maxlength="100" required></label>
+      <label>${t(lang, ['Date d’effet des statuts', 'تاريخ سريان القانون الأساسي'])}<input name="statutesDate" type="date" required></label>
+      <label><input name="confirmation" type="checkbox" value="yes" required>${t(lang, ['Ces références proviennent de pièces que la structure détient. Leur enregistrement est définitif.',
+        'هذه المراجع مأخوذة من وثائق تحوزها المنظمة. تسجيلها نهائي.'])}</label>
+      <button>${t(lang, ['Enregistrer et ouvrir l’activité', 'التسجيل وفتح النشاط'])}</button>
+    </form></section>` : '';
   const periodList = periods.map((item) => `<li>${displayLabel(lang, item.kind)} <bdi>${esc(item.starts_on)} – ${esc(item.ends_on)}</bdi></li>`).join('');
   const updateSection = update ? `<section class="nj-card" aria-labelledby="software-update">
     <h2 id="software-update">${t(lang, ['Mise à jour disponible', 'تحديث متاح'])}</h2>
@@ -414,7 +431,7 @@ export function consolePage(
     </section>` : '';
   const result = updateStatus && Object.hasOwn(updateMessages, updateStatus) ? updateMessages[updateStatus] : undefined;
   const body = notice(lang, error) + (result ? `<p role="status">${t(lang, result)}</p>` : '') +
-    `<p role="status">${t(lang, licenceStates[state] ?? licenceStates.invalid!)}</p>` + updateProgressView(lang, progress) + updateSection + `
+    `<p role="status">${t(lang, licenceStates[state] ?? licenceStates.invalid!)}</p>` + updateProgressView(lang, progress) + preparation + updateSection + `
     <h2>${displayLabel(lang, 'periods')}</h2>` +
     (periodList ? `<ul>${periodList}</ul>` : '<p>' + t(lang, ['Aucune période enregistrée.', 'لا توجد فترات مسجلة.']) + '</p>') +
     `<p><a href="/private/audit?lang=${lang}">${displayLabel(lang, 'technical-audit')}</a></p>

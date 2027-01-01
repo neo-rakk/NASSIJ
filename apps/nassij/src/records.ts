@@ -9,6 +9,8 @@ import type { Verified } from './licensing.ts';
 import type { Nature } from '../../../packages/contracts/src/editions.ts';
 import { publisherCheckpoint } from './publisher.ts';
 import { requireTechnicalAdmin } from './session.ts';
+import { journalIdentity, requireMutationContext } from './identity/context.ts';
+import { civilToday, constitutionInput, listProfiles } from './profile.ts';
 
 const renewalInput = z.strictObject({ licence: z.string().min(1).max(6000) });
 
@@ -27,6 +29,42 @@ export async function renewLicence(pool: Pool, config: AssociationConfig, token:
     await applyLicence(db, config, parsed.data.licence, result.claims, rows[0]!);
     await db.execute('INSERT INTO audit_event (account_id,action) VALUES (?,?)', [actor, 'licence.renewed']);
   });
+}
+
+// Ends the preparatory state once the real proofs exist. It happens once: a later change of statutes is governance.
+export async function recordConstitution(pool: Pool, config: AssociationConfig, token: string | undefined, input: unknown) {
+  const parsed = constitutionInput.safeParse(input);
+  if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
+  const data = parsed.data;
+  await transaction(pool, async (db) => {
+    const actor = await requireTechnicalAdmin(db, token, Boolean(config.identityKey));
+    const context = await requireMutationContext(db, config, { preparatory: true });
+    const [rows] = await db.execute<(RowDataPacket & { registration_ref: string | null })[]>(
+      'SELECT registration_ref FROM administrative_identity WHERE organisation_id=? FOR UPDATE', [context.organisationId]);
+    if (rows[0]?.registration_ref !== null) throw new RequestError(409, 'ALREADY_EXISTS');
+    const today = civilToday();
+    const profile = (await listProfiles(db, today, config.mode, config.publication))
+      .find((candidate) => candidate.code === context.profile)!;
+    if (data.statutesDate > today || profile.policy.documents.some((document) => !data[document])) {
+      throw new RequestError(422, 'PROFILE_INCONSISTENT');
+    }
+    await db.execute('UPDATE administrative_identity SET registration_ref=?,approval_ref=? WHERE organisation_id=?',
+      [data.registration, data.approval ?? null, context.organisationId]);
+    await db.execute('INSERT INTO statutes_version VALUES (?,1,?,?)',
+      [context.organisationId, data.statutes, data.statutesDate]);
+    await journalIdentity(db, context, { actor, action: 'constitution.recorded', reference: data.registration });
+  });
+}
+
+// What the technical console asks of a structure in constitution; nothing once its proofs are recorded.
+export async function pendingConstitution(pool: Pool, config: AssociationConfig) {
+  const [rows] = await pool.query<(RowDataPacket & { profile_code: string })[]>(
+    `SELECT o.profile_code FROM organisation o JOIN administrative_identity a ON a.organisation_id=o.id
+     WHERE a.registration_ref IS NULL`);
+  if (!rows[0]) return undefined;
+  const profile = (await listProfiles(pool, civilToday(), config.mode, config.publication))
+    .find((candidate) => candidate.code === rows[0]!.profile_code);
+  return { approval: Boolean(profile?.policy.documents.includes('approval')) };
 }
 
 type Current = { licence_id: string; licence_token: string; released_at?: string | null };

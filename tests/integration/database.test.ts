@@ -267,7 +267,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       '017-finance-controls.sql', '018-editions.sql', '019-identity-nin.sql', '021-mandatory-fees.sql',
       '022-tariffs.sql', '023-site.sql', '024-communication.sql',
       '025-site-events.sql', '026-takeover.sql', '028-section-perimeter.sql', '029-assets.sql', '030-archives.sql', '031-third-party-debts.sql',
-      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql', '036-asset-use.sql', '037-sport-catalogue.sql', '039-business-notice-outbox.sql', '040-asset-reservations.sql', '042-import-mappings.sql', '043-archive-files.sql', '044-request-engine.sql', '045-scanner-accounts.sql', '046-scanner-scopes.sql', '047-scanner-periods.sql', '048-reader-equipment.sql', '049-card-template.sql', '050-activity-tickets.sql', '051-ticket-event-entry.sql', '052-session-offer-attendance.sql', '053-registration-claim.sql', '054-participant-invitation-context.sql', '055-participant-attestations.sql', '056-sport-dossiers.sql', '057-sport-exams.sql', '058-sport-competitions.sql', '059-bank-statement.sql']) {
+      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql', '036-asset-use.sql', '037-sport-catalogue.sql', '039-business-notice-outbox.sql', '040-asset-reservations.sql', '042-import-mappings.sql', '043-archive-files.sql', '044-request-engine.sql', '045-scanner-accounts.sql', '046-scanner-scopes.sql', '047-scanner-periods.sql', '048-reader-equipment.sql', '049-card-template.sql', '050-activity-tickets.sql', '051-ticket-event-entry.sql', '052-session-offer-attendance.sql', '053-registration-claim.sql', '054-participant-invitation-context.sql', '055-participant-attestations.sql', '056-sport-dossiers.sql', '057-sport-exams.sql', '058-sport-competitions.sql', '059-bank-statement.sql', '060-preparatory-structure.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -504,6 +504,58 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       assert.equal((await install(data, jsonHeaders)).statusCode, 409);
     });
   }
+
+  await t.test('structure en constitution : aucune preuve inventée, activité fermée jusqu’aux références réelles', async (sub) => {
+    const appDb = await provision(sub, 'prep');
+    await migrate(appDb.pool, 'nassij', nassijMigrations);
+    await seedRecetteProfiles(appDb.pool, 'recette');
+    const id = randomUUID();
+    const setupSecret = secret();
+    const config = { mode: 'recette' as const, origin, installationId: id, setupSecret, keys, privateStorage: storage };
+    const app = await createAssociationApp(appDb.pool, config, { appRoot: root, migrations: nassijMigrations });
+    sub.after(() => app.close());
+    const { registration, statutes, statutesDate, ...known } = baseInstallation;
+    const token = await issue(id);
+    const api = (payload: unknown) => app.inject({ method: 'POST', url: '/api/v1/installation',
+      headers: { origin, 'x-nassij-setup': setupSecret, 'content-type': 'application/json' }, payload: JSON.stringify(payload) });
+    // A preparation carries no proof, and an ordinary installation cannot do without them.
+    for (const payload of [{ ...known, preparing: true, registration }, { ...known, statutes, statutesDate }]) {
+      assert.equal((await api({ ...payload, licence: token })).json().error, 'PROFILE_INCONSISTENT');
+    }
+    const form = new URLSearchParams({
+      setupSecret, licence: token, installationMode: 'preparing', profile: known.profile, territory: known.territory,
+      purpose: known.purpose, statutoryObject: known.statutoryObject, legalName: known.legalName, seat: known.seat,
+      registration: '', statutes: '', statutesDate: '', administrator: known.administrator, email: known.email,
+      password: known.password, disciplines: '', accent: known.accent, 'technical-audit': 'yes', periods: 'yes',
+      seasonStart: known.season.start, seasonEnd: known.season.end, fiscalStart: known.fiscalYear.start,
+      fiscalEnd: known.fiscalYear.end,
+    });
+    const installedResponse = await app.inject({ method: 'POST', url: '/setup?lang=ar',
+      headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, payload: form.toString() });
+    assert.equal(installedResponse.statusCode, 303, installedResponse.body);
+    const create = () => operatePeople(appDb.pool, config,
+      { action: 'person.create', name: 'Fondateur fictif', reference: 'RECETTE' }, { channel: 'local', evidence: 'RECETTE' });
+    await assert.rejects(create(), /STRUCTURE_IN_CONSTITUTION/);
+    const held = async () => (await appDb.pool.query<RowDataPacket[]>(`SELECT a.registration_ref,
+      (SELECT COUNT(*) FROM statutes_version) AS statutes FROM administrative_identity a`))[0][0];
+    assert.deepEqual({ ...await held() }, { registration_ref: null, statutes: 0 });
+    const login = await app.inject({ method: 'POST', url: '/login', headers: { origin }, payload: loginBody });
+    const cookie = String(login.headers['set-cookie']).split(';')[0]!;
+    assert.match((await app.inject({ url: '/private?lang=ar', headers: { cookie } })).body, /منظمة قيد التأسيس/);
+    const record = (fields: Record<string, string>, headers: Record<string, string> = { origin, cookie }) =>
+      app.inject({ method: 'POST', url: '/private/constitution', payload: new URLSearchParams(fields).toString(),
+        headers: { ...headers, 'content-type': 'application/x-www-form-urlencoded' } });
+    const proofs = { registration, statutes, statutesDate, confirmation: 'yes' };
+    assert.equal((await record(proofs, { origin })).statusCode, 401);
+    assert.match(String((await record({ ...proofs, statutesDate: '2999-01-01' })).headers.location), /PROFILE_INCONSISTENT/);
+    assert.match(String((await record({ registration, statutes, statutesDate })).headers.location), /INVALID_INPUT/);
+    assert.deepEqual({ ...await held() }, { registration_ref: null, statutes: 0 });
+    assert.equal((await record(proofs)).statusCode, 303);
+    assert.deepEqual({ ...await held() }, { registration_ref: registration, statutes: 1 });
+    assert.ok('id' in await create());
+    assert.match(String((await record(proofs)).headers.location), /ALREADY_EXISTS/);
+    assert.doesNotMatch((await app.inject({ url: '/private', headers: { cookie } })).body, /private\/constitution/);
+  });
 
   await t.test('Lot 1 — identité, MFA, mandats, famille, export et secours local', async (sub) => {
     const appDb = await provision(sub, 'identity');
@@ -747,7 +799,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
   });
 
   const [emissions] = await commercial.pool.query<(RowDataPacket & { total: number })[]>('SELECT COUNT(*) AS total FROM licence_issuance');
-  assert.equal(Number(emissions[0]?.total), 7);
+  assert.equal(Number(emissions[0]?.total), 8);
 });
 
 test('Recettes métier sur MariaDB : gouvernance, activités, finance, imports et sport', { timeout: 420_000 }, async (t) => {

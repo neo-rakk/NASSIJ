@@ -47,7 +47,8 @@ async function enrolmentContext(db: PoolConnection, expected: Entry, channel: En
   }
   if (expected.recovery_reference) return requireSecurityContext(db, channel.config);
   if (channel.kind !== 'application') throw new RequestError(403, 'INVITATION_INVALID');
-  const context = await requireMutationContext(db, channel.config);
+  const context = await requireMutationContext(db, channel.config,
+    { preparatory: expected.role === 'technical-admin' });
   if (expected.participant_application_id) {
     requireFeature(context, 'ED-053');
     const [applications] = await db.execute<RowDataPacket[]>(`SELECT a.id FROM registration_application a

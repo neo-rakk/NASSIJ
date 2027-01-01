@@ -130,7 +130,8 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
   }
   return transaction(pool, async (db) => {
     const restricting = ['account.disable', 'authority.withdraw', 'grant.withdraw'].includes(command.action);
-    const context = restricting ? await requireSecurityContext(db, config) : await requireMutationContext(db, config);
+    const context = restricting ? await requireSecurityContext(db, config) : await requireMutationContext(db, config,
+      { preparatory: command.action === 'technical.enrol' });
     const actor = actorContext.channel === 'http' ? await individualActor(db, actorContext.session) : undefined;
     if (actor && localOnly.includes(command.action)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     let authority = actor && command.action !== 'mandate.record' && command.action !== 'authority.withdraw' && command.action !== 'grant.withdraw'

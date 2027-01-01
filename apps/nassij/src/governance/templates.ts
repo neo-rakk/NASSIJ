@@ -13,7 +13,7 @@ import { findFramework, json } from './framework.ts';
 
 type IdentityRow = RowDataPacket & {
   id: string; profile_code: string; statutory_object: string; territory: string;
-  legal_name: string; seat: string; registration_ref: string; approval_ref: string | null;
+  legal_name: string; seat: string; registration_ref: string | null; approval_ref: string | null;
 };
 type OfficerRow = RowDataPacket & {
   id: string; organ_id: string; organ_label: string; organ_code: string;

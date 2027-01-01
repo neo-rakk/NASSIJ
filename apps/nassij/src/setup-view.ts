@@ -91,7 +91,10 @@ export function setupPage(
     select('installationMode', ['Situation de l’organisation', 'وضعية المنظمة'],
       '<option value=""></option>' +
       `<option value="existing">${t(lang, ['Organisation existante : reprise de son fonctionnement', 'منظمة قائمة: استلام سيرها الحالي'])}</option>` +
-      `<option value="new">${t(lang, ['Nouvelle organisation', 'منظمة جديدة'])}</option>`) +
+      `<option value="new">${t(lang, ['Nouvelle organisation', 'منظمة جديدة'])}</option>` +
+      `<option value="preparing">${t(lang, ['Organisation en constitution : pièces pas encore obtenues', 'منظمة قيد التأسيس: الوثائق لم تستخرج بعد'])}</option>`) +
+    help(lang, ['En constitution, aucune référence n’est demandée et l’activité reste fermée jusqu’à leur enregistrement.',
+      'أثناء التأسيس لا تطلب أي مراجع ويبقى النشاط مغلقا إلى غاية تسجيلها.']) +
     help(lang, ['Installer NASSIJ ne constitue pas l’organisation, ne tient pas d’assemblée et n’élit personne. Une organisation existante garde ses vraies dates ; les mandats, adhérents et comptes se reprennent ensuite, au centre de reprise.',
       'تثبيت نسيج لا يؤسس المنظمة ولا يعقد جمعية ولا ينتخب أحدا. تحتفظ المنظمة القائمة بتواريخها الحقيقية؛ ثم تستلم العهدات والمنخرطون والحسابات من مركز الاستلام.']) +
     '<div id="setup-existing">' + grid(
@@ -101,11 +104,11 @@ export function setupPage(
     '</div>' + grid(
     field(lang, 'legalName', ['Dénomination', 'التسمية'], 'required maxlength="160"') +
     field(lang, 'statutoryObject', ['Objet statutaire', 'الغرض النظامي'], 'required maxlength="300"') +
-    field(lang, 'seat', ['Siège', 'المقر'], 'required maxlength="240"') +
-    field(lang, 'registration', ['Référence d’enregistrement', 'مرجع التسجيل'], 'required maxlength="100"') +
+    field(lang, 'seat', ['Siège', 'المقر'], 'required maxlength="240"')) + '<div id="setup-proofs">' + grid(
+    field(lang, 'registration', ['Référence d’enregistrement', 'مرجع التسجيل'], 'maxlength="100"') +
     field(lang, 'approval', ['Référence d’agrément si applicable', 'مرجع الاعتماد عند الاقتضاء'], 'maxlength="100"') +
-    field(lang, 'statutes', ['Référence des statuts', 'مرجع القانون الأساسي'], 'required maxlength="100"') +
-    field(lang, 'statutesDate', ['Date d’effet des statuts', 'تاريخ سريان القانون الأساسي'], 'type="date" required'))) +
+    field(lang, 'statutes', ['Référence des statuts', 'مرجع القانون الأساسي'], 'maxlength="100"') +
+    field(lang, 'statutesDate', ['Date d’effet des statuts', 'تاريخ سريان القانون الأساسي'], 'type="date"')) + '</div>') +
   group(lang, 4,
     help(lang, ['Selon le profil, la saison et l’exercice sont obligatoires, facultatifs ou refusés.', 'حسب الملف، يكون الموسم والسنة المالية إلزاميين أو اختياريين أو غير مقبولين.']) + grid(
     field(lang, 'seasonStart', ['Début de saison', 'بداية الموسم'], 'type="date"') +
@@ -213,6 +216,11 @@ if (form) {
     const existing = mode.value === 'existing';
     form.querySelector('#setup-existing').hidden = !existing;
     for (const name of ['foundedOn', 'operatingFrom']) form.querySelector('[name="' + name + '"]').required = existing;
+    const preparing = mode.value === 'preparing';
+    form.querySelector('#setup-proofs').hidden = preparing;
+    for (const name of ['registration', 'statutes', 'statutesDate']) {
+      form.querySelector('[name="' + name + '"]').required = !preparing;
+    }
   }
   mode.addEventListener('change', applyMode);
   previous.addEventListener('click', () => go(position - 1));
