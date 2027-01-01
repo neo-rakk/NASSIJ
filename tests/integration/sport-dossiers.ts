@@ -229,6 +229,8 @@ export async function sportDossierScenarios(app:FastifyInstance,pool:Pool,config
     assert.ok(!(await mine(who.cookie)).some(r=>r.id===aptitude));
     assert.equal((await read(filePath(aptitude),who.cookie)).statusCode,404);
   }
+  assert.equal((await read(api+'/mine',athlete.cookie)).statusCode,401);
+  athlete.cookie=await h.fixtureSession(athlete.accountId);
   const [[installation]]=await pool.query<RowDataPacket[]>('SELECT licence_token FROM installation');
   await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1',[expired]);
   try{
