@@ -307,6 +307,11 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const totals = await rows(`SELECT SUM(n.debit) AS debit,SUM(n.credit) AS credit FROM finance_line n
     JOIN finance_entry e ON e.id=n.entry_id WHERE e.exercise_id=?`, current);
   assert.equal(String(totals[0]!.debit), String(totals[0]!.credit));
+  // ED-035: the three analytic readings of the same lines, each closed by the consolidated total.
+  for (const title of [/Analytique par section/, /Analytique par activité/, /Analytique par financement/]) {
+    assert.match(statementsScreen.body, title);
+  }
+  assert.equal(statementsScreen.body.match(/Total consolidé/g)?.length, 3);
   const csv = await h.call(statementsUrl + '/ledger.csv', 'GET', undefined, auditor.cookie);
   assert.match(String(csv.headers['content-type']), /text\/csv/);
   assert.match(csv.body, /"compte";"intitule"/);

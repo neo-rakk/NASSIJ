@@ -71,6 +71,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('payment.reject'), paymentId: id, reference }),
   z.strictObject({ action: z.literal('payment.reverse'), paymentId: id, reference }),
   z.strictObject({ action: z.literal('expense.request'), label, payee: label, payeePersonId: id.optional(), amount,
+    offerId: id.optional(),
     expenseAccountId: id, sectionId: id.optional(), fundId: id.optional(), proofReference: reference, reference }),
   z.strictObject({ action: z.literal('refund.request'), receivableId: id, payee: label, payeePersonId: id.optional(), amount,
     proofReference: reference, reference }),

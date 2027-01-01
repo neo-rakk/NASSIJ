@@ -1030,6 +1030,10 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     JOIN finance_tariff t ON t.id=r.tariff_id WHERE r.id=?`, trainingDebt);
   assert.equal(pricing?.amount_state, 'tariff');
   assert.equal(pricing?.participant_rate, 'external');
+  // ED-035: the entry of an invoiced registration carries the activity it was raised for.
+  const [activity] = await rows(`SELECT e.offer_id=a.offer_id AS same FROM finance_receivable r
+    JOIN finance_entry e ON e.id=r.entry_id JOIN registration_application a ON a.id=r.application_id WHERE r.id=?`, trainingDebt);
+  assert.equal(Number(activity?.same), 1);
 
   // B17: guided nominative invitation for an adult external participant without duplicating identity or creating membership.
   const coordinator = await user('coordinateur-participants');

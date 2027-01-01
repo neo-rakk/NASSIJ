@@ -15,7 +15,7 @@ export async function ledger(operation: Operation, account: string, kind?: strin
   return account;
 }
 
-export async function owned(operation: Operation, table: 'finance_fund' | 'activity_section', value: string | undefined) {
+export async function owned(operation: Operation, table: 'finance_fund' | 'activity_section' | 'activity_offer', value: string | undefined) {
   if (value === undefined) return null;
   const [rows] = await operation.db.execute<RowDataPacket[]>(
     `SELECT id FROM ${table} WHERE id=? AND organisation_id=?`, [value, operation.context.organisationId]);
@@ -32,7 +32,8 @@ export async function openExercise(db: PoolConnection, organisation: string, day
 }
 
 export async function post(
-  operation: Operation, journal: string, day: string, title: string, proof: string, lines: Line[], reverses?: string,
+  operation: Operation, journal: string, day: string, title: string, proof: string, lines: Line[],
+  { reverses, offer }: { reverses?: string; offer?: string | null } = {},
 ) {
   const total = (side: 'debit' | 'credit') => lines.reduce((sum, line) => sum + (line[side] ?? 0), 0);
   if (!total('debit') || total('debit') !== total('credit')) throw new RequestError(422, 'ENTRY_UNBALANCED');
@@ -42,9 +43,9 @@ export async function post(
     'SELECT MAX(number) AS number FROM finance_entry WHERE exercise_id=?', [exercise.id]);
   const entry = randomUUID();
   await operation.db.execute(
-    `INSERT INTO finance_entry (id,exercise_id,number,journal,entry_date,label,reverses_id,account_id,reference)
-     VALUES (?,?,?,?,?,?,?,?,?)`,
-    [entry, exercise.id, Number(last[0]!.number ?? 0) + 1, journal, day, title, reverses ?? null, operation.accountId, proof]);
+    `INSERT INTO finance_entry (id,exercise_id,number,journal,entry_date,label,reverses_id,account_id,reference,offer_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    [entry, exercise.id, Number(last[0]!.number ?? 0) + 1, journal, day, title, reverses ?? null, operation.accountId, proof, offer ?? null]);
   for (const [position, line] of lines.entries()) {
     await operation.db.execute('INSERT INTO finance_line VALUES (?,?,?,?,?,?,?)',
       [entry, position, line.ledger, line.section ?? null, line.fund ?? null, line.debit ?? 0, line.credit ?? 0]);
@@ -54,8 +55,8 @@ export async function post(
 
 // A reversal is dated today, so a closed exercise is never written again.
 export async function reverse(operation: Operation, entry: string, proof: string) {
-  const [header] = await operation.db.execute<(RowDataPacket & { journal: string; label: string })[]>(
-    `SELECT e.journal,e.label FROM finance_entry e JOIN finance_exercise x ON x.id=e.exercise_id
+  const [header] = await operation.db.execute<(RowDataPacket & { journal: string; label: string; offer_id: string | null })[]>(
+    `SELECT e.journal,e.label,e.offer_id FROM finance_entry e JOIN finance_exercise x ON x.id=e.exercise_id
      WHERE e.id=? AND x.organisation_id=? AND e.reverses_id IS NULL`, [entry, operation.context.organisationId]);
   if (!header[0]) throw new RequestError(404, 'NOT_FOUND');
   const [done] = await operation.db.execute<RowDataPacket[]>('SELECT id FROM finance_entry WHERE reverses_id=?', [entry]);
@@ -65,5 +66,5 @@ export async function reverse(operation: Operation, entry: string, proof: string
   })[]>('SELECT ledger_id,section_id,fund_id,debit,credit FROM finance_line WHERE entry_id=? ORDER BY position', [entry]);
   return post(operation, header[0].journal, civilToday(), ('↺ ' + header[0].label).slice(0, 200), proof,
     lines.map((line) => ({ ledger: line.ledger_id, section: line.section_id, fund: line.fund_id,
-      debit: Number(line.credit), credit: Number(line.debit) })), entry);
+      debit: Number(line.credit), credit: Number(line.debit) })), { reverses: entry, offer: header[0].offer_id });
 }
