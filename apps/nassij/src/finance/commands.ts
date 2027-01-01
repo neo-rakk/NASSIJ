@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { z } from 'zod';
 import { receivableKinds } from './kinds.ts';
-import { remindCampaign } from './campaign.ts';
+import { createReminderRule, remindCampaign, stopReminderRule } from './campaign.ts';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
@@ -64,6 +64,11 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('receivable.remind'), receivableId: id, note: text, reference }),
   z.strictObject({ action: z.literal('receivable.plan'), receivableId: id, count: z.string().regex(/^([2-9]|1[0-2])$/),
     firstDueOn: z.iso.date(), note: text, reference }),
+  z.strictObject({ action: z.literal('reminder-rule.create'), minDaysLate: z.string().regex(/^[1-9]\d{0,2}$/),
+    kind: z.enum(receivableKinds).optional(), repeatDays: z.string().regex(/^([7-9]|[1-9]\d{1,2})$/),
+    maxReminders: z.string().regex(/^([1-9]|1[0-2])$/), channel: z.enum(['inbox', 'mail']),
+    note: z.string().trim().min(1).max(300), reference }),
+  z.strictObject({ action: z.literal('reminder-rule.stop'), ruleId: id, reference }),
   z.strictObject({ action: z.literal('receivable.remind-campaign'), minDaysLate: z.string().regex(/^[1-9]\d{0,2}$/),
     kind: kinds.optional(), note: text, reference }),
   z.strictObject({ action: z.literal('receivable.reschedule'), receivableId: id, dueOn: z.iso.date(), note: text, reference }),
@@ -107,7 +112,8 @@ const rights: Record<Command['action'], Permission> = {
   'funding.record': record, 'funding.report': record,
   'fund.cover.request': record, 'fund.cover.approve': approve, 'fund.cover.reject': approve, 'receivable.create': record,
   'application.invoice': record, 'receivable.cancel': approve, 'receivable.credit': approve, 'receivable.terms': approve,
-  'receivable.remind': record, 'receivable.remind-campaign': record, 'receivable.plan': approve, 'receivable.approve-amount': approve, 'tariff.propose': record, 'tariff.approve': approve,
+  'receivable.remind': record, 'receivable.remind-campaign': record,
+  'reminder-rule.create': approve, 'reminder-rule.stop': approve, 'receivable.plan': approve, 'receivable.approve-amount': approve, 'tariff.propose': record, 'tariff.approve': approve,
   'tariff.reject': approve,
   'receivable.reschedule': approve, 'payment.declare': record, 'payment.reconcile': approve, 'payment.reject': approve,
   'payment.reverse': approve, 'expense.request': record, 'refund.request': record, 'expense.approve': approve,
@@ -135,6 +141,8 @@ async function run(
       return account;
     }
     case 'receivable.remind-campaign': return remindCampaign(operation, config, command);
+    case 'reminder-rule.create': return createReminderRule(operation, config, command);
+    case 'reminder-rule.stop': return stopReminderRule(operation, command.ruleId);
     case 'receivable.plan': return planReceivable(operation, command);
     case 'exercise.open': {
       if (command.endsOn <= command.startsOn) throw new RequestError(422, 'INVALID_DATE_RANGE');
