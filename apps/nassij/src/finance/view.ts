@@ -73,6 +73,43 @@ function choices(lang: Language, data: Data, name: string, text: Text, kind: str
 const optional = (lang: Language, name: string, text: Text, items: Data['sections']) =>
   select(lang, name, text, items.map((item) => ({ id: String(item.id), label: String(item.label) })), ['Aucun', 'بدون']);
 
+const statementErrors: Record<string, Text> = {
+  STATEMENT_COLUMNS_MISSING: ['La première ligne doit nommer les colonnes date, montant et référence.',
+    'يجب أن يسمي السطر الأول أعمدة التاريخ والمبلغ والمرجع.'],
+  STATEMENT_LINE_INVALID: ['Le fichier est refusé : chaque ligne doit être un encaissement avec une date passée, un montant positif et une référence.',
+    'رفض الملف: كل سطر يجب أن يكون مبلغاً مقبوضاً بتاريخ سابق ومبلغ موجب ومرجع.'],
+  STATEMENT_DUPLICATE_LINE: ['Le fichier contient deux fois la même ligne.', 'يحتوي الملف على السطر نفسه مرتين.'],
+};
+
+function statementSection(lang: Language, data: Data) {
+  const { record, approve } = data.rights;
+  const lines = list(lang, data.statement.map((item) => {
+    const about = `<bdi dir="ltr">${esc(String(item.bank_reference))}</bdi> · ${money(item.amount)}`;
+    const status = Number(item.matches) > 1 ? t(lang, ['Plusieurs règlements possibles : contrôlez-les ci-dessus', 'عدة تسديدات ممكنة: راقبوها أعلاه'])
+      : item.state === 'reconciled' ? t(lang, ['Rapproché', 'تمت المطابقة'])
+      : item.state === 'declared' ? t(lang, ['Correspond à un règlement déclaré', 'يوافق تسديداً مصرحاً به']) + ' · ' + esc(String(item.payer))
+      : Number(item.same_reference) ? t(lang, ['Même référence, montant différent', 'المرجع نفسه بمبلغ مختلف'])
+      : t(lang, ['Aucun règlement déclaré', 'لا يوجد تسديد مصرح به']);
+    return `${dateLine(String(item.operated_on))} · ${about} · ${esc(String(item.code))} <bdi>${esc(String(item.label))}</bdi> · <strong>${status}</strong>` +
+      (approve && Number(item.matches) === 1 && item.state === 'declared'
+        ? details(t(lang, ['Confirmer la correspondance', 'تأكيد المطابقة']) + ' · ' + about,
+          command(lang, 'payment.reconcile', '', ['Rapprocher ce règlement', 'مطابقة هذا التسديد'],
+            hidden('paymentId', String(item.payment_id)))) : '');
+  }));
+  const unique = 's' + (sequence = (sequence + 1) % 1_000_000);
+  const banks = data.accounts.filter((item) => item.kind === 'bank');
+  const form = record && banks.length ? details(t(lang, ['Importer un relevé bancaire', 'استيراد كشف بنكي']),
+    `<form class="panel" method="post" enctype="multipart/form-data" action="/finance/bank-statement?lang=${lang}">` +
+    `<p>${t(lang, ['Fichier CSV ou XLSX des encaissements, colonnes : date, montant, référence, libellé (facultatif). Rien n’est rapproché automatiquement.',
+      'ملف CSV أو XLSX للمبالغ المقبوضة، بالأعمدة: التاريخ، المبلغ، المرجع، البيان (اختياري). لا تتم أي مطابقة تلقائياً.'])}</p>` +
+    `<div class="field"><label for="${unique}-bank">${t(lang, ['Compte bancaire', 'الحساب البنكي'])}</label><select id="${unique}-bank" name="bankAccountId" required>` +
+    banks.map((item) => `<option value="${esc(String(item.id))}">${esc(item.code + ' · ' + item.label)}</option>`).join('') + '</select></div>' +
+    `<div class="field"><label for="${unique}-ref">${t(lang, ['Référence du relevé', 'مرجع الكشف'])}</label><input id="${unique}-ref" name="reference" required maxlength="120"></div>` +
+    `<div class="field"><label for="${unique}-file">${t(lang, ['Fichier du relevé', 'ملف الكشف'])}</label><input id="${unique}-file" type="file" name="file" accept=".csv,.xlsx" required></div>` +
+    button(lang, ['Importer', 'استيراد']) + '</form>') : '';
+  return heading(lang, ['Relevé bancaire', 'الكشف البنكي']) + lines + form;
+}
+
 export function financePage(lang: Language, recette: boolean, data: Data, error?: string, activityRegistration = false, advancedRecovery = false) {
   const { record, approve } = data.rights;
   const open = data.debts.filter((item) => !item.cancelled_at);
@@ -302,7 +339,8 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
       [{ id: '', label: t(lang, ['Tarif standard', 'التعريفة العادية']) },
         ...Object.entries(rates).map(([id, label]) => ({ id, label: t(lang, label) }))]) : '') +
     amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']), ['Proposer', 'اقتراح'])) : '';
-  return page(lang, ['Finances', 'المالية'], sections(lang, notice(lang, error) +
+  return page(lang, ['Finances', 'المالية'], sections(lang, (error && statementErrors[error]
+    ? `<p class="error" role="alert">${t(lang, statementErrors[error]!)}</p>` : notice(lang, error)) +
     `<p><a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a></p><p>` +
     t(lang, ['Aucun encaissement en espèces ni en ligne. Un règlement n’est acquis qu’après rapprochement par une autre personne. Le plan de comptes et la fiscalité restent à valider par un professionnel.',
       'لا قبض نقدي ولا دفع إلكتروني. لا يعتبر التسديد نهائياً إلا بعد مطابقته من شخص آخر. يبقى المخطط المحاسبي والجباية للتحقق من طرف مختص.']) + '</p>' +
@@ -310,7 +348,7 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     (advancedRecovery ? `<p><a href="/finance/recovery?lang=${lang}">${t(lang, ['Tableau de recouvrement Pro', 'لوحة تحصيل الديون برو'])}</a></p>` :
       `<p>🔒 ${t(lang, ['Pro : tableau de recouvrement par nature et ancienneté', 'برو: لوحة تحصيل الديون حسب النوع والمدة'])}</p>`) + debts + receivableForm +
     heading(lang, ['Tarifs', 'التعريفات']) + tariffs + tariffForm +
-    heading(lang, ['Règlements et produits', 'التسديدات والإيرادات']) + payments + paymentForms +
+    heading(lang, ['Règlements et produits', 'التسديدات والإيرادات']) + payments + paymentForms + statementSection(lang, data) +
     heading(lang, ['Dépenses', 'النفقات']) + expenses + expenseForm +
     heading(lang, ['Fonds affectés', 'الأموال المخصصة']) + covers + coverForms +
     heading(lang, ['Budget', 'الميزانية']) + budgets + budgetForm +
