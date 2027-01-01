@@ -23,7 +23,7 @@ const fields = z.strictObject({ bankAccountId: z.uuid(), reference });
 const invalid = () => new RequestError(422, 'STATEMENT_LINE_INVALID');
 
 // Only money received is listed: one unreadable or negative line refuses the whole file, so nothing is silently lost.
-export function statementLines(data: Buffer, today: string) {
+function statementLines(data: Buffer, today: string) {
   const [head, ...body] = readSheet(data);
   const keys = (head ?? []).map((cell) => nameKey(cell.text));
   const at = Object.fromEntries(Object.entries(columns).map(([column, names]) =>
