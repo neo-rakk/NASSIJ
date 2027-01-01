@@ -68,9 +68,15 @@ Compléments et réserves détaillés dans la [consolidation du lot 3](lot-3-con
 
 Dans un CSA Pro, ouvrir **Activités → Configuration sportive → Dossiers sportifs**. Le responsable d’activités peut définir les justificatifs requis pour chaque discipline avec la référence de la décision applicable. Enregistrer l’affiliation, la licence sportive ou l’assurance déjà délivrée, avec l’organisme émetteur, la période de validité et la copie privée ou le lieu de conservation. La vérification revient à un autre responsable. La date civile d’Algérie détermine le statut affiché. Un renouvellement ajoute une nouvelle preuve et un retrait conserve l’historique.
 
-Seules les personnes qui cumulent la gestion globale des activités et celle des personnes accèdent aux détails des justificatifs d’aptitude côté gestion. Conserver une preuve limitée à l’aptitude, sans diagnostic. Le sportif et ses représentants ou lecteurs autorisés retrouvent leurs preuves dans **Mes activités → Mes dossiers sportifs**. Le paiement ne confère aucun droit de consultation. Les pièces sont servies depuis le dossier privé. L’export filtré restitue les métadonnées accessibles et l’historique, tandis que la sauvegarde de la base conserve les pièces pour la restauration.
+Seules les personnes qui cumulent la gestion globale des activités et celle des personnes accèdent aux détails des justificatifs d’aptitude côté gestion. Conserver une preuve limitée à l’aptitude, sans diagnostic. Le sportif et ses représentants ou lecteurs autorisés retrouvent leurs preuves dans **Mes activités → Mes dossiers sportifs**. Le paiement ne confère aucun droit de consultation. Les pièces sont conservées en base et accessibles depuis le dossier sportif privé. L’export filtré restitue les métadonnées accessibles et l’historique, tandis que la sauvegarde de la base conserve les pièces pour la restauration.
 
 L’expiration du bail suspend les mutations et conserve les lectures et exports autorisés. La validité réelle des documents et les règles de chaque discipline relèvent de la structure et de #86.
+
+## Examens de grade (ED-030)
+
+Créer la campagne d’examen dans les activités puis ouvrir **Grades → Examens de grade**. Choisir la discipline, le grade visé, la date de l’examen et les prérequis applicables. Renseigner l’autorité, la référence qui établit sa compétence et celle des conditions de passage. Les conditions restent disponibles dans l’historique et sont figées à partir du premier résultat.
+
+Pour un candidat confirmé, consigner la réussite, l’échec ou l’absence avec le procès-verbal. Une réussite exige le grade préalable de la bonne discipline et les justificatifs requis, vérifiés et valides à la date de l’examen. Enregistrer ensuite le grade sur la décision distincte de l’autorité. En cas de correction, retirer d’abord le grade actif, puis le résultat, et consigner le résultat corrigé avec sa référence. Le registre conserve les grades externes déjà enregistrés. Les candidats et les lecteurs autorisés consultent les résultats depuis leur dossier sportif. La preuve de compétence réelle suit #86.
 
 ## Preuves
 
