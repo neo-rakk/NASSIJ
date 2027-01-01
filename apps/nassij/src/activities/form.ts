@@ -28,11 +28,14 @@ const instant = (value: string) => {
 export function activityCommand(form: Record<string, string>) {
   const command: Record<string, unknown> = {};
   const entries: { personId: string; status: string }[] = [];
+  const weekdays: number[] = [];
   for (const [key, raw] of Object.entries(form)) {
     const value = raw.trim();
     if (key === 'returnTo') continue;
     if (key.startsWith('status_')) { if(value)entries.push({ personId: key.slice(7), status: value }); }
     else if (!value) continue;
+    else if (key.startsWith('weekday_')) weekdays.push(Number(key.slice(8)));
+    else if (key === 'skip') command[key] = lines(value);
     else if (key === 'fields' || key === 'documents') command[key] = definitions(value, key === 'fields');
     else if (key === 'requiredConditions') command[key] = lines(value);
     else if (key === 'startsAt' || key === 'endsAt') command[key] = instant(value);
@@ -50,5 +53,6 @@ export function activityCommand(form: Record<string, string>) {
   delete command.audienceKind;
   for (const field of ['audienceSection', 'audienceGroup', 'audienceCategory', 'audienceCode']) delete command[field];
   if (entries.length) command.entries = entries;
+  if (weekdays.length) command.weekdays = weekdays;
   return command;
 }

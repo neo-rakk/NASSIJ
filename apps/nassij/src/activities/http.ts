@@ -30,16 +30,16 @@ import {
 import type { Followed, Upload } from './public.ts';
 import {
   activityHome, applicationDetail, applicationDocument, applicationQueue, gradeAdmin, groupDetail, myActivities,
-  offerAdmin, publicOffers,
+  offerAdmin, publicOffers, resourceDesk,
 } from './queries.ts';
 import type { PublicOffer } from './queries.ts';
 import {
   applicationPage, claimsPage, gradesPage, groupPage, homePage, minePage, offerPage, offersAdminPage, offersPage, queuePage,
-  submittedPage, trackingPage,
+  resourcesPage, submittedPage, trackingPage,
 } from './view.ts';
 
 const record = z.record(z.string(), z.string());
-const returnPath = /^\/activities(?:\/(?:offers|grades|applications|groups\/[0-9a-f-]{36}|applications\/[0-9a-f-]{36}))?$/;
+const returnPath = /^\/activities(?:\/(?:offers|grades|applications|resources|groups\/[0-9a-f-]{36}|applications\/[0-9a-f-]{36}))?$/;
 const identifier = z.object({ id: z.uuid() });
 const html = 'text/html; charset=utf-8';
 
@@ -346,6 +346,14 @@ export async function registerActivities(
       if(!scope.competitionId) next.set('competitionId',result.id);
     } catch(error) { next.set('error',refused(error).code); }
     return reply.redirect(competitions+'?'+next.toString(),303);
+  });
+  // Local times of the search are Algerian civil time, UTC+1.
+  const slot = (value: string) => new Date(Date.parse(value + ':00+01:00')).toISOString().slice(0, 19).replace('T', ' ');
+  const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+  app.get('/activities/resources', async (request, reply) => {
+    const period = z.object({ startsAt: localTime, endsAt: localTime }).safeParse(request.query).data;
+    return show(reply, resourcesPage(language(request.query), recette, await resourceDesk(pool, session(request), config,
+      period && { from: slot(period.startsAt), to: slot(period.endsAt) }), err(request)));
   });
   app.post('/activities/command', submit, async (request, reply) => {
     const form = body(request);
