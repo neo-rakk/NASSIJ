@@ -319,6 +319,15 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   assert.equal((await h.call(statementsUrl, 'GET', undefined, payer.cookie)).statusCode, 403);
   assert.equal((await h.call(statementsUrl + '/ledger.csv', 'GET')).statusCode, 401);
 
+  // ED-039: the cash outlook and the suggested matches are readings.
+  assert.equal((await h.call('/finance/cash', 'GET', undefined, payer.cookie)).statusCode, 403);
+  const outlook = await h.call('/finance/cash?months=12&overdue=yes', 'GET', undefined, auditor.cookie);
+  if (canRecover) {
+    assert.equal(outlook.statusCode, 200, outlook.body);
+    assert.match(outlook.body, /Rapprochement assisté/);
+    assert.equal(outlook.body.match(/<title>\d{4}-\d{2} : /g)?.length, 12);
+  } else assert.match(outlook.body, /PRO_FEATURE_REQUIRED/);
+
   // ED-039: hypotheses must neither post an entry nor affect budget authorisations.
   const projectionUrl = statementsUrl + '/projection';
   const assumptions = { additionalRevenue: '1234567890,01', additionalExpense: '67,89' };

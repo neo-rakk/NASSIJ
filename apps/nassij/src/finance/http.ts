@@ -1,3 +1,4 @@
+import { cashOutlook, cashPage } from './cash.ts';
 import multipart from '@fastify/multipart';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'mysql2/promise';
@@ -60,6 +61,10 @@ export async function registerFinance(
   };
   app.get('/finance/receipt/:id', async (request, reply) => reply.header('Cache-Control', 'no-store').type(html)
     .send(receiptPage(language(request.query), recette, await receipt(pool, session(request), identifier(request)))));
+  app.get('/finance/cash', async (request, reply) => {
+    const data = await cashOutlook(pool, config, session(request), request.query);
+    return reply.header('Cache-Control', 'no-store').type(html).send(cashPage(language(request.query), recette, data));
+  });
   app.get('/finance/statements/:id', async (request, reply) => {
     const data = await statements(pool, session(request), identifier(request));
     const rights = (await installedEdition(pool, config)).rights;
