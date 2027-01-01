@@ -4,7 +4,7 @@ Procédure préparée et vérifiée en recette sur Linux avec MariaDB 11.4. Aucu
 
 ## Paquets
 
-`npm run package` produit dans `dist/packages/` les archives `nassij-<version>.tar.gz` et `nassij-licences-<version>.tar.gz`, identiques pour des sources identiques, et affiche leur empreinte SHA-256. Elles contiennent l'application compilée, les migrations, le fichier d'entrée `app.cjs`, les modèles de `deploy/` et le verrou npm. Les dépendances s'installent sur le serveur avec `npm ci --omit=dev`. Il produit aussi dans `dist/packages/distributions/` les trois paquets de recette (`NASSIJ-License-Server.zip`, `NASSIJ-VPS.tar.gz`, `NASSIJ-cPanel.zip`), avec leur [notice](recette-distributions.md). Une archive se publie ensuite sur le portail avec `distribution.publish`, qui signe son manifeste ; le client la contrôle avec `licence.js verify-package`.
+`npm run package` produit dans `dist/packages/` les archives `nassij-<version>.tar.gz` et `nassij-licences-<version>.tar.gz`, identiques pour des sources identiques, et affiche leur empreinte SHA-256. Elles contiennent l’application compilée et minifiée, les migrations, le fichier d’entrée `app.cjs`, les modèles de `deploy/` et le verrou npm. Les dépendances s’installent depuis le panneau cPanel ou avec `npm ci --omit=dev`. Le dossier `dist/packages/distributions/` contient les trois paquets de recette (`NASSIJ-License-Server.zip`, `NASSIJ-VPS.tar.gz`, `NASSIJ-cPanel.zip`) avec leur [notice](recette-distributions.md). Le catalogue éditeur publie le manifeste signé des deux formats clients. Le client vérifie l’archive avec `licence.js verify-package`.
 
 ## Prérequis
 

@@ -10,6 +10,8 @@
 
 La CI ordinaire reconstruit les trois distributions deux fois à partir des mêmes sources, vérifie leurs sommes SHA-256, leur identité octet pour octet, le commit, les fichiers essentiels et l’absence de l’autre application ou de dépendances installées dans les archives. Cette recette technique ne remplace pas la qualification sur les hébergements réels ni la signature commerciale.
 
+Le programme et le lanceur sont compilés et minifiés. Les migrations, les ressources graphiques et les fichiers nécessaires au démarrage gardent leurs chemins. Les archives contrôlées excluent les sources TypeScript, les cartes de sources, les bases, les fichiers d’environnement et les clés privées. Le verrou npm fixe les dépendances d’exécution installées sur l’hébergement.
+
 Chaque paquet contient `VERSION.txt` avec le commit d’origine et, pour une RC GitHub, le tag de recette. Vérifier les archives depuis leur dossier avec `sha256sum -c SHA256SUMS.txt`.
 
 Le [workflow Distributions de recette](../../.github/workflows/distributions-recette.yml) s’exécute sur les tags de forme `vX.Y.Z-rc.N`. Il rejoue la CI complète sur le commit du tag puis produit les trois paquets et leurs empreintes. Le compte GitHub de publication récupère l’artefact `nassij-distributions-<tag>` depuis cette exécution et joint ses quatre fichiers à une préversion GitHub du même tag. Le tag de recette identifie la distribution publiée. Pour la consolidation v1.1.0, le [workflow dédié](../../.github/workflows/release-v1.1.0.yml) reconstruit les trois paquets depuis main, après la CI complète, et publie la préversion de qualification avec les empreintes. La version interne des paquets est 1.1.0. Le serveur de licences délivre les titres selon le catalogue publié : publier le paquet de l’instance en version 1.1.0 avant de délivrer les nouveaux titres de cette recette. Les anciennes versions et droits acquis restent inchangés.
@@ -20,7 +22,7 @@ Ordre à suivre : le serveur de licences, puis les instances.
 
 - Node.js **22.24 ou plus** (branche 22) ou Node.js 24. Avec une version plus ancienne, l'application ne convient pas : demander à l'hébergeur.
 - **MariaDB** (pas MySQL), une base dédiée en `utf8mb4` par application, avec un compte limité à cette base. La recette complète est faite en 11.4 ; en 10.6 et 10.11 seules les migrations ont été essayées.
-- Un accès **Terminal ou SSH**.
+- Pour une instance cPanel guidée, accès au gestionnaire de fichiers, au panneau Node.js et à la création des bases MariaDB. Le Terminal ou SSH sert aux procédures historiques ou au VPS.
 - HTTPS avec un certificat valide.
 - Pour chaque instance : son propre domaine ou sous-domaine public (par exemple `club1.connect-gm.com`). Une instance ne s'installe pas dans un sous-répertoire.
 
@@ -66,6 +68,16 @@ Sur `https://connect-gm.com/nassij`, inscrire une association fictive, activer l
 Donner à chaque compte d'essai un nom d'organisation et une référence d'enregistrement différents. Une demande gratuite qui reprend ceux d'un autre compte, ou qui suit une suspension ou une révocation, est mise à l'examen sans licence : l'accorder ou la refuser dans l'espace éditeur, ou avec `order.review-approve` / `order.review-refuse` (`orderId`, `reason`, `operator`). Les autres états (suspension, levée, révocation, réactivation) sont décrits dans [COM-LICENCE-001](../cdc/COM-LICENCE-001.md#états-dune-licence-et-changements).
 
 ## 2. Instance sur cPanel
+
+### Installation guidée
+
+1. Créer le sous-domaine HTTPS et une base MariaDB vide avec un utilisateur autorisé sur cette base.
+2. Extraire `NASSIJ-cPanel.zip` hors de `public_html`. Dans le panneau Node.js, sélectionner Node 22.24 ou 24 et le mode **Development**. Choisir ce dossier, définir `app.cjs` comme fichier de démarrage et installer les dépendances avec le bouton du panneau.
+3. Créer un dossier privé distinct en mode `0700`. Dans le panneau Node.js, renseigner `NASSIJ_INSTALL_HOME` avec son chemin absolu, `NASSIJ_PUBLIC_ORIGIN` avec l’adresse HTTPS exacte et `NASSIJ_MODE=recette`. Renseigner `NASSIJ_LICENCE_SERVER` avec l’adresse de l’éditeur de recette et `NASSIJ_LICENCE_PUBLIC_KEYS` avec le contenu JSON des clés publiques de recette. Si l’hébergeur fournit d’autres valeurs, préciser `NASSIJ_DB_HOST` et `NASSIJ_DB_PORT`.
+4. Démarrer le service et ouvrir `/install`. Lire le code dans `acces-installation.txt` du dossier privé. Valider MariaDB et, si disponible, le relais SMTP de test, puis redémarrer depuis le panneau. Reprendre `/install` pour saisir la clé unique de recette, sélectionner un profil fictif, renseigner l’identité fictive et créer l’administrateur avec MFA.
+5. Vérifier `/health`, puis les parcours FR/AR. Pour les tâches planifiées, la maintenance et le retour de service, suivre le [guide d’installation et de mise à jour](https://github.com/neo-rakk/NASSIJ/blob/main/docs/architecture/installation.md).
+
+### Installation historique avec fichier d’environnement
 
 1. Créer la base MariaDB et son compte, et le sous-domaine avec son certificat.
 2. « Setup Node.js App » : version 22.24+, mode **Development**, *Application root* `nassij`, *Application URL* le sous-domaine, *Startup file* `app.cjs`.

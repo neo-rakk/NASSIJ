@@ -14,7 +14,6 @@ import { promisify } from 'node:util';
 import { createConnection } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2/promise';
 import { SMTPServer } from 'smtp-server';
-import { seedRecetteProfiles } from '../../apps/nassij/src/recette-profiles.ts';
 import { openDatabase } from '../../packages/shared/src/database.ts';
 
 const run = promisify(execFile);
@@ -348,9 +347,9 @@ test('paquet livré : contrôle préalable, migrations et démarrage par le fich
 
     const queue = openDatabase({ host, port, database: webDatabase, user, password });
     try {
-      await seedRecetteProfiles(queue, 'recette');
       const [profiles] = await queue.query<RowDataPacket[]>(
         "SELECT profile_code,version FROM profile_version WHERE qualification='fixture' ORDER BY profile_code,version LIMIT 1");
+      assert.equal(profiles[0]?.profile_code, 'association-commune');
       const installation = JSON.parse(privateState).NASSIJ_INSTALLATION_ID;
       const organisation = randomUUID();
       const account = randomUUID();

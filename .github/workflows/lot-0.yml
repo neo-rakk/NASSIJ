@@ -135,6 +135,10 @@ jobs:
               echo "Unexpected files in $archive"
               exit 1
             fi
+            if grep -Ei '(^|/)(\.env($|\.)|\.git/|node_modules/)|\.(ts|tsx|map|sqlite3?|db|pem|key)(-wal|-shm)?$' "$first/zip-files.txt"; then
+              echo "Unexpected source or private material in $archive"
+              exit 1
+            fi
           done
           tar -tzf NASSIJ-VPS.tar.gz > "$first/tar-files.txt"
           tar -xOf NASSIJ-VPS.tar.gz ./VERSION.txt | grep -Fx "Commit : $commit"
@@ -143,6 +147,10 @@ jobs:
           done
           if grep -Eq '(^|/)node_modules/|^\./apps/licence-server/' "$first/tar-files.txt"; then
             echo 'Unexpected files in VPS archive'
+            exit 1
+          fi
+          if grep -Ei '(^|/)(\.env($|\.)|\.git/)|\.(ts|tsx|map|sqlite3?|db|pem|key)(-wal|-shm)?$' "$first/tar-files.txt"; then
+            echo 'Unexpected source or private material in VPS archive'
             exit 1
           fi
           unzip -Z1 NASSIJ-License-Server.zip > "$first/editor-files.txt"
@@ -156,6 +164,10 @@ jobs:
           mkdir "$RUNNER_TEMP/nassij-editor-artifact" "$RUNNER_TEMP/nassij-editor-extracted"
           cp NASSIJ-License-Server.zip "$RUNNER_TEMP/nassij-editor-artifact/"
           grep -F '  NASSIJ-License-Server.zip' SHA256SUMS.txt > "$RUNNER_TEMP/nassij-editor-artifact/SHA256SUMS.txt"
+          mkdir "$RUNNER_TEMP/nassij-client-artifact"
+          cp NASSIJ-cPanel.zip NASSIJ-VPS.tar.gz "$RUNNER_TEMP/nassij-client-artifact/"
+          grep -E '  NASSIJ-(cPanel\.zip|VPS\.tar\.gz)$' SHA256SUMS.txt > "$RUNNER_TEMP/nassij-client-artifact/SHA256SUMS.txt"
+          unzip -p NASSIJ-cPanel.zip NOTICE-RECETTE.md > "$RUNNER_TEMP/nassij-client-artifact/NOTICE-RECETTE.md"
           unzip -q NASSIJ-License-Server.zip -d "$RUNNER_TEMP/nassij-editor-extracted"
           echo "NASSIJ_TEST_EDITOR_DIR=$RUNNER_TEMP/nassij-editor-extracted" >> "$GITHUB_ENV"
       - name: Dépendances des deux paquets autonomes
@@ -187,4 +199,10 @@ jobs:
         with:
           name: nassij-editeur-${{ github.sha }}
           path: ${{ runner.temp }}/nassij-editor-artifact/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: nassij-clients-${{ github.sha }}
+          path: ${{ runner.temp }}/nassij-client-artifact/
           if-no-files-found: error

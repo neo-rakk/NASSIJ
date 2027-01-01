@@ -74,7 +74,9 @@ Les décisions [#78 §J/L/M](https://github.com/neo-rakk/NASSIJ/issues/78), [#77
 
 **P3-C — Bascule au redémarrage.** [#130](https://github.com/neo-rakk/NASSIJ/pull/130) a intégré la bascule sur `a2e6b06` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/53086807746). Le parcours guidé prépare à froid une copie dédiée. La recette Linux valide le retour au service précédent en cas d’échec de démarrage et la conservation des écritures et des droits après bascule. Le déclenchement et la planification depuis la console restent à intégrer. La qualification sur hébergeurs finaux relève de #86.
 
-**P3-C — Planification.** La console technique FR/AR permet de programmer la version préparée avec une base dédiée vide. Le démarrage revalide le paquet et reprend le service précédent si sa préparation échoue. Le VPS guidé demande son redémarrage à systemd et le parcours cPanel indique les étapes dans le panneau. La recette Linux des deux archives doit confirmer les enchaînements de versions et les refus avant intégration.
+**P3-C — Planification.** [#131](https://github.com/neo-rakk/NASSIJ/pull/131) a intégré la console de maintenance FR/AR sur `43a4cfa` avec [CI main verte](https://github.com/neo-rakk/NASSIJ/actions/runs/53089171989). Le VPS guidé demande le redémarrage et le parcours cPanel indique les étapes dans le panneau. La recette Linux enchaîne les deux formats compilés et vérifie l’annulation, le retrait du paquet et la préservation des écritures après mise à jour.
+
+**P3 — Distributions.** Le build de recette protège les modules et le lanceur par minification en conservant leurs chemins. La CI contrôle le contenu des archives, leur reproductibilité et l’exécution des paquets. Les archives des instances sont récupérables avec leurs sommes et leur notice. L’usage en production relève des preuves externes de #86 et, pour le paquet éditeur, de la réconciliation des retouches AGT.
 
 ## Décision transversale du 26 décembre 2026 — D-IDENTITE-001
 
