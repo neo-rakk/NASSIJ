@@ -325,7 +325,7 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   if (canRecover) {
     assert.equal(outlook.statusCode, 200, outlook.body);
     assert.match(outlook.body, /Rapprochement assisté/);
-    assert.equal(outlook.body.match(/<rect x="\d+" y=/g)?.length, 12);
+    assert.equal(outlook.body.match(/<title>\d{4}-\d{2} : /g)?.length, 12);
   } else assert.match(outlook.body, /PRO_FEATURE_REQUIRED/);
 
   // ED-039: hypotheses must neither post an entry nor affect budget authorisations.
