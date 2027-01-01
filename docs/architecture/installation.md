@@ -128,7 +128,15 @@ La commande revalide l’archive, limite son extraction aux dossiers du programm
 
 ### Bascule à froid d’une installation guidée
 
-Le programme doit utiliser le fichier d’entrée `app.cjs` et le dossier de configuration `NASSIJ_INSTALL_HOME`. Préparer l’archive dans la console et une base dédiée vide sur le même serveur MariaDB. Conserver les identifiants de la nouvelle base dans le fichier JSON privé décrit ci-dessus.
+Le programme doit utiliser le fichier d’entrée `app.cjs` et le dossier de configuration `NASSIJ_INSTALL_HOME`. Connectez-vous à la console technique avec le compte administrateur protégé par MFA. Préparez l’archive correspondant à votre hébergement, puis ouvrez **Planifier ou lancer la mise à jour**. Créez une base MariaDB vide sur le même serveur et attribuez-lui un utilisateur autorisé sur cette base. Renseignez ces trois informations dans le formulaire. Choisissez une heure dans les 24 heures suivantes, en heure d’Algérie, ou laissez la date vide pour rendre la maintenance immédiatement disponible.
+
+Sur le VPS installé avec `install-vps.sh`, systemd redémarre le programme à l’heure choisie. Sur cPanel, à partir de cette heure, arrêtez l’application Node.js dans le panneau, puis redémarrez-la. Attendez le résultat dans la console. Si le panneau signale que des processus de l’ancienne version tournent toujours, laissez-les se terminer avant de relancer. L’application vérifie de nouveau l’accès à la version et prépare la copie après l’arrêt, puis contrôle la santé du nouveau programme. Le résultat indique la version installée ou la reprise du service précédent. Une maintenance programmée peut être annulée avant le début de la préparation.
+
+Pour la reprise technique, la sauvegarde de cette maintenance utilise la phrase générée dans le champ `passphrase` du fichier privé `update-recovery-key`. Conservez une copie de secours de cette phrase avec les autres informations de récupération, hors du dossier publié et séparée des fichiers chiffrés.
+
+#### Dépannage par commande
+
+Préparer l’archive dans la console et une base dédiée vide sur le même serveur MariaDB. Conserver les identifiants de la nouvelle base dans le fichier JSON privé décrit ci-dessus.
 
 1. Arrêter le service depuis le panneau d’hébergement ou le gestionnaire systemd. Laisser finir les tâches planifiées démarrées. La commande refuse de commencer tant qu’un processus NASSIJ est encore actif.
 2. Depuis le dossier du programme actuellement actif, avec la configuration du service et `NASSIJ_BACKUP_PASSPHRASE`, lancer `node apps/nassij/src/update.js queue <cpanel|vps> <fichier-JSON-absolu>`. Après une première bascule, `active-release.json` indique le dossier qui contient `app/`. La commande vérifie de nouveau l’accès au paquet, capture un point de reprise frais, restaure la copie, applique les migrations et installe les dépendances verrouillées. En cas d’interruption, relancer cette commande avant de redémarrer le service.
@@ -150,4 +158,4 @@ Mémoire et ressources à prévoir : [mesures](rapport-ressources.md).
 
 ## Non couvert par cette procédure
 
-Mise à jour automatique : aucune, la procédure ci-dessus est manuelle. Mise à jour et restauration sur un hébergement réel : non essayées.
+La mise à jour demande une confirmation dans la console ou une commande de dépannage. Mise à jour et restauration sur un hébergement réel : non essayées.

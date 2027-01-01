@@ -28,6 +28,20 @@ async function preflight(pool: Pool, storage: string, minimum: string, bytes: nu
   if (bavail * bsize < BigInt(bytes) + 16n * 1024n * 1024n) throw new Error('UPDATE_SPACE_INSUFFICIENT');
 }
 
+export async function verifiedStagedUpdate(pool: Pool, config: AssociationConfig, platform: Target, sourceVersion?: string) {
+  const available = await availableManifest(config, sourceVersion);
+  if (!available) throw new Error('UPDATE_NOT_AVAILABLE');
+  const { release, token } = available;
+  await preflight(pool, config.privateStorage, release.mariaDbMinimum, release.files[platform].bytes);
+  const file = join(config.privateStorage, 'updates', release.version + '-' + platform,
+    platform === 'cpanel' ? 'NASSIJ.zip' : 'NASSIJ.tar.gz');
+  await verifyUpdatePackage(file, token, platform, config.mode, editorKeys(config)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') throw new Error('UPDATE_STAGE_REQUIRED');
+    throw error;
+  });
+  return available;
+}
+
 async function receive(response: Response, path: string, expected: number) {
   const input = response.body?.getReader();
   if (!input) throw new Error('UPDATE_DOWNLOAD_FAILED');

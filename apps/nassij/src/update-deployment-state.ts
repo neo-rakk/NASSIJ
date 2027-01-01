@@ -20,7 +20,7 @@ const draft = z.strictObject({
 const configuration = z.record(z.string().regex(/^(?:PORT|NASSIJ_[A-Z0-9_]+)$/), z.string());
 export type Deployment = z.infer<typeof deployment>;
 
-async function atomic(home: string, name: string, value: object) {
+export async function writeDeploymentState(home: string, name: string, value: object) {
   const temporary = join(home, '.release-' + randomUUID());
   try {
     await writeFile(temporary, JSON.stringify(value) + '\n', { mode: 0o600, flag: 'wx', flush: true });
@@ -40,10 +40,10 @@ export async function readPendingDeployment(home: string) {
   return value === undefined ? undefined : pending.parse(JSON.parse(value));
 }
 
-export const setPendingDeployment = (home: string, state: z.infer<typeof pending>) => atomic(home, pendingFile, pending.parse(state));
+export const setPendingDeployment = (home: string, state: z.infer<typeof pending>) => writeDeploymentState(home, pendingFile, pending.parse(state));
 export const clearPendingDeployment = (home: string) => rm(join(home, pendingFile), { force: true });
-export const setActiveDeployment = (home: string, state: Deployment) => atomic(home, activeFile, deployment.parse(state));
-export const setDeploymentDraft = (home: string, state: z.infer<typeof draft>) => atomic(home, draftFile, draft.parse(state));
+export const setActiveDeployment = (home: string, state: Deployment) => writeDeploymentState(home, activeFile, deployment.parse(state));
+export const setDeploymentDraft = (home: string, state: z.infer<typeof draft>) => writeDeploymentState(home, draftFile, draft.parse(state));
 export const clearDeploymentDraft = (home: string) => rm(join(home, draftFile), { force: true });
 export async function readDeploymentDraft(home: string) {
   const value = await readPrivate(home, draftFile);

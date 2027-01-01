@@ -15,6 +15,7 @@ export async function startRuntime(environment = process.env, confirm?: () => Pr
       migrations: new URL('../migrations/', import.meta.url),
       starting: () => starting,
       checkingStartup: () => !listening,
+      environment,
     });
     if (confirm) {
       const result = await app.inject('/health');

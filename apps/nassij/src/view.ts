@@ -3,6 +3,7 @@ import type { Language, Text } from '../../../packages/ui/src/html.ts';
 import { frame, htmlDocument, wordmark } from '../../../packages/ui/src/shell.ts';
 import { currentFrame } from './shell/context.ts';
 import type { UpdateAvailability } from './update-availability.ts';
+import type { UpdateProgress } from './update-plan.ts';
 
 export { esc, t };
 export type { Language, Text };
@@ -331,11 +332,55 @@ const updateMessages: Record<string, Text> = {
     'الأرشيف المستلم يختلف عن البيان الموقّع. تحققوا من الإصدار لدى الناشر.'],
   UPDATE_DOWNLOAD_FAILED: ['La préparation a été interrompue. Vérifiez la connexion à l’éditeur et réessayez.',
     'توقف الإعداد. تحققوا من الاتصال بالناشر وحاولوا مجددًا.'],
+  UPDATE_STAGE_REQUIRED: ['Préparez l’archive de cet hébergement avant de programmer la mise à jour.',
+    'جهّزوا أرشيف هذا النوع من الاستضافة قبل جدولة التحديث.'],
+  UPDATE_GUIDED_INSTALL_REQUIRED: ['Cette action est disponible sur une installation Linux configurée avec l’assistant.',
+    'يتوفر هذا الإجراء على تثبيت لينكس المهيّأ بواسطة المعالج.'],
+  UPDATE_SCHEDULE_DATE: ['Choisissez une heure dans les prochaines 24 heures, en heure d’Algérie.',
+    'اختاروا موعدًا خلال الساعات الأربع والعشرين المقبلة بتوقيت الجزائر.'],
+  UPDATE_SOURCE_DATABASE_FORBIDDEN: ['Indiquez une base dédiée différente de la base actuellement utilisée.',
+    'حدّدوا قاعدة بيانات مخصّصة تختلف عن القاعدة المستخدمة حاليًا.'],
+  UPDATE_PLATFORM_MISMATCH: ['Préparez l’archive correspondant au type d’hébergement de cette instance.',
+    'جهّزوا الأرشيف الذي يتوافق مع نوع استضافة هذا التثبيت.'],
+  UPDATE_TARGET_NOT_EMPTY: ['La base dédiée contient déjà des données. Créez une base vide pour réessayer.',
+    'تحتوي القاعدة المخصّصة على بيانات. أنشئوا قاعدة فارغة للمحاولة مجددًا.'],
+  UPDATE_TARGET_UNAVAILABLE: ['Vérifiez le nom de la base dédiée, ses identifiants et ses droits.',
+    'تحققوا من اسم القاعدة المخصّصة وبيانات الدخول والصلاحيات.'],
+  UPDATE_SCHEDULED: ['Maintenance programmée.', 'تمت جدولة الصيانة.'],
+  UPDATE_CANCELLED: ['Maintenance annulée.', 'أُلغيت الصيانة.'],
 };
+
+function updateProgressView(lang: Language, progress: UpdateProgress) {
+  const date = (at: string) => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-DZ' : 'fr-DZ',
+    { timeZone: 'Africa/Algiers', dateStyle: 'short', timeStyle: 'short' }).format(new Date(at));
+  if (progress?.plan) {
+    const plan = progress.plan;
+    const message: Text = plan.platform === 'vps'
+      ? ['Le service redémarrera automatiquement à l’heure prévue.', 'ستُعاد تشغيل الخدمة تلقائيًا في الموعد المحدد.']
+      : ['À partir de l’heure prévue, arrêtez puis redémarrez l’application Node.js dans cPanel. Rouvrez cette page pour vérifier le résultat.',
+        'ابتداءً من الموعد المحدد، أوقفوا تطبيق Node.js ثم أعيدوا تشغيله في cPanel. افتحوا هذه الصفحة مجددًا للتحقق من النتيجة.'];
+    return `<section class="nj-card"><h2>${t(lang, ['Maintenance programmée', 'الصيانة المجدولة'])}</h2>
+      <p><bdi>${esc(plan.version)} · ${esc(date(plan.at))}</bdi> ${t(lang, ['heure d’Algérie', 'بتوقيت الجزائر'])}</p>
+      <p>${t(lang, message)}</p><form action="/private/updates/cancel?lang=${lang}" method="post">
+        <input type="hidden" name="id" value="${esc(plan.id)}"><button>${t(lang, ['Annuler', 'إلغاء'])}</button>
+      </form></section>`;
+  }
+  if (!progress?.result) return '';
+  const { outcome, version, at, reason } = progress.result;
+  const messages: Record<typeof outcome, Text> = {
+    applied: ['Mise à jour installée', 'تم تثبيت التحديث'],
+    restored: ['Service précédent rétabli après un échec de démarrage', 'أُعيدت الخدمة السابقة بعد تعذّر بدء التشغيل'],
+    failed: ['Préparation interrompue. Le service précédent est disponible.', 'توقف الإعداد. الخدمة السابقة متاحة.'],
+  };
+  const explanation = reason && Object.hasOwn(updateMessages, reason) ? updateMessages[reason] : undefined;
+  return `<section class="nj-card"><h2>${t(lang, messages[outcome])}</h2><p><bdi>${esc(version)} · ${esc(date(at))}</bdi></p>
+    ${explanation ? `<p>${t(lang, explanation)}</p>` : ''}</section>`;
+}
 
 export function consolePage(
   lang: Language, recette: boolean, periods: { kind: string; starts_on: string; ends_on: string }[],
-  state: string, error?: string, update?: UpdateAvailability & { portal?: string; vps: boolean }, updateStatus?: string,
+  state: string, error?: string, update?: UpdateAvailability & { portal?: string; vps: boolean; schedulable?: boolean }, updateStatus?: string,
+  progress?: UpdateProgress,
 ) {
   const periodList = periods.map((item) => `<li>${displayLabel(lang, item.kind)} <bdi>${esc(item.starts_on)} – ${esc(item.ends_on)}</bdi></li>`).join('');
   const updateSection = update ? `<section class="nj-card" aria-labelledby="software-update">
@@ -351,11 +396,25 @@ export function consolePage(
       </label>
       <button>${t(lang, ['Préparer l’archive', 'إعداد الأرشيف'])}</button>
     </form>
+    ${update.schedulable && !progress?.plan ? `<details><summary>${t(lang, ['Planifier ou lancer la mise à jour', 'جدولة التحديث أو تشغيله'])}</summary>
+      <p>${t(lang, ['Après avoir préparé l’archive, créez une base MariaDB vide sur le même serveur et attribuez-lui un utilisateur.',
+        'بعد تجهيز الأرشيف، أنشئوا قاعدة MariaDB فارغة على الخادم نفسه وعيّنوا مستخدمًا لها.'])}</p>
+      <form action="/private/updates/schedule?lang=${lang}" method="post" autocomplete="off">
+        <input type="hidden" name="platform" value="${update.vps ? 'vps' : 'cpanel'}">
+        <input type="hidden" name="version" value="${esc(update.version)}">
+        <label>${t(lang, ['Nom de la base dédiée', 'اسم قاعدة البيانات المخصّصة'])}<input name="database" dir="ltr" maxlength="64" required></label>
+        <label>${t(lang, ['Utilisateur MariaDB', 'مستخدم MariaDB'])}<input name="user" dir="ltr" maxlength="128" required></label>
+        <label>${t(lang, ['Mot de passe MariaDB', 'كلمة مرور MariaDB'])}<input name="password" type="password" autocomplete="new-password" maxlength="1024" required></label>
+        <label>${t(lang, ['Date et heure d’Algérie. Laisser vide pour lancer au prochain redémarrage.',
+          'التاريخ والوقت بتوقيت الجزائر. اتركوه فارغًا للبدء عند إعادة التشغيل التالية.'])}<input name="starts" type="datetime-local"></label>
+        <label><input name="confirmation" type="checkbox" value="yes" required>${t(lang, ['Je confirme la fenêtre de maintenance.', 'أؤكد فترة الصيانة.'])}</label>
+        <button>${t(lang, ['Confirmer la maintenance', 'تأكيد الصيانة'])}</button>
+      </form></details>` : ''}
     ${update.portal ? `<p><a rel="noreferrer" href="${esc(update.portal)}">${t(lang, ['Consulter les téléchargements', 'عرض التنزيلات'])}</a></p>` : ''}
     </section>` : '';
   const result = updateStatus && Object.hasOwn(updateMessages, updateStatus) ? updateMessages[updateStatus] : undefined;
   const body = notice(lang, error) + (result ? `<p role="status">${t(lang, result)}</p>` : '') +
-    `<p role="status">${t(lang, licenceStates[state] ?? licenceStates.invalid!)}</p>` + updateSection + `
+    `<p role="status">${t(lang, licenceStates[state] ?? licenceStates.invalid!)}</p>` + updateProgressView(lang, progress) + updateSection + `
     <h2>${displayLabel(lang, 'periods')}</h2>` +
     (periodList ? `<ul>${periodList}</ul>` : '<p>' + t(lang, ['Aucune période enregistrée.', 'لا توجد فترات مسجلة.']) + '</p>') +
     `<p><a href="/private/audit?lang=${lang}">${displayLabel(lang, 'technical-audit')}</a></p>
