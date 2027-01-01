@@ -1316,7 +1316,7 @@ export async function governanceAudit(
   // ED-047: a versioned model, continuous numbering and a register that can be searched and registerFile.
   const documents = (command: object, cookie = manager.cookie) => h.call('/api/v1/documents/commands', 'POST', command, cookie);
   const model = { action: 'document.model', code: 'convocation-fictive', prefix: 'CONV', titleFr: 'Courrier fictif',
-    titleAr: 'مراسلة وهمية', bodyFr: 'N° {{numero}} — {{organisation}}, {{siege}} : {{objet}}', bodyAr: '{{numero}} {{objet}}' };
+    titleAr: 'مراسلة وهمية', bodyFr: 'N° {{numero}} — {{organisation}}, {{siege}} :\n{{objet}}', bodyAr: '{{numero}} {{objet}}' };
   assert.equal((await documents(model, stranger.cookie)).statusCode, 403);
   assert.match((await documents({ ...model, bodyFr: '{{inconnu}}' })).body, /DOCUMENT_PLACEHOLDER/);
   const modelReply = await documents(model);
@@ -1334,7 +1334,7 @@ export async function governanceAudit(
   assert.equal((await documents({ ...order, operationId: randomUUID() })).statusCode, 404);
   const shown = await get(manager, '/documents/' + order.operationId + '?lang=fr');
   assert.equal(shown.statusCode, 200, shown.body);
-  assert.match(shown.body, /=Objet fictif/);
+  assert.match(shown.body, /<br>=Objet fictif/);
   assert.equal((await documents({ action: 'document.cancel', documentId: order.operationId, reason: 'Erreur fictive' })).statusCode, 200);
   assert.match((await get(manager, '/documents?lang=ar&q=CONV')).body, /ملغاة/);
   const registerFile = await get(manager, '/documents.csv');

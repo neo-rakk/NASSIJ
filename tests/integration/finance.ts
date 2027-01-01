@@ -478,6 +478,9 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
     const late = await ok(treasurer, debt(payer.personId, '50'));
     await refused(auditor, campaign, 'IDENTITY_ACCESS_DENIED');
     await ok(treasurer, campaign);
+    // Also just after midnight in Algiers, still the previous day in UTC.
+    await pool.execute("UPDATE finance_followup SET recorded_at=TIMESTAMP(?,'00:30:00')-INTERVAL 1 HOUR WHERE receivable_id=?",
+      [today, late]);
     await ok(treasurer, campaign);
     assert.equal((await rows("SELECT id FROM finance_followup WHERE receivable_id=? AND kind='reminder'", late)).length, 1);
     assert.equal((await rows("SELECT id FROM communication_message WHERE business_kind='finance.reminder' AND business_source=?",
