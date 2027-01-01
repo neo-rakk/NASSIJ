@@ -154,6 +154,20 @@ function campaignForm(lang: Language) {
       note(lang), ['Relancer', 'تذكير']));
 }
 
+// Only the latest plan, and only while the debt still ends where it ends.
+function planLines(lang: Language, data: Data, debt: string, dueOn: string, paid: number) {
+  const all = data.installments.filter((part) => part.receivable_id === debt);
+  const parts = all.filter((part) => part.plan_id === all[0]?.plan_id);
+  if (!parts.length || String(parts.at(-1)!.due_on) !== dueOn) return '';
+  let expected = Number(parts[0]!.covered_before);
+  return details(t(lang, ['Échéancier', 'جدول الدفع']), list(lang, parts.map((part) => {
+    expected += Number(part.amount);
+    const state: Text = paid >= expected ? ['réglée', 'مسددة']
+      : String(part.due_on) < data.today ? ['en retard', 'متأخرة'] : ['à venir', 'قادمة'];
+    return dateLine(String(part.due_on)) + ' · ' + money(part.amount) + ' · ' + t(lang, state);
+  })));
+}
+
 export function financePage(lang: Language, recette: boolean, data: Data, error?: string, activityRegistration = false, advancedRecovery = false) {
   const { record, approve } = data.rights;
   const open = data.debts.filter((item) => !item.cancelled_at);
@@ -171,7 +185,8 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
         : overdue ? ' · <strong>' + t(lang, ['En retard', 'متأخرة']) + '</strong>'
         : item.amount_state === 'pending' ? ' · <strong>' +
           t(lang, ['Montant à approuver avant d’ouvrir un droit', 'مبلغ يجب المصادقة عليه قبل فتح أي حق']) + '</strong>'
-        : paid > due ? ' · <strong>' + t(lang, ['Trop-perçu à rembourser', 'مبلغ زائد يجب رده']) + '</strong>' : '') + history;
+        : paid > due ? ' · <strong>' + t(lang, ['Trop-perçu à rembourser', 'مبلغ زائد يجب رده']) + '</strong>' : '') + history +
+      planLines(lang, data, String(item.id), String(item.due_on), paid);
     if (item.cancelled_at) return line;
     const actions =
       (approve && item.amount_state === 'pending' ? details(t(lang, ['Approuver le montant', 'المصادقة على المبلغ']) + who,
@@ -188,6 +203,11 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
       (approve && paid < due ? details(t(lang, ['Reporter l’échéance', 'تأجيل الأجل']) + who, command(lang, 'receivable.reschedule',
         input(lang, 'dueOn', ['Nouvelle échéance', 'الأجل الجديد'], 'type="date" required') + note(lang),
         ['Reporter', 'تأجيل'], hiddenId)) : '') +
+      (approve && paid < due && advancedRecovery ? details(t(lang, ['Établir un échéancier (Pro)', 'وضع جدول دفع (برو)']) + who,
+        command(lang, 'receivable.plan',
+          input(lang, 'count', ['Nombre de mensualités', 'عدد الأقساط'], 'type="number" min="2" max="12" value="3" required') +
+          input(lang, 'firstDueOn', ['Première échéance', 'أجل القسط الأول'], 'type="date" required') + note(lang),
+          ['Établir', 'وضع'], hiddenId)) : '') +
       (record && paid > due ? details(t(lang, ['Demander un remboursement', 'طلب استرداد']) + who, command(lang, 'refund.request',
         input(lang, 'payee', ['Bénéficiaire', 'المستفيد'], 'required maxlength="160"') +
         persons(lang, data, 'payeePersonId', ['Fiche du bénéficiaire', 'بطاقة المستفيد']) +

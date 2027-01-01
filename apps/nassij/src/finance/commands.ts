@@ -26,6 +26,7 @@ import {
   decideBudget, decideExpense, decideFundCover, payExpense, proposeBudget, requestExpense, requestFundCover, requestRefund,
   reverseExpense,
 } from './spending.ts';
+import { planReceivable } from './plans.ts';
 import { decideTariff, proposeTariff } from './tariffs.ts';
 
 const id = z.uuid();
@@ -61,6 +62,8 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('tariff.approve'), tariffId: id, reference }),
   z.strictObject({ action: z.literal('tariff.reject'), tariffId: id, reference }),
   z.strictObject({ action: z.literal('receivable.remind'), receivableId: id, note: text, reference }),
+  z.strictObject({ action: z.literal('receivable.plan'), receivableId: id, count: z.string().regex(/^([2-9]|1[0-2])$/),
+    firstDueOn: z.iso.date(), note: text, reference }),
   z.strictObject({ action: z.literal('receivable.remind-campaign'), minDaysLate: z.string().regex(/^[1-9]\d{0,2}$/),
     kind: kinds.optional(), note: text, reference }),
   z.strictObject({ action: z.literal('receivable.reschedule'), receivableId: id, dueOn: z.iso.date(), note: text, reference }),
@@ -104,7 +107,7 @@ const rights: Record<Command['action'], Permission> = {
   'funding.record': record, 'funding.report': record,
   'fund.cover.request': record, 'fund.cover.approve': approve, 'fund.cover.reject': approve, 'receivable.create': record,
   'application.invoice': record, 'receivable.cancel': approve, 'receivable.credit': approve, 'receivable.terms': approve,
-  'receivable.remind': record, 'receivable.remind-campaign': record, 'receivable.approve-amount': approve, 'tariff.propose': record, 'tariff.approve': approve,
+  'receivable.remind': record, 'receivable.remind-campaign': record, 'receivable.plan': approve, 'receivable.approve-amount': approve, 'tariff.propose': record, 'tariff.approve': approve,
   'tariff.reject': approve,
   'receivable.reschedule': approve, 'payment.declare': record, 'payment.reconcile': approve, 'payment.reject': approve,
   'payment.reverse': approve, 'expense.request': record, 'refund.request': record, 'expense.approve': approve,
@@ -132,6 +135,7 @@ async function run(
       return account;
     }
     case 'receivable.remind-campaign': return remindCampaign(operation, config, command);
+    case 'receivable.plan': return planReceivable(operation, command);
     case 'exercise.open': {
       if (command.endsOn <= command.startsOn) throw new RequestError(422, 'INVALID_DATE_RANGE');
       const [overlap] = await db.execute<RowDataPacket[]>(

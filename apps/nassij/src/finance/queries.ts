@@ -144,6 +144,10 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
        FROM finance_exercise x JOIN finance_entry e ON e.exercise_id=x.id JOIN finance_line n ON n.entry_id=e.id
        JOIN finance_account l ON l.id=n.ledger_id WHERE x.organisation_id=? GROUP BY x.id,x.starts_on,x.ends_on
        ORDER BY x.starts_on DESC`, org);
+    const installments = await rows(db,
+      `SELECT i.receivable_id,i.plan_id,i.position,i.due_on,i.amount,i.covered_before FROM finance_installment i
+       JOIN finance_receivable r ON r.id=i.receivable_id JOIN identity_person p ON p.id=r.person_id
+       WHERE p.organisation_id=? ORDER BY i.created_at DESC,i.plan_id,i.position LIMIT 2000`, org);
     const documents = await rows(db,
       'SELECT id,subject_id,size FROM finance_document WHERE organisation_id=? ORDER BY uploaded_at', org);
     const followups = await rows(db,
@@ -151,7 +155,7 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
        JOIN finance_receivable r ON r.id=f.receivable_id JOIN identity_person p ON p.id=r.person_id
        WHERE p.organisation_id=? ORDER BY f.recorded_at DESC LIMIT 500`, org);
     return { rights, today: civilToday(), accounts, exercises, funds: balances, funding, sections, persons, debts, payments, statement,
-      expenses, trial, analytic, journal, manual, covers, budgets, results, documents, followups, tariffs, offers,
+      expenses, trial, analytic, journal, manual, covers, budgets, results, installments, documents, followups, tariffs, offers,
       alerts: await alerts(db, org),
       invoicing: await toInvoice(db, org,
         await membershipDue(db, { organisationId: org[0]!, profile: String(organisation!.profile_code) })) };
