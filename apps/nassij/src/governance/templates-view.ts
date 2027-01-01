@@ -29,7 +29,7 @@ export function templatesPage(lang: Language, recette: boolean, data: TemplatesD
     : `<p>${t(lang, ['Aucun document inscrit au registre.', 'لا توجد وثيقة مسجلة في السجل.'])}</p>`;
   const identityBlock = `<section class="panel">${heading(lang, ['Identité juridique et références', 'الهوية القانونية والمراجع'])}` +
     `<p><strong><bdi>${esc(id.legal_name)}</bdi></strong> · <bdi>${esc(id.seat)}</bdi><br>` +
-    `${t(lang, ['Enregistrement', 'التسجيل'])} : <bdi dir="ltr">${esc(id.registration_ref)}</bdi>` +
+    `${t(lang, ['Enregistrement', 'التسجيل'])} : <bdi dir="ltr">${esc(id.registration_ref ?? '—')}</bdi>` +
     (id.approval_ref ? ` · ${t(lang, ['Agrément', 'الاعتماد'])} : <bdi dir="ltr">${esc(id.approval_ref)}</bdi>` : '') +
     ` · ${t(lang, ['Date de préparation', 'تاريخ الإعداد'])} : <bdi dir="ltr">${esc(data.today)}</bdi></p></section>`;
   const disclaimer = `<p class="panel">${t(lang, [

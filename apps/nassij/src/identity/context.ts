@@ -18,10 +18,12 @@ async function lockedInstallation(db: PoolConnection, config: SecuritySettings) 
   await db.query('SELECT singleton FROM installation_guard WHERE singleton=1 FOR UPDATE');
   const [rows] = await db.query<(RowDataPacket & {
     organisation_id: string; profile_code: string; profile_version: number;
-    installation_id: string; mode: string; licence_token: string; released_at: string | null; seen_at: string | null;
+    installation_id: string; mode: string; licence_token: string; released_at: string | null; seen_at: string | null; preparatory: number;
   })[]>(`SELECT o.id AS organisation_id,o.profile_code,o.profile_version,
-      i.id AS installation_id,i.mode,i.licence_token,i.released_at,i.seen_at
-     FROM organisation o JOIN installation i ON i.id=o.installation_id FOR UPDATE`);
+      i.id AS installation_id,i.mode,i.licence_token,i.released_at,i.seen_at,
+       a.registration_ref IS NULL AS preparatory
+     FROM organisation o JOIN installation i ON i.id=o.installation_id
+     JOIN administrative_identity a ON a.organisation_id=o.id FOR UPDATE`);
   const organisation = rows[0];
   if (!organisation || organisation.installation_id !== config.installationId || organisation.mode !== config.mode) {
     throw new RequestError(409, 'INSTALLATION_REQUIRED');
@@ -71,7 +73,9 @@ export function requireFeature({ edition, nature }: Partial<Rights>, feature: Fe
   if (!edition || !nature || !featureAvailable(feature, edition, nature)) throw new RequestError(409, featureAvailable(feature, 'pro', 'association') && !featureAvailable(feature, 'essentiel', 'association') ? 'PRO_FEATURE_REQUIRED' : 'PROFILE_ACTIVITY_FORBIDDEN');
 }
 
-export async function requireMutationContext(db: PoolConnection, config: AssociationConfig): Promise<Context & Rights> {
+// A structure in constitution is refused every mutation except the few that name themselves `preparatory`.
+export async function requireMutationContext(db: PoolConnection, config: AssociationConfig,
+  { preparatory = false }: { preparatory?: boolean } = {}): Promise<Context & Rights> {
   const organisation = await lockedInstallation(db, config);
   if (config.mode === 'production') {
     try {
@@ -96,6 +100,7 @@ export async function requireMutationContext(db: PoolConnection, config: Associa
   const edition = editionOf(licence.claims);
   if (!licenceServesNature(licence.claims, profile.nature)) throw new RequestError(409, 'LICENCE_EDITION_INCOMPATIBLE');
   await assertClock(db, organisation.seen_at);
+  if (organisation.preparatory && !preparatory) throw new RequestError(409, 'STRUCTURE_IN_CONSTITUTION');
   return {
     organisationId: organisation.organisation_id, profile: profile.code, version: profile.version,
     sequence: config.publication?.sequence, edition, nature: profile.nature,

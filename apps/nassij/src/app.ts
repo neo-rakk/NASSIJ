@@ -6,7 +6,7 @@ import { transaction } from '../../../packages/shared/src/database.ts';
 import { assessLicence } from './licensing.ts';
 import { publisherCheckpoint } from './publisher.ts';
 import { publishProfiles } from './regulatory.ts';
-import { exportRecords, renewLicence } from './records.ts';
+import { exportRecords, pendingConstitution, recordConstitution, renewLicence } from './records.ts';
 import { requireMigrations } from '../../../packages/shared/src/database.ts';
 import { createHttpApp, RequestError, verifyPrivateStorage } from '../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from './config.ts';
@@ -56,14 +56,19 @@ function installationForm(body: unknown) {
   if (!parsed.success) throw new RequestError(422, 'INVALID_INSTALLATION');
   const {
     setupSecret, licenceKey, disciplines, approval, seasonStart, seasonEnd, fiscalStart, fiscalEnd,
-    'technical-audit': audit, periods, installationMode, foundedOn, approvedOn, operatingFrom, ...fields
+    'technical-audit': audit, periods, installationMode, foundedOn, approvedOn, operatingFrom,
+    registration, statutes, statutesDate, ...fields
   } = parsed.data;
+  // The wizard hides the proofs of a structure in constitution: whatever was typed there before is not a proof.
+  const preparing = installationMode === 'preparing';
   return {
     setupSecret,
     licenceKey,
     input: {
       ...fields,
-      approval: approval?.trim() || undefined,
+      ...(preparing ? { preparing } : {
+        registration, statutes, statutesDate, approval: approval?.trim() || undefined,
+      }),
       takeover: installationMode === 'existing' ? { foundedOn: foundedOn || undefined,
         approvedOn: approvedOn || undefined, operatingFrom: operatingFrom || undefined } : undefined,
       disciplines: (disciplines ?? '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
@@ -224,10 +229,12 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     );
     return reply.type('text/html; charset=utf-8').send(
       consolePage(language(request.query), recette, periods, licence.state,
-        z.object({ licenceError: z.enum(['LICENCE_INVALID', 'LICENCE_RENEWAL_CONFLICT', 'LICENCE_EDITION_INCOMPATIBLE']) }).safeParse(request.query).data?.licenceError,
+        z.object({ licenceError: z.enum(['LICENCE_INVALID', 'LICENCE_RENEWAL_CONFLICT', 'LICENCE_EDITION_INCOMPATIBLE',
+          'INVALID_INPUT', 'PROFILE_INCONSISTENT', 'ALREADY_EXISTS', 'LICENCE_MUTATIONS_UNAVAILABLE',
+          'REGULATORY_CONTEXT_STALE']) }).safeParse(request.query).data?.licenceError,
         update && { ...update, portal: config.clientPortal, vps, schedulable: Boolean(updateHome) && process.platform === 'linux' },
         z.object({ updateStatus: z.string().max(80) }).safeParse(request.query).data?.updateStatus,
-        updateHome ? await updateProgress(updateHome) : undefined),
+        updateHome ? await updateProgress(updateHome) : undefined, await pendingConstitution(pool, config)),
     );
   });
 
@@ -282,6 +289,17 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   app.post('/private/licence', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
     try {
       await renewLicence(pool, config, token(request), request.body);
+      return reply.redirect(langPath('/private', request), 303);
+    } catch (error) {
+      if (!(error instanceof RequestError) || error.status === 401 || error.status === 403) throw error;
+      return reply.redirect(langPath('/private', request) + '&licenceError=' + error.code, 303);
+    }
+  });
+
+  app.post('/private/constitution', { preHandler: requireOrigin, config: { rateLimit } }, async (request, reply) => {
+    try {
+      const form = formSchema.safeParse(request.body).data ?? {};
+      await recordConstitution(pool, config, token(request), { ...form, approval: form.approval?.trim() || undefined });
       return reply.redirect(langPath('/private', request), 303);
     } catch (error) {
       if (!(error instanceof RequestError) || error.status === 401 || error.status === 403) throw error;

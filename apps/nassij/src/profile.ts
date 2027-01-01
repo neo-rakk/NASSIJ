@@ -19,10 +19,12 @@ export const installationInput = z.strictObject({
   statutoryObject: z.string().trim().min(1).max(300),
   legalName: z.string().trim().min(1).max(160),
   seat: z.string().trim().min(1).max(240),
-  registration: reference,
+  registration: reference.optional(),
   approval: reference.optional(),
-  statutes: reference,
-  statutesDate: z.iso.date(),
+  statutes: reference.optional(),
+  statutesDate: z.iso.date().optional(),
+  // A structure still being constituted: it has no proof to give yet, and does nothing until it records them.
+  preparing: z.literal(true).optional(),
   disciplines: z.array(z.string().trim().min(1).max(80)).max(30)
     .refine((items) => new Set(items.map((item) => item.normalize('NFC').toLowerCase())).size === items.length),
   season: period.optional(),
@@ -56,6 +58,14 @@ type ProfileRow = RowDataPacket & {
   incomplete_rules: number;
   policy: unknown;
 };
+
+export const constitutionInput = z.strictObject({
+  registration: reference,
+  approval: reference.optional(),
+  statutes: reference,
+  statutesDate: z.iso.date(),
+  confirmation: z.literal('yes'),
+});
 
 export function civilToday(instant = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Algiers' }).format(instant);
@@ -123,12 +133,16 @@ export async function listProfiles(
 
 export function validatePolicy(profile: Profile, input: Omit<z.infer<typeof installationInput>, 'licence' | 'password'>, today: string) {
   if (!profile.available) throw new RequestError(422, 'PROFILE_UNQUALIFIED');
+  const proofs = [input.registration, input.statutes, input.statutesDate];
+  if (input.preparing ? [...proofs, input.approval, input.takeover].some(Boolean) : !proofs.every(Boolean)) {
+    throw new RequestError(422, 'PROFILE_INCONSISTENT');
+  }
   if ((profile.territory !== null && input.territory !== profile.territory) ||
-    input.statutesDate > today ||
+    (input.statutesDate ?? today) > today ||
     profile.policy.purposes && !profile.policy.purposes.includes(input.purpose) ||
     input.disciplines.length < (profile.policy.minDisciplines ?? 0) ||
     input.disciplines.length > (profile.policy.maxDisciplines ?? 30) ||
-    profile.policy.documents.some((document) => !input[document])) {
+    !input.preparing && profile.policy.documents.some((document) => !input[document])) {
     throw new RequestError(422, 'PROFILE_INCONSISTENT');
   }
   const rules = new Map(profile.rules?.map((rule) => [rule.feature, rule.effect]));

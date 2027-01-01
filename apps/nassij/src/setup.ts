@@ -83,11 +83,14 @@ export async function setup(pool: Pool, config: Config, secret: string | undefin
       [organisationId, config.installationId, profile.code, profile.version, data.statutoryObject, data.purpose, data.territory],
     );
     await db.execute('INSERT INTO administrative_identity VALUES (?,?,?,?,?)',
-      [organisationId, data.legalName, data.seat, data.registration, data.approval ?? null]);
+      [organisationId, data.legalName, data.seat, data.registration ?? null, data.approval ?? null]);
     await db.execute('INSERT INTO takeover (organisation_id,mode,founded_on,approved_on,operating_from) VALUES (?,?,?,?,?)',
       [organisationId, takeover ? 'existing' : 'new', takeover?.foundedOn ?? null, takeover?.approvedOn ?? null,
         takeover?.operatingFrom ?? today]);
-    await db.execute('INSERT INTO statutes_version VALUES (?,1,?,?)', [organisationId, data.statutes, data.statutesDate]);
+    if (!data.preparing) {
+      await db.execute('INSERT INTO statutes_version VALUES (?,1,?,?)',
+        [organisationId, data.statutes!, data.statutesDate!]);
+    }
     await db.execute('INSERT INTO organisation_configuration VALUES (?,?,?)',
       [organisationId, data.accent, JSON.stringify(data.disciplines)]);
     const transfer = licence.version === 2 && licence.change?.kind === 'transfer' ? licence.change : undefined;
@@ -103,6 +106,9 @@ export async function setup(pool: Pool, config: Config, secret: string | undefin
       [accountId, config.installationId, data.administrator, data.email, passwordHash, 'technical-admin']);
     await db.execute('INSERT INTO audit_event (account_id, action) VALUES (?,?)',
       [accountId, 'installation.completed']);
+    if (data.preparing) {
+      await db.execute('INSERT INTO audit_event (account_id,action) VALUES (?,?)', [accountId, 'installation.preparatory']);
+    }
     if (initialMfa) {
       await db.execute('INSERT INTO audit_event (account_id,action) VALUES (?,?)', [accountId, 'installation.mfa-pending']);
       return issueInvitation(db, { accountId, technical: true });
