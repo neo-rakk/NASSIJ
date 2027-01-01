@@ -125,7 +125,8 @@ export function sportDossierPage(lang:Language,recette:boolean,data:Desk,error?:
     link(scoped(path,lang,{...scope,page:scope.page-1}),t(lang,['Page précédente','الصفحة السابقة']))+' · ':''}
     ${t(lang,['Page','الصفحة'])} ${scope.page}${data.hasNext?' · '+link(scoped(path,lang,{...scope,page:scope.page+1}),t(lang,['Page suivante','الصفحة التالية'])):''}</p></nav>`;
   const body=bodyNotice(lang,error)+`<p>${link('/activities/sport?lang='+lang,t(lang,['Retour à la configuration sportive','العودة إلى الضبط الرياضي']))} ·
-    ${link(path+'?lang='+lang,t(lang,['Effacer les filtres','إزالة التصفيات']))}</p>
+    ${link(path+'?lang='+lang,t(lang,['Effacer les filtres','إزالة التصفيات']))}${scope.personId?' · '+
+      link('/activities/sport/examens?'+new URLSearchParams({lang,personId:scope.personId}),t(lang,['Examens de cette personne','امتحانات هذا الشخص'])):''}</p>
     ${!data.canWrite?`<p>${t(lang,['Consultation uniquement : aucune modification autorisée.','للاطلاع فقط: لا يسمح بأي تعديل.'])}</p>`:''}
     ${!data.canMedical?`<p>${t(lang,['L’accès aux justificatifs d’aptitude est réservé aux personnes habilitées.','يقتصر الوصول إلى إثباتات الأهلية على الأشخاص المخولين.'])}</p>`:''}
     ${filters}<p>${link(scoped('/api/v1'+path+'/export',lang,scope),t(lang,['Exporter les dossiers filtrés (JSON)','تصدير الملفات المصفاة (JSON)']))}</p>
@@ -138,7 +139,8 @@ export function sportDossierMinePage(lang:Language,recette:boolean,data:{records
   const address=(page:number)=>scoped(path+'/mine',lang,{page,q:''});
   const previous=data.page>1?link(address(data.page-1),t(lang,['Page précédente','الصفحة السابقة']))+' · ':'';
   const next=data.hasNext?' · '+link(address(data.page+1),t(lang,['Page suivante','الصفحة التالية'])):'';
-  return page(lang,['Mes dossiers sportifs','ملفاتي الرياضية'],`<p>${link('/activities/mine?lang='+lang,t(lang,['Retour à mes activités','العودة إلى نشاطاتي']))}</p>
+  return page(lang,['Mes dossiers sportifs','ملفاتي الرياضية'],`<p>${link('/activities/mine?lang='+lang,t(lang,['Retour à mes activités','العودة إلى نشاطاتي']))} ·
+    ${link('/activities/sport/examens/mine?lang='+lang,t(lang,['Mes résultats d’examen','نتائج امتحاناتي']))}</p>
     <p>${t(lang,['Justificatifs enregistrés pour vous et les personnes dont vous assurez actuellement la représentation autorisée.','الإثباتات المسجلة لك وللأشخاص الذين تمثلهم حاليا بصلاحية.'])}</p>
     <section><h2>${t(lang,['Justificatifs et historique','الإثباتات والسجل'])}</h2>${recordList(lang,data.records)}
     <nav aria-label="${t(lang,['Pagination','ترقيم الصفحات'])}">${previous}${t(lang,['Page','الصفحة'])} ${data.page}${next}</nav></section>`,recette,path+'/mine');

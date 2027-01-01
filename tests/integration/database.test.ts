@@ -34,6 +34,7 @@ import { familyAndDecisionConsolidation, recoveryConsolidation } from './identit
 import { activityScenarios } from './activities.ts';
 import { sportCatalogueScenarios } from './sport-catalogue.ts';
 import { sportDossierScenarios } from './sport-dossiers.ts';
+import { sportExamScenarios } from './sport-exams.ts';
 import { financeUpgrade } from './finance-migration.ts';
 import { financeScenarios } from './finance.ts';
 import { importScenarios } from './import.ts';
@@ -265,7 +266,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
       '017-finance-controls.sql', '018-editions.sql', '019-identity-nin.sql', '021-mandatory-fees.sql',
       '022-tariffs.sql', '023-site.sql', '024-communication.sql',
       '025-site-events.sql', '026-takeover.sql', '028-section-perimeter.sql', '029-assets.sql', '030-archives.sql', '031-third-party-debts.sql',
-      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql', '036-asset-use.sql', '037-sport-catalogue.sql', '039-business-notice-outbox.sql', '040-asset-reservations.sql', '042-import-mappings.sql', '043-archive-files.sql', '044-request-engine.sql', '045-scanner-accounts.sql', '046-scanner-scopes.sql', '047-scanner-periods.sql', '048-reader-equipment.sql', '049-card-template.sql', '050-activity-tickets.sql', '051-ticket-event-entry.sql', '052-session-offer-attendance.sql', '053-registration-claim.sql', '054-participant-invitation-context.sql', '055-participant-attestations.sql', '056-sport-dossiers.sql']) {
+      '032-registration-audience.sql', '033-member-cards.sql', '034-card-access.sql', '035-membership-renewal.sql', '036-asset-use.sql', '037-sport-catalogue.sql', '039-business-notice-outbox.sql', '040-asset-reservations.sql', '042-import-mappings.sql', '043-archive-files.sql', '044-request-engine.sql', '045-scanner-accounts.sql', '046-scanner-scopes.sql', '047-scanner-periods.sql', '048-reader-equipment.sql', '049-card-template.sql', '050-activity-tickets.sql', '051-ticket-event-entry.sql', '052-session-offer-attendance.sql', '053-registration-claim.sql', '054-participant-invitation-context.sql', '055-participant-attestations.sql', '056-sport-dossiers.sql', '057-sport-exams.sql']) {
       await copyFile(new URL(filename, nassijMigrations), new URL(filename, target));
     }
     await writeFile(new URL(first, target), 'SELECT 1;');
@@ -752,13 +753,13 @@ test('Recettes métier sur MariaDB : gouvernance, activités, finance, imports e
   const { provision, storage } = await testDatabase(t);
   const { privateKey, publicKey } = await generateKeyPair('EdDSA');
   const keys = new Map([[keyId, publicKey]]);
-  for (const [scenario, kind] of [...[scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const)), [scenarios[4]!, 'sport'] as const, [scenarios[4]!, 'sport-dossiers'] as const]) {
+  for (const [scenario, kind] of [...[scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const)), [scenarios[4]!, 'sport'] as const, [scenarios[4]!, 'sport-dossiers'] as const, [scenarios[4]!, 'sport-exams'] as const]) {
     const sport = 'profile' in scenario;
     const title = { gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ', fin: 'Lot 4 — finance — ',
-      sport: 'S1 ED-028 — catalogue omnisport — ', 'sport-dossiers': 'S2 ED-029 — dossiers sportifs — ', imp: 'Reprise — vérification des fichiers importés — ', 'imp-pro': 'Reprise Pro puis Gratuit — ', 'fin-pro': 'Lot 4 — association Pro — ' }[kind];
+      sport: 'S1 ED-028 — catalogue omnisport — ', 'sport-dossiers': 'S2 ED-029 — dossiers sportifs — ', 'sport-exams': 'S3 ED-030 — examens de grade — ', imp: 'Reprise — vérification des fichiers importés — ', 'imp-pro': 'Reprise Pro puis Gratuit — ', 'fin-pro': 'Lot 4 — association Pro — ' }[kind];
     await t.test(title + scenario.legalName, async (sub) => {
       const appDb = await provision(sub, (kind === 'audit' ? 'aud' : kind==='imp-pro'?'imppro':kind==='fin-pro'?'finpro':
-        kind==='sport-dossiers'?'dossiers':kind) + (sport ? 'csa' : 'asso'));
+        kind==='sport-dossiers'?'dossiers':kind==='sport-exams'?'examens':kind) + (sport ? 'csa' : 'asso'));
       await migrate(appDb.pool, 'nassij', nassijMigrations);
       await seedRecetteProfiles(appDb.pool, 'recette');
       const id = randomUUID();
@@ -788,6 +789,7 @@ test('Recettes métier sur MariaDB : gouvernance, activités, finance, imports e
         sport ? undefined : await freeLicence(now + 3600));
       else if (kind === 'sport') await sportCatalogueScenarios(app, appDb.pool, config, await sign(now - 1));
       else if (kind === 'sport-dossiers') await sportDossierScenarios(app, appDb.pool, config, await sign(now - 1));
+      else if (kind === 'sport-exams') await sportExamScenarios(app, appDb.pool, config, await sign(now - 1));
       else if (kind === 'audit') await governanceAudit(app, appDb.pool, config, nature);
       else await governanceScenarios(app, appDb.pool, config, nature, await sign(now - 1));
     });

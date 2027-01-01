@@ -19,6 +19,8 @@ import { operateSportCatalogue, sportCatalogue, sportDirectory, sportHistory, sp
 import { sportCataloguePage, sportDirectoryPage, sportHistoryPage } from './sport-view.ts';
 import { createSportRecord, dossierScope, mySportDossiers, operateSportDossier, readSportProof, sportDossierDesk } from './sport-dossiers.ts';
 import { sportDossierMinePage, sportDossierPage } from './sport-dossier-view.ts';
+import { examScope, mySportExams, operateSportExam, sportExamDesk } from './sport-exams.ts';
+import { mySportExamPage, sportExamPage } from './sport-exam-view.ts';
 import { maxFileBytes, maxFiles } from './limits.ts';
 import {
   collectionPolicy, completeApplication, followHousehold, submitApplication, withdrawConsent,
@@ -298,6 +300,25 @@ export async function registerActivities(
   });
   app.post(dossier+'/command',submit,submitDossier(changeDossier));
   app.post(dossierApi+'/command',submit,async(request,reply)=>reply.header('Cache-Control','no-store').send(await changeDossier(request)));
+  const exams='/activities/sport/examens';
+  app.get(exams,async(request,reply)=>show(reply.header('Cache-Control','no-store'),
+    sportExamPage(language(request.query),recette,await sportExamDesk(pool,config,session(request),request.query),err(request))));
+  app.get('/api/v1'+exams,async(request,reply)=>reply.header('Cache-Control','no-store')
+    .send(await sportExamDesk(pool,config,session(request),request.query)));
+  app.get(exams+'/mine',async(request,reply)=>show(reply.header('Cache-Control','no-store'),
+    mySportExamPage(language(request.query),recette,await mySportExams(pool,config,session(request),request.query))));
+  app.get('/api/v1'+exams+'/mine',async(request,reply)=>reply.header('Cache-Control','no-store')
+    .send(await mySportExams(pool,config,session(request),request.query)));
+  app.post('/api/v1'+exams+'/command',submit,async(request,reply)=>reply.header('Cache-Control','no-store')
+    .send(await operateSportExam(pool,config,session(request),request.body)));
+  app.post(exams+'/command',submit,async(request,reply)=>{
+    const scope=examScope(request.query);
+    const next=new URLSearchParams({lang:language(request.query)});
+    for(const [key,value] of Object.entries(scope)) if(value) next.set(key,String(value));
+    try { await operateSportExam(pool,config,session(request),request.body); }
+    catch(error) { next.set('error',refused(error).code); }
+    return reply.redirect(exams+'?'+next.toString(),303);
+  });
   app.post('/activities/command', submit, async (request, reply) => {
     const form = body(request);
     const target = returnPath.test(form.returnTo ?? '') ? form.returnTo! : '/activities';

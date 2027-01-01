@@ -592,7 +592,8 @@ export function gradesPage(lang: Language, recette: boolean, data: Data<typeof g
     input(lang, 'authority', ['Autorité ayant attribué le grade', 'الجهة المانحة'], 'required maxlength="160"') + ref(lang),
   ['Enregistrer le grade', 'تسجيل الدرجة']);
   return page(lang, ['Grades', 'الدرجات'], notice(lang, error) + menu(lang, true, false, true) +
-    '<p>' + t(lang, ['Un examen réussi n’attribue pas un grade : enregistrez la décision de l’autorité habilitée.',
+    '<p>' + link(lang,'/activities/sport/examens',t(lang,['Examens de grade','امتحانات الدرجات'])) + '</p><p>' +
+    t(lang, ['Un examen réussi n’attribue pas un grade : enregistrez la décision de l’autorité habilitée.',
       'النجاح في الامتحان لا يمنح الدرجة: سجل قرار الجهة المؤهلة.']) + '</p>' + grades + record, recette, back);
 }
 
