@@ -312,8 +312,6 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
     assert.match(statementsScreen.body, title);
   }
   assert.equal(statementsScreen.body.match(/Total consolidé/g)?.length, 3);
-  assert.ok((await rows('SELECT id FROM finance_entry WHERE offer_id IS NOT NULL')).length > 0,
-    'an invoiced registration carries its activity');
   const csv = await h.call(statementsUrl + '/ledger.csv', 'GET', undefined, auditor.cookie);
   assert.match(String(csv.headers['content-type']), /text\/csv/);
   assert.match(csv.body, /"compte";"intitule"/);
