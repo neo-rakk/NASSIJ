@@ -39,6 +39,7 @@ import { registerTakeover } from './takeover/http.ts';
 import { registerUiAssets } from '../../../packages/ui/src/assets.ts';
 import { stylesheet } from '../../../packages/ui/src/styles.ts';
 import { registerCards } from './cards/http.ts';
+import { registerOperator } from './operator/http.ts';
 import { registerEdition } from './edition.ts';
 import { registerFrame } from './shell/context.ts';
 import { auditPage, consolePage, language, loginPage } from './view.ts';
@@ -311,6 +312,8 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
     const data = await exportRecords(pool, token(request), Boolean(config.identityKey));
     return reply.header('content-disposition', 'attachment; filename="nassij-export-v1.json"').send(data);
   });
+
+  registerOperator(app, pool, config, token, requireOrigin);
 
   app.get('/private/audit', async (request, reply) => {
     await requireTechnicalAdmin(pool, token(request), Boolean(config.identityKey));
