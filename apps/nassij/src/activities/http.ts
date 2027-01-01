@@ -21,6 +21,8 @@ import { createSportRecord, dossierScope, mySportDossiers, operateSportDossier, 
 import { sportDossierMinePage, sportDossierPage } from './sport-dossier-view.ts';
 import { examScope, mySportExams, operateSportExam, sportExamDesk } from './sport-exams.ts';
 import { mySportExamPage, sportExamPage } from './sport-exam-view.ts';
+import { competitionDesk, competitionScope, myCompetitions, operateCompetition } from './sport-competitions.ts';
+import { competitionPrintPage, myCompetitionsPage, sportCompetitionsPage } from './sport-competition-view.ts';
 import { maxFileBytes, maxFiles } from './limits.ts';
 import {
   collectionPolicy, completeApplication, followHousehold, submitApplication, withdrawConsent,
@@ -318,6 +320,32 @@ export async function registerActivities(
     try { await operateSportExam(pool,config,session(request),request.body); }
     catch(error) { next.set('error',refused(error).code); }
     return reply.redirect(exams+'?'+next.toString(),303);
+  });
+  const competitions='/activities/sport/competitions';
+  app.get(competitions,async(request,reply)=>show(reply.header('Cache-Control','no-store'),
+    sportCompetitionsPage(language(request.query),recette,await competitionDesk(pool,config,session(request),request.query),err(request))));
+  app.get(competitions+'/liste',async(request,reply)=>{
+    const data=await competitionDesk(pool,config,session(request),request.query);
+    if(!data.event) throw new RequestError(404,'NOT_FOUND');
+    return show(reply.header('Cache-Control','no-store'),competitionPrintPage(language(request.query),recette,data));
+  });
+  app.get('/api/v1'+competitions,async(request,reply)=>reply.header('Cache-Control','no-store')
+    .send(await competitionDesk(pool,config,session(request),request.query)));
+  app.get(competitions+'/mine',async(request,reply)=>show(reply.header('Cache-Control','no-store'),
+    myCompetitionsPage(language(request.query),recette,await myCompetitions(pool,config,session(request),request.query))));
+  app.get('/api/v1'+competitions+'/mine',async(request,reply)=>reply.header('Cache-Control','no-store')
+    .send(await myCompetitions(pool,config,session(request),request.query)));
+  app.post('/api/v1'+competitions+'/command',submit,async(request,reply)=>reply.header('Cache-Control','no-store')
+    .send(await operateCompetition(pool,config,session(request),request.body)));
+  app.post(competitions+'/command',submit,async(request,reply)=>{
+    const scope=competitionScope(request.query);
+    const next=new URLSearchParams({lang:language(request.query)});
+    for(const [key,value] of Object.entries(scope)) if(value) next.set(key,String(value));
+    try {
+      const result=await operateCompetition(pool,config,session(request),request.body);
+      if(!scope.competitionId) next.set('competitionId',result.id);
+    } catch(error) { next.set('error',refused(error).code); }
+    return reply.redirect(competitions+'?'+next.toString(),303);
   });
   app.post('/activities/command', submit, async (request, reply) => {
     const form = body(request);

@@ -226,6 +226,7 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.equal((await h.call('/api/v1/activities/sport/dossiers','GET',undefined,manager.cookie)).statusCode,409);
     assert.equal((await h.call('/api/v1/activities/sport/dossiers/export','GET',undefined,manager.cookie)).statusCode,409);
     assert.equal((await h.call('/api/v1/activities/sport/examens','GET',undefined,manager.cookie)).statusCode,409);
+    assert.equal((await h.call('/api/v1/activities/sport/competitions','GET',undefined,manager.cookie)).statusCode,409);
     assert.equal((await h.call('/api/v1/activities/sport/groups/'+juniors+'/history','GET',undefined,manager.cookie)).statusCode,409);
   }
 
@@ -1389,9 +1390,9 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
         await context.close();
       };
       await inspect(undefined, ['/login', '/inscriptions', '/inscriptions/' + children, '/inscriptions/suivi']);
-      await inspect(coach.cookie, ['/dashboard', ...(sport ? ['/activities/sport/dossiers/mine','/activities/sport/examens/mine'] : [])]);
+      await inspect(coach.cookie, ['/dashboard', ...(sport ? ['/activities/sport/dossiers/mine','/activities/sport/examens/mine','/activities/sport/competitions/mine'] : [])]);
       await inspect(manager.cookie, ['/dashboard', '/activities', '/activities/groups/' + juniors, '/activities/offers',
-        '/activities/mine', ...(sport ? ['/activities/grades','/activities/sport','/activities/sport/directory','/activities/sport/groups/'+juniors+'/history','/activities/sport/dossiers','/activities/sport/examens'] : [])]);
+        '/activities/mine', ...(sport ? ['/activities/grades','/activities/sport','/activities/sport/directory','/activities/sport/groups/'+juniors+'/history','/activities/sport/dossiers','/activities/sport/examens','/activities/sport/competitions'] : [])]);
       await inspect(registrar.cookie, ['/identity/identifiers', '/identity/management', '/identity/member/' + invitedPerson]);
       await inspect(reader.cookie, ['/identity/management']);
       await inspect(space.parent.cookie, ['/family', '/family/member/' + space.parent.personId, '/family/register/' + space.offerId]);

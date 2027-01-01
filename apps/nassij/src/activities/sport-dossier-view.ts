@@ -140,7 +140,8 @@ export function sportDossierMinePage(lang:Language,recette:boolean,data:{records
   const previous=data.page>1?link(address(data.page-1),t(lang,['Page précédente','الصفحة السابقة']))+' · ':'';
   const next=data.hasNext?' · '+link(address(data.page+1),t(lang,['Page suivante','الصفحة التالية'])):'';
   return page(lang,['Mes dossiers sportifs','ملفاتي الرياضية'],`<p>${link('/activities/mine?lang='+lang,t(lang,['Retour à mes activités','العودة إلى نشاطاتي']))} ·
-    ${link('/activities/sport/examens/mine?lang='+lang,t(lang,['Mes résultats d’examen','نتائج امتحاناتي']))}</p>
+    ${link('/activities/sport/examens/mine?lang='+lang,t(lang,['Mes résultats d’examen','نتائج امتحاناتي']))} ·
+    ${link('/activities/sport/competitions/mine?lang='+lang,t(lang,['Mes compétitions','منافساتي']))}</p>
     <p>${t(lang,['Justificatifs enregistrés pour vous et les personnes dont vous assurez actuellement la représentation autorisée.','الإثباتات المسجلة لك وللأشخاص الذين تمثلهم حاليا بصلاحية.'])}</p>
     <section><h2>${t(lang,['Justificatifs et historique','الإثباتات والسجل'])}</h2>${recordList(lang,data.records)}
     <nav aria-label="${t(lang,['Pagination','ترقيم الصفحات'])}">${previous}${t(lang,['Page','الصفحة'])} ${data.page}${next}</nav></section>`,recette,path+'/mine');
