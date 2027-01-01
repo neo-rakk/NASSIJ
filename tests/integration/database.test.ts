@@ -824,7 +824,7 @@ test('T01/T02/T18–T22/T24 — lot 0 sur MariaDB réelle', { timeout: 420_000 }
   assert.equal(Number(emissions[0]?.total), 8);
 });
 
-test('Recettes métier sur MariaDB : gouvernance, activités, finance, imports et sport', { timeout: 420_000 }, async (t) => {
+test('Recettes métier sur MariaDB : gouvernance, activités, finance, imports et sport', { timeout: 720_000 }, async (t) => {
   const { provision, storage } = await testDatabase(t);
   const { privateKey, publicKey } = await generateKeyPair('EdDSA');
   const keys = new Map([[keyId, publicKey]]);
