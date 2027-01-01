@@ -325,6 +325,8 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   if (canRecover) {
     assert.equal(outlook.statusCode, 200, outlook.body);
     assert.match(outlook.body, /Rapprochement assisté/);
+    assert.match((await h.call('/finance/cash?series=incoming', 'GET', undefined, auditor.cookie)).body,
+      /aria-label="Encaissements attendus"/);
     assert.equal(outlook.body.match(/<title>\d{4}-\d{2} : /g)?.length, 12);
   } else assert.match(outlook.body, /PRO_FEATURE_REQUIRED/);
 

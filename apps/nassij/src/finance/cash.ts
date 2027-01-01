@@ -15,12 +15,12 @@ import { dinarsBigInt } from './money.ts';
 type Row = RowDataPacket & Record<string, string | number | null>;
 const horizons = [3, 6, 12] as const;
 const options = z.object({ months: z.coerce.number().pipe(z.union([z.literal(3), z.literal(6), z.literal(12)])).catch(6),
-  overdue: z.literal('yes').optional().catch(undefined) });
+  overdue: z.literal('yes').optional().catch(undefined), series: z.enum(['balance', 'incoming', 'outgoing']).catch('balance') });
 const month = (from: string, offset: number) =>
   new Date(Date.UTC(Number(from.slice(0, 4)), Number(from.slice(5, 7)) - 1 + offset, 1)).toISOString().slice(0, 7);
 
 export async function cashOutlook(pool: Pool, config: AssociationConfig, session: string | undefined, query: unknown) {
-  const { months, overdue } = options.parse(query ?? {});
+  const { months, overdue, series } = options.parse(query ?? {});
   return transaction(pool, async (db) => {
     const actor = await individualActor(db, session);
     if (!(await liveGrants(db, actor.personId)).some((grant) =>
@@ -60,21 +60,24 @@ export async function cashOutlook(pool: Pool, config: AssociationConfig, session
       balance += incoming - outgoing;
       return { month: key, incoming, outgoing, balance };
     });
-    return { months, overdue: Boolean(overdue), opening, late, plan, candidates };
+    return { months, series, overdue: Boolean(overdue), opening, late, plan, candidates };
   });
 }
 
 type Data = Awaited<ReturnType<typeof cashOutlook>>;
 
+const seriesNames: Record<Data['series'], Text> = { balance: ['Solde attendu', 'الرصيد المنتظر'],
+  incoming: ['Encaissements attendus', 'المقبوضات المنتظرة'], outgoing: ['Dépenses autorisées', 'النفقات المرخصة'] };
+
 // Bars are drawn with attributes: the content security policy refuses inline styles.
-function chart(lang: Language, plan: Data['plan']) {
+function chart(lang: Language, plan: Data['plan'], series: Data['series']) {
   const size = (value: bigint) => value < 0n ? -value : value;
-  const top = plan.reduce((max, row) => size(row.balance) > max ? size(row.balance) : max, 1n);
+  const top = plan.reduce((max, row) => size(row[series]) > max ? size(row[series]) : max, 1n);
   return '<svg viewBox="0 0 ' + plan.length * 40 + ' 120" role="img" width="100%" height="160" aria-label="' +
-    t(lang, ['Solde attendu par mois', 'الرصيد المنتظر حسب الشهر']) + '">' + plan.map((row, index) => {
-    const height = Number(size(row.balance) * 100n / top);
+    t(lang, seriesNames[series]) + '">' + plan.map((row, index) => {
+    const height = Number(size(row[series]) * 100n / top);
     return '<rect x="' + (index * 40 + 6) + '" y="' + (110 - height) + '" width="28" height="' + height + '" fill="' +
-      (row.balance < 0n ? '#a33a2a' : '#14645c') + '"><title>' + esc(row.month) + ' : ' + esc(dinarsBigInt(row.balance)) +
+      (row[series] < 0n ? '#a33a2a' : '#14645c') + '"><title>' + esc(row.month) + ' : ' + esc(dinarsBigInt(row[series])) +
       '</title></rect>';
   }).join('') + '</svg>';
 }
@@ -86,6 +89,9 @@ export function cashPage(lang: Language, recette: boolean, data: Data) {
   const choice = '<form action="/finance/cash" method="get"><input type="hidden" name="lang" value="' + lang + '">' +
     '<label>' + t(lang, ['Nombre de mois', 'عدد الأشهر']) + '<select name="months">' + horizons.map((value) =>
       '<option value="' + value + '"' + (value === data.months ? ' selected' : '') + '>' + value + '</option>').join('') +
+    '</select></label><label>' + t(lang, ['Courbe affichée', 'السلسلة المعروضة']) + '<select name="series">' +
+    (Object.keys(seriesNames) as Data['series'][]).map((value) => '<option value="' + value + '"' +
+      (value === data.series ? ' selected' : '') + '>' + t(lang, seriesNames[value]) + '</option>').join('') +
     '</select></label><p><label class="check"><input type="checkbox" name="overdue" value="yes"' + (data.overdue ? ' checked' : '') +
     '> ' + t(lang, ['Compter les retards ce mois-ci', 'احتساب المتأخرات هذا الشهر']) + '</label></p><button>' +
     t(lang, ['Afficher', 'عرض']) + '</button></form>';
@@ -98,7 +104,7 @@ export function cashPage(lang: Language, recette: boolean, data: Data) {
     t(lang, ['Hypothèse à partir des créances non réglées par échéance et des dépenses autorisées non payées. Ce n’est ni une promesse d’encaissement ni un état comptable.',
       'فرضية مبنية على الديون غير المسددة حسب آجالها والنفقات المرخصة غير المدفوعة. ليست وعدا بالقبض ولا وثيقة محاسبية.']) +
     '</p>' + choice + '<p>' + t(lang, ['Solde bancaire comptabilisé', 'الرصيد البنكي المقيد']) + ' : ' + money(data.opening) +
-    ' · ' + t(lang, ['Créances en retard', 'ديون متأخرة']) + ' : ' + money(data.late) + '</p>' + chart(lang, data.plan) +
+    ' · ' + t(lang, ['Créances en retard', 'ديون متأخرة']) + ' : ' + money(data.late) + '</p>' + chart(lang, data.plan, data.series) +
     '<div class="table-scroll"><table><thead><tr>' + head.map((title) => '<th scope="col">' + t(lang, title) + '</th>').join('') +
     '</tr></thead><tbody>' + data.plan.map((row) => '<tr><td><bdi dir="ltr">' + esc(row.month) + '</bdi></td><td>' +
       money(row.incoming) + '</td><td>' + money(row.outgoing) + '</td><td>' + money(row.balance) + '</td></tr>').join('') +
