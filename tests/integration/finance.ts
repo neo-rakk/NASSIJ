@@ -489,6 +489,10 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   assert.equal((await upload(treasurer, expense, Buffer.from('%PDF-1.4 piece'))).headers.location, '/finance?lang=fr');
   assert.match(String((await upload(treasurer, expense, Buffer.from('texte'))).headers.location), /DOCUMENT_TYPE_REFUSED/);
   assert.match(String((await upload(payer, expense, Buffer.from('%PDF-1.4 x'))).headers.location), /IDENTITY_ACCESS_DENIED/);
+  // The agreement or letter of a funding is kept with its dossier.
+  const dossier = String((await rows("SELECT id FROM finance_funding WHERE kind='grant'"))[0]!.id);
+  assert.equal((await upload(treasurer, dossier, Buffer.from('%PDF-1.4 convention'))).headers.location, '/finance?lang=fr');
+  assert.equal((await rows('SELECT id FROM finance_document WHERE subject_id=?', dossier)).length, 1);
   const attached = String((await rows('SELECT id FROM finance_document WHERE subject_id=?', expense))[0]!.id);
   const download = await h.call('/finance/documents/' + attached, 'GET', undefined, auditor.cookie);
   assert.match(String(download.headers['content-disposition']), /^attachment/);

@@ -129,7 +129,7 @@ function fundingSection(lang: Language, data: Data, record: boolean) {
     item.amount === null ? '—' : money(item.amount),
     state(item) + (record && !item.reported_on ? details(t(lang, ['Noter la remise du compte rendu', 'تسجيل تسليم التقرير']) +
       ' · ' + esc(String(item.origin)), command(lang, 'funding.report', '', ['Enregistrer', 'تسجيل'],
-      hidden('fundingId', String(item.id)))) : '')]));
+      hidden('fundingId', String(item.id)))) : '') + proofs(lang, data, String(item.id), esc(String(item.origin)))]));
   if (!record) return rows;
   return rows + details(t(lang, ['Enregistrer un don, une subvention ou un contrat', 'تسجيل هبة أو إعانة أو عقد']),
     command(lang, 'funding.record',
