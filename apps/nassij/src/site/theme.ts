@@ -1,5 +1,5 @@
 // The association's charter, expressed as a few checked values over one fixed stylesheet.
-import { contrastWithWhite, fonts } from './content.ts';
+import { contrastWithWhite, corners, densities, fonts } from './content.ts';
 
 const stacks: Record<typeof fonts[number], string> = {
   system: 'system-ui,sans-serif',
@@ -7,7 +7,10 @@ const stacks: Record<typeof fonts[number], string> = {
   rounded: 'ui-rounded,"Trebuchet MS",system-ui,sans-serif',
 };
 
-export type Charter = { accent: string; secondary?: string; font: typeof fonts[number]; headingFont?: typeof fonts[number] };
+export type Charter = { accent: string; secondary?: string; font: typeof fonts[number]; headingFont?: typeof fonts[number];
+  corners?: typeof corners[number]; density?: typeof densities[number] };
+const radius = { soft: '.8rem', square: '0', round: '1.6rem' };
+const spacing = { normal: '2.75rem', compact: '1.5rem', airy: '4.25rem' };
 
 const readable = (colour: string | undefined) => colour && /^#[\da-f]{6}$/i.test(colour) && contrastWithWhite(colour) >= 4.5
   ? colour : undefined;
@@ -16,7 +19,8 @@ export function themeCss(charter: Charter) {
   const accent = readable(charter.accent);
   const secondary = readable(charter.secondary);
   return `:root{${accent ? '--accent:' + accent + ';' : ''}font-family:${stacks[charter.font]};` +
-    `${secondary ? '--site-second:' + secondary + ';' : ''}--site-heading:${stacks[charter.headingFont ?? charter.font]}}`;
+    `${secondary ? '--site-second:' + secondary + ';' : ''}--site-heading:${stacks[charter.headingFont ?? charter.font]};` +
+    `--site-radius:${radius[charter.corners ?? 'soft']};--site-space:${spacing[charter.density ?? 'normal']}}`;
 }
 
 export const siteCss = `
@@ -36,18 +40,21 @@ export const siteCss = `
 .hero{background:var(--accent);color:#fff;padding-block:clamp(2rem,6vw,4.5rem)}.hero .wrap{display:grid;gap:2rem;align-items:center}
 .hero h1{font-size:clamp(2rem,6vw,3.25rem);margin:0 0 .75rem}.tagline{font-size:1.25rem;margin-block:0 1.25rem}
 .hero .cta{background:#fff;color:var(--accent)}.hero :focus-visible{outline-color:#fff}
-.hero img{width:100%;max-height:24rem;object-fit:cover;border-radius:.8rem}
+.hero img{width:100%;max-height:24rem;object-fit:cover;border-radius:var(--site-radius,.8rem)}
 @media(min-width:48rem){.hero .wrap:has(img){grid-template-columns:1fr 1fr}}
 .tpl-banner .hero .wrap{grid-template-columns:1fr;text-align:center}.tpl-banner .hero img{order:-1;max-height:28rem}
-.body{padding-block:2.5rem}.block{margin-block-end:2.75rem}.block>h2{font-size:1.6rem;margin-block:0 1rem;padding-block-end:.4rem;border-block-end:3px solid var(--accent);display:inline-block}
+.body{padding-block:2.5rem}.block{margin-block-end:var(--site-space,2.75rem)}.block>h2{font-size:1.6rem;margin-block:0 1rem;padding-block-end:.4rem;border-block-end:3px solid var(--accent);display:inline-block}
 @media(min-width:60rem){.tpl-columns .body{display:grid;grid-template-columns:1fr 1fr;gap:0 2.5rem;align-items:start}.tpl-columns .block-news{grid-column:1/-1}}
 .cards{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr));padding:0;list-style:none;margin:0}
-.cards>li{border:1px solid var(--nj-line);border-radius:.8rem;background:#fff;padding:1.15rem;box-shadow:0 1px 3px rgb(32 49 47/8%)}
+.cards>li{border:1px solid var(--nj-line);border-radius:var(--site-radius,.8rem);background:#fff;padding:1.15rem;box-shadow:0 1px 3px rgb(32 49 47/8%)}
 .cards h2,.cards h3{margin-block:.25rem .5rem;font-size:1.15rem}.cards img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:.5rem;margin-block-end:.75rem}
 .meta{font-size:.9rem;color:var(--nj-muted);margin-block:0 .4rem}.empty{color:var(--nj-muted)}
-article{max-width:44rem;margin-inline:auto;background:#fff;border:1px solid var(--nj-line);border-radius:.8rem;padding:clamp(1.25rem,4vw,2.5rem)}article img{max-width:100%;height:auto;border-radius:.65rem}
+article{max-width:44rem;margin-inline:auto;background:#fff;border:1px solid var(--nj-line);border-radius:var(--site-radius,.8rem);padding:clamp(1.25rem,4vw,2.5rem)}article img{max-width:100%;height:auto;border-radius:.65rem}
 .site footer{background:var(--site-second,var(--accent));color:#fff;padding-block:2rem}
 .site footer .wrap{display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
 .site footer a{color:#fff}.site footer h2{font-size:1.05rem}.site footer ul{list-style:none;padding:0}.site footer :focus-visible{outline-color:#fff}
 .block-contact ul{list-style:none;padding:0}
+.site blockquote{margin-inline:0;padding-inline-start:1rem;border-inline-start:4px solid var(--accent);color:var(--nj-muted)}
+.callout{padding:.1rem 1.15rem;border:2px solid var(--accent);border-radius:var(--site-radius,.8rem);background:#fff}
+.actions{display:flex;flex-wrap:wrap;gap:.75rem}.site hr{border:0;border-block-start:1px solid var(--nj-line);margin-block:1.5rem}
 `;

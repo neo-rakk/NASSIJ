@@ -207,6 +207,9 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   // A preview shows the settings of the form and records nothing.
   const versions = async () => Number((await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM site_setting'))[0][0]!.n);
   const before = await versions();
+  const textPreview = (who: User) => app.inject({ method: 'POST', url: '/communication/preview-text?lang=fr',
+    headers: { origin: config.origin, cookie: who.cookie, 'content-type': 'application/x-www-form-urlencoded' },
+    payload: new URLSearchParams({ titleFr: 'Essai', bodyFr: '! Encadré fictif <script>' }).toString() });
   const preview = (who: User, fields: Record<string, string>) => app.inject({ method: 'POST', url: '/communication/preview?lang=fr',
     payload: new URLSearchParams({ action: 'settings.save', enabled: 'yes', ...fields }).toString(),
     headers: { origin: config.origin, cookie: who.cookie, 'content-type': 'application/x-www-form-urlencoded' } });
@@ -218,6 +221,11 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.match(shown.body, /\/communication\/theme\.css\?accent=%231d3557&amp;secondary=%2314213d/);
   assert.doesNotMatch(shown.body, /block-news/);
   assert.equal((await preview(editor, layout)).statusCode, 403);
+  const written = await textPreview(editor);
+  assert.equal(written.statusCode, 200, written.body);
+  assert.match(written.body, /class="callout"/);
+  assert.doesNotMatch(written.body, /<script>/);
+  assert.equal((await textPreview(stranger)).statusCode, 403);
   assert.equal((await preview(publisher, { ...layout, secondary: '#ffee88' })).headers.location,
     '/communication?lang=fr&error=SITE_CONTRAST');
   assert.equal(await versions(), before);

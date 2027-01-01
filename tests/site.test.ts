@@ -55,3 +55,12 @@ test('liens et couleur de charte contrôlés', () => {
   assert.ok(contrastWithWhite('#14645c') >= 4.5);
   assert.ok(contrastWithWhite('#ffdd00') < 4.5);
 });
+
+test('site : blocs sûrs, sans balisage ni adresse non https', () => {
+  const html = richText('### Sous-titre\n\n1. un\n2. deux\n\n> cité\n\n! attention\n\n---\n\n=> Lire | https://example.invalid/x\n\n=> Piège | javascript:alert(1)\n\n> <img src=x onerror=1>');
+  for (const expected of ['<h3>Sous-titre</h3>', '<ol><li>un</li><li>deux</li></ol>', '<blockquote><p>cité</p></blockquote>',
+    '<div class="callout"><p>attention</p></div>', '<hr>', '<a class="cta" href="https://example.invalid/x" rel="noopener noreferrer">Lire</a>']) {
+    assert.ok(html.includes(expected), expected + ' absent de ' + html);
+  }
+  assert.ok(!html.includes('<img') && !html.includes('href="javascript'), html);
+});

@@ -47,6 +47,21 @@ for (const button of document.querySelectorAll('button[data-copy-target]')) {
     }
   });
 }
+for (const bar of document.querySelectorAll('.nj-insert')) {
+  const form = bar.closest('form');
+  if (!form) continue;
+  let target = form.querySelector('textarea[name="bodyFr"]');
+  form.addEventListener('focusin', (event) => { if (event.target.matches('textarea')) target = event.target; });
+  bar.hidden = false;
+  bar.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-insert]');
+    if (!button || !target) return;
+    const before = target.value.slice(0, target.selectionStart);
+    const gap = !before || before.endsWith('\\n\\n') ? '' : before.endsWith('\\n') ? '\\n' : '\\n\\n';
+    target.setRangeText(gap + button.dataset.insert, target.selectionStart, target.selectionEnd, 'end');
+    target.focus();
+  });
+}
 let confirmed;
 document.addEventListener('submit', (event) => {
   const button = event.submitter;
