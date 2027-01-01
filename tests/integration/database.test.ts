@@ -754,13 +754,13 @@ test('Recettes métier sur MariaDB : gouvernance, activités, finance, imports e
   const { provision, storage } = await testDatabase(t);
   const { privateKey, publicKey } = await generateKeyPair('EdDSA');
   const keys = new Map([[keyId, publicKey]]);
-  for (const [scenario, kind] of [...[scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const)), [scenarios[4]!, 'sport'] as const, [scenarios[4]!, 'sport-dossiers'] as const, [scenarios[4]!, 'sport-exams'] as const, [scenarios[4]!, 'sport-competitions'] as const]) {
+  for (const [scenario, kind] of [...[scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const)), [scenarios[4]!, 'gov'] as const, [scenarios[4]!, 'audit'] as const, [scenarios[4]!, 'sport'] as const, [scenarios[4]!, 'sport-dossiers'] as const, [scenarios[4]!, 'sport-exams'] as const, [scenarios[4]!, 'sport-competitions'] as const]) {
     const sport = 'profile' in scenario;
     const title = { gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ', fin: 'Lot 4 — finance — ',
       sport: 'S1 ED-028 — catalogue omnisport — ', 'sport-dossiers': 'S2 ED-029 — dossiers sportifs — ', 'sport-exams': 'S3 ED-030 — examens de grade — ', 'sport-competitions': 'S4 ED-031 — compétitions et déplacements — ', imp: 'Reprise — vérification des fichiers importés — ', 'imp-pro': 'Reprise Pro puis Gratuit — ', 'fin-pro': 'Lot 4 — association Pro — ' }[kind];
     await t.test(title + scenario.legalName, async (sub) => {
       const appDb = await provision(sub, (kind === 'audit' ? 'aud' : kind==='imp-pro'?'imppro':kind==='fin-pro'?'finpro':
-        kind==='sport-dossiers'?'dossiers':kind==='sport-exams'?'examens':kind==='sport-competitions'?'competition':kind) + (sport ? 'csa' : 'asso'));
+        kind==='sport-dossiers'?'dossiers':kind==='sport-exams'?'examens':kind==='sport-competitions'?'competition':kind) + (sport ? omnisport && (kind==='gov'||kind==='audit') ? 'omni' : 'csa' : 'asso'));
       await migrate(appDb.pool, 'nassij', nassijMigrations);
       await seedRecetteProfiles(appDb.pool, 'recette');
       const id = randomUUID();
@@ -783,7 +783,7 @@ test('Recettes métier sur MariaDB : gouvernance, activités, finance, imports e
         headers: { origin: config.origin, 'x-nassij-setup': config.setupSecret },
         payload: { ...baseInstallation, ...scenario, licence: await sign(now + 3600) } });
       assert.equal(setup.statusCode, 201, setup.body);
-      const nature = sport ? 'csa-unisport' : 'association';
+      const nature = !sport ? 'association' : omnisport ? 'csa-omnisports' : 'csa-unisport';
       if (kind === 'imp' || kind === 'imp-pro') await importScenarios(app, appDb.pool, config, Boolean(sport), kind==='imp-pro'?await freeLicence(now+3600):undefined);
       else if (kind === 'fin' || kind === 'fin-pro') await financeScenarios(app, appDb.pool, config, sport || kind==='fin-pro');
       else if (kind === 'act') await activityScenarios(app, appDb.pool, config, Boolean(sport), await sign(now - 1),
