@@ -56,6 +56,11 @@ test('liens et couleur de charte contrôlés', () => {
   assert.ok(contrastWithWhite('#ffdd00') < 4.5);
 });
 
+test('site : deux colonnes', () => {
+  assert.equal(richText('|| un | <b>\n|| trois | quatre'),
+    '<div class="columns"><p>un</p><p>&lt;b&gt;</p><p>trois</p><p>quatre</p></div>');
+});
+
 test('site : blocs sûrs, sans balisage ni adresse non https', () => {
   const html = richText('### Sous-titre\n\n1. un\n2. deux\n\n> cité\n\n! attention\n\n---\n\n=> Lire | https://example.invalid/x\n\n=> Piège | javascript:alert(1)\n\n> <img src=x onerror=1>');
   for (const expected of ['<h3>Sous-titre</h3>', '<ol><li>un</li><li>deux</li></ol>', '<blockquote><p>cité</p></blockquote>',

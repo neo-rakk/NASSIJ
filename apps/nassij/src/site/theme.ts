@@ -56,5 +56,6 @@ article{max-width:44rem;margin-inline:auto;background:#fff;border:1px solid var(
 .block-contact ul{list-style:none;padding:0}
 .site blockquote{margin-inline:0;padding-inline-start:1rem;border-inline-start:4px solid var(--accent);color:var(--nj-muted)}
 .callout{padding:.1rem 1.15rem;border:2px solid var(--accent);border-radius:var(--site-radius,.8rem);background:#fff}
+.columns{display:grid;gap:0 2rem;grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:40rem){.columns{grid-template-columns:1fr}}
 .actions{display:flex;flex-wrap:wrap;gap:.75rem}.site hr{border:0;border-block-start:1px solid var(--nj-line);margin-block:1.5rem}
 `;

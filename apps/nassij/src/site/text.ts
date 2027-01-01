@@ -27,6 +27,11 @@ function renderBlock(lines: string[]): string {
       return '<a class="cta" href="' + esc(href!) + '" rel="noopener noreferrer">' + esc(label!.trim()) + '</a>';
     }).join(' ') + '</p>';
   }
+  // Two columns side by side, one row per line: "|| left | right". They stack on a narrow screen.
+  if (lines.every((line) => /^\|\| [^|]*\|[^|]*$/.test(line))) {
+    const cells = lines.flatMap((line) => line.slice(3).split('|').map((cell) => '<p>' + inline(cell.trim()) + '</p>'));
+    return '<div class="columns">' + cells.join('') + '</div>';
+  }
   const title = /^(##|###) /.exec(lines[0]!);
   if (title) {
     const tag = title[1] === '##' ? 'h2' : 'h3';

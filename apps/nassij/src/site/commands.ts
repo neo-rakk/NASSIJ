@@ -98,6 +98,11 @@ async function savePage(operation: Operation, command: Extract<Command, { action
   return id;
 }
 
+// ED-045: side by side layout. What is already published stays shown whatever the edition becomes.
+function requireColumns(operation: Operation, command: { bodyFr: string; bodyAr?: string | undefined }) {
+  if (/^\s*\|\| /m.test(command.bodyFr + '\n' + (command.bodyAr ?? ''))) requireFeature(operation.context, 'ED-045');
+}
+
 async function savePost(operation: Operation, command: Extract<Command, { action: 'post.save' }>) {
   const { db, context } = operation;
   if (command.postId) {
@@ -168,7 +173,7 @@ async function removeMedia(operation: Operation, id: string) {
 async function apply(operation: Operation, command: Command) {
   switch (command.action) {
     case 'settings.save': return saveSettings(operation, command);
-    case 'page.save': return savePage(operation, command);
+    case 'page.save': return requireColumns(operation, command), savePage(operation, command);
     case 'page.template': {
       operation.demand('edit');
       requireFeature(operation.context, 'ED-045');
@@ -177,7 +182,7 @@ async function apply(operation: Operation, command: Command) {
         position: 0, inMenu: false });
     }
     case 'page.state': return setState(operation, 'site_page', command.pageId, command.state);
-    case 'post.save': return savePost(operation, command);
+    case 'post.save': return requireColumns(operation, command), savePost(operation, command);
     case 'post.state': return setState(operation, 'site_post', command.postId, command.state);
     case 'section.present': return presentSection(operation, command);
     case 'media.remove': return removeMedia(operation, command.mediaId);
