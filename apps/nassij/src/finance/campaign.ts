@@ -14,6 +14,9 @@ import type { Operation } from './ledger.ts';
 
 const perRun = 500;
 const day = (offset: number) => new Date(Date.parse(civilToday()) - offset * 86_400_000).toISOString().slice(0, 10);
+// Timestamps are stored in UTC; an Algerian day starts one hour before the UTC one.
+const dayStart = (offset: number) =>
+  new Date(Date.parse(day(offset)) - 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
 
 type Run = {
   minDaysLate: number; kind: string | null; repeatDays: number; maxReminders: number | null; mail: boolean;
@@ -37,7 +40,7 @@ async function remind(db: PoolConnection, config: AssociationConfig, context: Co
        AND NOT EXISTS (SELECT 1 FROM takeover_record t WHERE t.domain='receivables' AND t.subject_type='receivable'
          AND t.subject_id=r.id AND t.status<>'verified')
      ORDER BY r.due_on,r.id LIMIT ${perRun} FOR UPDATE`,
-    [context.organisationId, day(run.minDaysLate), run.kind, run.kind, day(run.repeatDays - 1) + ' 00:00:00',
+    [context.organisationId, day(run.minDaysLate), run.kind, run.kind, dayStart(run.repeatDays - 1),
       run.maxReminders, run.maxReminders]);
   for (const debt of debts) {
     await db.execute(
