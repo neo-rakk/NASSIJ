@@ -15,6 +15,9 @@ export const socialNetworks = ['facebook', 'instagram', 'youtube', 'website'] as
 export const templates = ['classic', 'banner', 'columns'] as const;
 export const homeBlocks = ['about', 'news', 'events', 'offers', 'sections', 'contact'] as const;
 
+export const corners = ['soft', 'square', 'round'] as const;
+export const densities = ['normal', 'compact', 'airy'] as const;
+
 // White text is drawn on this colour: WCAG 2.2 AA asks for a contrast of at least 4.5.
 export function contrastWithWhite(hex: string) {
   const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
@@ -30,6 +33,7 @@ export const siteSettings = z.strictObject({
   accent: colour.optional(), font: z.enum(fonts).default('system'),
   logoId: id.optional(), logoArId: id.optional(), heroId: id.optional(),
   secondary: colour.optional(), headingFont: z.enum(fonts).optional(), template: z.enum(templates).default('classic'),
+  corners: z.enum(corners).optional(), density: z.enum(densities).optional(),
   home: z.array(z.enum(homeBlocks)).max(homeBlocks.length).refine((list) => new Set(list).size === list.length).optional(),
   hideNewsMenu: z.boolean().default(false), hideEventsMenu: z.boolean().default(false), hideOffersMenu: z.boolean().default(false),
   address: optional(240), email: z.email().max(254).optional(), phone: optional(30),

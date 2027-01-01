@@ -9,7 +9,7 @@ import { esc, language, t } from '../view.ts';
 import type { Text } from '../view.ts';
 import { communicationPage } from './admin-view.ts';
 import { addMedia, assertReadable, operateSite, siteRights } from './commands.ts';
-import { fonts, siteCommands } from './content.ts';
+import { corners, densities, fonts, siteCommands } from './content.ts';
 import { siteCommand } from './form.ts';
 import { maxImageBytes } from './image.ts';
 import {
@@ -17,6 +17,7 @@ import {
   visiblePosts,
 } from './queries.ts';
 import type { Site, Viewer } from './queries.ts';
+import { richText } from './text.ts';
 import { siteCss, themeCss } from './theme.ts';
 import { contentPage, eventsPage, landingPage, layout, localised, newsPage, postPage } from './view.ts';
 import type { Shell } from './view.ts';
@@ -54,7 +55,8 @@ export async function registerSite(
   app.get('/communication/theme.css', async (request, reply) => {
     await siteRights(pool, session(request));
     const charter = z.object({ accent: z.string().max(7).default(''), secondary: z.string().max(7).optional(),
-      font: z.enum(fonts).default('system'), headingFont: z.enum(fonts).optional() }).safeParse(request.query).data;
+      font: z.enum(fonts).default('system'), headingFont: z.enum(fonts).optional(), corners: z.enum(corners).optional(),
+      density: z.enum(densities).optional() }).safeParse(request.query).data;
     if (!charter) throw new RequestError(404, 'NOT_FOUND');
     return reply.type('text/css; charset=utf-8').send(themeCss(charter));
   });
@@ -142,10 +144,31 @@ export async function registerSite(
     const stored = (await currentSettings(pool))!;
     const site: Site = { ...stored, settings, accent: settings.accent ?? stored.accent };
     const theme = new URLSearchParams(Object.entries({ accent: site.accent, secondary: settings.secondary,
-      font: settings.font, headingFont: settings.headingFont }).flatMap(([key, value]) => value ? [[key, value]] : []));
+      font: settings.font, headingFont: settings.headingFont,
+      corners: settings.corners, density: settings.density }).flatMap(([key, value]) => value ? [[key, value]] : []));
     const reader = { signedIn: false, member: false };
     return show(reply, landingPage({ lang, recette, site, reader, pages: await menuPages(pool), branding,
       preview: { theme: '/communication/theme.css?' + esc(theme.toString()) } }, await landing(pool, config, reader)));
+  });
+  // Shows the written text as visitors would read it, without recording it.
+  app.post('/communication/preview-text', submit, async (request, reply) => {
+    const lang = language(request.query);
+    const rights = await siteRights(pool, session(request));
+    if (!rights.edit && !rights.publish) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const form = record.safeParse(request.body);
+    if (!form.success) throw new RequestError(422, 'INVALID_INPUT');
+    const part = (code: 'Fr' | 'Ar', direction: string) => form.data['body' + code]?.trim()
+      ? `<article lang="${code.toLowerCase()}" dir="${direction}"><h1>${esc(form.data['title' + code] ?? '')}</h1>` +
+        richText(form.data['body' + code]!.slice(0, 12_000)) + '</article>'
+      : '';
+    const site = (await currentSettings(pool))!;
+    const theme = new URLSearchParams({ accent: site.accent, font: site.settings.font });
+    return show(reply, `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8">` +
+      `<meta name="viewport" content="width=device-width, initial-scale=1"><title>${t(lang, ['Aperçu', 'معاينة'])}</title>` +
+      `<link rel="stylesheet" href="/ui/ui.css"><link rel="stylesheet" href="/site/site.css">` +
+      `<link rel="stylesheet" href="/communication/theme.css?${esc(theme.toString())}"></head><body class="site">` +
+      `<p class="preview">${t(lang, ['Aperçu non enregistré', 'معاينة غير محفوظة'])}</p><div class="wrap body">` +
+      (part('Fr', 'ltr') + part('Ar', 'rtl')) + '</div></body></html>');
   });
   app.post('/api/v1/site/commands', submit, async (request) => operateSite(pool, config, request.body, session(request)));
 

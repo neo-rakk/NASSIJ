@@ -2,7 +2,7 @@
 import { action, button, hidden } from '../identity/view.ts';
 import { esc, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
-import { fonts, homeBlocks, socialNetworks, templates } from './content.ts';
+import { corners, densities, fonts, homeBlocks, socialNetworks, templates } from './content.ts';
 import type { PageRow, PostRow, Register } from './queries.ts';
 import { pageTemplateIds, pageTemplates } from './page-templates.ts';
 
@@ -17,6 +17,25 @@ const templateNames: Record<typeof templates[number], Text> = {
   banner: ['Bannière : grande image au-dessus', 'لافتة: صورة كبيرة في الأعلى'],
   columns: ['Colonnes : blocs sur deux colonnes', 'أعمدة: الأقسام في عمودين'],
 };
+const cornerNames: Record<typeof corners[number], Text> = {
+  soft: ['Adoucis', 'ملطفة'], square: ['Droits', 'مستقيمة'], round: ['Très arrondis', 'مستديرة جداً'],
+};
+const densityNames: Record<typeof densities[number], Text> = {
+  normal: ['Normal', 'عادي'], compact: ['Resserré', 'متقارب'], airy: ['Aéré', 'متباعد'],
+};
+// Snippets the script inserts into the text being written; the syntax is also explained for use without script.
+const snippets: [Text, string][] = [
+  [['Titre', 'عنوان'], '## '], [['Sous-titre', 'عنوان فرعي'], '### '], [['Liste', 'قائمة'], '- '],
+  [['Liste numérotée', 'قائمة مرقمة'], '1. '], [['Citation', 'اقتباس'], '> '], [['Encadré', 'إطار تنبيه'], '! '],
+  [['Bouton', 'زر'], '=> Libellé | https://'], [['Séparateur', 'فاصل'], '---'],
+];
+const writing = (lang: Language) => '<p class="nj-insert" hidden>' + snippets.map(([label, text]) =>
+  `<button type="button" class="secondary" data-insert="${esc(text)}">${t(lang, label)}</button>`).join(' ') + '</p>' +
+  '<p>' + t(lang, ['Un paragraphe par bloc, séparé par une ligne vide. Repères en début de ligne : ',
+    'كل قسم في فقرة يفصلها سطر فارغ. علامات في بداية السطر: ']) + '<bdi dir="ltr">## ### - 1. > ! =&gt; ---</bdi></p>';
+const textPreview = (lang: Language) =>
+  `<button class="secondary" formaction="/communication/preview-text?lang=${lang}" formtarget="_blank">${t(lang,
+    ['Aperçu du texte', 'معاينة النص'])}</button>`;
 const blockNames: Record<typeof homeBlocks[number], Text> = {
   about: ['Présentation', 'التعريف'], news: ['Actualités', 'الأخبار'], events: ['Calendrier', 'الرزنامة'], offers: ['Inscriptions ouvertes', 'التسجيلات المفتوحة'],
   sections: ['Sections', 'الفروع'], contact: ['Contact', 'الاتصال'],
@@ -66,6 +85,10 @@ function settingsForm(lang: Language, register: Register, optionalSignature: boo
     choose(lang, 'font', ['Police du texte', 'خط النص'], fonts.map((font) => [font, t(lang, fontNames[font])]), s.font) +
     choose(lang, 'headingFont', ['Police des titres', 'خط العناوين'], fonts.map((font) => [font, t(lang, fontNames[font])]), s.headingFont ?? s.font) +
     choose(lang, 'template', ['Modèle de présentation', 'نموذج العرض'], templates.map((name) => [name, t(lang, templateNames[name])]), s.template) +
+    choose(lang, 'corners', ['Angles des cartes', 'زوايا البطاقات'], corners.map((name) => [name, t(lang, cornerNames[name])]),
+      s.corners ?? 'soft') +
+    choose(lang, 'density', ['Espacement des blocs', 'تباعد الأقسام'], densities.map((name) => [name, t(lang, densityNames[name])]),
+      s.density ?? 'normal') +
     homeFields(lang, s.home ?? [...homeBlocks]) +
     check(lang, 'hideNewsMenu', ['Retirer les actualités du menu', 'إزالة الأخبار من القائمة'], s.hideNewsMenu) +
     check(lang, 'hideEventsMenu', ['Retirer les événements du menu', 'إزالة الأحداث من القائمة'], s.hideEventsMenu) +
@@ -102,6 +125,7 @@ function postForm(lang: Language, register: Register, post?: PostRow) {
     input(lang, 'titleAr', ['Titre (arabe)', 'العنوان (بالعربية)'], post?.title_ar, `maxlength="160" ${arabic}`) +
     input(lang, 'summaryFr', ['Résumé (français)', 'الملخص (بالفرنسية)'], post?.summary_fr, 'maxlength="300"') +
     input(lang, 'summaryAr', ['Résumé (arabe)', 'الملخص (بالعربية)'], post?.summary_ar, `maxlength="300" ${arabic}`) +
+    writing(lang) +
     area(lang, 'bodyFr', ['Texte (français)', 'النص (بالفرنسية)'], post?.body_fr, 'required maxlength="12000"') +
     area(lang, 'bodyAr', ['Texte (arabe)', 'النص (بالعربية)'], post?.body_ar, `maxlength="12000" ${arabic}`) +
     input(lang, 'category', ['Catégorie', 'التصنيف'], post?.category, 'maxlength="60"') +
@@ -115,7 +139,7 @@ function postForm(lang: Language, register: Register, post?: PostRow) {
     input(lang, 'eventEnd', ['Fin', 'النهاية'], localInput(post?.event_ends_at), 'type="datetime-local"') +
     input(lang, 'placeFr', ['Lieu (français)', 'المكان (بالفرنسية)'], post?.place_fr, 'maxlength="160"') +
     input(lang, 'placeAr', ['Lieu (arabe)', 'المكان (بالعربية)'], post?.place_ar, `maxlength="160" ${arabic}`) + '</fieldset>' +
-    check(lang, 'pinned', ['Mettre en avant', 'تثبيت في الأعلى'], post?.pinned),
+    check(lang, 'pinned', ['Mettre en avant', 'تثبيت في الأعلى'], post?.pinned) + textPreview(lang),
     ['Enregistrer l’article', 'حفظ المقال']);
 }
 
@@ -125,10 +149,11 @@ function pageForm(lang: Language, row?: PageRow) {
       'required maxlength="60" pattern="[a-z0-9]+(-[a-z0-9]+)*" dir="ltr"') +
     input(lang, 'titleFr', ['Titre (français)', 'العنوان (بالفرنسية)'], row?.title_fr, 'required maxlength="160"') +
     input(lang, 'titleAr', ['Titre (arabe)', 'العنوان (بالعربية)'], row?.title_ar, `maxlength="160" ${arabic}`) +
+    writing(lang) +
     area(lang, 'bodyFr', ['Texte (français)', 'النص (بالفرنسية)'], row?.body_fr, 'required maxlength="12000"') +
     area(lang, 'bodyAr', ['Texte (arabe)', 'النص (بالعربية)'], row?.body_ar, `maxlength="12000" ${arabic}`) +
     input(lang, 'position', ['Ordre dans le menu', 'الترتيب في القائمة'], row?.position ?? 0, 'type="number" min="0" max="999"') +
-    check(lang, 'inMenu', ['Afficher dans le menu', 'إظهار في القائمة'], row ? row.in_menu : true),
+    check(lang, 'inMenu', ['Afficher dans le menu', 'إظهار في القائمة'], row ? row.in_menu : true) + textPreview(lang),
     ['Enregistrer la page', 'حفظ الصفحة']);
 }
 
