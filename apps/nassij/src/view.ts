@@ -212,6 +212,8 @@ const errors: Record<string, Text> = {
   TAKEOVER_CLOSED: ['La reprise des adhésions est close : une nouvelle adhésion suit l’admission ordinaire, avec son règlement.',
     'أغلق استرجاع الانخراطات: كل انخراط جديد يتبع القبول العادي مع دفع الاشتراك.'],
   IMPORT_EMPTY: ['Le fichier ne contient aucune ligne.', 'الملف لا يحتوي على أي سطر.'],
+  DOCUMENT_PLACEHOLDER: ['Ce texte contient un champ inconnu.', 'يحتوي هذا النص على حقل غير معروف.'],
+  DOCUMENT_FIELD_REQUIRED: ['Ce modèle demande une personne ou un objet.', 'يتطلب هذا النموذج شخصا أو موضوعا.'],
   NOT_FOUND: ['Élément introuvable.', 'العنصر غير موجود.'],
   INVALID_DATE_RANGE: ['Vérifiez les dates.', 'تحقق من التواريخ.'],
   SETUP_ACCESS_DENIED: ['Vérifiez le secret d’installation.', 'تحقق من سر التثبيت.'],

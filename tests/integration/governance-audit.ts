@@ -1313,6 +1313,35 @@ export async function governanceAudit(
   assert.deepEqual(templatesApi.json().templates,
     ['minutes', 'moral-report', 'financial-report', 'correspondence', 'transmission-dossier']);
 
+  // ED-047: a versioned model, continuous numbering and a register that can be searched and registerFile.
+  const documents = (command: object, cookie = manager.cookie) => h.call('/api/v1/documents/commands', 'POST', command, cookie);
+  const model = { action: 'document.model', code: 'convocation-fictive', prefix: 'CONV', titleFr: 'Courrier fictif',
+    titleAr: 'مراسلة وهمية', bodyFr: 'N° {{numero}} — {{organisation}}, {{siege}} : {{objet}}', bodyAr: '{{numero}} {{objet}}' };
+  assert.equal((await documents(model, stranger.cookie)).statusCode, 403);
+  assert.match((await documents({ ...model, bodyFr: '{{inconnu}}' })).body, /DOCUMENT_PLACEHOLDER/);
+  const modelReply = await documents(model);
+  assert.equal(modelReply.statusCode, 200, modelReply.body);
+  const order = { action: 'document.issue', operationId: randomUUID(), modelId: modelReply.json().id, subject: '=Objet fictif' };
+  assert.match((await documents({ ...order, subject: undefined })).body, /DOCUMENT_FIELD_REQUIRED/);
+  assert.equal((await documents(order)).statusCode, 200);
+  assert.equal((await documents(order)).statusCode, 200);
+  assert.equal((await documents({ ...order, operationId: randomUUID() })).statusCode, 200);
+  const numbers = (await rows('SELECT number FROM document_issued ORDER BY number')).map((row) => String(row.number));
+  assert.deepEqual(numbers.map((number) => number.slice(-4)), ['0001', '0002']);
+  // A new version changes what is issued afterwards, never what was already issued.
+  const revised = await documents({ ...model, bodyFr: 'Nouveau texte {{numero}}' });
+  assert.equal(revised.statusCode, 200, revised.body);
+  assert.equal((await documents({ ...order, operationId: randomUUID() })).statusCode, 404);
+  const shown = await get(manager, '/documents/' + order.operationId + '?lang=fr');
+  assert.equal(shown.statusCode, 200, shown.body);
+  assert.match(shown.body, /=Objet fictif/);
+  assert.equal((await documents({ action: 'document.cancel', documentId: order.operationId, reason: 'Erreur fictive' })).statusCode, 200);
+  assert.match((await get(manager, '/documents?lang=ar&q=CONV')).body, /ملغاة/);
+  const registerFile = await get(manager, '/documents.csv');
+  assert.match(registerFile.body, /Courrier fictif/);
+  assert.equal((await get(stranger, '/documents')).statusCode, 403);
+  assert.equal((await get(stranger, '/documents/' + order.operationId)).statusCode, 403);
+
   const [officeRow] = await rows('SELECT id FROM governance_office LIMIT 1');
   if (officeRow) {
     assert.equal((await get(stranger, '/governance/handover/' + officeRow.id)).statusCode, 403);
