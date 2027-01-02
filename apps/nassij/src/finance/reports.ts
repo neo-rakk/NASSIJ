@@ -195,7 +195,7 @@ export async function annualReport(pool: Pool, session: string | undefined, exer
       debit: Number(row.debit), credit: Number(row.credit) }));
     const [budgets] = await db.execute<RowDataPacket[]>(
       `SELECT l.code,l.label,s.label AS section,CAST(b.amount AS CHAR) AS amount FROM finance_budget b
-       JOIN finance_account l ON l.id=b.expense_account_id LEFT JOIN activity_section s ON s.id=b.section_id
+       JOIN finance_account l ON l.id=b.ledger_id LEFT JOIN activity_section s ON s.id=b.section_id
        WHERE b.exercise_id=? AND b.state='approved' ORDER BY l.code,s.label`, [exercise]);
     const [funds] = await db.execute<RowDataPacket[]>(
       `SELECT f.label,f.restriction_text,
