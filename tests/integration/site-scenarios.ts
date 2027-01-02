@@ -268,7 +268,9 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.match(shown.body, /tpl-columns[\s\S]*Devise en aperçu/);
   assert.match(shown.body, /\/communication\/theme\.css\?accent=%231d3557&amp;secondary=%2314213d/);
   assert.doesNotMatch(shown.body, /block-news/);
-  assert.equal((await preview(editor, layout)).statusCode, 403);
+  // Whoever prepares a draft may look at it; nothing is recorded, and others are refused.
+  assert.equal((await preview(editor, layout)).statusCode, 200);
+  assert.equal((await preview(stranger, layout)).statusCode, 403);
   const written = await textPreview(editor);
   assert.equal(written.statusCode, 200, written.body);
   assert.match(written.body, /class="callout"/);
