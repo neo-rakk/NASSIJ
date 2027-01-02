@@ -36,6 +36,7 @@ import { registerArchives } from './archives/http.ts';
 import { registerRequests } from './requests/http.ts';
 import { registerAssets } from './assets/http.ts';
 import { registerDocuments } from './documents/http.ts';
+import { registerDataRights } from './identity/rights.ts';
 import { registerTakeover } from './takeover/http.ts';
 import { registerUiAssets } from '../../../packages/ui/src/assets.ts';
 import { stylesheet } from '../../../packages/ui/src/styles.ts';
@@ -363,6 +364,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   registerTakeover(app, pool, config, token, requireOrigin);
   registerAssets(app, pool, config, token, requireOrigin);
   registerDocuments(app, pool, config, token, requireOrigin);
+  registerDataRights(app, pool, config, token, requireOrigin);
   await registerArchives(app, pool, config, token, requireOrigin);
   await registerRequests(app, pool, config, token, requireOrigin);
   registerDebts(app, pool, config, token, requireOrigin);

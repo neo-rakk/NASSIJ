@@ -29,6 +29,7 @@ const groups: { label: NavGroup['label']; items: Entry[] }[] = [
   ] },
   { label: ['Mon espace', 'فضائي'], items: [
     { href: '/identity', label: ['Mon dossier', 'ملفي'], icon: 'person', when: person },
+    { href: '/identity/privacy', label: ['Mes données', 'بياناتي'], icon: 'shield', when: person },
     { href: '/family', label: ['Espace famille', 'فضاء الأسرة'], icon: 'family', when: person },
     { href: '/activities/mine', label: ['Mes activités', 'نشاطاتي'], icon: 'calendar', when: person },
     { href: '/finance/mine', label: ['Mes cotisations', 'اشتراكاتي'], icon: 'money', when: person },
@@ -45,6 +46,8 @@ const groups: { label: NavGroup['label']; items: Entry[] }[] = [
     { href: '/archives', label: ['Documents et archives', 'الوثائق والأرشيف'], icon: 'file', when: broad('governance.manage') },
     { href: '/documents', label: ['Modèles et documents', 'النماذج والوثائق'], icon: 'file',
       when: broad('governance.read', 'governance.manage') },
+    { href: '/identity/privacy/requests', label: ['Demandes sur les données', 'طلبات حول البيانات'], icon: 'shield',
+      when: broad('people.manage') },
     { href: '/identity/review', label: ['Demandes familiales', 'طلبات الأسر'], icon: 'people',
       when: (rights) => rights.any.has('family.decide') },
     { href: '/governance', label: ['Gouvernance', 'الحوكمة'], icon: 'governance', when: governance },
