@@ -111,6 +111,22 @@ export async function resourceDesk(
   });
 }
 
+export async function batchDesk(pool: Pool, session: string | undefined, config: AssociationConfig) {
+  return transaction(pool, async (db) => {
+    const actor = await staff(db, session);
+    if (!actor.manage) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const { rights } = await installedEdition(db, config);
+    if (!hasFeature(rights, 'ED-012')) throw new RequestError(403, 'PRO_FEATURE_REQUIRED');
+    const org = await organisation(db);
+    const groups = await rows(db, groupList + ' WHERE s.organisation_id=? AND g.archived_at IS NULL ORDER BY s.label,g.label', [org.id]);
+    const batches = await rows(db,
+      `SELECT b.id,b.run_on,b.reference,b.executed_at,b.moved,b.refused,b.failure,s.label AS source,d.label AS target
+       FROM activity_batch b JOIN activity_group s ON s.id=b.source_group_id JOIN activity_group d ON d.id=b.target_group_id
+       WHERE b.organisation_id=? AND b.cancelled_at IS NULL ORDER BY b.executed_at IS NOT NULL,b.run_on DESC LIMIT 50`, [org.id]);
+    return { groups, batches };
+  });
+}
+
 export async function groupDetail(pool: Pool, session: string | undefined, group: string, config: AssociationConfig) {
   return transaction(pool, async (db) => {
     const actor = await staff(db, session);

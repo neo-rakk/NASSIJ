@@ -12,7 +12,7 @@ import { editionSuggestion } from '../edition.ts';
 import { installedEdition } from '../identity/context.ts';
 import { ticketForDisplay } from '../cards/tickets.ts';
 import { printTicket } from '../cards/ticket-view.ts';
-import { operateActivities } from './commands.ts';
+import { operateActivities, runBatches, simulateBatch } from './commands.ts';
 import { claimDesk,requestClaim } from './claims.ts';
 import { activityCommand } from './form.ts';
 import { operateSportCatalogue, sportCatalogue, sportDirectory, sportHistory, sportScope } from './sport-catalogue.ts';
@@ -30,16 +30,16 @@ import {
 import type { Followed, Upload } from './public.ts';
 import {
   activityHome, applicationDetail, applicationDocument, applicationQueue, gradeAdmin, groupDetail, myActivities,
-  offerAdmin, publicOffers, resourceDesk,
+  offerAdmin, publicOffers, resourceDesk, batchDesk,
 } from './queries.ts';
 import type { PublicOffer } from './queries.ts';
 import {
   applicationPage, claimsPage, gradesPage, groupPage, homePage, minePage, offerPage, offersAdminPage, offersPage, queuePage,
-  resourcesPage, submittedPage, trackingPage,
+  resourcesPage, batchPage, submittedPage, trackingPage,
 } from './view.ts';
 
 const record = z.record(z.string(), z.string());
-const returnPath = /^\/activities(?:\/(?:offers|grades|applications|resources|groups\/[0-9a-f-]{36}|applications\/[0-9a-f-]{36}))?$/;
+const returnPath = /^\/activities(?:\/(?:offers|grades|applications|resources|batches|groups\/[0-9a-f-]{36}|applications\/[0-9a-f-]{36}))?$/;
 const identifier = z.object({ id: z.uuid() });
 const html = 'text/html; charset=utf-8';
 
@@ -355,6 +355,25 @@ export async function registerActivities(
     return show(reply, resourcesPage(language(request.query), recette, await resourceDesk(pool, session(request), config,
       period && { from: slot(period.startsAt), to: slot(period.endsAt) }), err(request)));
   });
+  app.get('/activities/batches', async (request, reply) => {
+    const chosen = z.object({ from: z.uuid(), to: z.uuid() }).safeParse(request.query).data;
+    const data = await batchDesk(pool, session(request), config);
+    let preview;
+    let failure = err(request);
+    if (chosen) {
+      try {
+        preview = { ...chosen, ...await simulateBatch(pool, config, session(request), chosen.from, chosen.to) };
+      } catch (error) {
+        failure = refused(error).code;
+      }
+    }
+    return show(reply, batchPage(language(request.query), recette, data, preview, failure));
+  });
+  // Prepared transfers run while the server runs, without a permanent worker.
+  const due = setInterval(() => {
+    runBatches(pool, config).catch(() => app.log.error({ code: 'BATCH_FAILED' }));
+  }, 60_000).unref();
+  app.addHook('onClose', async () => clearInterval(due));
   app.post('/activities/command', submit, async (request, reply) => {
     const form = body(request);
     const target = returnPath.test(form.returnTo ?? '') ? form.returnTo! : '/activities';

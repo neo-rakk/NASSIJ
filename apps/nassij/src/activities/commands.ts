@@ -57,6 +57,8 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('assignment.end'), assignmentId: id, reference }),
   z.strictObject({ action: z.literal('assignment.transfer'), assignmentId: id, groupId: id,
     derogationReference: reference.optional(), reference }),
+  z.strictObject({ action: z.literal('batch.transfer'), groupId: id, targetId: id, runOn: z.iso.date().optional(), reference }),
+  z.strictObject({ action: z.literal('batch.cancel'), batchId: id, reference }),
   z.strictObject({ action: z.literal('session.plan'), groupId: id, startsAt: z.iso.datetime(), endsAt: z.iso.datetime(),
     place: z.string().trim().min(1).max(160), weeks: z.number().int().min(1).max(52).default(1), reference }),
   z.strictObject({ action: z.literal('session.plan-advanced'), groupId: id, startsAt: z.iso.datetime(), endsAt: z.iso.datetime(),
@@ -277,6 +279,60 @@ async function endAssignment(operation: Operation, assignment: string, proof: st
     [proof, current.id]);
   await operation.log(current.id, proof);
   return current;
+}
+
+// Each person goes through the ordinary end and assignment rules; whoever is refused stays where they were.
+async function transferMembers(operation: Operation, from: string, to: string, proof: string) {
+  if (from === to) throw new RequestError(422, 'INVALID_INPUT');
+  await requireGroup(operation, from);
+  const target = await requireGroup(operation, to);
+  const [members] = await operation.db.execute<(RowDataPacket & { id: string; person_id: string; name: string })[]>(
+    `SELECT a.id,a.person_id,p.name FROM activity_assignment a JOIN identity_person p ON p.id=a.person_id
+     WHERE a.group_id=? AND a.role='member' AND a.ended_at IS NULL ORDER BY p.name,p.id`, [from]);
+  const moved: string[] = [];
+  const refused: { name: string; code: string }[] = [];
+  for (const member of members) {
+    await operation.db.query('SAVEPOINT batch_member');
+    try {
+      await endAssignment(operation, member.id, proof);
+      await assign(operation, target, member.person_id, 'member', proof);
+      moved.push(member.name);
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      await operation.db.query('ROLLBACK TO SAVEPOINT batch_member');
+      refused.push({ name: member.name, code: error.code });
+    }
+  }
+  return { moved, refused };
+}
+
+async function prepareBatch(operation: Operation, command: Of<'batch.transfer'>) {
+  const { db, context } = operation;
+  requireFeature(context, 'ED-012');
+  if (!command.runOn) {
+    const result = await transferMembers(operation, command.groupId, command.targetId, command.reference);
+    await operation.log(command.targetId, command.reference);
+    return result;
+  }
+  if (command.runOn < civilToday()) throw new RequestError(422, 'INVALID_DATE_RANGE');
+  if (command.groupId === command.targetId) throw new RequestError(422, 'INVALID_INPUT');
+  await requireGroup(operation, command.groupId);
+  await requireGroup(operation, command.targetId);
+  const batch = randomUUID();
+  await db.execute(`INSERT INTO activity_batch (id,organisation_id,source_group_id,target_group_id,run_on,reference,account_id)
+    VALUES (?,?,?,?,?,?,?)`,
+  [batch, context.organisationId, command.groupId, command.targetId, command.runOn, command.reference, operation.accountId]);
+  await operation.log(batch, command.reference);
+  return { id: batch };
+}
+
+async function cancelBatch(operation: Operation, command: Of<'batch.cancel'>) {
+  const [result] = await operation.db.execute<ResultSetHeader>(`UPDATE activity_batch SET cancelled_at=UTC_TIMESTAMP(3)
+    WHERE id=? AND organisation_id=? AND executed_at IS NULL AND cancelled_at IS NULL`,
+  [command.batchId, operation.context.organisationId]);
+  if (!result.affectedRows) throw new RequestError(404, 'NOT_FOUND');
+  await operation.log(command.batchId, command.reference);
+  return { done: true };
 }
 
 const week = 7 * 86_400_000;
@@ -952,6 +1008,8 @@ async function run(operation: Operation, command: ActivityCommand, config: Assoc
       return { id: await assign(operation, await requireGroup(operation, command.groupId), previous.person_id, previous.role,
         command.reference, { derogation: command.derogationReference }) };
     }
+    case 'batch.transfer': return prepareBatch(operation, command);
+    case 'batch.cancel': return cancelBatch(operation, command);
     case 'session.plan':
     case 'session.plan-advanced': return planSessions(operation, command);
     case 'session.offer': return linkSessionOffer(operation,command);
@@ -1076,6 +1134,74 @@ export async function operateActivities(pool: Pool, config: AssociationConfig, i
   });
 }
 
+
+async function batchOperation(
+  db: PoolConnection, config: AssociationConfig, context: Operation['context'], account: string, person: string,
+): Promise<Operation> {
+  const grants = await liveGrants(db, person);
+  const holds = async (permission: Permission) => grants.some((grant) => grant.permission === permission &&
+    grant.family_id === null && grant.organ_id === null);
+  const demand = async (permission: Permission) => {
+    if (!await holds(permission)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+  };
+  await demand('activities.manage');
+  requireFeature(context, 'ED-012');
+  return { db, context, personId: person, accountId: account, ninKeys: config.ninKeys, holds, demand,
+    log: (subject, proof) => journalIdentity(db, context, { actor: account, action: 'batch.transfer', subject, reference: proof }) };
+}
+
+// What applying now would do. Everything is undone before the transaction ends.
+export async function simulateBatch(
+  pool: Pool, config: AssociationConfig, session: string | undefined, from: string, to: string,
+) {
+  return transaction(pool, async (db) => {
+    const context = await requireMutationContext(db, config);
+    const actor = await individualActor(db, session);
+    const operation = await batchOperation(db, config, context, actor.accountId, actor.personId);
+    await db.query('SAVEPOINT batch_simulation');
+    const result = await transferMembers(operation, from, to, 'simulation');
+    await db.query('ROLLBACK TO SAVEPOINT batch_simulation');
+    return result;
+  });
+}
+
+// Runs what is due, under the authority its author still holds on that day.
+export async function runBatches(pool: Pool, config: AssociationConfig) {
+  const [due] = await pool.query<(RowDataPacket & {
+    id: string; source_group_id: string; target_group_id: string; reference: string; account_id: string;
+  })[]>(`SELECT id,source_group_id,target_group_id,reference,account_id FROM activity_batch
+    WHERE executed_at IS NULL AND cancelled_at IS NULL AND failure IS NULL AND run_on<=? ORDER BY run_on,id LIMIT 10`,
+  [civilToday()]);
+  let done = 0;
+  for (const batch of due) {
+    try {
+      done += await transaction(pool, async (db) => {
+        const context = await requireMutationContext(db, config);
+        const [claim] = await db.execute<RowDataPacket[]>(
+          'SELECT id FROM activity_batch WHERE id=? AND executed_at IS NULL AND cancelled_at IS NULL FOR UPDATE', [batch.id]);
+        if (!claim.length) return 0;
+        const [authors] = await db.execute<(RowDataPacket & { person_id: string })[]>(
+          'SELECT p.person_id FROM account_person p JOIN account a ON a.id=p.account_id AND a.enabled=1 WHERE a.id=?',
+          [batch.account_id]);
+        if (!authors[0]) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+        const operation = await batchOperation(db, config, context, batch.account_id, authors[0].person_id);
+        const result = await transferMembers(operation, batch.source_group_id, batch.target_group_id, batch.reference);
+        await db.execute('UPDATE activity_batch SET executed_at=UTC_TIMESTAMP(3),moved=?,refused=? WHERE id=?',
+          [result.moved.length, result.refused.length, batch.id]);
+        await operation.log(batch.id, batch.reference);
+        return 1;
+      });
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      // A suspended licence is temporary; the other refusals need a person.
+      if (error.code !== 'LICENCE_MUTATIONS_UNAVAILABLE') {
+        await pool.execute('UPDATE activity_batch SET failure=? WHERE id=? AND executed_at IS NULL',
+          [error.code.slice(0, 50), batch.id]);
+      }
+    }
+  }
+  return done;
+}
 
 // The restricted scanner path has no personal identity or broad activity permission.
 // Only the already-authorized session may use the existing QR attendance writer.
