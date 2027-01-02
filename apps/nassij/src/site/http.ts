@@ -9,6 +9,7 @@ import { esc, language, t } from '../view.ts';
 import type { Text } from '../view.ts';
 import { communicationPage } from './admin-view.ts';
 import { agendaPage } from './agenda-view.ts';
+import { favourites, toggleFavourite } from './favourites.ts';
 import { readListing } from './agenda.ts';
 import { blocksPage } from './blocks-view.ts';
 import { addMedia, assertReadable, operateSite, siteRights } from './commands.ts';
@@ -73,7 +74,8 @@ export async function registerSite(
   app.get('/site/events', async (request, reply) => {
     const site = await publishedSite(pool);
     const reader = await viewer(pool, session(request));
-    return show(reply, eventsPage(await shell(request, site, reader), await upcomingEvents(pool, reader, 60)));
+    return show(reply, eventsPage(await shell(request, site, reader), await upcomingEvents(pool, reader, 60),
+      favourites(request.headers.cookie)));
   });
   app.get('/site/news/:id', async (request, reply) => {
     const site = await publishedSite(pool);
@@ -119,6 +121,13 @@ export async function registerSite(
   };
   // Two long texts, percent-encoded Arabic included.
   const submit = { preHandler: origin, bodyLimit: 256 * 1024, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
+  app.post('/site/favourite', submit, async (request, reply) => {
+    await publishedSite(pool);
+    const id = z.object({ id: z.uuid() }).safeParse(request.body);
+    if (!id.success) throw new RequestError(422, 'INVALID_INPUT');
+    reply.header('Set-Cookie', toggleFavourite(request.headers.cookie, id.data.id, config.origin.startsWith('https:')));
+    return reply.redirect('/site/events?lang=' + language(request.query), 303);
+  });
   app.get('/site/agenda/:id', async (request, reply) => {
     const id = z.uuid().safeParse((request.params as { id: string }).id);
     if (!id.success) throw new RequestError(404, 'NOT_FOUND');
