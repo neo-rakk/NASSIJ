@@ -297,6 +297,10 @@ export async function governanceScenarios(
     assert.match(arabic.body, /lang="ar" dir="rtl"/);
     assert.equal((await h.call(route, 'GET')).statusCode, 401);
   }
+  // The workspace explains where to go and never shows an empty heading.
+  const guided = (await h.call('/governance', 'GET', undefined, viewer.cookie)).body;
+  assert.match(guided, /Consulter et préparer[\s\S]*href="\/governance\/organs\?lang=fr">Organes<\/a><br>/);
+  assert.doesNotMatch(guided, /Rien à signaler/);
   const outsider = await user('externe');
   assert.equal((await h.call('/governance/meetings/' + again, 'GET', undefined, outsider.cookie)).statusCode, 404);
   assert.equal((await h.call('/governance/organs/' + bureau, 'GET', undefined, outsider.cookie)).statusCode, 404);
