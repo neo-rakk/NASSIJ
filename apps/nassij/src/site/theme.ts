@@ -54,6 +54,10 @@ export const siteCss = `
 html[lang=ar] .site,.site:lang(ar){line-height:1.8}
 .hero{background-image:linear-gradient(135deg,rgb(0 0 0/0),rgb(0 0 0/28%))}
 .cards>li:focus-within,.cards>li:hover{border-color:var(--accent)}
+.block img{max-width:100%;height:auto;border-radius:var(--site-radius,.8rem)}
+.faq{border:1px solid var(--nj-line);border-radius:var(--site-radius,.8rem);background:#fff;padding:.9rem 1.15rem;margin-block-end:.6rem}.faq summary{font-weight:700;cursor:pointer}
+.block-cta{background:#fff;border:2px solid var(--accent);border-radius:var(--site-radius,.8rem);padding:1.75rem;text-align:center}.block-cta>h2{border:0}
+.cards.proof>li{border-block-start:4px solid var(--accent)}
 .cards{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr));padding:0;list-style:none;margin:0}
 .cards>li{border:1px solid var(--nj-line);border-radius:var(--site-radius,.8rem);background:#fff;padding:1.15rem;box-shadow:0 1px 3px rgb(32 49 47/8%)}
 .cards h2,.cards h3{margin-block:.25rem .5rem;font-size:1.15rem}.cards img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:.5rem;margin-block-end:.75rem}

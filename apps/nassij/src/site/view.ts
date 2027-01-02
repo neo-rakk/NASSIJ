@@ -2,6 +2,9 @@
 import type { PublicOffer } from '../activities/queries.ts';
 import { esc, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
+import { blockNames } from './blocks-view.ts';
+import { blocksFrom, dataBlocks } from './blocks.ts';
+import type { Block } from './blocks.ts';
 import { homeBlocks } from './content.ts';
 import type { PageRow, PostRow, SectionRow, Site, Viewer } from './queries.ts';
 import { richText } from './text.ts';
@@ -171,9 +174,40 @@ ${section.discipline ? '<p class="meta"><bdi>' + esc(section.discipline) + '</bd
   },
 };
 
+// A block the association wrote, or a business block under the title it chose.
+function drawBlock(shell: Shell, data: Landing, item: Block) {
+  const { lang } = shell;
+  const title = localised(lang, item.titleFr, item.titleAr);
+  if ((dataBlocks as readonly string[]).includes(item.type)) {
+    const content = homeContent[item.type as typeof homeBlocks[number]](shell, data);
+    return title.text ? content.replace(/(<h2 id="[^"]*">)[^<]*(<\/h2>)/, (_all, open: string, close: string) =>
+      open + esc(title.text) + close) : content;
+  }
+  const list = item.items ?? [];
+  const intro = prose(lang, item.textFr, item.textAr);
+  const cards = (kind: string) => list.length ? `<ul class="cards ${kind}">` + list.map((entry) =>
+    `<li class="card">${tag(lang, 'h3', entry.titleFr, entry.titleAr)}${prose(lang, entry.textFr, entry.textAr)}</li>`).join('') + '</ul>' : '';
+  const questions = list.map((entry) => {
+    const question = localised(lang, entry.titleFr, entry.titleAr);
+    return `<details class="faq"><summary${question.attrs}>${esc(question.text)}</summary>${prose(lang, entry.textFr, entry.textAr)}</details>`;
+  }).join('');
+  const label = localised(lang, item.buttonFr, item.buttonAr);
+  const link = item.target ? `<p><a class="cta" href="${linkRoutes[item.target]}?lang=${lang}"${label.attrs}>${
+    label.text ? esc(label.text) : t(lang, ['En savoir plus', 'المزيد'])}</a></p>` : '';
+  const body = item.type === 'text' ? intro + (item.mediaId ? image(item.mediaId, '', ' loading="lazy"') : '')
+    : item.type === 'steps' ? intro + cards('steps') : item.type === 'proof' ? intro + cards('proof')
+    : item.type === 'faq' ? intro + questions : intro + link;
+  // An empty block shows nothing at all.
+  if (!body) return '';
+  const heading = title.text ? `<h2 id="h-${item.id}"${title.attrs}>${esc(title.text)}</h2>`
+    : `<h2 id="h-${item.id}">${t(lang, blockNames[item.type])}</h2>`;
+  return `<section class="block block-${item.type}" aria-labelledby="h-${item.id}">${heading}${body}</section>`;
+}
+const linkRoutes = { offers: '/inscriptions', contact: '/site/contact', events: '/site/events', news: '/site/news' };
+
 export function landingPage(shell: Shell, data: Landing) {
   const { lang, site } = shell;
-  const order = site.settings.home ?? homeBlocks;
+  const blocks = (site.settings.blocks ?? blocksFrom(site.settings.home ?? homeBlocks)).filter((item) => !item.hidden);
   const picture = site.settings.heroId ? image(site.settings.heroId, '') : '';
   const { ctaTarget, ctaLabelFr, ctaLabelAr } = site.settings;
   const targets: Record<typeof ctaTarget, [string, Text]> = {
@@ -187,8 +221,9 @@ export function landingPage(shell: Shell, data: Landing) {
   const hero = `<div class="hero"><div class="wrap"><div><h1>${esc(site.name)}</h1>
 ${tag(lang, 'p', site.settings.taglineFr, site.settings.taglineAr, ' class="tagline"')}${join}</div>${picture}</div></div>`;
   // Upcoming events stand beside the page: on the right in French, on the left in Arabic, below on a phone.
-  const side = order.includes('events') ? homeContent.events(shell, data) : '';
-  const main = order.filter((id) => id !== 'events').map((id) => homeContent[id](shell, data)).join('');
+  const draw = (item: Block) => drawBlock(shell, data, item);
+  const side = blocks.filter((item) => item.type === 'events').map(draw).join('');
+  const main = blocks.filter((item) => item.type !== 'events').map(draw).join('');
   return layout(shell, '/', t(lang, ['Accueil', 'الرئيسية']),
     `<div class="home${side ? ' has-side' : ''}"><div class="home-main">${main}</div>${side ? `<aside class="side">${side}</aside>` : ''}</div>`, hero);
 }

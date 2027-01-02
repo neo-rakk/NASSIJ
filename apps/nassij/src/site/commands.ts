@@ -11,7 +11,9 @@ import { quotaBytes } from '../configuration/settings.ts';
 import { individualActor, liveGrants, sqlTime } from '../identity/access.ts';
 import { hasFeature, journalIdentity, requireFeature, requireMutationContext } from '../identity/context.ts';
 import type { Context, Rights } from '../identity/context.ts';
-import { contrastWithWhite, mediaDetails, siteCommands } from './content.ts';
+import { blockList, blocksFrom, changeBlocks } from './blocks.ts';
+import type { Block, BlockCommand } from './blocks.ts';
+import { contrastWithWhite, mediaDetails, siteCommands, siteSettings } from './content.ts';
 import { cleanImage } from './image.ts';
 import { pageTemplates } from './page-templates.ts';
 
@@ -55,8 +57,11 @@ export function assertReadable(settings: { accent?: string; secondary?: string }
 
 async function saveSettings(operation: Operation, command: Extract<Command, { action: 'settings.save' }>) {
   operation.demand('publish');
-  const settings: Partial<typeof command> = { ...command };
+  const settings: Partial<typeof command> & { blocks?: Block[] } = { ...command };
   delete settings.action;
+  // The settings form does not carry the blocks: the published ones stay.
+  const published = (await storedSettings(operation)).blocks;
+  if (published) settings.blocks = published;
   if (settings.hideNassijSignature !== undefined && !hasFeature(operation.context, 'ED-054')) {
     requireFeature(operation.context, 'ED-054');
   }
@@ -75,6 +80,46 @@ async function saveSettings(operation: Operation, command: Extract<Command, { ac
   await operation.db.execute('INSERT INTO site_setting (organisation_id,version,settings,account_id) VALUES (?,?,?,?)',
     [operation.context.organisationId, Number(versions[0]!.version) + 1, JSON.stringify(settings), operation.account]);
   return operation.context.organisationId;
+}
+
+async function storedSettings(operation: Operation) {
+  const [rows] = await operation.db.execute<(RowDataPacket & { settings: unknown })[]>(
+    'SELECT settings FROM site_setting WHERE organisation_id=? ORDER BY version DESC LIMIT 1 FOR UPDATE',
+    [operation.context.organisationId]);
+  const stored = rows[0]?.settings;
+  return siteSettings.parse(typeof stored === 'string' ? JSON.parse(stored) : stored ?? {});
+}
+
+// The draft starts from what visitors see, and reaches them only through publication.
+async function changeLayout(operation: Operation, command: BlockCommand) {
+  operation.demand(command.action === 'layout.publish' ? 'publish' : 'edit');
+  const { db, context } = operation;
+  const organisation = context.organisationId;
+  const settings = await storedSettings(operation);
+  const [drafts] = await db.execute<(RowDataPacket & { blocks: unknown })[]>(
+    'SELECT blocks FROM site_draft WHERE organisation_id=? FOR UPDATE', [organisation]);
+  const draft = drafts[0] && blockList.parse(typeof drafts[0].blocks === 'string' ? JSON.parse(drafts[0].blocks) : drafts[0].blocks);
+  if (command.action === 'layout.discard') {
+    await db.execute('DELETE FROM site_draft WHERE organisation_id=?', [organisation]);
+    return organisation;
+  }
+  if (command.action === 'layout.publish') {
+    if (!draft) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    for (const block of draft) await assertMedia(operation, block.mediaId);
+    const [versions] = await db.execute<(RowDataPacket & { version: number })[]>(
+      'SELECT COALESCE(MAX(version),0) AS version FROM site_setting WHERE organisation_id=?', [organisation]);
+    await db.execute('INSERT INTO site_setting (organisation_id,version,settings,account_id) VALUES (?,?,?,?)',
+      [organisation, Number(versions[0]!.version) + 1, JSON.stringify({ ...settings, blocks: draft }), operation.account]);
+    await db.execute('DELETE FROM site_draft WHERE organisation_id=?', [organisation]);
+    return organisation;
+  }
+  if (command.action === 'layout.edit') await assertMedia(operation, command.mediaId);
+  const next = changeBlocks(draft ?? settings.blocks ?? blocksFrom(settings.home, organisation), command);
+  if (!next) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  await db.execute(`INSERT INTO site_draft (organisation_id,blocks,account_id) VALUES (?,?,?)
+    ON DUPLICATE KEY UPDATE blocks=VALUES(blocks),account_id=VALUES(account_id),updated_at=UTC_TIMESTAMP(3)`,
+    [organisation, JSON.stringify(blockList.parse(next)), operation.account]);
+  return organisation;
 }
 
 async function savePage(operation: Operation, command: Extract<Command, { action: 'page.save' }>) {
@@ -160,8 +205,11 @@ async function removeMedia(operation: Operation, id: string) {
     `SELECT id FROM site_post WHERE media_id=? AND state<>'archived' UNION ALL
      SELECT organisation_id FROM site_setting s WHERE organisation_id=? AND version=
        (SELECT MAX(version) FROM site_setting WHERE organisation_id=s.organisation_id)
-       AND (JSON_VALUE(settings,'$.logoId')=? OR JSON_VALUE(settings,'$.logoArId')=? OR JSON_VALUE(settings,'$.heroId')=?)`,
-    [id, operation.context.organisationId, id, id, id]);
+       AND (JSON_VALUE(settings,'$.logoId')=? OR JSON_VALUE(settings,'$.logoArId')=? OR JSON_VALUE(settings,'$.heroId')=?
+         OR JSON_SEARCH(settings,'one',?,NULL,'$.blocks[*].mediaId') IS NOT NULL)
+     UNION ALL SELECT organisation_id FROM site_draft WHERE organisation_id=?
+       AND JSON_SEARCH(blocks,'one',?,NULL,'$[*].mediaId') IS NOT NULL`,
+    [id, operation.context.organisationId, id, id, id, id, operation.context.organisationId, id]);
   if (used.length) throw new RequestError(409, 'MEDIA_IN_USE');
   const [result] = await operation.db.execute<ResultSetHeader>(
     'UPDATE site_media SET content=NULL,removed_at=UTC_TIMESTAMP(3) WHERE id=? AND organisation_id=? AND removed_at IS NULL',
@@ -186,6 +234,7 @@ async function apply(operation: Operation, command: Command) {
     case 'post.state': return setState(operation, 'site_post', command.postId, command.state);
     case 'section.present': return presentSection(operation, command);
     case 'media.remove': return removeMedia(operation, command.mediaId);
+    default: return changeLayout(operation, command);
   }
 }
 

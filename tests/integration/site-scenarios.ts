@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // Lot 5, first slice: the public site, its publications and who may write them.
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
@@ -279,6 +280,31 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   await app.listen({ host: address.hostname, port: Number(address.port) });
   const executablePath = process.env.NASSIJ_TEST_CHROME;
   assert.ok(executablePath, 'NASSIJ_TEST_CHROME est nécessaire pour le parcours navigateur');
+  // Blocks are composed in a draft, previewed, then published by someone entitled to it.
+  await ok(editor, { action: 'layout.add', type: 'faq' });
+  const drafted = await get('/communication/blocks?lang=fr', editor);
+  assert.equal(drafted.statusCode, 200, drafted.body);
+  assert.match(drafted.body, /Brouillon en cours/);
+  const added = [...drafted.body.matchAll(/name="blockId" value="([0-9a-f-]{36})"/g)].map((found) => found[1]!).at(-1)!;
+  await ok(editor, { action: 'layout.edit', blockId: added, titleFr: 'Questions fictives',
+    items: [{ titleFr: 'Comment adhérer ?', textFr: 'Réponse fictive.' }] });
+  assert.doesNotMatch((await get('/?lang=fr')).body, /Questions fictives/);
+  assert.match((await get('/communication/blocks/preview?lang=fr', editor)).body, /Comment adhérer/);
+  await refused(editor, { action: 'layout.publish' }, 'IDENTITY_ACCESS_DENIED');
+  await ok(publisher, { action: 'layout.publish' });
+  assert.match((await get('/?lang=fr')).body, /<summary>Comment adhérer \?<\/summary>/);
+  await ok(editor, { action: 'layout.toggle', blockId: added });
+  await ok(publisher, { action: 'layout.publish' });
+  assert.doesNotMatch((await get('/?lang=fr')).body, /Comment adhérer/);
+  await refused(editor, { action: 'layout.duplicate', blockId: randomUUID() }, 'REQUEST_STATE_CONFLICT');
+  await ok(editor, { action: 'layout.remove', blockId: added });
+  await ok(publisher, { action: 'layout.publish' });
+  // A published question stays for the browser audit below.
+  await ok(editor, { action: 'layout.add', type: 'faq' });
+  const kept = [...(await get('/communication/blocks?lang=fr', editor)).body.matchAll(/name="blockId" value="([0-9a-f-]{36})"/g)].map((found) => found[1]!).at(-1)!;
+  await ok(editor, { action: 'layout.edit', blockId: kept, items: [{ titleFr: 'Comment venir ?', titleAr: 'كيف', textFr: 'Par la porte principale.' }] });
+  await ok(publisher, { action: 'layout.publish' });
+
   const browser = await chromium.launch({ executablePath, headless: true });
   try {
     const context = await browser.newContext({ viewport: { width: 375, height: 780 } });
@@ -303,6 +329,8 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
     await context.addCookies([{ name: cookieName!, value: cookieValue!, url: config.origin }]);
     for (const lang of ['fr', 'ar']) {
       await audit('/communication?lang=' + lang + '&post=' + post);
+      await audit('/communication/blocks?lang=' + lang);
+      await screen.goto(config.origin + '/communication?lang=' + lang + '&post=' + post);
       await screen.locator('summary').filter({ hasText: lang === 'fr' ? 'Modèles de pages · Pro' : 'نماذج الصفحات · Pro' }).click();
       assert.equal(await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'ED-045 ' + lang);
       const templatesReport = await new AxeBuilder({ page: screen }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();

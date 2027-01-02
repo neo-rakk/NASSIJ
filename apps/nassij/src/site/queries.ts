@@ -4,6 +4,7 @@ import type { AssociationConfig } from '../config.ts';
 import { publicOffers } from '../activities/queries.ts';
 import { requireSession } from '../session.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { blockList, blocksFrom } from './blocks.ts';
 import { siteRights } from './commands.ts';
 import { siteSettings } from './content.ts';
 
@@ -111,7 +112,8 @@ export async function mediaFile(pool: Pool, reader: Viewer, token: string | unde
   const file = rows[0];
   if (!site || !file) throw new RequestError(404, 'NOT_FOUND');
   if (site.settings.enabled) {
-    if ([site.settings.logoId, site.settings.logoArId, site.settings.heroId].includes(id)) return file;
+    if ([site.settings.logoId, site.settings.logoArId, site.settings.heroId].includes(id) ||
+      site.settings.blocks?.some((block) => !block.hidden && block.mediaId === id)) return file;
     const [posts] = await pool.query<RowDataPacket[]>(
       `SELECT id FROM site_post WHERE media_id=? AND ${visiblePost} LIMIT 1`, [id, reader.member]);
     if (posts.length) return file;
@@ -123,6 +125,20 @@ export async function mediaFile(pool: Pool, reader: Viewer, token: string | unde
     throw error;
   }
   return file;
+}
+
+// What the editor works on: the draft if there is one, otherwise what visitors see.
+export async function layoutRegister(pool: Pool, token: string | undefined) {
+  const rights = await siteRights(pool, token);
+  const site = (await currentSettings(pool))!;
+  const [drafts] = await pool.execute<(RowDataPacket & { blocks: unknown })[]>(
+    'SELECT blocks FROM site_draft WHERE organisation_id=?', [site.organisationId]);
+  const stored = drafts[0]?.blocks;
+  const [media] = await pool.query<MediaRow[]>(
+    'SELECT id,alt_fr,alt_ar,size,consent_reference FROM site_media WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 100');
+  return { publish: rights.publish, site, media, drafted: drafts.length > 0,
+    blocks: drafts.length ? blockList.parse(typeof stored === 'string' ? JSON.parse(stored) : stored)
+      : site.settings.blocks ?? blocksFrom(site.settings.home, site.organisationId) };
 }
 
 export async function editorRegister(pool: Pool, token: string | undefined, selectedPage?: string) {
