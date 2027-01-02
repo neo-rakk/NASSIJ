@@ -3,6 +3,8 @@
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { civilToday } from '../profile.ts';
+import { findFramework } from '../governance/framework.ts';
 import { coversOrgan, individualActor, liveGrants } from '../identity/access.ts';
 import { requireSession } from '../session.ts';
 import { domainCodes, takeoverDomains } from './domains.ts';
@@ -47,6 +49,12 @@ export async function takeoverRegister(pool: Pool, session: string | undefined, 
     ) : [[] as TakeoverRecord[]];
     // The dates of the organisation are declared by whoever prepares or manages its governance.
     const declare = technical ? preparing || takeover.mode === 'new' : coversOrgan(grants, 'governance.manage');
-    return { takeover, domains, selected: open, records, declare };
+    const framework = await findFramework(db, organisation, civilToday());
+    // The functions the statutes provide for, by name: nobody has to know their codes.
+    const offices = (framework?.rules.organs ?? []).flatMap((organ) => organ.functions.map((item) => ({
+      value: organ.code + '|' + item.code, fr: organ.label.fr + ' — ' + item.label.fr, ar: organ.label.ar + ' — ' + item.label.ar,
+    })));
+    return {
+      offices, takeover, domains, selected: open, records, declare };
   });
 }

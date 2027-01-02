@@ -39,28 +39,30 @@ const form = (lang: Language, back: string, content: string, submit: Text) =>
 const proof = (lang: Language, id: string) => field(lang, 'reference', ['Référence de la pièce ou de la décision', 'مرجع الوثيقة أو القرار'],
   `required maxlength="120" id="${id}"`);
 
-const holderFields = (lang: Language, prefix: string) =>
-  field(lang, 'organ', ['Code de l’organe dans le référentiel', 'رمز الجهاز في المرجع'], `required maxlength="40" dir="ltr" id="${prefix}-organ"`) +
+const holderFields = (lang: Language, prefix: string, offices: Data['offices']) => offices.length
+  ? choose(lang, 'office', ['Fonction concernée', 'الوظيفة المعنية'],
+    offices.map((office) => [office.value, [esc(office.fr), esc(office.ar)]]), prefix + '-office')
+  : field(lang, 'organ', ['Code de l’organe dans le référentiel', 'رمز الجهاز في المرجع'], `required maxlength="40" dir="ltr" id="${prefix}-organ"`) +
   field(lang, 'function', ['Code de la fonction', 'رمز الوظيفة'], `required maxlength="40" dir="ltr" id="${prefix}-function"`);
 const proofFields = (lang: Language, prefix: string) =>
   choose(lang, 'provenance', ['Provenance', 'المصدر'], provenances.map((value) => [value, provenanceNames[value]]), prefix + '-provenance') +
   field(lang, 'evidence', ['Référence de la preuve', 'مرجع الإثبات'], `required maxlength="120" id="${prefix}-evidence"`);
 
-const mandateForm = (lang: Language, back: string) =>
+const mandateForm = (lang: Language, back: string, offices: Data['offices']) =>
   `<details><summary>${t(lang, ['Déclarer un mandat en cours', 'التصريح بعهدة جارية'])}</summary>` +
   form(lang, back, hidden('action', 'takeover.mandate') +
-    field(lang, 'person', ['Titulaire', 'صاحب العهدة'], 'required maxlength="120" id="mandate-person"') + holderFields(lang, 'mandate') +
+    field(lang, 'person', ['Titulaire', 'صاحب العهدة'], 'required maxlength="120" id="mandate-person"') + holderFields(lang, 'mandate', offices) +
     choose(lang, 'nature', ['Origine du mandat', 'أصل العهدة'], natures, 'mandate-nature') +
     field(lang, 'electedOn', ['Date de l’élection ou de la désignation, si établie', 'تاريخ الانتخاب أو التعيين إن كان ثابتا'], 'type="date" id="mandate-elected"') +
     field(lang, 'startsOn', ['Début réel du mandat', 'البداية الفعلية للعهدة'], 'type="date" required id="mandate-start"') +
     field(lang, 'endsOn', ['Fin du mandat', 'نهاية العهدة'], 'type="date" required id="mandate-end"') +
     proofFields(lang, 'mandate'), ['Enregistrer la déclaration', 'حفظ التصريح']) + '</details>';
 
-const obligationForm = (lang: Language, back: string) =>
+const obligationForm = (lang: Language, back: string, offices: Data['offices']) =>
   `<details><summary>${t(lang, ['Reprendre une obligation ou une décision non exécutée', 'استلام التزام أو قرار غير منفذ'])}</summary>` +
   form(lang, back, hidden('action', 'takeover.obligation') +
     field(lang, 'title', ['Ce qui reste à faire', 'ما بقي إنجازه'], 'required maxlength="200" id="obligation-title"') +
-    holderFields(lang, 'obligation') +
+    holderFields(lang, 'obligation', offices) +
     field(lang, 'originDate', ['Date d’origine, si établie', 'تاريخ المنشأ إن كان ثابتا'], 'type="date" id="obligation-origin"') +
     field(lang, 'dueOn', ['Échéance d’origine, même dépassée', 'الأجل الأصلي ولو انقضى'], 'type="date" required id="obligation-due"') +
     proofFields(lang, 'obligation'), ['Enregistrer', 'حفظ']) + '</details>';
@@ -110,8 +112,8 @@ function detail(lang: Language, data: Data, row: DomainRow) {
       `<br>${t(lang, ['Date d’origine', 'تاريخ المنشأ'])} : ${origin} · ${t(lang, ['Enregistré le', 'سجل في'])} <bdi dir="ltr">${esc(record.recorded_at.slice(0, 10))}</bdi>` +
       `<br>${t(lang, provenanceNames[record.provenance])} · <bdi>${esc(record.evidence)}</bdi>${verify}</li>`;
   }).join('');
-  const extra = !row.record ? '' : row.code === 'governance' ? mandateForm(lang, back)
-    : row.code === 'obligations' ? obligationForm(lang, back) : '';
+  const extra = !row.record ? '' : row.code === 'governance' ? mandateForm(lang, back, data.offices)
+    : row.code === 'obligations' ? obligationForm(lang, back, data.offices) : '';
   const add = row.record ? `<details><summary>${t(lang, ['Ajouter un élément existant', 'إضافة عنصر موجود'])}</summary>` +
     form(lang, back, hidden('action', 'takeover.record') + hidden('domain', row.code) + (row.code === 'governance' ? choose(lang, 'subjectType', ['Nature', 'الطبيعة'], governanceKinds, 'record-kind')
       : hidden('subjectType', 'item')) +
