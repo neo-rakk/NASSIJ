@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // Lot 5, first slice: the public site, its publications and who may write them.
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
@@ -126,6 +127,25 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.equal((await get('/site/pages/charte')).statusCode, 404);
   await ok(publisher, { action: 'page.state', pageId: charter, state: 'published' });
   assert.match((await get('/site/pages/charte')).body, /<h2>Engagements<\/h2><ul><li>Respect/);
+  // Blocks are composed in a draft, previewed, then published by someone entitled to it.
+  await ok(editor, { action: 'layout.add', type: 'faq' });
+  const drafted = await get('/communication/blocks?lang=fr', editor);
+  assert.equal(drafted.statusCode, 200, drafted.body);
+  assert.match(drafted.body, /Brouillon en cours/);
+  const added = [...drafted.body.matchAll(/name="blockId" value="([0-9a-f-]{36})"/g)].map((found) => found[1]!).at(-1)!;
+  await ok(editor, { action: 'layout.edit', blockId: added, titleFr: 'Questions fictives',
+    items: [{ titleFr: 'Comment adhérer ?', textFr: 'Réponse fictive.' }] });
+  assert.doesNotMatch((await get('/?lang=fr')).body, /Questions fictives/);
+  assert.match((await get('/communication/blocks/preview?lang=fr', editor)).body, /Comment adhérer/);
+  await refused(editor, { action: 'layout.publish' }, 'IDENTITY_ACCESS_DENIED');
+  await ok(publisher, { action: 'layout.publish' });
+  assert.match((await get('/?lang=fr')).body, /<summary>Comment adhérer \?<\/summary>/);
+  await ok(editor, { action: 'layout.toggle', blockId: added });
+  await ok(publisher, { action: 'layout.publish' });
+  assert.doesNotMatch((await get('/?lang=fr')).body, /Comment adhérer/);
+  await refused(editor, { action: 'layout.duplicate', blockId: randomUUID() }, 'REQUEST_STATE_CONFLICT');
+  await ok(editor, { action: 'layout.remove', blockId: added });
+  await ok(publisher, { action: 'layout.publish' });
   // Arabic is the first language of a new site, and the visitor may ask for French.
   assert.match((await get('/')).body, /<html lang="ar" dir="rtl">/);
   assert.match((await get('/')).body, /href="\/site\/pages\/charte\?lang=ar"/);

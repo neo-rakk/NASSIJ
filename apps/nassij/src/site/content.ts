@@ -1,5 +1,6 @@
 // What the site editors write: validation of each command. Text only, never markup or script.
 import { z } from 'zod';
+import { blockCommands, blockList } from './blocks.ts';
 import { pageTemplateIds } from './page-templates.ts';
 
 const id = z.uuid();
@@ -44,13 +45,15 @@ export const siteSettings = z.strictObject({
   address: optional(240), email: z.email().max(254).optional(), phone: optional(30),
   facebook: link.optional(), instagram: link.optional(), youtube: link.optional(), website: link.optional(),
   footerFr: optional(300), footerAr: optional(300), hideNassijSignature: z.boolean().optional(),
+  blocks: blockList.optional(),
 });
 
 
 const pageSlug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(60);
 const state = z.enum(['draft', 'published', 'archived']);
 export const siteCommands = z.discriminatedUnion('action', [
-  siteSettings.extend({ action: z.literal('settings.save') }),
+  siteSettings.omit({ blocks: true }).extend({ action: z.literal('settings.save') }),
+  ...blockCommands,
   z.strictObject({ action: z.literal('page.save'), pageId: id.optional(),
     slug: pageSlug,
     titleFr: line(160), titleAr: optional(160), bodyFr: body, bodyAr: body.optional(),

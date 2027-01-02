@@ -8,12 +8,13 @@ import { hasFeature, installedEdition } from '../identity/context.ts';
 import { esc, language, t } from '../view.ts';
 import type { Text } from '../view.ts';
 import { communicationPage } from './admin-view.ts';
+import { blocksPage } from './blocks-view.ts';
 import { addMedia, assertReadable, operateSite, siteRights } from './commands.ts';
 import { corners, densities, fonts, siteCommands } from './content.ts';
 import { siteCommand } from './form.ts';
 import { maxImageBytes } from './image.ts';
 import {
-  currentSettings, editorRegister, landing, mediaFile, menuPages, publishedPage, publishedSite, readPost, upcomingEvents, viewer,
+  currentSettings, editorRegister, landing, layoutRegister, mediaFile, menuPages, publishedPage, publishedSite, readPost, upcomingEvents, viewer,
   visiblePosts,
 } from './queries.ts';
 import type { Site, Viewer } from './queries.ts';
@@ -102,7 +103,8 @@ export async function registerSite(
       register, query, query.error,
       hasFeature(rights, 'ED-054'), hasFeature(rights, 'ED-045')));
   });
-  const back = async (request: FastifyRequest, reply: FastifyReply, operation: () => Promise<string | void>) => {
+  const back = async (request: FastifyRequest, reply: FastifyReply, operation: () => Promise<string | void>,
+    target = '/communication') => {
     let suffix = '';
     try {
       suffix = (await operation()) ?? '';
@@ -110,17 +112,34 @@ export async function registerSite(
       if (!(error instanceof RequestError)) throw error;
       suffix = '&error=' + error.code;
     }
-    return reply.redirect('/communication?lang=' + language(request.query) + suffix, 303);
+    return reply.redirect(target + '?lang=' + language(request.query) + suffix, 303);
   };
   // Two long texts, percent-encoded Arabic included.
   const submit = { preHandler: origin, bodyLimit: 256 * 1024, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
-  app.post('/communication/command', submit, async (request, reply) => back(request, reply, async () => {
-    const parsed = record.safeParse(request.body);
-    if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
-    const command = siteCommand(parsed.data);
-    const { id } = await operateSite(pool, config, command, session(request));
-    return command.action === 'page.template' ? '&page=' + encodeURIComponent(id) : '';
-  }));
+  app.get('/communication/blocks', async (request, reply) => {
+    const error = z.object({ error: z.string().max(50) }).safeParse(request.query).data?.error;
+    return show(reply, blocksPage(language(request.query), recette, await layoutRegister(pool, session(request)), error));
+  });
+  app.get('/communication/blocks/preview', async (request, reply) => {
+    const register = await layoutRegister(pool, session(request));
+    const site: Site = { ...register.site, settings: { ...register.site.settings, blocks: register.blocks } };
+    const reader = { signedIn: false, member: false };
+    return show(reply, landingPage({ lang: visitorLanguage(request.query, site), recette, site, reader,
+      pages: await menuPages(pool), branding: await publicBranding(pool, config), preview: { theme: '/communication/theme.css?' +
+        esc(new URLSearchParams({ accent: site.accent, font: site.settings.font }).toString()) } },
+    await landing(pool, config, reader)));
+  });
+  app.post('/communication/command', submit, async (request, reply) => {
+    const action = record.safeParse(request.body).data?.action ?? '';
+    const target = action.startsWith('layout.') ? '/communication/blocks' : '/communication';
+    return back(request, reply, async () => {
+      const parsed = record.safeParse(request.body);
+      if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
+      const command = siteCommand(parsed.data);
+      const { id } = await operateSite(pool, config, command, session(request));
+      return command.action === 'page.template' ? '&page=' + encodeURIComponent(id) : '';
+    }, target);
+  });
   // Renders the home page with the settings of the form, without recording them.
   app.post('/communication/preview', submit, async (request, reply) => {
     const lang = language(request.query);
@@ -142,7 +161,8 @@ export async function registerSite(
       return reply.redirect('/communication?lang=' + lang + '&error=' + error.code, 303);
     }
     const stored = (await currentSettings(pool))!;
-    const site: Site = { ...stored, settings, accent: settings.accent ?? stored.accent };
+    const site: Site = { ...stored, settings: { ...settings, blocks: stored.settings.blocks },
+      accent: settings.accent ?? stored.accent };
     const theme = new URLSearchParams(Object.entries({ accent: site.accent, secondary: settings.secondary,
       font: settings.font, headingFont: settings.headingFont,
       corners: settings.corners, density: settings.density }).flatMap(([key, value]) => value ? [[key, value]] : []));

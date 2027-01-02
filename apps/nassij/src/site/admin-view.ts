@@ -100,7 +100,8 @@ function settingsForm(lang: Language, register: Register, optionalSignature: boo
       s.corners ?? 'soft') +
     choose(lang, 'density', ['Espacement des blocs', 'تباعد الأقسام'], densities.map((name) => [name, t(lang, densityNames[name])]),
       s.density ?? 'normal') +
-    homeFields(lang, s.home ?? [...homeBlocks]) +
+    (s.blocks ? '<p>' + t(lang, ['L’ordre et l’affichage des blocs se règlent dans « Composer la page d’accueil ».',
+      'يضبط ترتيب الأقسام وإظهارها في « تركيب الصفحة الرئيسية ».']) + '</p>' : homeFields(lang, s.home ?? [...homeBlocks])) +
     check(lang, 'hideNewsMenu', ['Retirer les actualités du menu', 'إزالة الأخبار من القائمة'], s.hideNewsMenu) +
     check(lang, 'hideEventsMenu', ['Retirer les événements du menu', 'إزالة الأحداث من القائمة'], s.hideEventsMenu) +
     check(lang, 'hideOffersMenu', ['Retirer les inscriptions du menu', 'إزالة التسجيلات من القائمة'], s.hideOffersMenu) +
@@ -206,7 +207,8 @@ ${input(lang, 'consentReference', ['Référence de l’accord de publication (dr
     'مرجع الموافقة على النشر (حق الصورة، والأولياء بالنسبة للقاصر)'], '', 'required maxlength="120"')}
 ${button(lang, ['Ajouter l’image', 'إضافة الصورة'])}</form>`;
   return page(lang, ['Site public et publications', 'الموقع العمومي والمنشورات'], notice(lang, error) +
-    `<p><a href="/identity?lang=${lang}">${t(lang, ['Mon dossier', 'ملفي'])}</a>${register.site.settings.enabled
+    `<p><a href="/communication/blocks?lang=${lang}">${t(lang, ['Composer la page d’accueil avec des blocs', 'تركيب الصفحة الرئيسية بالأقسام'])}</a> · ` +
+    `<a href="/identity?lang=${lang}">${t(lang, ['Mon dossier', 'ملفي'])}</a>${register.site.settings.enabled
       ? ` · <a href="/?lang=${lang}">${t(lang, ['Voir le site', 'عرض الموقع'])}</a>` : ''}</p>` +
     block(lang, ['Articles', 'المقالات'], '<ul>' + register.posts.map((row) => entry('post', row)).join('') + '</ul>' +
       postForm(lang, register, post), !current) +

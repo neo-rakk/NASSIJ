@@ -58,6 +58,7 @@ const activityRecords = [
   table('sport_record_requirement', 'discipline_id,kind'),
   ['finance_document',
     'SELECT id,subject_id,mime,size,sha256,account_id,uploaded_at FROM finance_document ORDER BY id'],
+  ['site_draft', 'SELECT * FROM site_draft ORDER BY organisation_id'],
   ['site_setting', 'SELECT * FROM site_setting ORDER BY organisation_id,version'],
   table('site_page'), table('site_post'), table('site_section', 'section_id'),
   ['site_media', `SELECT id,mime,size,sha256,alt_fr,alt_ar,consent_reference,account_id,created_at,removed_at
