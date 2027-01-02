@@ -43,7 +43,7 @@ import { registerCards } from './cards/http.ts';
 import { registerOperator } from './operator/http.ts';
 import { registerEdition } from './edition.ts';
 import { registerFrame } from './shell/context.ts';
-import { auditPage, consolePage, language, loginPage } from './view.ts';
+import { auditPage, consolePage, language, loginPage, notice, page, t } from './view.ts';
 import { setupPage, wizardScript } from './setup-view.ts';
 
 type Config = AssociationConfig;
@@ -103,7 +103,11 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
       await publishProfiles(db, config.publication);
     }
   });
-  const app = await createHttpApp(config.proxyPeers);
+  const app = await createHttpApp(config.proxyPeers, '', (url, code) => {
+    const lang = language({ lang: new URL(url, 'http://local').searchParams.get('lang') ?? undefined });
+    return page(lang, ['Page indisponible', 'الصفحة غير متاحة'], notice(lang, code) + '<p><a href="/dashboard?lang=' + lang + '">' +
+      t(lang, ['Retour à l’accueil', 'العودة إلى الرئيسية']) + '</a></p>', config.mode === 'recette');
+  });
   const starting = options.starting;
   if (starting) app.addHook('onRequest', async (request, reply) => {
     if (starting() && !(options.checkingStartup?.() && request.url === '/health')) {
