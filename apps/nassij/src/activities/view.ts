@@ -1,4 +1,4 @@
-import { sections } from '../../../../packages/ui/src/kit.ts';
+import { sections, steps } from '../../../../packages/ui/src/kit.ts';
 import { ageOn, civilMajority } from '../identity/civil.ts';
 import { civilToday } from '../profile.ts';
 import { day } from '../site/view.ts';
@@ -286,6 +286,10 @@ export function batchPage(
     heading(lang, ['Transferts préparés', 'التحويلات المبرمجة']) + batches), recette, back);
 }
 
+const task = (lang: Language, name: [string, string], content: string) =>
+  content ? `<details class="task"><summary>${t(lang, name)}</summary>${content}</details>` : '';
+const wanted = (lang: Language, content: string) => content ? heading(lang, ['Que voulez-vous faire ?', 'ماذا تريدون أن تفعلوا؟']) + content : '';
+
 export function homePage(lang: Language, recette: boolean, data: Data<typeof activityHome>, error?: string) {
   const back = '/activities';
   const groups = list(data.groups.map((group) => {
@@ -293,19 +297,19 @@ export function homePage(lang: Language, recette: boolean, data: Data<typeof act
     const open = group.archived_at ? name + ' (' + t(lang, ['archivé', 'مؤرشف']) + ')' : link(lang, '/activities/groups/' + group.id, name);
     return open + ' · ' + t(lang, ['effectif', 'العدد']) + ' ' + group.members + (group.capacity === null ? '' : '/' + group.capacity);
   }), empty(lang));
-  const forms = data.actor.manage ? heading(lang, ['Nouvelle section', 'فرع جديد']) +
+  const tasks = !data.actor.manage ? '' : task(lang, ['Créer une section (discipline ou domaine)', 'إنشاء فرع (اختصاص أو مجال)'],
     command(lang, 'section.create', back,
       input(lang, 'label', ['Nom de la section', 'اسم الفرع'], 'required maxlength="120"') +
       input(lang, 'discipline', ['Discipline ou domaine', 'الاختصاص'], 'maxlength="80"') + ref(lang),
-      ['Créer la section', 'إنشاء الفرع']) +
-    (data.sections.length ? heading(lang, ['Nouveau groupe', 'فوج جديد']) + command(lang, 'group.create', back,
+      ['Créer la section', 'إنشاء الفرع'])) +
+    task(lang, ['Ouvrir un groupe dans une section', 'فتح فوج داخل فرع'], data.sections.length ? command(lang, 'group.create', back,
       select(lang, 'sectionId', ['Section', 'الفرع'], data.sections.map((row) => ({ id: String(row.id), label: String(row.label) }))) +
       input(lang, 'label', ['Nom du groupe', 'اسم الفوج'], 'required maxlength="120"') +
       input(lang, 'season', ['Saison', 'الموسم'], 'required maxlength="40"') +
       input(lang, 'level', ['Niveau', 'المستوى'], 'maxlength="80"') +
-      groupCriteria(lang, data.club) + ref(lang), ['Créer le groupe', 'إنشاء الفوج']) : '') : '';
+      groupCriteria(lang, data.club) + ref(lang), ['Créer le groupe', 'إنشاء الفوج']) : '');
   return page(lang, ['Activités', 'النشاطات'], sections(lang, notice(lang, error) +
-    menu(lang, data.actor.manage, data.actor.decide, data.club) + heading(lang, ['Groupes', 'الأفواج']) + groups + forms),
+    menu(lang, data.actor.manage, data.actor.decide, data.club) + wanted(lang, tasks) + heading(lang, ['Groupes', 'الأفواج']) + groups),
   recette, back);
 }
 
@@ -429,17 +433,37 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
   const archive = manage ? `<details><summary>${t(lang, ['Archiver le groupe', 'أرشفة الفوج'])}</summary>` +
     command(lang, 'group.archive', back, hidden('groupId', String(data.group.id)) + reference(lang, 'archive'),
       ['Confirmer l’archivage', 'تأكيد الأرشفة']) + '</details>' : '';
+  const tasks = task(lang, ['Ajouter une personne au groupe', 'إضافة شخص إلى الفوج'], assignForm) +
+    task(lang, ['Planifier des séances', 'برمجة الحصص'], plan + advancedPlan) + task(lang, ['Vérifier une condition d’une personne', 'التحقق من شرط لشخص'], qualifications) +
+    criteria + archive;
   return page(lang, [esc(`Groupe ${data.group.label}`), esc(`فوج ${data.group.label}`)], sections(lang, notice(lang, error) +
     '<p>' + link(lang, '/activities', t(lang, ['Retour aux groupes', 'العودة إلى الأفواج'])) + '</p>' +
     '<p>' + esc(`${data.group.section} · ${data.group.season}`) + ' · ' + t(lang, ['effectif', 'العدد']) + ' ' +
     active.filter((item) => item.role === 'member').length + (data.group.capacity === null ? '' : '/' + data.group.capacity) + '</p>' +
-    heading(lang, ['Affectations et historique', 'التعيينات والسجل']) + roster + assignForm + criteria + qualifications +
-    heading(lang, ['Planning et présences', 'البرنامج والحضور']) + sessions + plan + advancedPlan + archive), recette, back);
+    wanted(lang, tasks) + heading(lang, ['Affectations et historique', 'التعيينات والسجل']) + roster +
+    heading(lang, ['Planning et présences', 'البرنامج والحضور']) + sessions), recette, back);
 }
 
 const pieceCategories: Record<string, [string, string]> = {
   identity: ['Identité', 'الهوية'], medical: ['Médical', 'طبي'], authorization: ['Autorisation', 'ترخيص'], other: ['Autre', 'أخرى'],
 };
+
+function offerRows(lang: Language, prefix: 'question' | 'piece', from: number, to: number) {
+  return Array.from({ length: to - from + 1 }, (_, offset) => {
+    const row = from + offset;
+    const name = prefix === 'question' ? [`Question ${row}`, `السؤال ${row}`] : [`Pièce ${row}`, `الوثيقة ${row}`];
+    const kinds: [string, string, string][] = prefix === 'question'
+      ? [['text', 'Texte', 'نص'], ['date', 'Date', 'تاريخ'], ['number', 'Nombre', 'عدد']]
+      : Object.entries(pieceCategories).map(([id, text]) => [id, text[0], text[1]]);
+    return `<fieldset><legend>${t(lang, [name[0]!, name[1]!])}</legend>` +
+      input(lang, `${prefix}_fr_${row}`, ['Intitulé en français', 'التسمية بالفرنسية'], `maxlength="160" id="${prefix}-fr-${row}"`) +
+      input(lang, `${prefix}_ar_${row}`, ['Intitulé en arabe', 'التسمية بالعربية'], `maxlength="160" dir="rtl" id="${prefix}-ar-${row}"`) +
+      select(lang, `${prefix}_${prefix === 'question' ? 'type' : 'category'}_${row}`,
+        prefix === 'question' ? ['Réponse attendue', 'نوع الإجابة'] : ['Nature de la pièce', 'طبيعة الوثيقة'],
+        kinds.map(([id, fr, ar]) => ({ id, label: t(lang, [fr, ar]) }))) +
+      check(lang, `${prefix}_required_${row}`, ['Obligatoire', 'إلزامي']) + '</fieldset>';
+  }).join('');
+}
 
 export function offersAdminPage(lang: Language, recette: boolean, data: Data<typeof offerAdmin>, error?: string, suggestion = '') {
   const back = '/activities/offers';
@@ -487,14 +511,16 @@ export function offersAdminPage(lang: Language, recette: boolean, data: Data<typ
       input(lang, 'audienceCode', ['Code à partager avec les invités (16 caractères ou plus)', 'رمز لمشاركته مع المدعوين (16 حرفاً على الأقل)'],
         'minlength="16" maxlength="80" autocomplete="off" dir="ltr"') + '</details>' : '') +
     check(lang, 'feeRequired', ['Frais à justifier avant confirmation', 'إثبات دفع الرسوم قبل التأكيد']) +
-    area(lang, 'fields', ['Questions, une par ligne : code | français | arabe | text, date ou number | obligatoire',
-      'الأسئلة، سؤال في كل سطر: code | بالفرنسية | بالعربية | text أو date أو number | obligatoire'], 'dir="ltr"') +
-    area(lang, 'documents', ['Pièces, une par ligne : code | français | arabe | obligatoire | identity, medical, authorization ou other',
-      'الوثائق، وثيقة في كل سطر: code | بالفرنسية | بالعربية | obligatoire | identity أو medical أو authorization أو other'],
-    'dir="ltr"') +
+    `<details><summary>${t(lang, ['Questions à poser au candidat (facultatif)', 'أسئلة تطرح على المترشح (اختياري)'])}</summary>` +
+      offerRows(lang, 'question', 1, 8) + '</details>' +
+    `<details><summary>${t(lang, ['Pièces à joindre (facultatif, 5 au maximum)', 'وثائق ترفق (اختياري، 5 على الأكثر)'])}</summary>` +
+      offerRows(lang, 'piece', 1, 5) + '</details>' +
     reference(lang, 'create'), ['Enregistrer le brouillon', 'حفظ المسودة']);
   return page(lang, ['Campagnes d’inscription', 'حملات التسجيل'], notice(lang, error) +
-    menu(lang, true, false, data.club) + '<p>'+link(lang,'/cards/tickets',t(lang,['E-billets','التذاكر الإلكترونية']))+'</p>' + offers + suggestion + heading(lang, ['Nouvelle campagne', 'حملة جديدة']) + create, recette, back);
+    menu(lang, true, false, data.club) + '<p>'+link(lang,'/cards/tickets',t(lang,['E-billets','التذاكر الإلكترونية']))+'</p>' +
+    steps(lang, [['Préparer le brouillon', 'إعداد المسودة'], ['Publier', 'النشر'], ['Examiner les dossiers', 'دراسة الملفات'], ['Fermer', 'الغلق']]
+      .map((name) => name[lang === 'ar' ? 1 : 0]!), 0) +
+    wanted(lang, task(lang, ['Préparer une nouvelle campagne', 'إعداد حملة جديدة'], create)) + suggestion + heading(lang, ['Campagnes', 'الحملات']) + offers, recette, back);
 }
 
 export function queuePage(lang: Language, recette: boolean, data: Data<typeof applicationQueue>, error?: string) {
