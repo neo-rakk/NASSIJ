@@ -349,6 +349,20 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   await refused(publisher, { action: 'media.remove', mediaId: media }, 'MEDIA_IN_USE');
   await ok(editor, { action: 'layout.remove', blockId: galleryId });
   await ok(publisher, { action: 'layout.publish' });
+  // The visitor's language is kept; blocks take a look; the welcome title and second button are the association's.
+  const french = await get('/?lang=fr');
+  assert.match(String(french.headers['set-cookie']), /nassij-langue=fr/);
+  const returning = await app.inject({ method: 'GET', url: '/', headers: { cookie: 'nassij-langue=fr' } });
+  assert.match(returning.body, /<html lang="fr"/);
+  await ok(editor, { action: 'layout.add', type: 'team' });
+  const blocksNow = (await get('/communication/blocks?lang=fr', editor)).body;
+  const teamId = [...blocksNow.matchAll(/name="blockId" value="([0-9a-f-]{36})"/g)].map((found) => found[1]!).at(-1)!;
+  await ok(editor, { action: 'layout.edit', blockId: teamId, variant: 'accent', items: [{ titleFr: 'Encadrement fictif' }] });
+  await ok(publisher, { action: 'layout.publish' });
+  assert.match((await get('/?lang=fr')).body, /block is-accent block-team/);
+  await ok(publisher, { action: 'settings.save', enabled: true, heroTitleFr: 'Bienvenue chez nous', secondTarget: 'contact' });
+  assert.match((await get('/?lang=fr')).body, /<h1>Bienvenue chez nous<\/h1>[\s\S]*class="cta ghost" href="\/site\/contact/);
+
   // A published question stays for the browser audit below.
   await ok(editor, { action: 'layout.add', type: 'faq' });
   const kept = [...(await get('/communication/blocks?lang=fr', editor)).body.matchAll(/name="blockId" value="([0-9a-f-]{36})"/g)].map((found) => found[1]!).at(-1)!;

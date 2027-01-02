@@ -221,6 +221,11 @@ ${section.discipline ? '<p class="meta"><bdi>' + esc(section.discipline) + '</bd
 
 // A block the association wrote, or a business block under the title it chose.
 function drawBlock(shell: Shell, data: Landing, item: Block) {
+  const drawn = blockBody(shell, data, item);
+  return item.variant && item.variant !== 'plain'
+    ? drawn.replace('<section class="block ', `<section class="block is-${item.variant} `) : drawn;
+}
+function blockBody(shell: Shell, data: Landing, item: Block) {
   const { lang } = shell;
   const title = localised(lang, item.titleFr, item.titleAr);
   if ((dataBlocks as readonly string[]).includes(item.type)) {
@@ -240,7 +245,8 @@ function drawBlock(shell: Shell, data: Landing, item: Block) {
   const link = item.target ? `<p><a class="cta" href="${linkRoutes[item.target]}?lang=${lang}"${label.attrs}>${
     label.text ? esc(label.text) : t(lang, ['En savoir plus', 'المزيد'])}</a></p>` : '';
   const body = item.type === 'text' ? intro + (item.mediaId ? image(item.mediaId, '', ' loading="lazy"') : '')
-    : item.type === 'steps' ? intro + cards('steps') : item.type === 'proof' ? intro + cards('proof')
+    : item.type === 'steps' || item.type === 'proof' || item.type === 'team' || item.type === 'partners' ||
+      item.type === 'practical' ? intro + cards(item.type)
     : item.type === 'faq' ? intro + questions
     : item.type === 'gallery' ? gallery(lang, data.captions, item.images ?? [], intro) : intro + link;
   // An empty block shows nothing at all.
@@ -260,6 +266,10 @@ function gallery(lang: Language, captions: Landing['captions'], ids: string[], i
   }).join('');
   return figures ? intro + `<ul class="gallery">${figures}</ul>` : '';
 }
+const secondNames: Record<keyof typeof linkRoutes, Text> = {
+  offers: ['Les inscriptions', 'التسجيلات'], contact: ['Nous écrire', 'راسلونا'], events: ['Le calendrier', 'الرزنامة'],
+  news: ['Les actualités', 'الأخبار'],
+};
 const linkRoutes = { offers: '/inscriptions', contact: '/site/contact', events: '/site/events', news: '/site/news' };
 
 export function landingPage(shell: Shell, data: Landing) {
@@ -272,11 +282,14 @@ export function landingPage(shell: Shell, data: Landing) {
     events: ['/site/events', ['Voir le calendrier', 'اطلعوا على الرزنامة']], news: ['/site/news', ['Voir les actualités', 'اطلعوا على الأخبار']],
   };
   const label = localised(lang, ctaLabelFr, ctaLabelAr);
+  const heading = localised(lang, site.settings.heroTitleFr, site.settings.heroTitleAr);
   // Registration is only offered while something is open.
   const join = ctaTarget !== 'offers' || data.offers.length
     ? `<p><a class="cta" href="${targets[ctaTarget][0]}?lang=${lang}"${label.attrs}>${label.text ? esc(label.text) : t(lang, targets[ctaTarget][1])}</a></p>` : '';
-  const hero = `<div class="hero"><div class="wrap"><div><h1>${esc(site.name)}</h1>
-${tag(lang, 'p', site.settings.taglineFr, site.settings.taglineAr, ' class="tagline"')}${join}</div>${picture}</div></div>`;
+  const second = site.settings.secondTarget;
+  const also = second ? `<p><a class="cta ghost" href="${linkRoutes[second]}?lang=${lang}">${t(lang, secondNames[second])}</a></p>` : '';
+  const hero = `<div class="hero"><div class="wrap"><div><h1${heading.attrs}>${esc(heading.text || site.name)}</h1>
+${tag(lang, 'p', site.settings.taglineFr, site.settings.taglineAr, ' class="tagline"')}${join}${also}</div>${picture}</div></div>`;
   // Upcoming events stand beside the page: on the right in French, on the left in Arabic, below on a phone.
   const draw = (item: Block) => drawBlock(shell, data, item);
   const side = blocks.filter((item) => item.type === 'events').map(draw).join('');

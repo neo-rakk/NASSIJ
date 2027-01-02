@@ -61,6 +61,9 @@ html[lang=ar] .site,.site:lang(ar){line-height:1.8}
 .state{display:inline-block;border:1px solid currentColor;border-radius:1rem;padding:.1rem .7rem;font-weight:700;font-size:.9rem}
 .state-cancelled{color:#8f1d1d}.state-postponed,.state-full{color:#7a4a00}.state-ended{color:var(--nj-muted)}
 .event.featured{border-inline-start:4px solid var(--accent)}
+.block.is-framed,.block.is-accent{background:#fff;border:1px solid var(--nj-line);border-radius:var(--site-radius,.8rem);padding:1.5rem}
+.block.is-accent{border:2px solid var(--accent);border-block-start-width:6px}
+.cta.ghost{background:#fff;color:var(--accent);border:2px solid currentColor}
 .event form{margin:0}.favourite{min-height:2.75rem}
 .gallery{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(11rem,1fr));gap:1rem}
 .gallery figure{margin:0}.gallery img{width:100%;aspect-ratio:4/3;object-fit:cover}.gallery figcaption{font-size:.9rem;color:var(--nj-muted)}

@@ -2,7 +2,7 @@
 import { action, button, hidden } from '../identity/view.ts';
 import { esc, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
-import { dataBlocks, freeBlocks, itemBlocks, linkTargets, maxItems, maxPictures } from './blocks.ts';
+import { dataBlocks, freeBlocks, itemBlocks, linkTargets, maxItems, maxPictures, variants } from './blocks.ts';
 import type { Block, BlockType } from './blocks.ts';
 import type { MediaRow } from './queries.ts';
 
@@ -10,12 +10,16 @@ export const blockNames: Record<BlockType, Text> = {
   about: ['Présentation', 'التعريف'], news: ['Actualités', 'الأخبار'], events: ['Agenda à venir', 'الأحداث القادمة'],
   offers: ['Inscriptions ouvertes', 'التسجيلات المفتوحة'], sections: ['Sections et activités', 'الفروع والنشاطات'],
   contact: ['Contact', 'الاتصال'], text: ['Texte et image', 'نص وصورة'], steps: ['Bénéfices et fonctionnement', 'المزايا وطريقة العمل'],
-  proof: ['Réalisations vérifiées', 'إنجازات موثقة'], faq: ['Questions fréquentes', 'أسئلة متكررة'],
+  proof: ['Réalisations vérifiées', 'إنجازات موثقة'], team: ['Encadrement et équipe', 'التأطير والفريق'],
+  partners: ['Partenaires', 'الشركاء'], practical: ['Lieux et horaires', 'الأماكن والمواقيت'], faq: ['Questions fréquentes', 'أسئلة متكررة'],
   gallery: ['Galerie de photos', 'معرض الصور'], cta: ['Appel à l’action', 'دعوة إلى المشاركة'],
 };
 const targetNames: Record<typeof linkTargets[number], Text> = {
   offers: ['Les inscriptions', 'التسجيلات'], contact: ['Le contact', 'الاتصال'], events: ['Le calendrier', 'الرزنامة'],
   news: ['Les actualités', 'الأخبار'],
+};
+const variantNames: Record<typeof variants[number], Text> = {
+  plain: ['Simple', 'بسيط'], framed: ['Encadré', 'مؤطر'], accent: ['Mis en valeur', 'بارز'],
 };
 const arabic = 'lang="ar" dir="rtl"';
 const value = (text: string | undefined) => esc(text ?? '');
@@ -58,7 +62,9 @@ function editForm(lang: Language, block: Block, media: MediaRow[]) {
     (block.type === 'cta' ? select(lang, 'target', ['Le bouton mène vers', 'الزر يؤدي إلى'],
       linkTargets.map((name) => [name, t(lang, targetNames[name])]), block.target, ['Aucun bouton', 'بدون زر']) +
       input(lang, 'buttonFr', ['Texte du bouton (français)', 'نص الزر (بالفرنسية)'], block.buttonFr, 'maxlength="40"') +
-      input(lang, 'buttonAr', ['Texte du bouton (arabe)', 'نص الزر (بالعربية)'], block.buttonAr, `maxlength="40" ${arabic}`) : ''),
+      input(lang, 'buttonAr', ['Texte du bouton (arabe)', 'نص الزر (بالعربية)'], block.buttonAr, `maxlength="40" ${arabic}`) : '') +
+    select(lang, 'variant', ['Apparence', 'المظهر'], variants.map((name) => [name, t(lang, variantNames[name])]),
+      block.variant, ['Par défaut', 'افتراضي']),
     ['Enregistrer ce bloc', 'حفظ هذا القسم']);
 }
 
