@@ -25,6 +25,7 @@ const proposal = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('mandate'), personId: z.uuid(), permission, functionLabel: z.string().trim().min(1).max(100),
     startsOn: day, endsOn: day }),
   z.object({ kind: z.literal('takeover'), recordId: z.uuid(), permissions }),
+  z.object({ kind: z.literal('withdrawal'), personId: z.uuid() }),
 ]);
 const common = z.object({ secret: z.string().max(256), evidence: reference, verifierPersonId: z.uuid() });
 const invitee = z.object({ secret: z.string().max(256), evidence: reference,
@@ -43,7 +44,7 @@ function assertSecret(config: AssociationConfig, secret: string) {
 async function assertIndependent(db: PoolConnection, organisation: string, verifier: string,
   kind: string, command: Record<string, unknown>) {
   const own = await interestSet(db, organisation, verifier);
-  if (kind === 'mandate' && own.has(String(command.personId))) throw new RequestError(403, 'DECIDER_CONFLICT');
+  if ((kind === 'mandate' || kind === 'withdrawal') && own.has(String(command.personId))) throw new RequestError(403, 'DECIDER_CONFLICT');
   if (kind !== 'takeover') return;
   const [records] = await db.execute<(RowDataPacket & { details: unknown })[]>(
     `SELECT details FROM takeover_record WHERE id=? AND organisation_id=? AND domain='governance'
@@ -88,6 +89,7 @@ function commandOf(data: z.infer<typeof proposal>, evidence: string) {
       functionLabel: data.functionLabel, startsAt: data.startsOn + 'T00:00:00.000Z',
       endsAt: data.endsOn + 'T22:59:59.000Z', reference: evidence };
   }
+  if (data.kind === 'withdrawal') return { action: 'access.revoke', personId: data.personId, reference: evidence };
   return { recordId: data.recordId, permissions: data.permissions, reference: evidence };
 }
 
@@ -119,7 +121,7 @@ export async function proposeOperation(pool: Pool, config: AssociationConfig, to
 }
 
 type Request = RowDataPacket & {
-  id: string; kind: 'framework' | 'mandate' | 'takeover'; command: unknown; evidence: string; verifier_person: string;
+  id: string; kind: 'framework' | 'mandate' | 'takeover' | 'withdrawal'; command: unknown; evidence: string; verifier_person: string;
   state: string; proposed_at: string; verifier: string;
 };
 const listed = `SELECT r.id,r.kind,r.command,r.evidence,r.verifier_person,r.state,r.proposed_at,p.name AS verifier
@@ -152,10 +154,15 @@ export async function countersignQueue(pool: Pool, token: string | undefined) {
     listed + " WHERE r.verifier_person=? AND r.state='proposed' ORDER BY r.proposed_at", [actor.personId]);
   const [persons] = await pool.query<(RowDataPacket & { id: string; name: string })[]>(
     'SELECT id,name FROM identity_person LIMIT 5000');
+  const [records] = await pool.query<(RowDataPacket & { id: string; details: unknown })[]>(
+    "SELECT id,details FROM takeover_record WHERE domain='governance' AND subject_type='mandate' LIMIT 500");
   return requests.map((request) => {
     const command = parsedCommand(request.command);
-    const person = persons.find((item) => item.id === command.personId)?.name;
-    return { ...request, command: person ? { ...command, person } : command };
+    const record = records.find((item) => item.id === command.recordId);
+    const details = record && mandateDetails.safeParse(detailsOf(record.details));
+    return { ...request, command, person: persons.find((item) => item.id === command.personId)?.name,
+      mandate: details?.success ? details.data : undefined,
+      framework: request.kind === 'framework' ? frameworkRules.parse(command.rules) : undefined };
   });
 }
 
@@ -192,7 +199,7 @@ export async function decideOperation(pool: Pool, config: AssociationConfig, tok
   const channel = { channel: 'local', evidence: held.evidence } as const;
   try {
     if (held.kind === 'framework') await operateGovernance(pool, config, held.command, channel);
-    else if (held.kind === 'mandate') await operatePeople(pool, config, held.command, channel);
+    else if (held.kind === 'mandate' || held.kind === 'withdrawal') await operatePeople(pool, config, held.command, channel);
     else await applyMandate(pool, config, held.command, held.evidence);
   } catch (error) {
     // Each step of the act is the ordinary command with its own controls: a refused one can be checked again.

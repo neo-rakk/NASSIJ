@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { Secret } from 'otpauth';
 import type { AssociationConfig } from '../../apps/nassij/src/config.ts';
 import { authenticator } from '../../apps/nassij/src/identity/factor.ts';
-import { operatePeople } from '../../apps/nassij/src/identity/people.ts';
+import { insertGrant, operatePeople } from '../../apps/nassij/src/identity/people.ts';
 import { civilToday } from '../../apps/nassij/src/profile.ts';
 import { operateTakeover } from '../../apps/nassij/src/takeover/commands.ts';
 import { recetteFramework } from '../../scripts/recette-governance.ts';
@@ -105,6 +105,48 @@ export async function operatorScenarios(app: FastifyInstance, pool: Pool, config
     'REQUEST_STATE_CONFLICT');
   assert.equal(await count('identity_grant'), grants + 1);
 
+  // Succession without handover and without any reachable holder: the operator proposes, someone else countersigns,
+  // and the former holder's rights, delegations and sessions end.
+  const record = async (command: Record<string, unknown>) => {
+    const result = await operatePeople(pool, config, { ...command, reference: 'RECETTE' }, channel);
+    return result as { id?: string; invitation?: string };
+  };
+  const former = (await record({ action: 'person.create', name: 'Ancien trésorier injoignable' })).id!;
+  const deputy = (await record({ action: 'person.create', name: 'Adjoint délégataire fictif' })).id!;
+  const oldCookie = await signedIn('ancien@example.invalid', password,
+    (await record({ action: 'account.invite', personId: former, email: 'ancien@example.invalid' })).invitation!);
+  const held = (await record({ action: 'mandate.record', personId: former, permission: 'people.manage',
+    functionLabel: 'Ancienne désignation', startsAt: on(-10) + 'T00:00:00.000Z', endsAt: on(200) + 'T00:00:00.000Z' })).id!;
+  const db = await pool.getConnection();
+  try {
+    await insertGrant(db, { id: '00000000-0000-4000-8000-000000000078', personId: deputy, parent: held,
+      functionLabel: 'Délégation fictive', permission: 'people.manage', familyId: null, organId: null,
+      startsAt: on(-5) + ' 00:00:00', endsAt: on(100) + ' 00:00:00', reference: 'RECETTE' });
+  } finally {
+    db.release();
+  }
+  const live = async () => Number((await pool.query<(RowDataPacket & { total: number })[]>(
+    'SELECT COUNT(*) AS total FROM identity_grant WHERE person_id IN (?,?) AND revoked_at IS NULL',
+    [former, deputy]))[0][0]!.total);
+  assert.equal((await get('/identity', oldCookie)).statusCode, 200);
+  const withdrawal = { ...proof, kind: 'withdrawal', verifierPersonId, personId: former };
+  assert.equal(reason(await post('/operator/propose', { ...withdrawal, personId: verifierPersonId }, admin)),
+    'DECIDER_CONFLICT');
+  assert.equal(reason(await post('/operator/propose', withdrawal, admin)), undefined);
+  const [pending] = await ids();
+  assert.equal(await live(), 2);
+  const review = (await get('/countersign', verifier)).body;
+  assert.match(review, /Ancien trésorier injoignable/);
+  assert.doesNotMatch(review, /access\.revoke|personId&quot;|<pre/);
+  assert.equal((await post('/countersign', { id: pending!.id, verdict: 'apply', checked: 'yes' }, oldCookie)).statusCode, 404);
+  assert.equal(reason(await post('/countersign', { id: pending!.id, verdict: 'apply', checked: 'yes' }, verifier)), undefined);
+  assert.equal(await live(), 0);
+  assert.equal((await get('/identity', oldCookie)).statusCode, 401);
+  const before = await count('identity_grant');
+  await assert.rejects(operatePeople(pool, config, { action: 'access.revoke', personId: former, reference: 'RECETTE' },
+    { channel: 'http', session: verifier.split('=')[1]! }), /IDENTITY_ACCESS_DENIED/);
+  assert.equal(await count('identity_grant'), before);
+
   // A mandate taken over: rights follow its verification, then the same countersignature.
   await operateTakeover(pool, config, { action: 'takeover.declare', operatingFrom: on(0), reference: 'RECETTE' }, channel);
   const declared = await operateTakeover(pool, config, { action: 'takeover.mandate', person: 'Présidente fictive',
@@ -121,12 +163,12 @@ export async function operatorScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal(await count('governance_office'), 0);
   assert.equal(reason(await post('/countersign', { id: waiting!.id, verdict: 'apply', checked: 'yes' }, verifier)), undefined);
   assert.equal(await count('governance_office'), 1);
-  assert.equal(await count('identity_grant'), grants + 2);
+  assert.equal(await count('identity_grant'), before + 1);
 
   // A refusal leaves no trace in the registers it would have changed.
   assert.equal(reason(await post('/operator/propose', mandate, admin)), undefined);
   const [refused] = await ids();
   assert.equal(reason(await post('/countersign', { id: refused!.id, verdict: 'reject' }, verifier)), undefined);
-  assert.equal(await count('identity_grant'), grants + 2);
+  assert.equal(await count('identity_grant'), before + 1);
   assert.match((await get('/operator?lang=ar', admin)).body, /مرفوضة/);
 }

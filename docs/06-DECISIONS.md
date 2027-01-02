@@ -557,3 +557,7 @@ Décision du porteur (2027-01-02) : le registre annoncé au comparateur entre da
 - Registre en ajout seul ; identités chiffrées avec les clés locales des numéros nationaux, donc obligatoires pour ouvrir le registre ; lectures journalisées (art. 13) ; aucune suppression (art. 17 et 19).
 - Délais : 30 jours après enregistrement, agrément ou modification ; confirmation avant le 31 décembre (échéance fixée au 30). Rappels à l’agenda ; rien n’est envoyé au CNRC.
 - Limites à qualifier dans #86 : canal électronique réel du CNRC, arrêtés d’application éventuels, traduction arabe du modèle, durée de conservation applicable à chaque pièce.
+
+## D-139 — Succession sans passation : retrait contresigné des anciens accès
+
+Quand aucun responsable habilité n’est joignable, l’opérateur propose, avec le secret d’installation, le mandat du successeur et le retrait des accès de l’ancien titulaire ; une personne indépendante désignée les contresigne (même circuit que D-135). Le retrait met fin à ses habilitations, à celles qu’il avait déléguées et à leurs sessions. Registres statutaires, adhésion et compte restent inchangés : la fin d’un mandat statutaire reste un acte des organes. La page de validation présente des noms et des phrases, sans contenu technique. La preuve que deux personnes réelles sont intervenues reste une qualification terrain (#86).
