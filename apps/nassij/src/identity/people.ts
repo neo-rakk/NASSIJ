@@ -37,6 +37,7 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('mandate.record'), ...grant }),
   z.strictObject({ action: z.literal('delegation.record'), ...grant, mandateId: z.uuid() }),
   z.strictObject({ action: z.literal('grant.withdraw'), grantId: z.uuid(), reference }),
+  z.strictObject({ action: z.literal('access.revoke'), personId, reference }),
 ]);
 
 const capabilities = {
@@ -45,7 +46,7 @@ const capabilities = {
   'family.create': 'family.manage', 'authority.record': 'family.manage', 'authority.withdraw': 'family.manage',
   'delegation.record': 'access.delegate', 'grant.withdraw': 'access.delegate',
 } as const;
-const localOnly = ['technical.enrol', 'mandate.record'];
+const localOnly = ['technical.enrol', 'mandate.record', 'access.revoke'];
 
 export async function insertGrant(db: PoolConnection, grant: {
   id: string; personId: string; parent: string | null; functionLabel: string; permission: string;
@@ -129,12 +130,13 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
     throw new RequestError(422, 'INVALID_DATE_RANGE');
   }
   return transaction(pool, async (db) => {
-    const restricting = ['account.disable', 'authority.withdraw', 'grant.withdraw'].includes(command.action);
+    const restricting = ['account.disable', 'authority.withdraw', 'grant.withdraw', 'access.revoke'].includes(command.action);
     const context = restricting ? await requireSecurityContext(db, config) : await requireMutationContext(db, config,
       { preparatory: command.action === 'technical.enrol' });
     const actor = actorContext.channel === 'http' ? await individualActor(db, actorContext.session) : undefined;
     if (actor && localOnly.includes(command.action)) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
-    let authority = actor && command.action !== 'mandate.record' && command.action !== 'authority.withdraw' && command.action !== 'grant.withdraw'
+    let authority = actor && command.action !== 'mandate.record' && command.action !== 'authority.withdraw' && command.action !== 'grant.withdraw' &&
+      command.action !== 'access.revoke'
       ? (await requireGrant(db, actor.personId, capabilities[command.action],
         'familyId' in command && command.familyId ? [command.familyId] : []))[0]?.id : undefined;
     const log = (subject?: string, grantId?: string) => journalIdentity(db, context, {
@@ -283,6 +285,24 @@ export async function operatePeople(pool: Pool, config: AssociationConfig, input
           startsAt: sqlTime(command.startsAt), endsAt: sqlTime(command.endsAt), reference: command.reference });
         await log(command.personId, parent ?? id);
         return { id };
+      }
+      case 'access.revoke': {
+        // Every right of the former holder and every right delegated from them ends; the statutory registers,
+        // the account and the membership are left as they are.
+        const [held] = await db.execute<(RowDataPacket & { person_id: string })[]>(
+          `SELECT g.person_id FROM identity_grant g LEFT JOIN identity_grant p ON p.id=g.parent_id
+           WHERE g.revoked_at IS NULL AND (g.person_id=? OR p.person_id=?) FOR UPDATE`,
+          [command.personId, command.personId],
+        );
+        if (!held.length) throw new RequestError(404, 'NOT_FOUND');
+        await db.execute(
+          `UPDATE identity_grant g LEFT JOIN identity_grant p ON p.id=g.parent_id SET g.revoked_at=UTC_TIMESTAMP(3)
+           WHERE g.revoked_at IS NULL AND (g.person_id=? OR p.person_id=?)`,
+          [command.personId, command.personId],
+        );
+        await revokePersonSessions(db, command.personId, ...held.map((entry) => entry.person_id));
+        await log(command.personId);
+        return { revoked: true };
       }
       case 'grant.withdraw': {
         const [rows] = await db.execute<(RowDataPacket & { person_id: string; issuer: string | null; family_id: string | null })[]>(

@@ -8,6 +8,7 @@ import type { countersignQueue, operatorWorkspace } from './requests.ts';
 const kinds: Record<string, Text> = {
   framework: ['Statuts applicables', 'القانون الأساسي الساري'], mandate: ['Premier mandat ou désignation', 'أول عهدة أو تعيين'],
   takeover: ['Habilitations d’un mandat repris et vérifié', 'صلاحيات عهدة مستلمة ومتحقق منها'],
+  withdrawal: ['Retrait des accès d’un ancien responsable', 'سحب صلاحيات مسؤول سابق'],
 };
 const states: Record<string, Text> = {
   proposed: ['En attente de validation', 'في انتظار المصادقة'], applying: ['Application en cours', 'قيد التنفيذ'],
@@ -45,6 +46,9 @@ export function operatorPage(lang: Language, recette: boolean,
         field(lang, 'functionLabel', ['Fonction', 'الوظيفة'], 'required maxlength="100"') +
         select(lang, 'permission', ['Habilitation', 'الصلاحية'], permission.options.map((id) => ({ id, label: t(lang, permissionNames[id]) }))) +
         dateField(lang, 'startsOn', ['Début', 'البداية']) + dateField(lang, 'endsOn', ['Fin', 'النهاية'])) +
+      propose('withdrawal', '<p>' + t(lang, ['Ses habilitations, et celles qu’il avait déléguées, prennent fin après validation. Son compte, son adhésion et les registres ne sont pas modifiés.',
+        'تنتهي صلاحياته والصلاحيات التي فوضها بعد المصادقة. ولا يتغير حسابه ولا عضويته ولا السجلات.']) + '</p>' +
+        select(lang, 'personId', ['Ancien responsable', 'المسؤول السابق'], everyone)) +
       (data.records.length ? propose('takeover', select(lang, 'recordId', ['Mandat vérifié', 'العهدة المتحقق منها'], data.records) +
         select(lang, 'permissions', ['Habilitation demandée', 'الصلاحية المطلوبة'], permission.options.map((id) => ({ id, label: t(lang, permissionNames[id]) })))) : '')
       : `<p>${t(lang, ['Invitez d’abord la personne chargée de vérifier.', 'ادعوا أولا الشخص المكلف بالتحقق.'])}</p>`) +
@@ -54,12 +58,42 @@ export function operatorPage(lang: Language, recette: boolean,
   return page(lang, ['Actes de l’opérateur', 'أعمال المشغل'], content, recette, '/operator');
 }
 
+type Pending = Awaited<ReturnType<typeof countersignQueue>>[number];
+
+function summary(lang: Language, request: Pending) {
+  const command = request.command;
+  const line = (label: Text, value: string) => `<dt>${t(lang, label)}</dt><dd><bdi>${esc(value)}</bdi></dd>`;
+  const rights = (ids: unknown) => (Array.isArray(ids) ? ids : [ids]).flatMap((id) => {
+    const name = permissionNames[id as keyof typeof permissionNames];
+    return name ? [name[lang === 'ar' ? 1 : 0]] : [];
+  }).join(lang === 'ar' ? '، ' : ', ') || (lang === 'ar' ? 'لا شيء' : 'Aucune');
+  const day = (value: unknown) => String(value ?? '').slice(0, 10);
+  if (request.framework) {
+    return '<dl>' + line(['Date d’effet', 'تاريخ السريان'], day(command.effectiveFrom)) + '</dl>' +
+      request.framework.organs.map((organ) => `<h3>${esc(organ.label[lang])}</h3><ul>${organ.functions.map((entry) =>
+        `<li>${esc(entry.label[lang])} — ${esc(rights(entry.permissions.map((right) => right.permission)))}</li>`).join('')}</ul>`).join('') +
+      `<p>${t(lang, ['Textes cités', 'النصوص المذكورة'])} : ${request.framework.sources.map((source) => esc(source.citation)).join(' · ')}</p>`;
+  }
+  if (request.kind === 'mandate') {
+    return '<dl>' + line(['Bénéficiaire', 'المستفيد'], request.person ?? '') +
+      line(['Fonction', 'الوظيفة'], String(command.functionLabel)) + line(['Habilitation', 'الصلاحية'], rights(command.permission)) +
+      line(['Début', 'البداية'], day(command.startsAt)) + line(['Fin', 'النهاية'], day(command.endsAt)) + '</dl>';
+  }
+  if (request.kind === 'withdrawal') {
+    return '<dl>' + line(['Ancien responsable', 'المسؤول السابق'], request.person ?? '') + '</dl><p>' +
+      t(lang, ['Toutes ses habilitations et celles qu’il avait déléguées prendront fin.', 'ستنتهي كل صلاحياته والصلاحيات التي فوضها.']) + '</p>';
+  }
+  return '<dl>' + (request.mandate ? line(['Titulaire déclaré', 'صاحب العهدة المصرح به'], request.mandate.person) +
+    line(['Fonction', 'الوظيفة'], request.mandate.function) : '') +
+    line(['Habilitations', 'الصلاحيات'], rights(command.permissions)) + '</dl>';
+}
+
 export function countersignPage(lang: Language, recette: boolean,
   requests: Awaited<ReturnType<typeof countersignQueue>>, error?: string) {
   const content = notice(lang, error) + (requests.length ? requests.map((request) =>
     `<section class="nj-card"><h2>${t(lang, kinds[request.kind]!)}</h2>
      <p>${t(lang, ['Référence de la preuve', 'مرجع الإثبات'])} : <bdi>${esc(request.evidence)}</bdi></p>
-     <pre dir="ltr">${esc(JSON.stringify(request.command, null, 2))}</pre>` +
+     ${summary(lang, request)}` +
     action(lang, '/countersign', hidden('id', request.id) + hidden('verdict', 'apply') +
       `<label><input type="checkbox" name="checked" value="yes" required>${t(lang, ['J’ai comparé cette proposition à la pièce citée.',
         'قارنت هذا الاقتراح بالوثيقة المذكورة.'])}</label>` + button(lang, ['Valider et appliquer', 'المصادقة والتنفيذ'])) +
