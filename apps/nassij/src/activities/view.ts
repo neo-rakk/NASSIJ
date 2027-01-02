@@ -9,7 +9,7 @@ import type { Followed } from './public.ts';
 import type { claimDesk } from './claims.ts';
 import type { Policy } from '../identity/nin.ts';
 import type {
-  activityHome, applicationDetail, applicationQueue, gradeAdmin, groupDetail, myActivities, offerAdmin, PublicOffer, resourceDesk,
+  activityHome, applicationDetail, applicationQueue, gradeAdmin, groupDetail, myActivities, offerAdmin, PublicOffer, resourceDesk, batchDesk,
 } from './queries.ts';
 
 type Data<F extends (...args: never[]) => Promise<unknown>> = Awaited<ReturnType<F>>;
@@ -252,6 +252,38 @@ export function resourcesPage(lang: Language, recette: boolean, data: Data<typeo
     command(lang, 'resource.create', back, input(lang, 'label', ['Nom de la ressource', 'اسم المورد'],
       'required maxlength="160"') + reference(lang, 'resource'), ['Ajouter au catalogue', 'إضافة إلى القائمة'])),
   recette, back);
+}
+
+export function batchPage(
+  lang: Language, recette: boolean, data: Data<typeof batchDesk>,
+  preview: { from: string; to: string; moved: string[]; refused: { name: string; code: string }[] } | undefined, error?: string,
+) {
+  const back = '/activities/batches';
+  const groups = data.groups.map((group) => ({ id: String(group.id), label: group.section + ' · ' + group.label + ' · ' + group.season }));
+  const chosen = (markup: string, value: string | undefined) =>
+    value ? markup.replace('value="' + value + '"', 'value="' + value + '" selected') : markup;
+  const choose = '<form class="panel" method="get" action="/activities/batches"><input type="hidden" name="lang" value="' + lang + '">' +
+    chosen(select(lang, 'from', ['Groupe de départ', 'فوج الانطلاق'], groups), preview?.from) +
+    chosen(select(lang, 'to', ['Groupe d’arrivée', 'فوج الوصول'], groups), preview?.to) +
+    button(lang, ['Simuler le transfert', 'محاكاة التحويل']) + '</form>';
+  const result = preview ? '<section class="panel"><h2>' + t(lang, ['Résultat simulé', 'نتيجة المحاكاة']) + '</h2><p>' +
+    preview.moved.length + ' ' + t(lang, ['transférés', 'محولون']) + ' · ' + preview.refused.length + ' ' +
+    t(lang, ['refusés', 'مرفوضون']) + '</p>' + list(preview.moved.map((name) => '<bdi>' + esc(name) + '</bdi>')) +
+    list(preview.refused.map((item) => '<bdi>' + esc(item.name) + '</bdi>' + notice(lang, item.code))) +
+    command(lang, 'batch.transfer', back, hidden('groupId', preview.from) + hidden('targetId', preview.to) +
+      input(lang, 'runOn', ['Programmer au (vide : maintenant)', 'برمجة في (فارغ: الآن)'], 'type="date"') +
+      reference(lang, 'batch'), ['Confirmer le transfert', 'تأكيد التحويل']) + '</section>' : '';
+  const batches = list(data.batches.map((batch) => '<bdi>' + esc(String(batch.source)) + '</bdi> → <bdi>' +
+    esc(String(batch.target)) + '</bdi> · <bdi dir="ltr">' + esc(String(batch.run_on)) + '</bdi> · ' + (batch.executed_at
+    ? t(lang, ['exécuté', 'منفذ']) + ' · ' + Number(batch.moved) + ' / ' + (Number(batch.moved) + Number(batch.refused))
+    : batch.failure ? '<strong>' + t(lang, ['non exécuté : droits ou groupes à revoir', 'لم ينفذ: راجعوا الصلاحيات أو الأفواج']) + '</strong>'
+      : t(lang, ['programmé', 'مبرمج'])) + (batch.executed_at ? '' : command(lang, 'batch.cancel', back,
+    hidden('batchId', String(batch.id)) + reference(lang, 'cancel-' + batch.id), ['Annuler', 'إلغاء']))), empty(lang));
+  return page(lang, ['Transferts en lot', 'التحويل الجماعي'], sections(lang, notice(lang, error) + '<p>' +
+    link(lang, '/activities', t(lang, ['Retour aux groupes', 'العودة إلى الأفواج'])) + '</p><p>' +
+    t(lang, ['Chaque personne suit les règles ordinaires d’affectation ; une personne refusée reste dans son groupe.',
+      'يخضع كل شخص لقواعد التعيين العادية، ومن يرفض يبقى في فوجه.']) + '</p>' + choose + result +
+    heading(lang, ['Transferts préparés', 'التحويلات المبرمجة']) + batches), recette, back);
 }
 
 export function homePage(lang: Language, recette: boolean, data: Data<typeof activityHome>, error?: string) {

@@ -1,3 +1,4 @@
+import { runBatches } from '../../apps/nassij/src/activities/commands.ts';
 // Lot 3: sections, groups, assignments, registration from the public interface, decisions and attendance.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -451,6 +452,30 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     await ok(manager, { action:'assignment.end', assignmentId:spare, reference });
     await ok(manager, { action:'group.archive', groupId:spareGroup, reference });
     await ok(manager, { action:'session.cancel', sessionId:overlapping, reference });
+
+    // ED-012: a whole group is moved after a simulation that changes nothing.
+    const from = await groupOf('Groupe sortant');
+    const to = await groupOf('Groupe entrant');
+    await ok(manager, { action:'assignment.start', groupId:from, personId:stranger.personId, role:'member', reference });
+    const places = async (group: string) => (await rows(
+      "SELECT id FROM activity_assignment WHERE group_id=? AND role='member' AND ended_at IS NULL", group)).length;
+    const preview = await h.call('/activities/batches?from=' + from + '&to=' + to, 'GET', undefined, manager.cookie);
+    assert.match(preview.body, /Résultat simulé/);
+    assert.equal(await places(from), 1);
+    assert.equal(await places(to), 0);
+    const transfer = { action:'batch.transfer', groupId:from, targetId:to, reference };
+    await refused(stranger, transfer, 'IDENTITY_ACCESS_DENIED');
+    const now = await ok(manager, transfer) as unknown as { moved: string[]; refused: unknown[] };
+    assert.equal(now.moved.length + now.refused.length, 1);
+    assert.equal(await places(to), now.moved.length);
+    const planned = (await ok(manager, { ...transfer, groupId:to, targetId:from, runOn:'2099-01-01' })).id;
+    await ok(manager, { action:'batch.cancel', batchId:planned, reference });
+    const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
+    const dueNow = (await ok(manager, { ...transfer, groupId:to, targetId:from, runOn:today })).id;
+    await runBatches(pool, config);
+    await new Promise((done) => setTimeout(done, 200));
+    assert.ok((await rows('SELECT executed_at FROM activity_batch WHERE id=?', String(dueNow)))[0]!.executed_at);
+    assert.equal(await places(to), 0);
 
     // Resources: a closed one refuses the series; weekdays and excluded dates shape it.
     const room = (await ok(manager, { action:'resource.create', label:'Salle cataloguée', reference })).id;

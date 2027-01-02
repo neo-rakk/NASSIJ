@@ -4,6 +4,7 @@ import { openDatabase } from '../../../../packages/shared/src/database.ts';
 import { associationConfig, associationDatabase } from '../config.ts';
 import { runReminderRules } from '../finance/campaign.ts';
 import { scheduledRuntime } from '../scheduled-runtime.ts';
+import { runBatches } from '../activities/commands.ts';
 import { runCampaigns } from './commands.ts';
 import { dispatchNotices } from './dispatch.ts';
 
@@ -16,6 +17,7 @@ try {
   const pool = openDatabase(associationDatabase(environment));
   try {
     await runCampaigns(pool, config);
+    await runBatches(pool, config);
     const planned = await runReminderRules(pool, config);
     if (planned.rules) console.info('Relances planifiées : ' + planned.sent + ', règles non exécutées : ' + planned.refused);
     // Without a mail command, an installation may still plan reminders shown in the inbox.
