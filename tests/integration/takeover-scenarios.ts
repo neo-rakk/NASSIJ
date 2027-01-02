@@ -137,6 +137,10 @@ export async function takeoverScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal(state.foundedOn, '2014-03-10');
   assert.equal(state.operatingFrom, civilToday());
   await assert.rejects(assertDomainReady(pool, organisation, 'governance'), /TAKEOVER_INCOMPLETE/);
+  // The form names the function as the statutes do; no code is typed.
+  const offered = (await h.call('/takeover?lang=fr&domain=governance', 'GET', undefined, technical)).body;
+  assert.match(offered, /<select id="mandate-office" name="office" required>[\s\S]*value="bureau\|president">/);
+  assert.doesNotMatch(offered, /name="organ"|name="function"/);
 
   // The technical account prepares governance: it declares, and can neither verify, close nor touch another domain.
   const election = {

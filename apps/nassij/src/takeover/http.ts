@@ -34,7 +34,9 @@ export function registerTakeover(
   app.post('/takeover/command', submit, async (request, reply) => {
     const parsed = form.safeParse(request.body);
     if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
-    const { returnTo = '', ...fields } = parsed.data;
+    const { returnTo = '', office, ...fields } = parsed.data;
+    const [organ, role] = (office ?? '').split('|');
+    if (office) Object.assign(fields, { organ, function: role });
     const target = returnPath.test(returnTo) ? returnTo : '/takeover';
     let suffix = '';
     try {
