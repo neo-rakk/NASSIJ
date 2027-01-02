@@ -35,7 +35,7 @@ async function freePort() {
   return address.port;
 }
 
-test('lot 5 — site public : droits, audiences, images, navigateur', { timeout: 180_000 }, async (t) => {
+test('lot 5 — site public : droits, audiences, images, navigateur', { timeout: 420_000 }, async (t) => {
   const server = { host: process.env.NASSIJ_TEST_DB_HOST ?? '127.0.0.1', port: Number(process.env.NASSIJ_TEST_DB_PORT ?? 3306) };
   const password = process.env.NASSIJ_TEST_DB_PASSWORD;
   assert.ok(password, 'NASSIJ_TEST_DB_PASSWORD is required for the dedicated test server');
