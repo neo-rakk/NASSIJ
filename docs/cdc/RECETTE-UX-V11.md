@@ -18,16 +18,31 @@ Les parcours sont rejoués par `tests/integration/site-scenarios.ts` sur deux pr
 | Images WebP et vignettes, légendes FR/AR, galerie, quota, vidéo par lien HTTPS seulement | Développé | #184 |
 | Équipe, partenaires, lieux et horaires | Développé en blocs de texte | ce lot |
 
-## Écarts à décider ou à traiter
+## Complété après la première version de cette recette
 
-- Documents publics autorisés : aucun bloc de publication de fichiers ; à concevoir avec les règles de diffusion.
-- Équipe et partenaires : texte seul, sans portrait ni logo propre à chaque élément (la galerie couvre les images).
-- Couleurs et espacements : réglés pour tout le site ; par bloc, seule l'apparence se choisit.
-- Vidéo : liens YouTube et Vimeo seulement ; la liste des fournisseurs reste à confirmer par le porteur.
-- Brouillon : il porte sur les blocs ; les réglages de présentation s'enregistrent directement, après aperçu.
-- Espaces de gestion : le cadre commun et les corrections du site et des publications sont faits ; la simplification des autres parcours (gouvernance, famille, dossier, finances) reste à mener avec des utilisateurs.
-- Captures « avant » : non produites ; seul le dépôt à la révision `1665113` permet de les rejouer.
+| Écart initial | Traitement | Preuve |
+|---|---|---|
+| Documents publics | Bloc de documents PDF : contenu contrôlé, accord de publication, téléchargement forcé | #191 |
+| Équipe et partenaires sans image | Photo ou logo et lien propres à chaque élément | #191 |
+| Réglages de présentation sans brouillon | Brouillon enregistré puis publié par une personne habilitée | #191 |
+| Publication depuis la fiche | « Afficher sur le site » depuis la séance ou la campagne, titre arabe seul possible | #191 |
+| Justificatifs illisibles après l'échéance de la licence | Lecture conservée avec les mêmes droits, ajout toujours refusé | #190 |
+| Codes à saisir à la reprise | Fonction choisie par son nom statutaire | #193 |
+| Espace de responsable | Attentes en tête, rubriques expliquées, aucun titre vide ; la prise de fonction ne dépend pas de la transmission des dossiers | #194 |
+| Mon dossier et opérateur | Liens rangés par usage, habilitations nommées, référentiel choisi comme fichier | #195 |
+| Finances | Rubriques et justificatifs expliqués | #196 |
+| Espace famille | Démarches et pièces demandées expliquées | PR espace famille |
+| Captures « avant » | Rejouées à la révision `a1ef75a` sur environnement jetable de la CI | #192 (non fusionnée) |
+
+## Écarts restants
+
+- Simplification des parcours de gestion : à valider avec des utilisateurs ; les écrans de détail (réunions, organes, activités, finances) gardent de longs formulaires.
+- Vidéo : liens YouTube et Vimeo seulement, par décision du porteur.
+- Opérateur : le référentiel statutaire est préparé hors de l'interface, puis chargé comme fichier ; aucun éditeur de référentiel n'est fourni.
+- Écarts du comparateur commercial : voir [la correspondance](CORRESPONDANCE-COMMERCIALE-V11.md).
 
 ## Reste à qualifier
 
 Revue par le porteur des captures et des textes arabes ; performance sur HP-LAB ; lecteurs d'écran et téléphones réels ; droit à l'image et accords des personnes photographiées.
+
+Parcours manuels préparés : [recette HP-LAB](RECETTE-HP-LAB-V11.md).
