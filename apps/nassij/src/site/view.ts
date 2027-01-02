@@ -10,6 +10,8 @@ export type Shell = {
   lang: Language; recette: boolean; site: Site; reader: Viewer; pages: PageRow[];
   // Set while an editor previews settings that are not saved.
   preview?: { theme: string };
+  // Public address of the installation, for the alternate-language links.
+  origin?: string;
   branding: { optional: boolean; url?: string };
 };
 
@@ -71,13 +73,20 @@ export function layout(shell: Shell, route: string, title: string, content: stri
   const logo = lang === 'ar' && settings.logoArId ? settings.logoArId : settings.logoId;
   const switcher = (code: Language, name: string) =>
     `<a href="${route}?lang=${code}" lang="${code}"${code === lang ? ' aria-current="true"' : ''}>${name}</a>`;
+  const first = settings.defaultLang;
+  const languages = (first === 'fr' ? [['fr', 'Français'], ['ar', 'العربية']] : [['ar', 'العربية'], ['fr', 'Français']])
+    .map(([code, name]) => switcher(code as Language, name!)).join('');
+  const address = (code: string) => esc((shell.origin ?? '') + route + '?lang=' + code);
+  const alternates = shell.origin ? `<link rel="canonical" href="${address(lang)}">` +
+    ['ar', 'fr'].map((code) => `<link rel="alternate" hreflang="${code}" href="${address(code)}">`).join('') +
+    `<link rel="alternate" hreflang="x-default" href="${address(first)}">` : '';
   return `<!doctype html><html lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · ${esc(site.name)}</title><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/site/site.css">
-<link rel="stylesheet" href="${shell.preview?.theme ?? '/site/theme.css'}"></head><body class="site tpl-${settings.template}">
+<link rel="stylesheet" href="${shell.preview?.theme ?? '/site/theme.css'}">${alternates}</head><body class="site tpl-${settings.template}">
 <a class="skip" href="#main">${t(lang, ['Aller au contenu', 'انتقل إلى المحتوى'])}</a>
 <header class="masthead"><div class="wrap"><a class="brand" href="/?lang=${lang}">${image(logo, '', ' class="logo"')}<span>${esc(site.name)}</span></a>
-<nav class="languages" aria-label="${t(lang, ['Langue', 'اللغة'])}">${switcher('fr', 'Français')}${switcher('ar', 'العربية')}</nav>
+<nav class="languages" aria-label="${t(lang, ['Langue', 'اللغة'])}">${languages}</nav>
 ${account}<nav class="menu" aria-label="${t(lang, ['Menu principal', 'القائمة الرئيسية'])}">${nav}</nav></div></header>
 ${shell.preview ? '<p class="preview" role="status">' + t(lang, ['Aperçu : rien n’est publié tant que vous n’avez pas enregistré.',
     'معاينة: لا شيء يُنشر قبل الحفظ.']) + '</p>' : ''}
@@ -166,12 +175,22 @@ export function landingPage(shell: Shell, data: Landing) {
   const { lang, site } = shell;
   const order = site.settings.home ?? homeBlocks;
   const picture = site.settings.heroId ? image(site.settings.heroId, '') : '';
-  const join = data.offers.length
-    ? `<p><a class="cta" href="/inscriptions?lang=${lang}">${t(lang, ['S’inscrire', 'سجّل الآن'])}</a></p>` : '';
+  const { ctaTarget, ctaLabelFr, ctaLabelAr } = site.settings;
+  const targets: Record<typeof ctaTarget, [string, Text]> = {
+    offers: ['/inscriptions', ['S’inscrire', 'سجّل الآن']], contact: ['/site/contact', ['Nous écrire', 'راسلونا']],
+    events: ['/site/events', ['Voir le calendrier', 'اطلعوا على الرزنامة']], news: ['/site/news', ['Voir les actualités', 'اطلعوا على الأخبار']],
+  };
+  const label = localised(lang, ctaLabelFr, ctaLabelAr);
+  // Registration is only offered while something is open.
+  const join = ctaTarget !== 'offers' || data.offers.length
+    ? `<p><a class="cta" href="${targets[ctaTarget][0]}?lang=${lang}"${label.attrs}>${label.text ? esc(label.text) : t(lang, targets[ctaTarget][1])}</a></p>` : '';
   const hero = `<div class="hero"><div class="wrap"><div><h1>${esc(site.name)}</h1>
 ${tag(lang, 'p', site.settings.taglineFr, site.settings.taglineAr, ' class="tagline"')}${join}</div>${picture}</div></div>`;
+  // Upcoming events stand beside the page: on the right in French, on the left in Arabic, below on a phone.
+  const side = order.includes('events') ? homeContent.events(shell, data) : '';
+  const main = order.filter((id) => id !== 'events').map((id) => homeContent[id](shell, data)).join('');
   return layout(shell, '/', t(lang, ['Accueil', 'الرئيسية']),
-    order.map((id) => homeContent[id](shell, data)).join(''), hero);
+    `<div class="home${side ? ' has-side' : ''}"><div class="home-main">${main}</div>${side ? `<aside class="side">${side}</aside>` : ''}</div>`, hero);
 }
 
 export function newsPage(shell: Shell, posts: PostRow[], page: number, more: boolean) {

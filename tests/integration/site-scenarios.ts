@@ -114,10 +114,10 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   await ok(publisher, { action: 'post.state', postId: later, state: 'published' });
   for (const reader of [undefined, stranger]) {
     assert.equal((await get('/site/news/' + reserved, reader)).statusCode, 404);
-    assert.doesNotMatch((await get('/site/news', reader)).body, /Réunion des adhérents|Annonce programmée/);
+    assert.doesNotMatch((await get('/site/news?lang=fr', reader)).body, /Réunion des adhérents|Annonce programmée/);
   }
   assert.equal((await get('/site/news/' + reserved, member)).statusCode, 200);
-  assert.match((await get('/site/news', member)).body, /Réunion des adhérents/);
+  assert.match((await get('/site/news?lang=fr', member)).body, /Réunion des adhérents/);
   assert.equal((await get('/site/news/' + later, member)).statusCode, 404);
 
   const page = { action: 'page.save', slug: 'charte', titleFr: 'Notre charte', bodyFr: '## Engagements\n\n- Respect', inMenu: true };
@@ -126,7 +126,11 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.equal((await get('/site/pages/charte')).statusCode, 404);
   await ok(publisher, { action: 'page.state', pageId: charter, state: 'published' });
   assert.match((await get('/site/pages/charte')).body, /<h2>Engagements<\/h2><ul><li>Respect/);
-  assert.match((await get('/')).body, /href="\/site\/pages\/charte\?lang=fr"/);
+  // Arabic is the first language of a new site, and the visitor may ask for French.
+  assert.match((await get('/')).body, /<html lang="ar" dir="rtl">/);
+  assert.match((await get('/')).body, /href="\/site\/pages\/charte\?lang=ar"/);
+  assert.match((await get('/?lang=fr')).body, /<html lang="fr" dir="ltr">/);
+  assert.match((await get('/')).body, /hreflang="x-default" href="[^"]*lang=ar"/);
 
 
   // ED-045: the side by side layout is a Pro writing option.
@@ -202,12 +206,12 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   await refused(publisher, { ...event, eventEnd: at(1) }, 'INVALID_DATE_RANGE');
   await refused(publisher, { ...draft, eventEnd: at(1) }, 'INVALID_DATE_RANGE');
   const announced = await ok(publisher, event);
-  assert.doesNotMatch((await get('/site/events')).body, /Tournoi fictif/);
+  assert.doesNotMatch((await get('/site/events?lang=fr')).body, /Tournoi fictif/);
   await ok(publisher, { action: 'post.state', postId: announced, state: 'published' });
-  assert.match((await get('/site/events')).body, /Tournoi fictif[\s\S]*Stade fictif/);
+  assert.match((await get('/site/events?lang=fr')).body, /Tournoi fictif[\s\S]*Stade fictif/);
   assert.match((await get('/?lang=ar')).body, /دورة وهمية/);
   await ok(publisher, { ...event, postId: announced, eventStart: at(-48), eventEnd: at(-47) });
-  assert.doesNotMatch((await get('/site/events')).body, /Tournoi fictif/);
+  assert.doesNotMatch((await get('/site/events?lang=fr')).body, /Tournoi fictif/);
 
   // A preview shows the settings of the form and records nothing.
   const versions = async () => Number((await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM site_setting'))[0][0]!.n);
@@ -234,7 +238,7 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.equal((await preview(publisher, { ...layout, secondary: '#ffee88' })).headers.location,
     '/communication?lang=fr&error=SITE_CONTRAST');
   assert.equal(await versions(), before);
-  assert.doesNotMatch((await get('/')).body, /Devise en aperçu/);
+  assert.doesNotMatch((await get('/?lang=fr')).body, /Devise en aperçu/);
 
   // The same settings, saved, reorder and hide the blocks of the public page.
   await ok(publisher, { action: 'settings.save', enabled: true, template: 'columns', secondary: '#14213d',

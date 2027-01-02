@@ -42,8 +42,8 @@ export async function registerSite(
     return parsed.data.id;
   };
   const shell = async (request: FastifyRequest, site: Site, reader?: Viewer): Promise<Shell> => ({
-    lang: language(request.query), recette, site, reader: reader ?? await viewer(pool, session(request)),
-    pages: await menuPages(pool), branding: await publicBranding(pool, config),
+    lang: visitorLanguage(request.query, site), recette, site, origin: config.origin,
+    reader: reader ?? await viewer(pool, session(request)), pages: await menuPages(pool), branding: await publicBranding(pool, config),
   });
 
   app.get('/site/site.css', async (_request, reply) => reply.type('text/css; charset=utf-8').send(siteCss));
@@ -80,7 +80,7 @@ export async function registerSite(
       'SELECT alt_fr,alt_ar FROM site_media WHERE id=? AND removed_at IS NULL', [post.media_id ?? '']);
     if (!media.length) post.media_id = null;
     return show(reply, postPage(await shell(request, site, reader), post,
-      localised(language(request.query), media[0]?.alt_fr, media[0]?.alt_ar).text));
+      localised(visitorLanguage(request.query, site), media[0]?.alt_fr, media[0]?.alt_ar).text));
   });
   app.get('/site/pages/:slug', async (request, reply) => {
     const site = await publishedSite(pool);
@@ -194,6 +194,11 @@ export async function registerSite(
   });
 }
 
+// A visitor keeps the language carried by the links; without one, the association's own default applies.
+const visitorLanguage = (query: unknown, site: Site) =>
+  typeof query === 'object' && query !== null && 'lang' in query && (query.lang === 'fr' || query.lang === 'ar')
+    ? query.lang : site.settings.defaultLang;
+
 export async function publicBranding(pool: Pool, config: AssociationConfig) {
   const { edition, rights } = await installedEdition(pool, config);
   return { optional: edition === 'pro', editable: hasFeature(rights, 'ED-054'), url: config.officialSite };
@@ -222,7 +227,8 @@ export async function homePage(
   const reader = await viewer(pool, token);
   return {
     csp: withImages,
-    html: landingPage({ lang: language(query), recette: config.mode === 'recette', site, reader, pages: await menuPages(pool),
+    html: landingPage({ lang: visitorLanguage(query, site), recette: config.mode === 'recette', site, reader, origin: config.origin,
+      pages: await menuPages(pool),
       branding: await publicBranding(pool, config) },
       await landing(pool, config, reader)),
   };
