@@ -561,3 +561,7 @@ Décision du porteur (2027-01-02) : le registre annoncé au comparateur entre da
 ## D-139 — Succession sans passation : retrait contresigné des anciens accès
 
 Quand aucun responsable habilité n’est joignable, l’opérateur propose, avec le secret d’installation, le mandat du successeur et le retrait des accès de l’ancien titulaire ; une personne indépendante désignée les contresigne (même circuit que D-135). Le retrait met fin à ses habilitations, à celles qu’il avait déléguées et à leurs sessions. Registres statutaires, adhésion et compte restent inchangés : la fin d’un mandat statutaire reste un acte des organes. La page de validation présente des noms et des phrases, sans contenu technique. La preuve que deux personnes réelles sont intervenues reste une qualification terrain (#86).
+
+## D-140 — Référentiel statutaire préparé dans l’interface
+
+La console opérateur permet de saisir le référentiel d’après les statuts, sans fichier technique ; le fichier préparé reste une option. Aucune valeur n’est préremplie, les textes saisis restent « non qualifiés » et la proposition suit la même contre-signature (D-135). Le formulaire couvre l’assemblée, le bureau exécutif, les bureaux de section, les commissions, leurs réunions et trois obligations. Les règles plus fines (intérim, conditions d’éligibilité, mandats consécutifs, catégories de membres multiples) ne sont pas saisies ici : elles passent par le fichier, ou par une version ultérieure du référentiel. Lecture juridique des statuts : #86.
