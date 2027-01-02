@@ -569,6 +569,7 @@ export function statementsPage(lang: Language, recette: boolean, data: Awaited<R
     t(lang, ['Présentation de travail tirée des écritures. Elle n’est ni certifiée ni signée, et le format légal des états reste à valider par le commissaire aux comptes.',
       'عرض عمل مستخرج من القيود. غير مصادق عليه وغير موقع، ويبقى الشكل القانوني للقوائم للتحقق من طرف محافظ الحسابات.']) +
     `</p><p><a href="/finance/statements/${id}/ledger.csv">${t(lang, ['Télécharger le grand livre (CSV)', 'تنزيل دفتر الأستاذ (CSV)'])}</a></p>` +
+    `<p><a href="/finance/accounts/${id}?lang=${lang}">${t(lang, ['États financiers : bilan, résultat, flux et annexe', 'القوائم المالية: الميزانية والنتائج والتدفقات والملحق'])}</a></p>` +
     (advancedProjection ? `<p><a href="/finance/statements/${id}/projection?lang=${lang}">${t(lang, ['Scénarios financiers Pro', 'السيناريوهات المالية برو'])}</a></p>` :
       `<p>🔒 ${t(lang, ['Pro : simulations et comparaison des exercices', 'برو: المحاكاة ومقارنة السنوات المالية'])}</p>`) +
     heading(lang, ['Bilan (classes 1 à 5)', 'الميزانية (الأصناف 1 إلى 5)']) + statement(['Soldes débiteurs', 'أرصدة مدينة'], assets, 1) +

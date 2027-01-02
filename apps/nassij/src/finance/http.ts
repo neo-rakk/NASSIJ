@@ -11,6 +11,8 @@ import { maxFileBytes } from '../activities/limits.ts';
 import { operateFinance } from './commands.ts';
 import { importStatement } from './bank-statement.ts';
 import { attachDocument, readDocument } from './documents.ts';
+import { annualPage } from './reports-view.ts';
+import { annualReport } from './reports.ts';
 import { financeCommand } from './form.ts';
 import { dinars } from './money.ts';
 import { financeWorkspace, myAccount, receipt, statements, recoveryPortfolio, recoveryKinds, recoveryAges } from './queries.ts';
@@ -23,12 +25,13 @@ const scenario = z.strictObject({ additionalRevenue: scenarioAmount, additionalE
 
 // A text starting like a formula would be run by a spreadsheet: it is kept as text.
 const cell = (value: unknown) => '"' + String(value).replace(/^(?=[=+\-@\t\r])/, "'").replaceAll('"', '""') + '"';
+const decimal = (value: unknown) => dinars(Number(value)).replace(' DZD', '');
+const csv = (rows: unknown[][]) => '\uFEFF' + rows.map((row) => row.map(cell).join(';')).join('\r\n') + '\r\n';
 function ledgerCsv(lines: Awaited<ReturnType<typeof statements>>['lines']) {
-  const decimal = (value: unknown) => dinars(Number(value)).replace(' DZD', '');
   const head = ['compte', 'intitule', 'date', 'numero', 'journal', 'libelle', 'piece', 'debit', 'credit'];
   const body = lines.map((line) => [line.code, line.label, line.entry_date, line.number, line.journal, line.title,
     line.reference, decimal(line.debit), decimal(line.credit)]);
-  return '\uFEFF' + [head, ...body].map((row) => row.map(cell).join(';')).join('\r\n') + '\r\n';
+  return csv([head, ...body]);
 }
 
 export async function registerFinance(
@@ -80,6 +83,18 @@ export async function registerFinance(
     if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
     const data = await financeProjection(pool, config, session(request), identifier(request), parsed.data);
     return reply.type(html).send(projectionPage(language(request.query), recette, data));
+  });
+  app.get('/finance/accounts/:id', async (request, reply) => {
+    const data = await annualReport(pool, session(request), identifier(request));
+    return reply.header('Cache-Control', 'no-store').type(html).send(annualPage(language(request.query), recette, data));
+  });
+  app.get('/finance/accounts/:id/journal.csv', async (request, reply) => {
+    const id = identifier(request);
+    const { journal } = await annualReport(pool, session(request), id);
+    const head = ['numero', 'date', 'journal', 'libelle', 'piece', 'compte', 'intitule', 'debit', 'credit'];
+    return reply.type('text/csv; charset=utf-8').header('content-disposition', `attachment; filename="journal-${id}.csv"`)
+      .send(csv([head, ...journal.map((line) => [line.number, line.date, line.journal, line.title, line.reference,
+        line.code, line.label, decimal(line.debit), decimal(line.credit)])]));
   });
   app.get('/finance/statements/:id/ledger.csv', async (request, reply) => {
     const id = identifier(request);
