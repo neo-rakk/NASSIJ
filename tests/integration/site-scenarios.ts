@@ -291,7 +291,10 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.equal((await get('/site/media/' + media)).statusCode, 404);
   assert.equal((await get('/site/media/' + media, member)).statusCode, 200);
   await ok(publisher, { ...draft, postId: post, mediaId: media });
-  assert.equal((await get('/site/media/' + media)).headers['content-type'], 'image/png');
+  assert.equal((await get('/site/media/' + media)).headers['content-type'], 'image/webp');
+  assert.equal((await get('/site/media/' + media + '?taille=mini')).headers['content-type'], 'image/webp');
+  assert.match(await addImage(editor, Buffer.from('000000186674797069736f6d', 'hex')), /error=DOCUMENT_TYPE_REFUSED/);
+
   await refused(publisher, { action: 'media.remove', mediaId: media }, 'MEDIA_IN_USE');
 
   // The form route gives the same results as the API.
@@ -327,6 +330,15 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.doesNotMatch((await get('/?lang=fr')).body, /Comment adhérer/);
   await refused(editor, { action: 'layout.duplicate', blockId: randomUUID() }, 'REQUEST_STATE_CONFLICT');
   await ok(editor, { action: 'layout.remove', blockId: added });
+  await ok(publisher, { action: 'layout.publish' });
+  await ok(editor, { action: 'layout.add', type: 'gallery' });
+  const pictures = (await get('/communication/blocks?lang=fr', editor)).body;
+  const galleryId = [...pictures.matchAll(/name="blockId" value="([0-9a-f-]{36})"/g)].map((found) => found[1]!).at(-1)!;
+  await ok(editor, { action: 'layout.edit', blockId: galleryId, images: [media] });
+  await ok(publisher, { action: 'layout.publish' });
+  assert.match((await get('/?lang=fr')).body, /class="gallery"[\s\S]*taille=mini/);
+  await refused(publisher, { action: 'media.remove', mediaId: media }, 'MEDIA_IN_USE');
+  await ok(editor, { action: 'layout.remove', blockId: galleryId });
   await ok(publisher, { action: 'layout.publish' });
   // A published question stays for the browser audit below.
   await ok(editor, { action: 'layout.add', type: 'faq' });

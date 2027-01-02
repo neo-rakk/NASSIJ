@@ -15,7 +15,7 @@ import { listingExists } from './agenda.ts';
 import { blockList, blocksFrom, changeBlocks } from './blocks.ts';
 import type { Block, BlockCommand } from './blocks.ts';
 import { contrastWithWhite, mediaDetails, siteCommands, siteSettings } from './content.ts';
-import { cleanImage } from './image.ts';
+import { cleanImage, webImage } from './image.ts';
 import { pageTemplates } from './page-templates.ts';
 
 export async function siteRights(db: Pool | PoolConnection, session: string | undefined) {
@@ -106,7 +106,9 @@ async function changeLayout(operation: Operation, command: BlockCommand) {
   }
   if (command.action === 'layout.publish') {
     if (!draft) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-    for (const block of draft) await assertMedia(operation, block.mediaId);
+    for (const block of draft) {
+      for (const media of [block.mediaId, ...block.images ?? []]) await assertMedia(operation, media);
+    }
     const [versions] = await db.execute<(RowDataPacket & { version: number })[]>(
       'SELECT COALESCE(MAX(version),0) AS version FROM site_setting WHERE organisation_id=?', [organisation]);
     await db.execute('INSERT INTO site_setting (organisation_id,version,settings,account_id) VALUES (?,?,?,?)',
@@ -114,7 +116,9 @@ async function changeLayout(operation: Operation, command: BlockCommand) {
     await db.execute('DELETE FROM site_draft WHERE organisation_id=?', [organisation]);
     return organisation;
   }
-  if (command.action === 'layout.edit') await assertMedia(operation, command.mediaId);
+  if (command.action === 'layout.edit') {
+    for (const media of [command.mediaId, ...command.images ?? []]) await assertMedia(operation, media);
+  }
   const next = changeBlocks(draft ?? settings.blocks ?? blocksFrom(settings.home, organisation), command);
   if (!next) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   await db.execute(`INSERT INTO site_draft (organisation_id,blocks,account_id) VALUES (?,?,?)
@@ -234,13 +238,15 @@ async function removeMedia(operation: Operation, id: string) {
      SELECT organisation_id FROM site_setting s WHERE organisation_id=? AND version=
        (SELECT MAX(version) FROM site_setting WHERE organisation_id=s.organisation_id)
        AND (JSON_VALUE(settings,'$.logoId')=? OR JSON_VALUE(settings,'$.logoArId')=? OR JSON_VALUE(settings,'$.heroId')=?
-         OR JSON_SEARCH(settings,'one',?,NULL,'$.blocks[*].mediaId') IS NOT NULL)
+         OR JSON_SEARCH(settings,'one',?,NULL,'$.blocks[*].mediaId') IS NOT NULL
+         OR JSON_SEARCH(settings,'one',?,NULL,'$.blocks[*].images') IS NOT NULL)
      UNION ALL SELECT organisation_id FROM site_draft WHERE organisation_id=?
-       AND JSON_SEARCH(blocks,'one',?,NULL,'$[*].mediaId') IS NOT NULL`,
-    [id, id, operation.context.organisationId, id, id, id, id, operation.context.organisationId, id]);
+       AND (JSON_SEARCH(blocks,'one',?,NULL,'$[*].mediaId') IS NOT NULL
+         OR JSON_SEARCH(blocks,'one',?,NULL,'$[*].images') IS NOT NULL)`,
+    [id, id, operation.context.organisationId, id, id, id, id, id, operation.context.organisationId, id, id]);
   if (used.length) throw new RequestError(409, 'MEDIA_IN_USE');
   const [result] = await operation.db.execute<ResultSetHeader>(
-    'UPDATE site_media SET content=NULL,removed_at=UTC_TIMESTAMP(3) WHERE id=? AND organisation_id=? AND removed_at IS NULL',
+    'UPDATE site_media SET content=NULL,thumbnail=NULL,removed_at=UTC_TIMESTAMP(3) WHERE id=? AND organisation_id=? AND removed_at IS NULL',
     [id, operation.context.organisationId]);
   if (!result.affectedRows) throw missing();
   return id;
@@ -298,7 +304,8 @@ export async function addMedia(
   // Rights are checked before the file is examined.
   await siteRights(pool, session);
   await scanUploads(config, [{ code: 'site', data }]);
-  const image = cleanImage(data);
+  const image = await webImage(cleanImage(data));
+  const size = image.content.length + (image.thumbnail?.length ?? 0);
   return transaction(pool, async (db) => {
     const operation = await operationFor(db, config, session);
     operation.demand('edit');
@@ -307,13 +314,13 @@ export async function addMedia(
          (SELECT COALESCE(SUM(size),0) FROM registration_document WHERE purged_at IS NULL)+
          (SELECT COALESCE(SUM(size),0) FROM site_media WHERE removed_at IS NULL) AS total`);
     const quota = (await quotaBytes(db, config, operation.context.organisationId)).installation;
-    if (Number(used[0]!.total) + image.content.length > quota) throw new RequestError(409, 'DOCUMENT_QUOTA');
+    if (Number(used[0]!.total) + size > quota) throw new RequestError(409, 'DOCUMENT_QUOTA');
     const id = randomUUID();
     await db.execute(`INSERT INTO site_media (id,organisation_id,mime,size,sha256,content,alt_fr,alt_ar,consent_reference,
-      account_id) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-      [id, operation.context.organisationId, image.mime, image.content.length,
+      account_id,thumbnail) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      [id, operation.context.organisationId, image.mime, size,
         createHash('sha256').update(image.content).digest('hex'), image.content, details.data.altFr,
-        details.data.altAr || null, details.data.consentReference, operation.account]);
+        details.data.altAr || null, details.data.consentReference, operation.account, image.thumbnail]);
     await journalIdentity(db, operation.context, { actor: operation.account, action: 'site.media.add', subject: id,
       reference: details.data.consentReference });
     return { id };

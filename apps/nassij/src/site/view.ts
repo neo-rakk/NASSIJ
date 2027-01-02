@@ -175,7 +175,7 @@ export function eventsPage(shell: Shell, events: AgendaEntry[]) {
     '<p class="empty">' + t(lang, ['Aucun événement annoncé pour le moment.', 'لا توجد أحداث معلنة حالياً.']) + '</p>'));
 }
 
-type Landing = { events: AgendaEntry[]; posts: PostRow[]; sections: SectionRow[]; offers: PublicOffer[] };
+type Landing = { captions: Map<string, { alt_fr: string; alt_ar: string | null }>; events: AgendaEntry[]; posts: PostRow[]; sections: SectionRow[]; offers: PublicOffer[] };
 const block = (id: string, title: string, content: string) =>
   content ? `<section class="block block-${id}" aria-labelledby="h-${id}"><h2 id="h-${id}">${title}</h2>${content}</section>` : '';
 
@@ -225,12 +225,24 @@ function drawBlock(shell: Shell, data: Landing, item: Block) {
     label.text ? esc(label.text) : t(lang, ['En savoir plus', 'المزيد'])}</a></p>` : '';
   const body = item.type === 'text' ? intro + (item.mediaId ? image(item.mediaId, '', ' loading="lazy"') : '')
     : item.type === 'steps' ? intro + cards('steps') : item.type === 'proof' ? intro + cards('proof')
-    : item.type === 'faq' ? intro + questions : intro + link;
+    : item.type === 'faq' ? intro + questions
+    : item.type === 'gallery' ? gallery(lang, data.captions, item.images ?? [], intro) : intro + link;
   // An empty block shows nothing at all.
   if (!body) return '';
   const heading = title.text ? `<h2 id="h-${item.id}"${title.attrs}>${esc(title.text)}</h2>`
     : `<h2 id="h-${item.id}">${t(lang, blockNames[item.type])}</h2>`;
   return `<section class="block block-${item.type}" aria-labelledby="h-${item.id}">${heading}${body}</section>`;
+}
+// Small copies in the page, the full picture on demand. A picture removed from the library is left out.
+function gallery(lang: Language, captions: Landing['captions'], ids: string[], intro: string) {
+  const figures = ids.flatMap((id) => {
+    const found = captions.get(id);
+    if (!found) return [];
+    const caption = localised(lang, found.alt_fr, found.alt_ar);
+    return [`<li><figure><a href="/site/media/${esc(id)}"><img src="/site/media/${esc(id)}?taille=mini" alt="${esc(caption.text)}" loading="lazy"></a>
+<figcaption${caption.attrs}>${esc(caption.text)}</figcaption></figure></li>`];
+  }).join('');
+  return figures ? intro + `<ul class="gallery">${figures}</ul>` : '';
 }
 const linkRoutes = { offers: '/inscriptions', contact: '/site/contact', events: '/site/events', news: '/site/news' };
 
