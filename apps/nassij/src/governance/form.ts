@@ -1,6 +1,5 @@
 // Turns the server-rendered forms into the same commands as the JSON API.
 type Form = Record<string, string>;
-const lines = (value = '') => value.split('\n').map((line) => line.trim()).filter(Boolean);
 const number = (value: string | undefined) => value === undefined || value === '' ? undefined : Number(value);
 const present = (entries: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== undefined && value !== ''));
@@ -22,10 +21,10 @@ export function formCommand(form: Form): Record<string, unknown> {
   }
   switch (action) {
     case 'meeting.create':
-      return present({ action, ...fields, ...times, agenda: lines(fields.agenda).map((line) => {
-        const [kind, ...title] = line.split('|');
-        return title.length ? { kind: kind!.trim(), title: title.join('|').trim() } : { kind: 'decision', title: line };
-      }) });
+      return present({ action, ...Object.fromEntries(Object.entries(fields).filter(([key]) => !key.startsWith('agenda_'))),
+        ...times, agenda: prefixed(form, 'agenda_title_').filter(([, title]) => title.trim())
+          .sort(([a], [b]) => Number(a) - Number(b))
+          .map(([index, title]) => ({ title: title.trim(), kind: form['agenda_kind_' + index] ?? 'decision' })) });
     case 'meeting.notice':
       return { action, meetingId: fields.meetingId, channel: fields.channel, reference: fields.reference, ...times,
         personIds: prefixed(form, 'notify_').map(([id]) => id) };
