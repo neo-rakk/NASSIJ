@@ -562,6 +562,17 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const download = await h.call('/finance/documents/' + attached, 'GET', undefined, auditor.cookie);
   assert.match(String(download.headers['content-disposition']), /^attachment/);
   assert.equal((await h.call('/finance/documents/' + attached, 'GET', undefined, payer.cookie)).statusCode, 403);
+  // Once the licence no longer allows changes, the pieces stay readable by the same people and by them only.
+  const held = String((await rows('SELECT licence_token FROM installation'))[0]!.licence_token);
+  await pool.execute("UPDATE installation SET licence_token='licence-invalide-de-recette' WHERE singleton=1");
+  try {
+    assert.equal((await h.call('/finance/documents/' + attached, 'GET', undefined, auditor.cookie)).statusCode, 200);
+    assert.equal((await h.call('/finance/documents/' + attached, 'GET', undefined, payer.cookie)).statusCode, 403);
+    assert.match(String((await upload(treasurer, expense, Buffer.from('%PDF-1.4 tardive'))).headers.location),
+      /LICENCE_MUTATIONS_UNAVAILABLE/);
+  } finally {
+    await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [held]);
+  }
 
   // ED-034: the annual statements agree with each other and carry the earlier exercise.
   const accountsUrl = '/finance/accounts/' + current;

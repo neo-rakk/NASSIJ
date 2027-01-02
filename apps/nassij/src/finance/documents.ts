@@ -8,7 +8,7 @@ import { quotaBytes } from '../configuration/settings.ts';
 import type { AssociationConfig } from '../config.ts';
 import { individualActor, liveGrants } from '../identity/access.ts';
 import type { Permission } from '../identity/access.ts';
-import { journalIdentity, requireMutationContext } from '../identity/context.ts';
+import { journalIdentity, requireMutationContext, requireSecurityContext } from '../identity/context.ts';
 
 const perSubject = 5;
 const subjects = `SELECT id FROM finance_expense WHERE id=? AND organisation_id=?
@@ -54,7 +54,8 @@ export async function attachDocument(
 
 export async function readDocument(pool: Pool, config: AssociationConfig, document: string, session: string | undefined) {
   return transaction(pool, async (db) => {
-    const context = await requireMutationContext(db, config);
+    // Reading a piece changes nothing: it stays possible after the licence ends, under the same permissions.
+    const context = await requireSecurityContext(db, config);
     const actor = await individualActor(db, session);
     requireAny(await liveGrants(db, actor.personId), ['finance.record', 'finance.approve', 'finance.read']);
     const [rows] = await db.execute<(RowDataPacket & { mime: string; content: Buffer })[]>(
