@@ -469,7 +469,15 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     assert.match(desk.body, /Libres sur ce créneau/);
     await refused(stranger, { action:'session.substitute', sessionId:chosen[0]!.id, personId:coach.personId, reference },
       'IDENTITY_ACCESS_DENIED');
+    const opened = () => h.call('/activities/groups/' + seniors, 'GET', undefined, coach.cookie);
+    assert.equal((await opened()).statusCode, 403);
+    const own = (await ok(manager, { ...basicConflict, groupId:juniors, place:'Salle annexe', startsAt:at(50*day),
+      endsAt:at(50*day+3_600_000) })).id;
+    const replacement = { action:'session.substitute', sessionId:chosen[0]!.id, personId:coach.personId, reference };
+    await refused(manager, replacement, 'SCHEDULE_CONFLICT'); // already coaching then
+    await ok(manager, { action:'session.cancel', sessionId:own, reference });
     await ok(manager, { action:'session.substitute', sessionId:chosen[0]!.id, personId:coach.personId, reference });
+    assert.equal((await opened()).statusCode, 200);
     for (const row of chosen) await ok(manager, { action:'session.cancel', sessionId:row.id, reference });
     await ok(manager, { action:'resource.archive', resourceId:room, reference });
     // A cancelled session cannot prevent an otherwise valid assignment.
