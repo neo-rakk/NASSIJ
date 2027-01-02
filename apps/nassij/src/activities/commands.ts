@@ -61,7 +61,13 @@ const commands = z.discriminatedUnion('action', [
     place: z.string().trim().min(1).max(160), weeks: z.number().int().min(1).max(52).default(1), reference }),
   z.strictObject({ action: z.literal('session.plan-advanced'), groupId: id, startsAt: z.iso.datetime(), endsAt: z.iso.datetime(),
     place: z.string().trim().min(1).max(160), occurrences: z.number().int().min(1).max(52),
-    intervalDays: z.number().int().min(1).max(90), reference }),
+    intervalDays: z.number().int().min(1).max(90), weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+    skip: z.array(z.iso.date()).max(60).optional(), reference }),
+  z.strictObject({ action: z.literal('resource.create'), label: z.string().trim().min(1).max(160), reference }),
+  z.strictObject({ action: z.literal('resource.archive'), resourceId: id, reference }),
+  z.strictObject({ action: z.literal('resource.close'), resourceId: id, startsAt: z.iso.datetime(), endsAt: z.iso.datetime(),
+    reference }),
+  z.strictObject({ action: z.literal('session.substitute'), sessionId: id, personId: id, reference }),
   z.strictObject({ action: z.literal('session.offer'), sessionId: id, offerId: id, reference }),
   z.strictObject({ action: z.literal('session.cancel'), sessionId: id, reference }),
   z.strictObject({ action: z.literal('attendance.scan'), sessionId: id, code: z.string().trim().max(100) }),
@@ -284,10 +290,17 @@ async function planSessions(operation: Operation, command: Of<'session.plan'> | 
   if (length <= 0 || length > 86_400_000 || advanced && (count - 1) * interval > 730 * 86_400_000) {
     throw new RequestError(422, 'INVALID_DATE_RANGE');
   }
-  const occurrences = Array.from({ length: count }, (_, index) => {
-    const from = starts + index * interval;
-    return { from: sqlTime(new Date(from).toISOString()), to: sqlTime(new Date(from + length).toISOString()) };
-  });
+  // Chosen weekdays replace the interval; an excluded date is passed over and the series still has its full count.
+  const weekdays = advanced ? command.weekdays ?? [] : [];
+  const skipped = new Set(advanced ? command.skip ?? [] : []);
+  const step = weekdays.length ? 86_400_000 : interval;
+  const occurrences: { from: string; to: string }[] = [];
+  for (let from = starts; occurrences.length < count; from += step) {
+    if (from - starts > 730 * 86_400_000) throw new RequestError(422, 'INVALID_DATE_RANGE');
+    const civil = new Date(from + 3_600_000);
+    if (weekdays.length && !weekdays.includes(civil.getUTCDay()) || skipped.has(civil.toISOString().slice(0, 10))) continue;
+    occurrences.push({ from: sqlTime(new Date(from).toISOString()), to: sqlTime(new Date(from + length).toISOString()) });
+  }
   const id = await insertSessions(operation, command.groupId, occurrences, command.place, command.reference);
   await operation.log(command.groupId, command.reference);
   return { id };
@@ -303,6 +316,15 @@ export async function insertSessions(operation: Pick<Operation, 'db' | 'context'
   // Basic planning remains available in Gratuit; in Pro it enforces precisely the same invariants.
   if (checksSchedule(operation.context)) {
     for (const occurrence of occurrences) {
+      const [closed] = await operation.db.execute<RowDataPacket[]>(
+        `SELECT c.id FROM activity_resource_closure c JOIN activity_resource r ON r.id=c.resource_id
+         WHERE r.organisation_id=? AND r.label=? AND c.starts_at<? AND c.ends_at>? LIMIT 1`,
+        [operation.context.organisationId, place, occurrence.to, occurrence.from]);
+      const [replacing] = await operation.db.execute<RowDataPacket[]>(
+        `SELECT x.id FROM activity_session_substitute u JOIN activity_session x ON x.id=u.session_id
+         JOIN activity_assignment a ON a.person_id=u.person_id AND a.group_id=? AND a.role='coach' AND a.ended_at IS NULL
+         WHERE x.cancelled_at IS NULL AND x.starts_at<? AND x.ends_at>? LIMIT 1`, [group.id, occurrence.to, occurrence.from]);
+      if (closed.length || replacing.length) throw new RequestError(409, 'SCHEDULE_CONFLICT');
       const [conflicts] = await operation.db.execute<RowDataPacket[]>(
         `SELECT x.id FROM activity_session x JOIN activity_group g ON g.id=x.group_id
          JOIN activity_section s ON s.id=g.section_id
@@ -364,6 +386,58 @@ async function linkSessionOffer(operation:Operation,command:Of<'session.offer'>)
   return {done:true};
 }
 
+async function substitute(operation: Operation, command: Of<'session.substitute'>) {
+  const { db, context } = operation;
+  requireFeature(context, 'ED-026');
+  const session = await attendanceSession(operation, command.sessionId);
+  if (session.cancelled_at || session.ends_at <= sqlTime(new Date().toISOString())) {
+    throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  }
+  const blocked = await admissionBlock(db, context.organisationId, command.personId);
+  if (blocked) throw new RequestError(409, blocked);
+  const [busy] = await db.execute<RowDataPacket[]>(
+    `SELECT x.id FROM activity_session x WHERE x.id<>? AND x.cancelled_at IS NULL AND x.starts_at<? AND x.ends_at>?
+     AND (EXISTS (SELECT 1 FROM activity_assignment a WHERE a.group_id=x.group_id AND a.person_id=? AND a.role='coach'
+         AND a.ended_at IS NULL) AND NOT EXISTS (SELECT 1 FROM activity_session_substitute r WHERE r.session_id=x.id)
+       OR EXISTS (SELECT 1 FROM activity_session_substitute u WHERE u.session_id=x.id AND u.person_id=?)) LIMIT 1`,
+    [command.sessionId, session.ends_at, session.starts_at, command.personId, command.personId]);
+  if (busy.length) throw new RequestError(409, 'SCHEDULE_CONFLICT');
+  await db.execute(`INSERT INTO activity_session_substitute (session_id,person_id,reference,recorded_at)
+    VALUES (?,?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE person_id=VALUES(person_id),reference=VALUES(reference),
+    recorded_at=UTC_TIMESTAMP(3)`, [command.sessionId, command.personId, command.reference]);
+  await operation.log(command.sessionId, command.reference);
+  return { done: true };
+}
+
+async function operateResource(
+  operation: Operation, command: Of<'resource.create'> | Of<'resource.archive'> | Of<'resource.close'>,
+) {
+  const { db, context } = operation;
+  requireFeature(context, 'ED-026');
+  if (command.action === 'resource.create') {
+    const created = randomUUID();
+    const [result] = await db.execute<ResultSetHeader>(
+      'INSERT IGNORE INTO activity_resource (id,organisation_id,label,reference) VALUES (?,?,?,?)',
+      [created, context.organisationId, command.label, command.reference]);
+    if (!result.affectedRows) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+    await operation.log(created, command.reference);
+    return { id: created };
+  }
+  const resource = await one<RowDataPacket & { id: string }>(db,
+    'SELECT id FROM activity_resource WHERE id=? AND organisation_id=? AND archived_at IS NULL FOR UPDATE',
+    [command.resourceId, context.organisationId]);
+  if (command.action === 'resource.archive') {
+    await db.execute('UPDATE activity_resource SET archived_at=UTC_TIMESTAMP(3) WHERE id=?', [resource.id]);
+  } else {
+    if (command.endsAt <= command.startsAt) throw new RequestError(422, 'INVALID_DATE_RANGE');
+    // Sessions already planned are not moved or cancelled: the manager decides.
+    await db.execute('INSERT INTO activity_resource_closure (id,resource_id,starts_at,ends_at,reference) VALUES (?,?,?,?,?)',
+      [randomUUID(), resource.id, sqlTime(command.startsAt), sqlTime(command.endsAt), command.reference]);
+  }
+  await operation.log(resource.id, command.reference);
+  return { done: true };
+}
+
 async function recordAttendance(operation: Operation, command: Of<'attendance.record'>, fromCard = false,ticketOffer?:string) {
   const { db, context } = operation;
   const session=await attendanceSession(operation,command.sessionId);
@@ -371,7 +445,10 @@ async function recordAttendance(operation: Operation, command: Of<'attendance.re
     const [coach] = await db.execute<RowDataPacket[]>(
       "SELECT id FROM activity_assignment WHERE group_id=? AND person_id=? AND role='coach' AND ended_at IS NULL",
       [session.group_id, operation.personId]);
-    if (!coach.length) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const [replacement] = await db.execute<RowDataPacket[]>(
+      'SELECT session_id FROM activity_session_substitute WHERE session_id=? AND person_id=?',
+      [command.sessionId, operation.personId]);
+    if (!coach.length && !replacement.length) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
   }
   if (session.cancelled_at || session.starts_at > sqlTime(new Date().toISOString())) {
     throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
@@ -878,6 +955,10 @@ async function run(operation: Operation, command: ActivityCommand, config: Assoc
     case 'session.plan':
     case 'session.plan-advanced': return planSessions(operation, command);
     case 'session.offer': return linkSessionOffer(operation,command);
+    case 'session.substitute': return substitute(operation, command);
+    case 'resource.create':
+    case 'resource.archive':
+    case 'resource.close': return operateResource(operation, command);
     case 'session.cancel': {
       const [result] = await db.execute<ResultSetHeader>(
         `UPDATE activity_session x JOIN activity_group g ON g.id=x.group_id JOIN activity_section s ON s.id=g.section_id

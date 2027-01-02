@@ -9,7 +9,7 @@ import type { Followed } from './public.ts';
 import type { claimDesk } from './claims.ts';
 import type { Policy } from '../identity/nin.ts';
 import type {
-  activityHome, applicationDetail, applicationQueue, gradeAdmin, groupDetail, myActivities, offerAdmin, PublicOffer,
+  activityHome, applicationDetail, applicationQueue, gradeAdmin, groupDetail, myActivities, offerAdmin, PublicOffer, resourceDesk,
 } from './queries.ts';
 
 type Data<F extends (...args: never[]) => Promise<unknown>> = Awaited<ReturnType<F>>;
@@ -223,6 +223,37 @@ const menu = (lang: Language, manage: boolean, decide: boolean, club: boolean) =
 
 const reference = (lang: Language, id: string) => ref(lang).replace('name="reference"', 'name="reference" id="' + id + '"');
 
+const weekdayNames: Text[] = [['Dimanche', 'الأحد'], ['Lundi', 'الاثنين'], ['Mardi', 'الثلاثاء'], ['Mercredi', 'الأربعاء'],
+  ['Jeudi', 'الخميس'], ['Vendredi', 'الجمعة'], ['Samedi', 'السبت']];
+
+export function resourcesPage(lang: Language, recette: boolean, data: Data<typeof resourceDesk>, error?: string) {
+  const back = '/activities/resources';
+  const times = (id: string) => input(lang, 'startsAt', ['Début', 'البداية'], 'type="datetime-local" required id="start-' + id + '"') +
+    input(lang, 'endsAt', ['Fin', 'النهاية'], 'type="datetime-local" required id="end-' + id + '"');
+  const resources = list(data.resources.map((resource) => {
+    const id = String(resource.id);
+    const closures = data.closures.filter((row) => row.resource_id === id)
+      .map((row) => local(row.starts_at) + ' – ' + local(row.ends_at) + ' · ' + esc(String(row.reference)));
+    return '<bdi>' + esc(String(resource.label)) + '</bdi>' + list(closures) +
+      '<details><summary>' + t(lang, ['Déclarer une indisponibilité', 'التصريح بعدم التوفر']) + '</summary>' +
+      command(lang, 'resource.close', back, hidden('resourceId', id) + times(id) + reference(lang, 'close-' + id),
+        ['Enregistrer', 'حفظ']) + '</details><details><summary>' + t(lang, ['Retirer du catalogue', 'سحب من القائمة']) +
+      '</summary>' + command(lang, 'resource.archive', back, hidden('resourceId', id) + reference(lang, 'remove-' + id),
+        ['Confirmer le retrait', 'تأكيد السحب']) + '</details>';
+  }), empty(lang));
+  const search = '<form class="panel" method="get" action="/activities/resources"><input type="hidden" name="lang" value="' +
+    lang + '">' + times('free') + button(lang, ['Chercher les ressources libres', 'البحث عن الموارد الشاغرة']) + '</form>' +
+    (data.free ? '<h3>' + t(lang, ['Libres sur ce créneau', 'الشاغرة في هذا التوقيت']) + '</h3>' +
+      list(data.free.map((label) => '<bdi>' + esc(label) + '</bdi>'), empty(lang)) : '');
+  return page(lang, ['Ressources du planning', 'موارد البرمجة'], sections(lang, notice(lang, error) +
+    '<p>' + link(lang, '/activities', t(lang, ['Retour aux groupes', 'العودة إلى الأفواج'])) + '</p><p>' +
+    t(lang, ['Une séance utilise la ressource lorsque son lieu porte exactement le même nom.',
+      'تستعمل الحصة المورد عندما يحمل مكانها نفس الاسم بالضبط.']) + '</p>' + search + resources +
+    command(lang, 'resource.create', back, input(lang, 'label', ['Nom de la ressource', 'اسم المورد'],
+      'required maxlength="160"') + reference(lang, 'resource'), ['Ajouter au catalogue', 'إضافة إلى القائمة'])),
+  recette, back);
+}
+
 export function homePage(lang: Language, recette: boolean, data: Data<typeof activityHome>, error?: string) {
   const back = '/activities';
   const groups = list(data.groups.map((group) => {
@@ -310,7 +341,12 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
       (session.offer_id?' · '+t(lang,['Campagne : ','الحملة: '])+title(lang,session):'');
     if (session.cancelled_at) return line;
     if (!session.started) {
-      return line + binding + (manage ? `<details><summary>${t(lang, ['Annuler cette séance', 'إلغاء الحصة'])}</summary>` +
+      const replace = manage && data.advancedPlanning ? `<details><summary>${t(lang, ['Remplacer l’encadrant · Pro',
+        'تعويض المؤطر · المحترف'])}</summary>` + command(lang, 'session.substitute', back, hidden('sessionId', id) +
+        select(lang, 'personId', ['Remplaçant', 'المعوض'], data.persons.map((item) => ({ id: String(item.id),
+          label: String(item.label) })), undefined, 'substitute-' + id) + reference(lang, 'substitute-' + id),
+        ['Enregistrer le remplacement', 'حفظ التعويض']) + '</details>' : '';
+      return line + binding + replace + (manage ? `<details><summary>${t(lang, ['Annuler cette séance', 'إلغاء الحصة'])}</summary>` +
         command(lang, 'session.cancel', back, hidden('sessionId', id) + reference(lang, 'cancel-' + id),
           ['Confirmer l’annulation', 'تأكيد الإلغاء']) + '</details>' : '');
     }
@@ -327,7 +363,7 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
         </select></div>`;
     });
     const batches=Array.from({length:Math.ceil(choices.length/500)},(_,i)=>choices.slice(i*500,(i+1)*500).join(''));
-    return line + binding + ((data.actor.manage || data.coach) && present.length ? `<details><summary>${t(lang, ['Faire l’appel', 'تسجيل الحضور'])} · ${local(session.starts_at)}</summary>` +
+    return line + binding + ((data.actor.manage || data.coach || data.substituting.includes(id)) && present.length ? `<details><summary>${t(lang, ['Faire l’appel', 'تسجيل الحضور'])} · ${local(session.starts_at)}</summary>` +
       batches.map(batch=>command(lang, 'attendance.record', back, hidden('sessionId', id) + batch, ['Enregistrer les présences', 'حفظ الحضور'])).join('') +
       '</details>' : '');
   }), empty(lang));
@@ -346,7 +382,13 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
       input(lang, 'place', ['Lieu', 'المكان'], 'required maxlength="160" id="advanced-place"') +
       input(lang, 'occurrences', ['Nombre de séances', 'عدد الحصص'], 'type="number" min="1" max="52" value="1" required id="advanced-count"') +
       input(lang, 'intervalDays', ['Intervalle en jours', 'الفاصل بالأيام'], 'type="number" min="1" max="90" value="7" required id="advanced-interval"') +
-      reference(lang, 'advanced-plan'), ['Planifier et contrôler les conflits', 'البرمجة والتحقق من التعارض']) + '</details>' :
+      '<fieldset><legend>' + t(lang, ['Jours de la semaine (remplacent l’intervalle)', 'أيام الأسبوع (تعوض الفاصل)']) + '</legend>' +
+      weekdayNames.map((name, day) => `<label class="check"><input type="checkbox" name="weekday_${day}" value="yes"> ${t(lang, name)}</label>`).join('') +
+      '</fieldset><label>' + t(lang, ['Dates exclues (AAAA-MM-JJ, une par ligne)', 'تواريخ مستثناة (سطر لكل تاريخ)']) +
+      '<textarea name="skip" rows="3"></textarea></label>' +
+      reference(lang, 'advanced-plan'), ['Planifier et contrôler les conflits', 'البرمجة والتحقق من التعارض']) +
+    '<p>' + link(lang, '/activities/resources', t(lang, ['Ressources, indisponibilités et créneaux libres',
+      'الموارد وفترات عدم التوفر والأوقات الشاغرة'])) + '</p></details>' :
     manage && data.edition === 'essentiel' ? `<details><summary>🔒 Pro · ${t(lang,['Planification avancée','الجدولة المتقدمة'])}</summary>
       <p>${t(lang,['Vérifiez les chevauchements des séances avant de créer une série. La répétition hebdomadaire reste disponible gratuitement.',
         'تحققوا من تداخل الحصص قبل إنشاء سلسلة. يظل التكرار الأسبوعي متاحاً مجاناً.'])}</p></details>` : '';

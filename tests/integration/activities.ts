@@ -451,6 +451,35 @@ export async function activityScenarios(app: FastifyInstance, pool: Pool, config
     await ok(manager, { action:'assignment.end', assignmentId:spare, reference });
     await ok(manager, { action:'group.archive', groupId:spareGroup, reference });
     await ok(manager, { action:'session.cancel', sessionId:overlapping, reference });
+
+    // Resources: a closed one refuses the series; weekdays and excluded dates shape it.
+    const room = (await ok(manager, { action:'resource.create', label:'Salle cataloguée', reference })).id;
+    await refused(manager, { action:'resource.create', label:'Salle cataloguée', reference }, 'REQUEST_STATE_CONFLICT');
+    await ok(manager, { action:'resource.close', resourceId:room, startsAt:at(40*day), endsAt:at(41*day), reference });
+    const series = { ...advanced, groupId:seniors, startsAt:at(40*day), endsAt:at(40*day+3_600_000), place:'Salle cataloguée' };
+    await refused(manager, series, 'SCHEDULE_CONFLICT');
+    const civilDay = (offset: number) => new Date(Date.parse(at(offset)) + 3_600_000);
+    const weekdays = [civilDay(43*day).getUTCDay()];
+    await ok(manager, { ...series, startsAt:at(42*day), endsAt:at(42*day+3_600_000), occurrences:2, weekdays,
+      skip:[civilDay(43*day).toISOString().slice(0,10)] });
+    const chosen = await rows("SELECT id,starts_at FROM activity_session WHERE place='Salle cataloguée' ORDER BY starts_at");
+    assert.deepEqual(chosen.map((row) => String(row.starts_at).slice(0,10)), [at(50*day).slice(0,10), at(57*day).slice(0,10)]);
+    const desk = await h.call('/activities/resources?startsAt=2099-01-01T10%3A00&endsAt=2099-01-01T11%3A00', 'GET',
+      undefined, manager.cookie);
+    assert.match(desk.body, /Libres sur ce créneau/);
+    await refused(stranger, { action:'session.substitute', sessionId:chosen[0]!.id, personId:coach.personId, reference },
+      'IDENTITY_ACCESS_DENIED');
+    const opened = () => h.call('/activities/groups/' + seniors, 'GET', undefined, coach.cookie);
+    assert.equal((await opened()).statusCode, 403);
+    const own = (await ok(manager, { ...basicConflict, groupId:juniors, place:'Salle annexe', startsAt:at(50*day),
+      endsAt:at(50*day+3_600_000) })).id;
+    const replacement = { action:'session.substitute', sessionId:chosen[0]!.id, personId:coach.personId, reference };
+    await refused(manager, replacement, 'SCHEDULE_CONFLICT'); // already coaching then
+    await ok(manager, { action:'session.cancel', sessionId:own, reference });
+    await ok(manager, { action:'session.substitute', sessionId:chosen[0]!.id, personId:coach.personId, reference });
+    assert.equal((await opened()).statusCode, 200);
+    for (const row of chosen) await ok(manager, { action:'session.cancel', sessionId:row.id, reference });
+    await ok(manager, { action:'resource.archive', resourceId:room, reference });
     // A cancelled session cannot prevent an otherwise valid assignment.
     const restored = (await ok(manager, newAssignment)).id;
     await ok(manager, { action:'assignment.end', assignmentId:restored, reference });

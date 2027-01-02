@@ -86,6 +86,31 @@ export async function activityHome(pool: Pool, session: string | undefined) {
   });
 }
 
+export async function resourceDesk(
+  pool: Pool, session: string | undefined, config: AssociationConfig, period: { from: string; to: string } | undefined,
+) {
+  return transaction(pool, async (db) => {
+    const actor = await staff(db, session);
+    if (!actor.manage) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    const { rights } = await installedEdition(db, config);
+    if (!hasFeature(rights, 'ED-026')) throw new RequestError(403, 'PRO_FEATURE_REQUIRED');
+    const org = await organisation(db);
+    const resources = await rows(db,
+      'SELECT id,label FROM activity_resource WHERE organisation_id=? AND archived_at IS NULL ORDER BY label', [org.id]);
+    const closures = await rows(db,
+      `SELECT c.resource_id,c.starts_at,c.ends_at,c.reference FROM activity_resource_closure c
+       JOIN activity_resource r ON r.id=c.resource_id WHERE r.organisation_id=? AND c.ends_at>UTC_TIMESTAMP(3)
+       ORDER BY c.starts_at LIMIT 500`, [org.id]);
+    const free = period ? (await rows(db,
+      `SELECT r.label FROM activity_resource r WHERE r.organisation_id=? AND r.archived_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM activity_resource_closure c WHERE c.resource_id=r.id AND c.starts_at<? AND c.ends_at>?)
+       AND NOT EXISTS (SELECT 1 FROM activity_session x WHERE x.place=r.label AND x.cancelled_at IS NULL
+         AND x.starts_at<? AND x.ends_at>?) ORDER BY r.label`,
+      [org.id, period.to, period.from, period.to, period.from])).map((row) => String(row.label)) : undefined;
+    return { resources, closures, free };
+  });
+}
+
 export async function groupDetail(pool: Pool, session: string | undefined, group: string, config: AssociationConfig) {
   return transaction(pool, async (db) => {
     const actor = await staff(db, session);
@@ -96,7 +121,12 @@ export async function groupDetail(pool: Pool, session: string | undefined, group
       `SELECT a.id,a.person_id,a.role,a.starts_at,a.ended_at,p.name FROM activity_assignment a
        JOIN identity_person p ON p.id=a.person_id WHERE a.group_id=? ORDER BY a.ended_at IS NOT NULL,a.role,p.name LIMIT 500`, [group]);
     const coach = assignments.some((item) => item.person_id === actor.personId && item.role === 'coach' && !item.ended_at);
-    if (!actor.manage && !actor.read && !coach && !actor.readSections.includes(String(detail.section_id))) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    // Replacing a coach opens the group for that session only.
+    const substituting = (await rows(db,
+      `SELECT u.session_id FROM activity_session_substitute u JOIN activity_session x ON x.id=u.session_id
+       WHERE u.person_id=? AND x.group_id=? AND x.cancelled_at IS NULL AND x.ends_at>UTC_TIMESTAMP(3)-INTERVAL 7 DAY`,
+      [actor.personId, group])).map((row) => String(row.session_id));
+    if (!actor.manage && !actor.read && !coach && !substituting.length && !actor.readSections.includes(String(detail.section_id))) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     const sessions = await rows(db,
       `SELECT x.id,x.starts_at,x.ends_at,x.place,x.cancelled_at,l.offer_id,o.title_fr,o.title_ar,
          DATE(x.starts_at+INTERVAL 1 HOUR) AS civil_start,DATE(x.ends_at+INTERVAL 1 HOUR) AS civil_end,x.starts_at<=UTC_TIMESTAMP(3) AS started,
@@ -136,7 +166,8 @@ export async function groupDetail(pool: Pool, session: string | undefined, group
       FROM registration_application a JOIN identity_person p ON p.id=a.person_id
       WHERE a.state='confirmed' AND p.organisation_id=? AND a.offer_id IN (${linked.map(()=>'?').join(',')}) ORDER BY p.name`,[org.id,...linked]):[];
     return { actor, coach, club, edition, campaignBinding,campaigns,campaignParticipants,advancedPlanning: hasFeature(rights, 'ED-026'), group: detail, conditions: conditionList(detail.required_conditions), unmet, qualifications,
-      assignments, sessions, attendance: actor.manage || coach ? attendance : [], persons: persons as unknown as Named[], groups };
+      assignments, sessions, substituting,
+      attendance: actor.manage || coach ? attendance : attendance.filter((row) => substituting.includes(String(row.session_id))), persons: persons as unknown as Named[], groups };
   });
 }
 
