@@ -262,6 +262,8 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
     const menu = (await get('/dashboard', everything)).body;
     const paths = [...new Set([...menu.matchAll(/href="(\/[a-z][a-z/-]*)\?lang=fr"/g)].map((match) => match[1]!))];
     assert.ok(paths.length > 15, paths.join(' '));
+    // Recent pages reached from another page rather than from the menu.
+    paths.push('/finance/cash', '/assets/usage', '/activities/resources');
     const problems: string[] = [];
     for (const path of paths) {
       for (const lang of ['fr', 'ar']) {
@@ -271,6 +273,8 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
         if (!await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth)) {
           problems.push(path + ' ' + lang + ' débordement');
         }
+        // What is folded away is part of the page too.
+        await screen.evaluate(() => document.querySelectorAll('details').forEach((item) => { item.open = true; }));
         const report = await new AxeBuilder({ page: screen }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
         for (const violation of report.violations) {
           problems.push(path + ' ' + lang + ' ' + violation.id + ' ' + violation.nodes[0]!.html.slice(0, 160));
