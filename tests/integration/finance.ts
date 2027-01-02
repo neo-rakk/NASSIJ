@@ -602,6 +602,15 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   assert.match((await h.call('/finance/accounts/' + current + '/editions?lang=ar', 'GET', undefined, auditor.cookie)).body,
     /طبعات القوائم/);
 
+  // The provisional chart only adds the numbers still missing, and may be applied again.
+  const chart = { action: 'chart.load', model: 'SCF-ASSOCIATION-PROVISOIRE-1' };
+  await refused(auditor, chart, 'IDENTITY_ACCESS_DENIED');
+  await ok(treasurer, chart);
+  const opened = (await rows('SELECT code FROM finance_account')).length;
+  await ok(treasurer, chart);
+  assert.equal((await rows('SELECT code FROM finance_account')).length, opened);
+  assert.equal((await rows("SELECT code FROM finance_account WHERE code='51'")).length, 0);
+
   // A closed exercise accepts nothing more.
   await refused(president, { action: 'exercise.close', exerciseId: current }, 'PAYMENTS_PENDING');
   await ok(president, { action: 'exercise.close', exerciseId: previous });

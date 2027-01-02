@@ -26,6 +26,7 @@ import {
   decideBudget, decideExpense, decideFundCover, payExpense, proposeBudget, requestExpense, requestFundCover, requestRefund,
   reverseExpense,
 } from './spending.ts';
+import { chartModel, loadChart } from './chart.ts';
 import { planReceivable } from './plans.ts';
 import { decideTariff, proposeTariff } from './tariffs.ts';
 
@@ -39,6 +40,7 @@ const receivableFields = { amount, note: text.optional(), dueOn: z.iso.date(), r
 const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('account.create'), code: z.string().regex(/^\d{2,20}$/), label,
     kind: z.enum(['bank', 'receivable', 'revenue', 'expense', 'other']), reference }),
+  z.strictObject({ action: z.literal('chart.load'), model: z.literal(chartModel), reference }),
   z.strictObject({ action: z.literal('exercise.open'), startsOn: z.iso.date(), endsOn: z.iso.date(), reference }),
   z.strictObject({ action: z.literal('exercise.close'), exerciseId: id, reference }),
   z.strictObject({ action: z.literal('fund.create'), label, restriction: text, reference }),
@@ -108,7 +110,7 @@ type Command = z.infer<typeof commands>;
 const record = 'finance.record';
 const approve = 'finance.approve';
 const rights: Record<Command['action'], Permission> = {
-  'account.create': record, 'exercise.open': approve, 'exercise.close': approve, 'fund.create': record,
+  'account.create': record, 'chart.load': record, 'exercise.open': approve, 'exercise.close': approve, 'fund.create': record,
   'funding.record': record, 'funding.report': record,
   'fund.cover.request': record, 'fund.cover.approve': approve, 'fund.cover.reject': approve, 'receivable.create': record,
   'application.invoice': record, 'receivable.cancel': approve, 'receivable.credit': approve, 'receivable.terms': approve,
@@ -140,6 +142,7 @@ async function run(
         [account, organisation, command.code, command.label, command.kind, command.reference]);
       return account;
     }
+    case 'chart.load': return loadChart(operation, command.reference);
     case 'receivable.remind-campaign': return remindCampaign(operation, config, command);
     case 'reminder-rule.create': return createReminderRule(operation, config, command);
     case 'reminder-rule.stop': return stopReminderRule(operation, command.ruleId);
