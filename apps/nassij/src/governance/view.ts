@@ -1,4 +1,4 @@
-import { sections } from '../../../../packages/ui/src/kit.ts';
+import { sections, steps } from '../../../../packages/ui/src/kit.ts';
 import { action, button, dateLine, hidden, ref, select } from '../identity/view.ts';
 import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
@@ -149,6 +149,18 @@ export function organsPage(lang: Language, recette: boolean, data: Directory, er
     '</p>' + list(organs, none(lang)) + create, recette, '/governance/organs');
 }
 
+const task = (lang: Language, title: Text, about: Text, content: string) =>
+  `<details class="task"><summary>${t(lang, title)}</summary><p>${t(lang, about)}</p>${content}</details>`;
+const group = (lang: Language, title: Text, content: string) => `<fieldset><legend>${t(lang, title)}</legend>${content}</fieldset>`;
+function agendaRows(lang: Language, from: number, to: number) {
+  return Array.from({ length: to - from + 1 }, (_, offset) => {
+    const index = from + offset;
+    return field(lang, 'agenda_title_' + index, [`Point ${index}`, `النقطة ${index}`], 'maxlength="300"' + (index === 1 ? ' required' : '')) +
+      select(lang, 'agenda_kind_' + index, [`Nature du point ${index}`, `طبيعة النقطة ${index}`],
+        ['decision', 'information', 'accounts', 'election'].map((id) => ({ id, label: words[id]![lang === 'ar' ? 1 : 0] })));
+  }).join('');
+}
+
 export function organPage(lang: Language, recette: boolean, data: Organ, error?: string) {
   const back = '/governance/organs/' + data.organ.id;
   const functionName = (code: string) => local(lang, data.rule?.functions.find((item) => item.code === code)?.label, code);
@@ -178,38 +190,52 @@ export function organPage(lang: Language, recette: boolean, data: Organ, error?:
       }), '') : '';
   const meetings = data.meetings.map((meeting) => link(lang, '/governance/meetings/' + meeting.id, moment(meeting.scheduled_at)) +
     ' · ' + word(lang, meeting.kind) + ' · ' + word(lang, meeting.state));
-  const forms = !data.manage || !data.rule ? '' :
-    heading(lang, ['Ajouter un membre', 'إضافة عضو']) + command(lang, 'member.add', back, hidden('organId', data.organ.id) +
+  const member = !data.manage || !data.rule ? '' : task(lang, ['Ajouter un membre à cet organe', 'إضافة عضو إلى هذا الجهاز'],
+    ['La personne doit déjà avoir un dossier. Choisissez en quelle qualité elle siège.', 'يجب أن يكون للشخص ملف. اختاروا الصفة التي يشارك بها.'],
+    command(lang, 'member.add', back, hidden('organId', data.organ.id) +
       select(lang, 'personId', ['Personne', 'الشخص'], people) + select(lang, 'category', ['Qualité', 'الصفة'],
-        data.rule.categories.map((item) => ({ id: item.code, label: item.label[lang] }))) + ref(lang), ['Ajouter', 'إضافة']) +
-    (data.rule.functions.length ? heading(lang, ['Enregistrer une fonction', 'تسجيل وظيفة']) +
-      '<p>' + t(lang, ['Une fonction ne donne aucune habilitation dans l’application.', 'لا تمنح الوظيفة أي صلاحية داخل التطبيق.']) + '</p>' +
-      command(lang, 'office.record', back, hidden('organId', data.organ.id) + select(lang, 'personId', ['Membre', 'العضو'],
-        data.members.filter((member) => !member.ended_at).map((member) => ({ id: member.person_id, label: member.name }))) +
-        select(lang, 'functionCode', ['Fonction', 'الوظيفة'], data.rule.functions.map((item) => ({ id: item.code, label: item.label[lang] }))) +
+        data.rule.categories.map((item) => ({ id: item.code, label: item.label[lang] }))) + ref(lang), ['Ajouter', 'إضافة']));
+  const office = !data.manage || !data.rule?.functions.length ? '' : task(lang,
+    ['Attribuer ou reprendre un mandat', 'إسناد عهدة أو استلامها'],
+    ['La prise de fonction ne dépend pas d’une passation de l’ancien titulaire. Une fonction ne donne aucune habilitation dans l’application.',
+      'لا يتوقف تولي المهام على تسليم من سلفكم. ولا تمنح الوظيفة أي صلاحية داخل التطبيق.'],
+    command(lang, 'office.record', back, hidden('organId', data.organ.id) +
+      group(lang, ['1. Qui, et pour quelle fonction', '1. من، ولأي وظيفة'],
+        select(lang, 'personId', ['Membre', 'العضو'], data.members.filter((entry) => !entry.ended_at)
+          .map((entry) => ({ id: entry.person_id, label: entry.name }))) +
+        select(lang, 'functionCode', ['Fonction', 'الوظيفة'], data.rule.functions.map((item) => ({ id: item.code, label: item.label[lang] })))) +
+      group(lang, ['2. D’où vient ce mandat', '2. مصدر هذه العهدة'],
         choice(lang, 'basis', ['Fondement', 'الأساس'], ['election', 'designation', 'interim', 'replacement']) +
-        field(lang, 'startsAt', ['Début', 'البداية'], 'type="date" required') + field(lang, 'endsAt', ['Fin', 'النهاية'], 'type="date" required') +
-        select(lang, 'replacesId', ['Mandat remplacé', 'العهدة المستخلفة'], data.offices.filter((office) => office.ended_at).map((office) =>
-          ({ id: office.id, label: office.person_name })), ['Aucun', 'لا يوجد']) +
-        select(lang, 'resolutionId', ['Résolution collective', 'القرار الجماعي'], data.elections.map((item) =>
+        select(lang, 'resolutionId', ['Résolution collective qui l’a décidé', 'القرار الجماعي الذي قرره'], data.elections.map((item) =>
           ({ id: item.id, label: item.text.slice(0, 80) })), ['Aucune', 'لا يوجد']) +
         select(lang, 'decidedByOfficeId', ['Ou désignation prise en ma qualité de', 'أو تعيين أتخذه بصفتي'],
-          data.deciders.map((item) => ({ id: item.id, label: item.organ_label + ' · ' + item.function_code })),
-          ['Aucune', 'لا يوجد']) +
-        field(lang, 'eligibilityReference', ['Attestation des conditions', 'إثبات الشروط'], 'maxlength="120"') + ref(lang),
-        ['Enregistrer', 'تسجيل']) : '');
-  const meeting = data.convene ? heading(lang, ['Préparer une réunion', 'تحضير اجتماع']) +
-    command(lang, 'meeting.create', back, hidden('organId', data.organ.id) + choice(lang, 'kind', ['Nature', 'النوع'], ['ordinary', 'extraordinary']) +
-      field(lang, 'scheduledAt', ['Date et heure', 'التاريخ والساعة'], 'type="datetime-local" required') +
-      field(lang, 'place', ['Lieu', 'المكان'], 'required maxlength="200"') +
-      area(lang, 'agenda', ['Ordre du jour : une ligne par point (information|, decision|, accounts|, election|)',
-        'جدول الأعمال: سطر لكل نقطة (information| أو decision| أو accounts| أو election|)']) + ref(lang), ['Préparer', 'تحضير']) : '';
+          data.deciders.map((item) => ({ id: item.id, label: item.organ_label + ' · ' + functionName(item.function_code) })),
+          ['Aucune', 'لا يوجد'])) +
+      group(lang, ['3. Dates', '3. التواريخ'],
+        field(lang, 'startsAt', ['Début', 'البداية'], 'type="date" required') + field(lang, 'endsAt', ['Fin', 'النهاية'], 'type="date" required') +
+        select(lang, 'replacesId', ['Mandat remplacé', 'العهدة المستخلفة'], data.offices.filter((entry) => entry.ended_at).map((entry) =>
+          ({ id: entry.id, label: entry.person_name })), ['Aucun', 'لا يوجد'])) +
+      group(lang, ['4. Preuves', '4. الإثباتات'],
+        field(lang, 'eligibilityReference', ['Attestation que les conditions sont remplies', 'إثبات استيفاء الشروط'], 'maxlength="120"') + ref(lang)),
+      ['Enregistrer le mandat', 'تسجيل العهدة']));
+  const meeting = !data.convene ? '' : task(lang, ['Préparer une réunion', 'تحضير اجتماع'],
+    ['Fixez la date et l’ordre du jour. La convocation se fait ensuite, depuis la page de la réunion.', 'حددوا التاريخ وجدول الأعمال. يتم الاستدعاء بعد ذلك من صفحة الاجتماع.'],
+    command(lang, 'meeting.create', back, hidden('organId', data.organ.id) +
+      group(lang, ['1. Quand et où', '1. متى وأين'],
+        choice(lang, 'kind', ['Nature', 'النوع'], ['ordinary', 'extraordinary']) +
+        field(lang, 'scheduledAt', ['Date et heure', 'التاريخ والساعة'], 'type="datetime-local" required') +
+        field(lang, 'place', ['Lieu', 'المكان'], 'required maxlength="200"')) +
+      group(lang, ['2. Ordre du jour', '2. جدول الأعمال'], agendaRows(lang, 1, 4) +
+        `<details><summary>${t(lang, ['Ajouter d’autres points', 'إضافة نقاط أخرى'])}</summary>${agendaRows(lang, 5, 12)}</details>`) +
+      group(lang, ['3. Justificatif', '3. الإثبات'], ref(lang)), ['Préparer la réunion', 'تحضير الاجتماع']));
+  const tasks = meeting + member + office;
   return page(lang, ['Organe', 'الجهاز'], sections(lang, notice(lang, error) + '<p>' + link(lang, '/governance/organs', t(lang, ['Tous les organes', 'كل الأجهزة'])) +
     '</p><h2>' + esc(data.organ.label) + '</h2><p>' + local(lang, data.rule?.mission) + '</p>' +
+    (tasks ? heading(lang, ['Que voulez-vous faire ?', 'ماذا تريدون أن تفعلوا؟']) + tasks : '') +
     heading(lang, ['Fonctions et mandats', 'الوظائف والعهدات']) + list(offices, none(lang)) +
     (vacancies.length ? heading(lang, ['Sièges vacants', 'المقاعد الشاغرة']) + list(vacancies, '') : '') +
     composition + heading(lang, ['Composition et historique', 'التشكيلة وسجلها']) + list(members, none(lang)) +
-    heading(lang, ['Réunions', 'الاجتماعات']) + list(meetings, none(lang)) + forms + meeting), recette, back);
+    heading(lang, ['Réunions', 'الاجتماعات']) + list(meetings, none(lang))), recette, back);
 }
 
 export function meetingPage(lang: Language, recette: boolean, data: Meeting, error?: string) {
@@ -240,6 +266,8 @@ export function meetingPage(lang: Language, recette: boolean, data: Meeting, err
     (item.state === 'draft' && data.certify && !item.own
       ? command(lang, 'minutes.approve', back, id + hidden('version', String(item.version)), ['Approuver le procès-verbal', 'المصادقة على المحضر']) : ''));
   let tools = '';
+  let other = '';
+  const fold = (title: Text, content: string) => `<details class="task"><summary>${t(lang, title)}</summary>${content}</details>`;
   if (data.entitled && !data.acknowledged && (data.state === 'convened' || data.state === 'open')) {
     tools += simple('meeting.acknowledge', ['Confirmer la lecture de la convocation', 'تأكيد الاطلاع على الاستدعاء']);
   }
@@ -261,14 +289,14 @@ export function meetingPage(lang: Language, recette: boolean, data: Meeting, err
   const unreceived = sent.filter((entry) => !entry.notice_received_at);
   if (data.manage && unreceived.length && ['convened', 'open', 'closed'].includes(data.state) &&
     !data.minutes.some((item) => item.state === 'approved')) {
-    tools += heading(lang, ['Compléter une preuve de réception', 'استكمال إثبات الاستلام']) + command(lang, 'meeting.receipt', back, id +
+    other += fold(['Compléter une preuve de réception', 'استكمال إثبات الاستلام'], command(lang, 'meeting.receipt', back, id +
       select(lang, 'personId', ['Destinataire', 'المرسل إليه'], choices(unreceived), undefined, 'receipt-person') +
       field(lang, 'receivedAt', ['Date de réception prouvée', 'تاريخ الاستلام المثبت'], 'type="datetime-local" required') +
       select(lang, 'channel', ['Moyen de preuve', 'وسيلة الإثبات'], channels(lang), undefined, 'receipt-channel') +
-      ref(lang), ['Enregistrer la réception', 'تسجيل الاستلام']);
+      ref(lang), ['Enregistrer la réception', 'تسجيل الاستلام']));
   }
   if (data.certify && data.state === 'convened' && sent.length) {
-    tools += heading(lang, ['Corriger une erreur de saisie', 'تصحيح خطأ في الإدخال']) + command(lang, 'meeting.notice-rectify', back, id +
+    other += fold(['Corriger une erreur de saisie', 'تصحيح خطأ في الإدخال'], command(lang, 'meeting.notice-rectify', back, id +
       select(lang, 'personId', ['Destinataire', 'المرسل إليه'], choices(sent), undefined, 'rectify-person') +
       field(lang, 'sentAt', ['Date d’envoi corrigée', 'تاريخ الإرسال المصحح'], 'type="datetime-local"') +
       field(lang, 'receivedAt', ['Date de réception corrigée', 'تاريخ الاستلام المصحح'], 'type="datetime-local"') +
@@ -276,7 +304,7 @@ export function meetingPage(lang: Language, recette: boolean, data: Meeting, err
         { id: 'receipt', label: t(lang, ['La réception', 'الاستلام']) },
         { id: 'notice', label: t(lang, ['L’envoi et la réception', 'الإرسال والاستلام']) }], ['Non', 'لا']) +
       field(lang, 'reason', ['Motif de la correction', 'سبب التصحيح'], 'required maxlength="300"') +
-      ref(lang), ['Enregistrer la correction', 'تسجيل التصحيح']);
+      ref(lang), ['Enregistrer la correction', 'تسجيل التصحيح']));
   }
   if (data.record && data.state === 'open') {
     if (!data.resolutions.length) {
@@ -329,7 +357,7 @@ export function meetingPage(lang: Language, recette: boolean, data: Meeting, err
         field(lang, 'place', ['Lieu', 'المكان'], 'required maxlength="200"') + ref(lang), ['Préparer', 'تحضير']);
   }
   if (data.manage && (data.state === 'draft' || data.state === 'convened')) {
-    tools += command(lang, 'meeting.cancel', back, id + ref(lang), ['Annuler la réunion', 'إلغاء الاجتماع']);
+    other += fold(['Annuler la réunion', 'إلغاء الاجتماع'], command(lang, 'meeting.cancel', back, id + ref(lang), ['Annuler la réunion', 'إلغاء الاجتماع']));
   }
   const quorum = data.state === 'closed' ? '<p>' + (data.quorumMet ? t(lang, ['Quorum atteint', 'اكتمل النصاب'])
     : t(lang, ['Quorum non atteint', 'لم يكتمل النصاب'])) + '</p>' : '';
@@ -339,15 +367,33 @@ export function meetingPage(lang: Language, recette: boolean, data: Meeting, err
   const duplicate = data.duplicate && (data.manage || data.record || data.certify) ? '<p class="notice">' + t(lang,
     ['Deux fiches de votants désignent ou peuvent désigner la même personne : elle compte une fois. Vérifiez les fiches, puis régularisez avant toute nouvelle convocation.',
       'بطاقتان لمصوتين تخصان أو قد تخصان الشخص نفسه: يحتسب مرة واحدة. تحققوا من البطاقتين ثم سووا الوضعية قبل أي استدعاء جديد.']) + '</p>' : '';
+  const approved = data.minutes.some((item) => item.state === 'approved');
+  const stage = data.state === 'draft' ? 1 : data.state === 'convened'
+    ? data.electors.some((entry) => !entry.notice_at) ? 1 : 2 : data.state === 'open' ? 2 : approved ? 4 : 3;
+  const guidance: Record<string, Text> = {
+    draft: ['Vérifiez la date et l’ordre du jour, puis arrêtez la liste des membres et convoquez-les.', 'تحققوا من التاريخ وجدول الأعمال، ثم اضبطوا قائمة الأعضاء واستدعوهم.'],
+    convened: ['Enregistrez la preuve de transmission des convocations, puis ouvrez la séance le jour venu.', 'سجلوا إثبات إرسال الاستدعاءات، ثم افتتحوا الجلسة في يومها.'],
+    open: ['Dans l’ordre : la feuille de présence, le résultat de chaque point, puis la clôture.', 'بالترتيب: ورقة الحضور، ثم نتيجة كل نقطة، ثم رفع الجلسة.'],
+    closed: approved ? ['Le procès-verbal est approuvé. Les décisions à exécuter figurent dans votre espace.', 'تمت المصادقة على المحضر. القرارات الواجب تنفيذها تظهر في فضائكم.']
+      : ['Rédigez le procès-verbal. Une autre personne habilitée l’approuve.', 'حرروا المحضر. يصادق عليه شخص آخر مؤهل.'],
+    cancelled: ['Cette réunion est annulée.', 'هذا الاجتماع ملغى.'],
+  };
+  const path = data.state === 'cancelled' ? '' : steps(lang, [['Préparer', 'التحضير'], ['Convoquer', 'الاستدعاء'],
+    ['Tenir la séance', 'عقد الجلسة'], ['Procès-verbal', 'المحضر'], ['Terminée', 'منتهية']]
+    .map((label) => label[lang === 'ar' ? 1 : 0]!), stage);
+  const next = heading(lang, ['Prochaine étape', 'الخطوة الموالية']) + '<p>' + t(lang, guidance[data.state]!) + '</p>' +
+    (tools || (data.state === 'cancelled' || approved ? '' : '<p>' + t(lang,
+      ['Vous n’avez rien à saisir à ce stade : la personne habilitée s’en charge.', 'لا يوجد ما تدخلونه في هذه المرحلة: يتولى ذلك الشخص المؤهل.']) + '</p>'));
   return page(lang, ['Réunion', 'الاجتماع'], sections(lang, notice(lang, error) + review + duplicate + '<p>' + link(lang, '/governance/organs/' + data.organId,
     t(lang, ['Retour à l’organe', 'العودة إلى الجهاز'])) + '</p><p>' + moment(data.scheduledAt) + ' · ' + esc(data.place) + ' · ' +
     word(lang, data.kind) + ' · ' + word(lang, data.state) + (data.secondCall ? ' · ' + t(lang, ['Seconde convocation', 'استدعاء ثان']) : '') +
     '</p><p>' + t(lang, ['Votants présents ou représentés', 'المصوتون الحاضرون أو الممثلون']) + ' <bdi dir="ltr">' +
-    data.count.represented + '/' + data.count.electors + '</bdi></p>' + quorum +
+    data.count.represented + '/' + data.count.electors + '</bdi></p>' + quorum + path + next +
     heading(lang, ['Ordre du jour', 'جدول الأعمال']) + list(agenda, '') +
     heading(lang, ['Membres convoqués', 'الأعضاء المستدعون']) + list(electors, none(lang)) +
     heading(lang, ['Résolutions', 'القرارات']) + list(resolutions, none(lang)) +
     heading(lang, ['Procès-verbal', 'المحضر']) +
     '<p>' + t(lang, ['La validation dans l’application n’est pas une signature électronique qualifiée.',
-      'المصادقة داخل التطبيق ليست توقيعاً إلكترونياً مؤهلاً.']) + '</p>' + list(minutes, none(lang)) + tools), recette, back);
+      'المصادقة داخل التطبيق ليست توقيعاً إلكترونياً مؤهلاً.']) + '</p>' + list(minutes, none(lang)) +
+    (other ? heading(lang, ['Autres actions', 'إجراءات أخرى']) + other : '')), recette, back);
 }

@@ -301,6 +301,12 @@ export async function governanceScenarios(
   const guided = (await h.call('/governance', 'GET', undefined, viewer.cookie)).body;
   assert.match(guided, /Consulter et préparer[\s\S]*href="\/governance\/organs\?lang=fr">Organes<\/a><br>/);
   assert.doesNotMatch(guided, /Rien à signaler/);
+  // Organ and meeting pages say what to do next; the agenda is chosen in lists, never typed as codes.
+  const organ = (await h.call('/governance/organs/' + bureau, 'GET', undefined, viewer.cookie)).body;
+  assert.match(organ, /Que voulez-vous faire \?[\s\S]*name="agenda_kind_1"/);
+  assert.doesNotMatch(organ, /decision\||information\|/);
+  const sitting = (await h.call('/governance/meetings/' + again, 'GET', undefined, viewer.cookie)).body;
+  assert.match(sitting, /class="nj-steps"[\s\S]*Prochaine étape/);
   const outsider = await user('externe');
   assert.equal((await h.call('/governance/meetings/' + again, 'GET', undefined, outsider.cookie)).statusCode, 404);
   assert.equal((await h.call('/governance/organs/' + bureau, 'GET', undefined, outsider.cookie)).statusCode, 404);
@@ -308,7 +314,7 @@ export async function governanceScenarios(
     headers: { origin: config.origin, cookie: viewer.cookie, 'content-type': 'application/x-www-form-urlencoded' },
     payload: new URLSearchParams(fields).toString() });
   const posted = await submit({ action: 'meeting.create', returnTo: '/governance/organs/' + ag, organId: ag, kind: 'ordinary',
-    scheduledAt: after(30).slice(0, 16), place: 'قاعة وهمية', agenda: 'accounts|تقرير وهمي\nProgramme fictif', reference });
+    scheduledAt: after(30).slice(0, 16), place: 'قاعة وهمية', agenda_title_1: 'تقرير وهمي', agenda_kind_1: 'accounts', agenda_title_2: 'Programme fictif', reference });
   assert.equal(posted.statusCode, 303, posted.body);
   assert.equal(posted.headers.location, '/governance/organs/' + ag + '?lang=fr');
   const rejected = await submit({ action: 'organ.create', returnTo: 'https://example.invalid', code: 'ag', label: 'X', reference });
