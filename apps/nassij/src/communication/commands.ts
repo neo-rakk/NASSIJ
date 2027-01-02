@@ -29,6 +29,7 @@ const commands = z.discriminatedUnion('action', [
     // Local time in Algiers, as a date and time field gives it.
     sendAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional() }),
   z.strictObject({ action: z.literal('campaign.cancel'), campaignId: z.uuid() }),
+  z.strictObject({ action: z.literal('message.purge'), before: z.iso.date(), reference: text(140), confirm: z.literal('yes') }),
   z.strictObject({ action: z.literal('contact.handle'), requestId: z.uuid() }),
   z.strictObject({ action: z.literal('contact.erase'), requestId: z.uuid() }),
 ]);
@@ -141,6 +142,22 @@ export async function runCampaigns(pool: Pool, config: AssociationConfig) {
   return sent;
 }
 
+// No retention period is presumed: the person responsible chooses the date and states the decision it rests on.
+// A business notice keeps its empty shell, which is what stops the same event from being announced twice.
+async function purge(db: PoolConnection, organisation: string, before: string) {
+  if (before > civilToday()) throw new RequestError(422, 'INVALID_DATE_RANGE');
+  // Midnight in Algiers, UTC+1.
+  const limit = new Date(Date.parse(before + 'T00:00:00Z') - 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
+  await db.execute(`DELETE d FROM communication_delivery d JOIN communication_message m ON m.id=d.message_id
+    WHERE m.organisation_id=? AND m.created_at<?`, [organisation, limit]);
+  await db.execute(`DELETE FROM communication_campaign WHERE organisation_id=? AND created_at<?
+    AND (message_id IS NOT NULL OR cancelled_at IS NOT NULL)`, [organisation, limit]);
+  await db.execute(`UPDATE communication_message SET subject_fr='',subject_ar=NULL,body_fr='',body_ar=NULL
+    WHERE organisation_id=? AND created_at<? AND audience='business'`, [organisation, limit]);
+  await db.execute(`DELETE FROM communication_message WHERE organisation_id=? AND created_at<? AND audience<>'business'`,
+    [organisation, limit]);
+}
+
 export async function operateCommunication(
   pool: Pool, config: AssociationConfig, input: unknown, session: string | undefined,
 ) {
@@ -167,6 +184,9 @@ export async function operateCommunication(
         [id, context.organisationId, content.subjectFr, content.subjectAr ?? null, content.bodyFr, content.bodyAr ?? null,
           content.audience, content.targetId ?? null, instant(sendAt), actor.accountId]);
       }
+    } else if (command.action === 'message.purge') {
+      await purge(db, context.organisationId, command.before);
+      id = randomUUID();
     } else if (command.action === 'campaign.cancel') {
       id = command.campaignId;
       const [result] = await db.execute<ResultSetHeader>(`UPDATE communication_campaign SET cancelled_at=UTC_TIMESTAMP(3)
@@ -180,7 +200,8 @@ export async function operateCommunication(
       command.action === 'contact.erase' ? [id, context.organisationId] : [actor.accountId, id, context.organisationId]);
       if (!result.affectedRows) throw new RequestError(404, 'NOT_FOUND');
     }
-    await journalIdentity(db, context, { actor: actor.accountId, action: 'communication.' + command.action, subject: id });
+    await journalIdentity(db, context, { actor: actor.accountId, action: 'communication.' + command.action, subject: id,
+      ...command.action === 'message.purge' ? { reference: command.before + ' · ' + command.reference } : {} });
     return { id };
   });
 }

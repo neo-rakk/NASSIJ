@@ -64,6 +64,15 @@ ${row.handled_at ? '' : action(lang, '/communication/messages', hidden('action',
 ${planned ? '<h2>' + t(lang, ['Envois programmés', 'الإرسال المبرمج']) +
     '</h2><ul>' + planned + '</ul>' : ''}
 <h2>${t(lang, ['Messages envoyés', 'الرسائل المرسلة'])}</h2><ul>${sent}</ul>
+<details><summary>${t(lang, ['Conservation : effacer les anciens messages', 'الحفظ: محو الرسائل القديمة'])}</summary>
+<p>${t(lang, ['Aucune durée n’est présumée. Les messages antérieurs à la date choisie et leurs accusés de lecture sont effacés définitivement ; le journal garde la date et la décision.',
+    'لا تفترض أي مدة. تمحى نهائيا الرسائل السابقة للتاريخ المختار وإشعارات قراءتها، ويحتفظ السجل بالتاريخ والقرار.'])}</p>
+${action(lang, '/communication/messages', hidden('action', 'message.purge') +
+    field('before', ['Effacer les messages antérieurs au', 'محو الرسائل السابقة لتاريخ'], 'type="date" required') +
+    field('reference', ['Décision ou règle interne appliquée', 'القرار أو القاعدة الداخلية المطبقة'], 'required maxlength="140"') +
+    '<p><label class="check"><input type="checkbox" name="confirm" value="yes" required> ' +
+    t(lang, ['Je confirme l’effacement définitif', 'أؤكد المحو النهائي']) + '</label></p>' +
+    button(lang, ['Effacer', 'محو']))}</details>
 <h2>${t(lang, ['Demandes reçues du site', 'الطلبات الواردة من الموقع'])}</h2><ul>${contacts}</ul>`, recette, '/communication/messages');
 }
 
