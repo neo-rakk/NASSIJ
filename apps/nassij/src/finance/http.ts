@@ -11,7 +11,8 @@ import { maxFileBytes } from '../activities/limits.ts';
 import { operateFinance } from './commands.ts';
 import { importStatement } from './bank-statement.ts';
 import { attachDocument, readDocument } from './documents.ts';
-import { annualPage } from './reports-view.ts';
+import { annualPage, editionPage, editionsPage } from './reports-view.ts';
+import { editionDetail, editionList, operateEdition } from './editions.ts';
 import { annualReport } from './reports.ts';
 import { financeCommand } from './form.ts';
 import { dinars } from './money.ts';
@@ -88,6 +89,33 @@ export async function registerFinance(
     const data = await annualReport(pool, session(request), identifier(request));
     return reply.header('Cache-Control', 'no-store').type(html).send(annualPage(language(request.query), recette, data));
   });
+  const failure = (request: FastifyRequest) => z.object({ error: z.string().max(50) }).safeParse(request.query).data?.error;
+  app.get('/finance/accounts/:id/editions', async (request, reply) => {
+    const data = await editionList(pool, session(request), identifier(request));
+    return reply.header('Cache-Control', 'no-store').type(html)
+      .send(editionsPage(language(request.query), recette, data, failure(request)));
+  });
+  app.get('/finance/editions/:id', async (request, reply) => {
+    const data = await editionDetail(pool, session(request), identifier(request));
+    return reply.header('Cache-Control', 'no-store').type(html)
+      .send(editionPage(language(request.query), recette, data, failure(request)));
+  });
+  app.post('/finance/editions/command', submit, async (request, reply) => {
+    const parsed = record.safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
+    const { action, ...body } = parsed.data;
+    const back = action === 'edition.prepare' ? '/finance/accounts/' + z.uuid().catch('').parse(body.exerciseId) + '/editions'
+      : '/finance/editions/' + z.uuid().catch('').parse(body.editionId);
+    let suffix = '';
+    try {
+      await operateEdition(pool, config, { action, ...body }, session(request));
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      suffix = '&error=' + error.code;
+    }
+    return reply.redirect(back + '?lang=' + language(request.query) + suffix, 303);
+  });
+  app.post('/api/v1/finance/editions', submit, async (request) => operateEdition(pool, config, request.body, session(request)));
   app.get('/finance/accounts/:id/journal.csv', async (request, reply) => {
     const id = identifier(request);
     const { journal } = await annualReport(pool, session(request), id);

@@ -1,8 +1,9 @@
 // ED-034. The working statements, printable as a review file for the accountant or the statutory auditor.
 import { sections } from '../../../../packages/ui/src/kit.ts';
-import { esc, page, t } from '../view.ts';
+import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
-import { dateLine } from '../identity/view.ts';
+import { action, button, dateLine, hidden } from '../identity/view.ts';
+import type { editionDetail, editionList, SignerRole } from './editions.ts';
 import { dinars } from './money.ts';
 import type { annualReport } from './reports.ts';
 
@@ -25,7 +26,7 @@ const controls: [keyof Data['controls'], Text][] = [
   ['takeover', ['Aucune reprise de soldes en double', 'لا توجد أرصدة مسترجعة مرتين']],
 ];
 
-export function annualPage(lang: Language, recette: boolean, data: Data) {
+export function annualPage(lang: Language, recette: boolean, data: Data, frozen?: { title: Text; before: string; after: string }) {
   const id = esc(data.period.id);
   const compare: Text[] = [['Rubrique', 'البند'], ['Exercice', 'السنة'], ['Exercice précédent', 'السنة السابقة']];
   const row = (label: Text, amount: number, previous: number) => [t(lang, label), money(amount), money(previous)];
@@ -47,13 +48,14 @@ export function annualPage(lang: Language, recette: boolean, data: Data) {
     [['Soldes repris', 'أرصدة مسترجعة'], 'takeover'],
     [['Trésorerie à la clôture', 'الخزينة عند الإقفال'], 'closing'],
   ];
-  const content = '<p><strong>' + bdi(data.organisation) + '</strong> · ' + dateLine(data.period.startsOn) + ' – ' +
+  const content = (frozen?.before ?? '') + '<p><strong>' + bdi(data.organisation) + '</strong> · ' + dateLine(data.period.startsOn) + ' – ' +
     dateLine(data.period.endsOn) + ' · ' + (data.period.closed ? t(lang, ['exercice clos', 'سنة مغلقة'])
     : t(lang, ['exercice ouvert : édition provisoire', 'سنة مفتوحة: طبعة مؤقتة'])) + '</p><p>' +
     t(lang, ['Modèle de travail à valider par un comptable ou le commissaire aux comptes. Montants en dinars algériens. Ni certification, ni signature, ni déclaration fiscale.',
       'نموذج عمل يخضع لمصادقة محاسب أو محافظ الحسابات. المبالغ بالدينار الجزائري. ليس تصديقا ولا توقيعا ولا تصريحا جبائيا.']) +
     `</p><p><a href="/finance/statements/${id}?lang=${lang}">${t(lang, ['Grand livre et analytique', 'دفتر الأستاذ والمحاسبة التحليلية'])}</a> · ` +
-    `<a href="/finance/accounts/${id}/journal.csv">${t(lang, ['Télécharger le journal (CSV)', 'تنزيل اليومية (CSV)'])}</a></p>` +
+    `<a href="/finance/accounts/${id}/journal.csv">${t(lang, ['Télécharger le journal (CSV)', 'تنزيل اليومية (CSV)'])}</a> · ` +
+    `<a href="/finance/accounts/${id}/editions?lang=${lang}">${t(lang, ['Éditions figées et signatures', 'الطبعات المثبتة والتوقيعات'])}</a></p>` +
     heading(lang, ['Contrôles automatiques', 'المراقبة الآلية']) + '<ul>' + controls.map(([key, label]) => '<li>' + t(lang, label) +
       ' : <strong>' + t(lang, data.controls[key] ? ['conforme', 'مطابق'] : ['à examiner', 'يجب فحصه']) + '</strong></li>').join('') + '</ul>' +
     heading(lang, ['Bilan', 'الميزانية']) +
@@ -97,7 +99,62 @@ export function annualPage(lang: Language, recette: boolean, data: Data) {
     table(lang, ['Totaux par mois et par journal', 'المجاميع حسب الشهر واليومية'],
       [['Mois', 'الشهر'], ['Journal', 'اليومية'], ['Débit', 'مدين'], ['Crédit', 'دائن']],
       data.months.map((item) => [`<bdi dir="ltr">${esc(item.month)}</bdi>`, esc(item.journal), money(item.debit), money(item.credit)])) +
-    '<button type="button" data-print>' + t(lang, ['Imprimer / enregistrer en PDF', 'طباعة / حفظ PDF']) + '</button>' +
+    (frozen?.after ?? '') + '<button type="button" data-print>' + t(lang, ['Imprimer / enregistrer en PDF', 'طباعة / حفظ PDF']) + '</button>' +
     '<script src="/cards/camera.js" defer></script>';
-  return page(lang, ['États financiers de l’exercice', 'القوائم المالية للسنة'], sections(lang, content), recette, '/finance');
+  return page(lang, frozen?.title ?? ['États financiers de l’exercice', 'القوائم المالية للسنة'], sections(lang, content), recette,
+    '/finance');
+}
+
+type Editions = Awaited<ReturnType<typeof editionList>>;
+type Edition = Awaited<ReturnType<typeof editionDetail>>;
+const roleNames: Record<SignerRole, Text> = { president: ['Président', 'الرئيس'], treasurer: ['Trésorier', 'أمين المال'] };
+const form = (lang: Language, name: string, content: string, submit: Text) =>
+  action(lang, '/finance/editions/command', hidden('action', name) + content + button(lang, submit));
+const unique = (lang: Language, name: string, suffix: string) =>
+  field(lang, name, ['Référence', 'المرجع'], 'required maxlength="120"')
+    .replace('for="' + name + '"', 'for="' + name + suffix + '"').replace('id="' + name + '"', 'id="' + name + suffix + '"');
+
+export function editionsPage(lang: Language, recette: boolean, data: Editions, error?: string) {
+  const rows = data.editions.map((item) => [
+    `<a href="/finance/editions/${esc(String(item.id))}?lang=${lang}">${t(lang, ['Édition', 'الطبعة'])} ${Number(item.number)}</a>`,
+    t(lang, Number(item.definitive) ? ['définitive', 'نهائية'] : ['provisoire', 'مؤقتة']),
+    `<bdi dir="ltr">${esc(String(item.created_at).slice(0, 16))}</bdi>`,
+    Number(item.refused) ? t(lang, ['refusée', 'مرفوضة']) : `${Number(item.accepted)} / 2`,
+  ]);
+  const content = notice(lang, error) + '<p>' + t(lang, ['Une édition fige les états tels quels ; une correction passe par une nouvelle édition.',
+    'تثبت الطبعة القوائم كما هي، ويتم التصحيح بطبعة جديدة.']) + `</p><p><a href="/finance/accounts/${esc(data.exercise)}?lang=${lang}">${t(lang, ['Retour aux états', 'العودة إلى القوائم'])}</a></p>` +
+    form(lang, 'edition.prepare', hidden('exerciseId', data.exercise) + unique(lang, 'reference', '-new'), ['Figer une édition', 'تثبيت طبعة']) +
+    table(lang, ['Éditions', 'الطبعات'], [['Édition', 'الطبعة'], ['Nature', 'الصنف'], ['Établie (UTC)', 'أعدت'], ['Acceptations', 'الموافقات']], rows);
+  return page(lang, ['Éditions des états', 'طبعات القوائم'], sections(lang, content), recette, '/finance');
+}
+
+export function editionPage(lang: Language, recette: boolean, data: Edition, error?: string) {
+  const decided = data.signatures.map((item) => t(lang, roleNames[item.role as SignerRole]) + ' : ' + bdi(item.name) + ' · ' +
+    t(lang, item.decision === 'accepted' ? ['accepté', 'موافق'] : ['refusé', 'مرفوض']) + (item.reason ? ' · ' + bdi(item.reason) : ''));
+  const refused = data.signatures.some((item) => item.decision === 'refused');
+  const open = data.definitive && !refused
+    ? data.roles.filter((role) => !data.signatures.some((item) => item.role === role)) : [];
+  const before = notice(lang, error) + '<p><strong>' + t(lang, ['Édition', 'الطبعة']) + ' ' + data.number + ' · ' +
+    t(lang, data.definitive ? ['définitive', 'نهائية'] : ['provisoire', 'مؤقتة']) + '</strong> · <bdi dir="ltr">' +
+    esc(data.createdAt.slice(0, 16)) + ' UTC</bdi></p><p>' + t(lang, ['Empreinte', 'البصمة']) + ' SHA-256 : <bdi dir="ltr">' +
+    esc(data.sha256) + '</bdi> · ' + t(lang, data.intact ? ['contenu intact', 'المحتوى سليم'] : ['contenu altéré', 'المحتوى محرف']) +
+    `</p><p><a href="/finance/accounts/${esc(data.exercise)}/editions?lang=${lang}">${t(lang, ['Toutes les éditions', 'كل الطبعات'])}</a></p>`;
+  const after = heading(lang, ['Revue du président et du trésorier', 'مراجعة الرئيس وأمين المال']) + '<p>' +
+    t(lang, ['Acceptation interne tracée : elle ne vaut ni signature manuscrite ni signature électronique qualifiée. Joignez l’exemplaire signé.',
+      'موافقة داخلية موثقة: ليست توقيعا خطيا ولا توقيعا إلكترونيا موصوفا. أرفقوا النسخة الموقعة.']) + '</p>' +
+    (decided.length ? '<ul>' + decided.map((line) => '<li>' + line + '</li>').join('') + '</ul>'
+      : '<p>' + t(lang, ['Aucune décision.', 'لا يوجد أي قرار.']) + '</p>') +
+    open.map((role) => form(lang, 'edition.decide', hidden('editionId', data.id) + hidden('role', role) +
+      hidden('decision', 'accepted') + unique(lang, 'reference', '-ok-' + role), ['Accepter les comptes', 'قبول الحسابات']) +
+      form(lang, 'edition.decide', hidden('editionId', data.id) + hidden('role', role) + hidden('decision', 'refused') +
+        field(lang, 'reason', ['Motif du refus', 'سبب الرفض'], 'required maxlength="500"') +
+        unique(lang, 'reference', '-no-' + role), ['Refuser et demander une rectification', 'الرفض وطلب التصحيح'])).join('') +
+    heading(lang, ['Exemplaire signé', 'النسخة الموقعة']) + (data.proofs.length ? '<ul>' + data.proofs.map((item, index) =>
+      `<li><a href="/finance/documents/${esc(String(item.id))}">${t(lang, ['Pièce', 'وثيقة'])} ${index + 1}</a></li>`).join('') + '</ul>'
+      : '<p>' + t(lang, ['Aucune pièce jointe.', 'لا توجد وثيقة مرفقة.']) + '</p>') +
+    `<form class="panel" method="post" enctype="multipart/form-data" action="/finance/documents/${esc(data.id)}?lang=${lang}">` +
+    `<div class="field"><label for="signed">${t(lang, ['PDF, PNG ou JPEG (2 Mo)', 'PDF أو PNG أو JPEG (2 ميغا)'])}</label>` +
+    '<input id="signed" type="file" name="file" accept=".pdf,.png,.jpg,.jpeg" required></div>' +
+    button(lang, ['Joindre l’exemplaire signé', 'إرفاق النسخة الموقعة']) + '</form>';
+  return annualPage(lang, recette, data.report, { title: ['Édition des états financiers', 'طبعة القوائم المالية'], before, after });
 }

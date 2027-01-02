@@ -577,6 +577,31 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   assert.match(journalFile.body, /"numero";"date"/);
   assert.equal((await h.call('/finance/accounts/' + randomUUID(), 'GET', undefined, auditor.cookie)).statusCode, 404);
 
+  // Frozen editions: a provisional one is never signed; the two office holders are two different people.
+  const edit = (who: User, command: Body) => h.call('/api/v1/finance/editions', 'POST', { reference, ...command }, who.cookie);
+  const organ = randomUUID();
+  await pool.execute('INSERT INTO governance_organ (id,organisation_id,code,label,reference) SELECT ?,id,?,?,? FROM organisation',
+    [organ, 'bureau-recette', 'Bureau fictif', reference]);
+  const hold = (who: User, code: string, until: string) => pool.execute(
+    `INSERT INTO governance_office (id,organ_id,person_id,function_code,basis,framework_version,starts_at,ends_at,reference)
+     VALUES (UUID(),?,?,?,'existing',1,'2020-01-01',?,?)`, [organ, who.personId, code, until, reference]);
+  await hold(president, 'president', '2099-01-01');
+  await hold(president, 'tresorier', '2099-01-01');
+  await hold(treasurer, 'tresorier', '2021-01-01');
+  const draft = await edit(treasurer, { action: 'edition.prepare', exerciseId: current });
+  assert.equal(draft.statusCode, 200, draft.body);
+  assert.equal((await edit(auditor, { action: 'edition.prepare', exerciseId: current })).statusCode, 403);
+  const draftId = (draft.json() as { id: string }).id;
+  assert.equal((await edit(president, { action: 'edition.decide', editionId: draftId, role: 'president', decision: 'accepted' }))
+    .json().error, 'REQUEST_STATE_CONFLICT');
+  const frozen = await h.call('/finance/editions/' + draftId, 'GET', undefined, auditor.cookie);
+  assert.equal(frozen.statusCode, 200, frozen.body);
+  assert.match(frozen.body, /provisoire/);
+  assert.match(frozen.body, /contenu intact/);
+  assert.equal((await h.call('/finance/editions/' + draftId, 'GET', undefined, payer.cookie)).statusCode, 403);
+  assert.match((await h.call('/finance/accounts/' + current + '/editions?lang=ar', 'GET', undefined, auditor.cookie)).body,
+    /طبعات القوائم/);
+
   // A closed exercise accepts nothing more.
   await refused(president, { action: 'exercise.close', exerciseId: current }, 'PAYMENTS_PENDING');
   await ok(president, { action: 'exercise.close', exerciseId: previous });
@@ -586,6 +611,20 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
     assert.match(closedProjection.body,/Exercice clos/);
   }
   await refused(treasurer, { ...fees, entryDate: past + '-03-01' }, 'PERIOD_CLOSED');
+  const final = (await edit(treasurer, { action: 'edition.prepare', exerciseId: previous })).json() as { id: string };
+  const decide = async (who: User, role: string, decision: string, extra: Body = {}) =>
+    (await edit(who, { action: 'edition.decide', editionId: final.id, role, decision, ...extra })).json() as { error?: string };
+  // The expired mandate of the treasurer opens nothing, and one person never signs twice.
+  assert.equal((await decide(treasurer, 'treasurer', 'accepted')).error, 'IDENTITY_ACCESS_DENIED');
+  assert.equal((await decide(president, 'president', 'accepted')).error, undefined);
+  assert.equal((await decide(president, 'treasurer', 'accepted')).error, 'DECIDER_CONFLICT');
+  await hold(treasurer, 'tresorier', '2099-01-01');
+  assert.equal((await decide(treasurer, 'treasurer', 'refused')).error, 'INVALID_INPUT');
+  assert.equal((await decide(treasurer, 'treasurer', 'refused', { reason: 'Rectification fictive' })).error, undefined);
+  const review = await h.call('/finance/editions/' + final.id, 'GET', undefined, auditor.cookie);
+  assert.match(review.body, /Rectification fictive/);
+  assert.equal((await upload(treasurer, final.id, Buffer.from('%PDF-1.4 signature fictive'))).statusCode, 303);
+  assert.equal((await rows('SELECT id FROM finance_document WHERE subject_id=?', final.id)).length, 1);
 
   // A family payer sees only the persons they are authorised for.
   const family = await h.create('family.create', 'Famille payeuse');
