@@ -150,8 +150,10 @@ function orderForm(lang: Language, owner: Owner, sale: Sale) {
     `<label class="check"><input type="checkbox" name="acceptedTerms" value="${esc(sale.termsVersion)}" required> ` +
     `${t(lang, ['J’accepte les conditions de recette', 'أقبل شروط التجربة'])} (<bdi>${esc(sale.termsVersion)}</bdi>)</label>` +
     button(lang, ['Commander', 'اطلب'])) +
-    `<p>${t(lang, ['Le paiement d’une offre Pro est rapproché par l’éditeur : aucun paiement en ligne.',
-      'يطابق الناشر دفع العرض المحترف يدويا، ولا يوجد دفع عبر الإنترنت.'])}</p></section>`;
+    `<p>${sale.offerUnqualified
+      ? t(lang, ['Recette : le paiement de test s’ouvre après la commande et ne débite rien.', 'بيئة الاختبار: يفتح الدفع التجريبي بعد الطلب ولا يخصم أي مبلغ.'])
+      : t(lang, ['Le paiement d’une offre Pro est rapproché par l’éditeur : aucun paiement en ligne.',
+        'يطابق الناشر دفع العرض المحترف يدويا، ولا يوجد دفع عبر الإنترنت.'])}</p></section>`;
 }
 
 const orderState = (lang: Language, value: string) => value === 'fulfilled' ? badge(t(lang, ['Délivrée', 'سُلّمت']), 'ok')
@@ -188,8 +190,10 @@ export function orderPage(lang: Language, owner: Owner, order: History['orders']
   const path = '/compte/commandes/' + String(order.id);
   const checkout = online && order.state === 'pending-payment' && Number(order.price_dzd) > 0
     ? `<h2>${t(lang, ['Paiement SlickPay en recette', 'دفع عبر سليك باي في بيئة الاختبار'])}</h2>` +
-      (!order.slickpay_state || order.slickpay_state === 'ready'
-        ? send(lang, path + '/paiement', button(lang, ['Ouvrir le paiement de test', 'فتح الدفع التجريبي']))
+      (!order.slickpay_state
+        ? send(lang, path + '/paiement', button(lang, ['Préparer le paiement de test', 'تحضير الدفع التجريبي']))
+        : order.slickpay_state === 'ready' && order.checkout_url
+        ? `<p><a class="button" href="${esc(String(order.checkout_url))}" rel="noopener noreferrer">${t(lang, ['Ouvrir le paiement de test', 'فتح الدفع التجريبي'])}</a></p>`
         : `<p>${t(lang, ['Paiement à vérifier. Contactez l’assistance si la confirmation tarde.',
           'يتطلب الدفع التحقق. اتصلوا بالمساعدة إذا تأخر التأكيد.'])}</p>`) +
       (order.slickpay_identified

@@ -582,7 +582,7 @@ export async function customerHistory(pool: Pool, customer: string) {
 export async function customerOrder(pool: Pool, customer: string, id: string) {
   const [orders] = await pool.execute<RowDataPacket[]>(
     `SELECT o.id,o.offer,o.price_dzd,o.state,o.created_at,o.fulfilled_at,manual_issue_reason IS NOT NULL AS manual_issue,
-       i.state AS slickpay_state,i.invoice_id IS NOT NULL AS slickpay_identified,
+       i.state AS slickpay_state,i.invoice_id IS NOT NULL AS slickpay_identified,i.checkout_url,
        FIND_IN_SET('csa-name-v1',COALESCE(review_reasons,''))>0 AS eligibility_review,
        FIND_IN_SET('identity-incomplete',COALESCE(review_reasons,''))>0 AS identity_incomplete
      FROM purchase_order o LEFT JOIN slickpay_invoice i ON i.order_id=o.id WHERE o.customer_id=? AND o.id=?`, [customer, id]);
