@@ -70,6 +70,20 @@ function cleanPng(data: Buffer) {
   throw refused();
 }
 
+// Lighter copies for the web. A host without the image library, or a picture it cannot read, keeps the
+// cleaned original: publication never depends on an optional component.
+export async function webImage(image: ReturnType<typeof cleanImage>) {
+  const original = { ...image, thumbnail: null as Buffer | null };
+  try {
+    const sharp = (await import('sharp')).default;
+    const resized = (side: number) => sharp(image.content, { limitInputPixels: 24_000_000, pages: 1 }).autoOrient()
+      .resize(side, side, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+    return { mime: 'image/webp', content: await resized(1600), thumbnail: await resized(480) };
+  } catch {
+    return original;
+  }
+}
+
 export function cleanImage(data: Buffer) {
   if (data.length > maxImageBytes) throw new RequestError(413, 'DOCUMENT_TOO_LARGE');
   if (data.subarray(0, 3).equals(jpegStart)) return { mime: 'image/jpeg', content: cleanJpeg(data) };

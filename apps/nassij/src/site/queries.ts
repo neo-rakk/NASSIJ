@@ -120,19 +120,21 @@ export async function landing(pool: Pool, config: AssociationConfig, reader: Vie
   const [sections] = await pool.query<SectionRow[]>(
     `SELECT a.id,a.label,a.discipline,s.summary_fr,s.summary_ar FROM activity_section a JOIN site_section s ON s.section_id=a.id
      WHERE s.visible AND a.archived_at IS NULL ORDER BY a.label LIMIT 50`);
-  return { posts: await visiblePosts(pool, reader, 4), events: await upcomingEvents(pool, reader, 4), sections, offers: await publicOffers(pool, config) };
+  const [pictures] = await pool.query<MediaRow[]>('SELECT id,alt_fr,alt_ar FROM site_media WHERE removed_at IS NULL');
+  return { captions: new Map(pictures.map((picture) => [picture.id, picture])), posts: await visiblePosts(pool, reader, 4), events: await upcomingEvents(pool, reader, 4), sections, offers: await publicOffers(pool, config) };
 }
 
 // An image is served only where the reader may see the content that shows it.
-export async function mediaFile(pool: Pool, reader: Viewer, token: string | undefined, id: string) {
+export async function mediaFile(pool: Pool, reader: Viewer, token: string | undefined, id: string, small = false) {
   const site = await currentSettings(pool);
   const [rows] = await pool.execute<(RowDataPacket & { mime: string; content: Buffer })[]>(
-    'SELECT mime,content FROM site_media WHERE id=? AND removed_at IS NULL', [id]);
+    (small ? 'SELECT mime,COALESCE(thumbnail,content) AS content' : 'SELECT mime,content') +
+      ' FROM site_media WHERE id=? AND removed_at IS NULL', [id]);
   const file = rows[0];
   if (!site || !file) throw new RequestError(404, 'NOT_FOUND');
   if (site.settings.enabled) {
     if ([site.settings.logoId, site.settings.logoArId, site.settings.heroId].includes(id) ||
-      site.settings.blocks?.some((block) => !block.hidden && block.mediaId === id)) return file;
+      site.settings.blocks?.some((block) => !block.hidden && (block.mediaId === id || block.images?.includes(id)))) return file;
     const [posts] = await pool.query<RowDataPacket[]>(
       `SELECT id FROM site_post WHERE media_id=? AND ${visiblePost} LIMIT 1`, [id, reader.member]);
     if (posts.length) return file;

@@ -92,7 +92,8 @@ export async function registerSite(
     return show(reply, contentPage(await shell(request, site), page));
   });
   app.get('/site/media/:id', async (request, reply) => {
-    const file = await mediaFile(pool, await viewer(pool, session(request)), session(request), param(request));
+    const file = await mediaFile(pool, await viewer(pool, session(request)), session(request), param(request),
+      (request.query as { taille?: string }).taille === 'mini');
     return reply.type(file.mime).send(file.content);
   });
 

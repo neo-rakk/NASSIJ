@@ -5,11 +5,12 @@ import { z } from 'zod';
 // Blocks fed by the business records: one of each at most.
 export const dataBlocks = ['about', 'news', 'events', 'offers', 'sections', 'contact'] as const;
 // Blocks the association writes itself.
-export const freeBlocks = ['text', 'steps', 'proof', 'faq', 'cta'] as const;
+export const freeBlocks = ['text', 'steps', 'proof', 'faq', 'gallery', 'cta'] as const;
 const blockTypes = [...dataBlocks, ...freeBlocks] as const;
 export const itemBlocks: readonly string[] = ['steps', 'proof', 'faq'];
 export const linkTargets = ['offers', 'contact', 'events', 'news'] as const;
 export const maxItems = 6;
+export const maxPictures = 6;
 const maxBlocks = 20;
 
 const optional = (max: number) => z.string().trim().max(max).optional();
@@ -18,6 +19,7 @@ const blockContent = {
   items: z.array(z.strictObject({ titleFr: z.string().trim().min(1).max(120), titleAr: optional(120),
     textFr: optional(600), textAr: optional(600) })).max(maxItems).optional(),
   target: z.enum(linkTargets).optional(), buttonFr: optional(40), buttonAr: optional(40), mediaId: z.uuid().optional(),
+  images: z.array(z.uuid()).max(maxPictures).optional(),
 };
 const block = z.strictObject({ id: z.uuid(), type: z.enum(blockTypes), hidden: z.boolean().default(false), ...blockContent });
 export const blockList = z.array(block).max(maxBlocks);

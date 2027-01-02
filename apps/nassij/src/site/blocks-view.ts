@@ -2,7 +2,7 @@
 import { action, button, hidden } from '../identity/view.ts';
 import { esc, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
-import { dataBlocks, freeBlocks, itemBlocks, linkTargets, maxItems } from './blocks.ts';
+import { dataBlocks, freeBlocks, itemBlocks, linkTargets, maxItems, maxPictures } from './blocks.ts';
 import type { Block, BlockType } from './blocks.ts';
 import type { MediaRow } from './queries.ts';
 
@@ -11,7 +11,7 @@ export const blockNames: Record<BlockType, Text> = {
   offers: ['Inscriptions ouvertes', 'التسجيلات المفتوحة'], sections: ['Sections et activités', 'الفروع والنشاطات'],
   contact: ['Contact', 'الاتصال'], text: ['Texte et image', 'نص وصورة'], steps: ['Bénéfices et fonctionnement', 'المزايا وطريقة العمل'],
   proof: ['Réalisations vérifiées', 'إنجازات موثقة'], faq: ['Questions fréquentes', 'أسئلة متكررة'],
-  cta: ['Appel à l’action', 'دعوة إلى المشاركة'],
+  gallery: ['Galerie de photos', 'معرض الصور'], cta: ['Appel à l’action', 'دعوة إلى المشاركة'],
 };
 const targetNames: Record<typeof linkTargets[number], Text> = {
   offers: ['Les inscriptions', 'التسجيلات'], contact: ['Le contact', 'الاتصال'], events: ['Le calendrier', 'الرزنامة'],
@@ -51,6 +51,10 @@ function editForm(lang: Language, block: Block, media: MediaRow[]) {
     (itemBlocks.includes(block.type) ? items(lang, block) : '') +
     (block.type === 'text' ? select(lang, 'mediaId', ['Image', 'الصورة'], media.map((item) => [item.id, item.alt_fr]), block.mediaId,
       ['Aucune', 'بدون']) : '') +
+    (block.type === 'gallery' ? '<p>' + t(lang, ['Les légendes sont les descriptions saisies dans la bibliothèque d’images.',
+      'التعليقات هي الأوصاف المدخلة في مكتبة الصور.']) + '</p>' + Array.from({ length: maxPictures }, (_, index) =>
+      select(lang, 'image' + index, ['Photo', 'صورة'], media.map((item) => [item.id, item.alt_fr]), block.images?.[index],
+        ['Aucune', 'بدون'])).join('') : '') +
     (block.type === 'cta' ? select(lang, 'target', ['Le bouton mène vers', 'الزر يؤدي إلى'],
       linkTargets.map((name) => [name, t(lang, targetNames[name])]), block.target, ['Aucun bouton', 'بدون زر']) +
       input(lang, 'buttonFr', ['Texte du bouton (français)', 'نص الزر (بالفرنسية)'], block.buttonFr, 'maxlength="40"') +
