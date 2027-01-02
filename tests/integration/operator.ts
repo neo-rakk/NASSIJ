@@ -141,7 +141,9 @@ export async function operatorScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal(reason(await post('/countersign', { id: pending!.id, verdict: 'apply', checked: 'yes' }, oldCookie)), 'NOT_FOUND');
   assert.equal(reason(await post('/countersign', { id: pending!.id, verdict: 'apply', checked: 'yes' }, verifier)), undefined);
   assert.equal(await live(), 0);
-  assert.equal((await get('/identity', oldCookie)).statusCode, 401);
+  const closed = await get('/identity', oldCookie);
+  assert.equal(closed.statusCode, 303, closed.body);
+  assert.match(String(closed.headers.location), /^\/login/);
   const before = await count('identity_grant');
   await assert.rejects(operatePeople(pool, config, { action: 'access.revoke', personId: former, reference: 'RECETTE' },
     { channel: 'http', session: verifier.split('=')[1]! }), /IDENTITY_ACCESS_DENIED/);
