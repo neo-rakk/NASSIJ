@@ -585,10 +585,10 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   const hold = (who: User, code: string, until: string) => pool.execute(
     `INSERT INTO governance_office (id,organ_id,person_id,function_code,basis,framework_version,starts_at,ends_at,reference)
      VALUES (UUID(),?,?,?,'existing',1,'2020-01-01',?,?)`, [organ, who.personId, code, until, reference]);
-  const books = await h.call('/finance/accounts/' + current, 'GET', undefined, auditor.cookie);
-  assert.match(books.body, /Balance auxiliaire des débiteurs/);
-  assert.match(books.body, /Enfant débiteur/);
-  assert.match(books.body, /Écart à justifier/);
+  const subledger = await h.call('/finance/accounts/' + current, 'GET', undefined, auditor.cookie);
+  assert.match(subledger.body, /Balance auxiliaire des débiteurs/);
+  assert.match(subledger.body, /Enfant débiteur/);
+  assert.match(subledger.body, /Écart à justifier/);
   await hold(president, 'president', '2099-01-01');
   await hold(president, 'tresorier', '2099-01-01');
   await hold(treasurer, 'tresorier', '2021-01-01');
