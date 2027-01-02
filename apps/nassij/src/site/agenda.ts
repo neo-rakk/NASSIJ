@@ -9,7 +9,7 @@ const optional = (max: number) => z.string().trim().max(max).optional();
 const id = z.uuid();
 export const listingCommands = [
   z.strictObject({ action: z.literal('listing.save'), sourceId: id, kind: z.enum(['session', 'campaign']),
-    titleFr: z.string().trim().min(1).max(160), titleAr: optional(160), summaryFr: optional(600), summaryAr: optional(600),
+    titleFr: optional(160), titleAr: optional(160), summaryFr: optional(600), summaryAr: optional(600),
     audience: z.enum(['public', 'members']).default('public'), publishAt: z.iso.datetime().optional(), mediaId: id.optional(),
     // A link only: no video is ever uploaded or embedded.
     videoUrl: z.url().max(300).refine((url) => url.startsWith('https://') && videoHosts.includes(new URL(url).hostname)).optional(),
@@ -55,18 +55,21 @@ export async function readListing(pool: Pool, member: boolean, sourceId: string,
   return rows[0];
 }
 
-export type Source = RowDataPacket & { id: string; kind: 'session' | 'campaign'; label: string; starts_at: string; listed: number };
+export type Source = RowDataPacket & {
+  id: string; kind: 'session' | 'campaign'; label: string; title_fr: string; title_ar: string; starts_at: string; listed: number;
+};
 
 // What could be shown: sessions to come and dated campaigns that are not over.
 export async function listingSources(db: Pool | PoolConnection, organisation: string) {
   const [rows] = await db.execute<Source[]>(
     `SELECT * FROM (
-       (SELECT s.id,'session' AS kind,CONCAT(a.label,' · ',g.label,' · ',s.place) AS label,s.starts_at,
+       (SELECT s.id,'session' AS kind,CONCAT(a.label,' · ',g.label,' · ',s.place) AS label,
+          a.label AS title_fr,a.label AS title_ar,s.starts_at,
           EXISTS(SELECT 1 FROM site_listing l WHERE l.source_id=s.id) AS listed
         FROM activity_session s JOIN activity_group g ON g.id=s.group_id JOIN activity_section a ON a.id=g.section_id
         WHERE a.organisation_id=? AND s.ends_at>=UTC_TIMESTAMP(3) ORDER BY s.starts_at LIMIT 60)
        UNION ALL
-       (SELECT o.id,'campaign',o.title_fr,CAST(p.starts_on AS DATETIME),
+       (SELECT o.id,'campaign',o.title_fr,o.title_fr,o.title_ar,CAST(p.starts_on AS DATETIME),
           EXISTS(SELECT 1 FROM site_listing l WHERE l.source_id=o.id)
         FROM ticket_policy p JOIN activity_offer o ON o.id=p.offer_id
         WHERE o.organisation_id=? AND o.state<>'draft' AND p.ends_on>=CURDATE() ORDER BY p.starts_on LIMIT 60)

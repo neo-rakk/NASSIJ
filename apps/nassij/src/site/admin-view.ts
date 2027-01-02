@@ -75,12 +75,19 @@ function stateForms(lang: Language, name: string, key: string, id: string, state
 }
 
 function settingsForm(lang: Language, register: Register, optionalSignature: boolean) {
-  const s = register.site.settings;
-  const media = register.media.map((item) => [item.id, item.alt_fr] as [string, string]);
+  const s = register.draft ?? register.site.settings;
+  const accent = register.draft?.accent ?? register.site.accent;
+  const media = pictures(register);
+  const send = (name: string, label: Text, attrs = '') =>
+    `<button name="action" value="${name}"${attrs}>${t(lang, label)}</button>`;
   const networks: Record<typeof socialNetworks[number], Text> = { facebook: ['Facebook (https)', 'فيسبوك (https)'],
     instagram: ['Instagram (https)', 'إنستغرام (https)'], youtube: ['YouTube (https)', 'يوتيوب (https)'],
     website: ['Autre site (https)', 'موقع آخر (https)'] };
-  return command(lang, 'settings.save',
+  const pending = register.draft ? '<p role="status">' + t(lang, ['Brouillon enregistré : les visiteurs voient encore la présentation publiée.',
+    'مسودة محفوظة: يرى الزوار الواجهة المنشورة.']) + '</p>' +
+    (register.rights.publish ? command(lang, 'settings.publish', '', ['Publier ce brouillon', 'نشر هذه المسودة']) : '') +
+    command(lang, 'settings.discard', '', ['Abandonner ce brouillon', 'التخلي عن هذه المسودة']) : '';
+  return pending + action(lang, '/communication/command',
     check(lang, 'enabled', ['Le site public est en ligne', 'الموقع العمومي متاح'], s.enabled) +
     choose(lang, 'defaultLang', ['Première langue du site', 'اللغة الأولى للموقع'],
       [['ar', 'العربية'], ['fr', 'Français']], s.defaultLang) +
@@ -98,8 +105,8 @@ function settingsForm(lang: Language, register: Register, optionalSignature: boo
     area(lang, 'aboutAr', ['Présentation (arabe)', 'التعريف (بالعربية)'], s.aboutAr, `maxlength="4000" ${arabic}`) +
     input(lang, 'newsLabelFr', ['Nom de la rubrique d’actualités (français)', 'اسم ركن الأخبار (بالفرنسية)'], s.newsLabelFr, 'maxlength="40"') +
     input(lang, 'newsLabelAr', ['Nom de la rubrique d’actualités (arabe)', 'اسم ركن الأخبار (بالعربية)'], s.newsLabelAr, `maxlength="40" ${arabic}`) +
-    input(lang, 'accent', ['Couleur principale', 'اللون الرئيسي'], register.site.accent || '#14645c', 'type="color"') +
-    input(lang, 'secondary', ['Couleur secondaire (pied de page)', 'اللون الثانوي (أسفل الصفحة)'], s.secondary ?? register.site.accent ?? '#14645c', 'type="color"') +
+    input(lang, 'accent', ['Couleur principale', 'اللون الرئيسي'], accent || '#14645c', 'type="color"') +
+    input(lang, 'secondary', ['Couleur secondaire (pied de page)', 'اللون الثانوي (أسفل الصفحة)'], s.secondary ?? (accent || '#14645c'), 'type="color"') +
     choose(lang, 'font', ['Police du texte', 'خط النص'], fonts.map((font) => [font, t(lang, fontNames[font])]), s.font) +
     choose(lang, 'headingFont', ['Police des titres', 'خط العناوين'], fonts.map((font) => [font, t(lang, fontNames[font])]), s.headingFont ?? s.font) +
     choose(lang, 'template', ['Modèle de présentation', 'نموذج العرض'], templates.map((name) => [name, t(lang, templateNames[name])]), s.template) +
@@ -124,10 +131,12 @@ function settingsForm(lang: Language, register: Register, optionalSignature: boo
     + (optionalSignature ? choose(lang, 'hideNassijSignature', ['Signature de NASSIJ', 'توقيع نسيج'],
       [['no', t(lang, ['Afficher', 'إظهار'])], ['yes', t(lang, ['Masquer', 'إخفاء'])]],
       s.hideNassijSignature ? 'yes' : 'no') : '')
-    + `<button class="secondary" formaction="/communication/preview?lang=${lang}" formtarget="_blank">${t(lang,
-      ['Aperçu avant publication', 'معاينة قبل النشر'])}</button>`,
-    ['Enregistrer la présentation', 'حفظ الواجهة']);
+    + '<div class="nj-actions">' + `<button class="secondary" formaction="/communication/preview?lang=${lang}" formtarget="_blank">${t(lang,
+      ['Aperçu', 'معاينة'])}</button>` + send('settings.draft', ['Enregistrer le brouillon', 'حفظ المسودة'], ' class="secondary"') +
+    (register.rights.publish ? send('settings.save', ['Publier la présentation', 'نشر الواجهة']) : '') + '</div>');
 }
+const pictures = (register: Register) => register.media.filter((item) => item.mime.startsWith('image/'))
+  .map((item) => [item.id, item.alt_fr] as [string, string]);
 
 // Order and visibility of the home page blocks, with plain fields: no script needed.
 function homeFields(lang: Language, shown: readonly string[]) {
@@ -138,7 +147,7 @@ function homeFields(lang: Language, shown: readonly string[]) {
 }
 
 function postForm(lang: Language, register: Register, post?: PostRow) {
-  const media = register.media.map((item) => [item.id, item.alt_fr] as [string, string]);
+  const media = pictures(register);
   return command(lang, 'post.save', (post ? hidden('postId', post.id) : '') +
     input(lang, 'titleFr', ['Titre (français)', 'العنوان (بالفرنسية)'], post?.title_fr, 'required maxlength="160"') +
     input(lang, 'titleAr', ['Titre (arabe)', 'العنوان (بالعربية)'], post?.title_ar, `maxlength="160" ${arabic}`) +
@@ -205,14 +214,14 @@ ${publish ? stateForms(lang, kind + '.state', kind + 'Id', row.id, row.state) : 
     ['Enregistrer la section', 'حفظ الفرع'])).join('');
   const media = register.media.map((item) => `<li><a href="/site/media/${esc(item.id)}">${esc(item.alt_fr)}</a>
  · ${Math.ceil(item.size / 1024)} Ko · <bdi>${esc(item.consent_reference)}</bdi>${publish
-    ? command(lang, 'media.remove', hidden('mediaId', item.id), ['Retirer l’image', 'سحب الصورة']) : ''}</li>`).join('');
+    ? command(lang, 'media.remove', hidden('mediaId', item.id), ['Retirer le fichier', 'سحب الملف']) : ''}</li>`).join('');
   const upload = `<form class="panel" action="/communication/media?lang=${lang}" method="post" enctype="multipart/form-data">
-<label>${t(lang, ['Image PNG ou JPEG, 2 Mo au plus', 'صورة PNG أو JPEG، ميغابايتان كحد أقصى'])}<input type="file" name="image" accept="image/png,image/jpeg" required></label>
-${input(lang, 'altFr', ['Description de l’image (français)', 'وصف الصورة (بالفرنسية)'], '', 'required maxlength="200"')}
-${input(lang, 'altAr', ['Description de l’image (arabe)', 'وصف الصورة (بالعربية)'], '', `maxlength="200" ${arabic}`)}
+<label>${t(lang, ['Image PNG ou JPEG, ou document PDF, 2 Mo au plus', 'صورة PNG أو JPEG أو وثيقة PDF، ميغابايتان كحد أقصى'])}<input type="file" name="image" accept="image/png,image/jpeg,application/pdf" required></label>
+${input(lang, 'altFr', ['Description ou titre (français)', 'الوصف أو العنوان (بالفرنسية)'], '', 'required maxlength="200"')}
+${input(lang, 'altAr', ['Description ou titre (arabe)', 'الوصف أو العنوان (بالعربية)'], '', `maxlength="200" ${arabic}`)}
 ${input(lang, 'consentReference', ['Référence de l’accord de publication (droit à l’image, parents pour un mineur)',
     'مرجع الموافقة على النشر (حق الصورة، والأولياء بالنسبة للقاصر)'], '', 'required maxlength="120"')}
-${button(lang, ['Ajouter l’image', 'إضافة الصورة'])}</form>`;
+${button(lang, ['Ajouter le fichier', 'إضافة الملف'])}</form>`;
   return page(lang, ['Site public et publications', 'الموقع العمومي والمنشورات'], notice(lang, error) +
     `<p><a href="/communication/blocks?lang=${lang}">${t(lang, ['Composer la page d’accueil avec des blocs', 'تركيب الصفحة الرئيسية بالأقسام'])}</a> · ` +
     `<a href="/communication/agenda?lang=${lang}">${t(lang, ['Agenda public', 'الرزنامة العمومية'])}</a> · ` +
@@ -223,8 +232,9 @@ ${button(lang, ['Ajouter l’image', 'إضافة الصورة'])}</form>`;
     block(lang, ['Pages du site', 'صفحات الموقع'], '<ul>' + register.pages.map((row) => entry('page', row)).join('') + '</ul>' +
       pageForm(lang, current), Boolean(current)) +
     (register.rights.edit ? block(lang, ['Modèles de pages · Pro', 'نماذج الصفحات · Pro'], templateForm(lang, advancedTemplates)) : '') +
-    block(lang, ['Images', 'الصور'], '<ul>' + media + '</ul>' + upload) +
-    (publish ? block(lang, ['Présentation et charte', 'الواجهة والهوية البصرية'], settingsForm(lang, register, optionalSignature)) +
+    block(lang, ['Images et documents', 'الصور والوثائق'], '<ul>' + media + '</ul>' + upload) +
+    block(lang, ['Présentation et charte', 'الواجهة والهوية البصرية'], settingsForm(lang, register, optionalSignature), Boolean(register.draft)) +
+    (publish ?
       block(lang, ['Sections présentées', 'الفروع المعروضة'], sections ||
         '<p>' + t(lang, ['Aucune section.', 'لا يوجد فرع.']) + '</p>') : ''),
     recette, '/communication');

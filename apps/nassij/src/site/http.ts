@@ -96,6 +96,8 @@ export async function registerSite(
   app.get('/site/media/:id', async (request, reply) => {
     const file = await mediaFile(pool, await viewer(pool, session(request)), session(request), param(request),
       (request.query as { taille?: string }).taille === 'mini');
+    // A document is saved, never run inside the site.
+    if (file.mime === 'application/pdf') reply.header('Content-Disposition', 'attachment; filename="document.pdf"');
     return reply.type(file.mime).send(file.content);
   });
 
@@ -147,7 +149,8 @@ export async function registerSite(
   });
   app.get('/communication/agenda', async (request, reply) => {
     const error = z.object({ error: z.string().max(50) }).safeParse(request.query).data?.error;
-    return show(reply, agendaPage(language(request.query), recette, await agendaRegister(pool, session(request)), error));
+    const source = z.object({ source: z.uuid() }).safeParse(request.query).data?.source;
+    return show(reply, agendaPage(language(request.query), recette, await agendaRegister(pool, session(request)), error, source));
   });
   app.get('/communication/agenda/preview/:id', async (request, reply) => {
     await agendaRegister(pool, session(request));
@@ -186,9 +189,10 @@ export async function registerSite(
   app.post('/communication/preview', submit, async (request, reply) => {
     const lang = language(request.query);
     const rights = await siteRights(pool, session(request));
-    if (!rights.publish) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
+    if (!rights.publish && !rights.edit) throw new RequestError(403, 'IDENTITY_ACCESS_DENIED');
     const form = record.safeParse(request.body);
-    const data = form.success ? siteCommands.safeParse(siteCommand(form.data)).data : undefined;
+    // The preview button carries no action of its own.
+    const data = form.success ? siteCommands.safeParse(siteCommand({ ...form.data, action: 'settings.save' })).data : undefined;
     if (data?.action !== 'settings.save') return reply.redirect('/communication?lang=' + lang + '&error=INVALID_INPUT', 303);
     const settings: Omit<typeof data, 'action'> & { action?: string } = { ...data };
     delete settings.action;

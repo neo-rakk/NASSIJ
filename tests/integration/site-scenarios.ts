@@ -268,7 +268,9 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.match(shown.body, /tpl-columns[\s\S]*Devise en aperçu/);
   assert.match(shown.body, /\/communication\/theme\.css\?accent=%231d3557&amp;secondary=%2314213d/);
   assert.doesNotMatch(shown.body, /block-news/);
-  assert.equal((await preview(editor, layout)).statusCode, 403);
+  // Whoever prepares a draft may look at it; nothing is recorded, and others are refused.
+  assert.equal((await preview(editor, layout)).statusCode, 200);
+  assert.equal((await preview(stranger, layout)).statusCode, 403);
   const written = await textPreview(editor);
   assert.equal(written.statusCode, 200, written.body);
   assert.match(written.body, /class="callout"/);
@@ -289,7 +291,8 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
 
   // Images: authorised upload only, public only with public content.
   assert.match(await addImage(stranger, pixel), /error=IDENTITY_ACCESS_DENIED/);
-  assert.match(await addImage(editor, Buffer.from('%PDF-1.4\n')), /error=DOCUMENT_TYPE_REFUSED/);
+  assert.match(await addImage(editor, Buffer.from('GIF89a fictif')), /error=DOCUMENT_TYPE_REFUSED/);
+  assert.match(await addImage(editor, Buffer.from('%PDF-1.4\n/JavaScript (x)')), /error=DOCUMENT_ACTIVE_CONTENT/);
   assert.match(await addImage(editor, pixel, { consentReference: '' }), /error=INVALID_INPUT/);
   assert.doesNotMatch(await addImage(editor, pixel), /error=/);
   const [stored] = await pool.query<RowDataPacket[]>('SELECT id FROM site_media');
@@ -362,6 +365,46 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.match((await get('/?lang=fr')).body, /block is-accent block-team/);
   await ok(publisher, { action: 'settings.save', enabled: true, heroTitleFr: 'Bienvenue chez nous', secondTarget: 'contact' });
   assert.match((await get('/?lang=fr')).body, /<h1>Bienvenue chez nous<\/h1>[\s\S]*class="cta ghost" href="\/site\/contact/);
+
+  // A document offered for download, and a partner with its logo link, once published by someone entitled.
+  const uploaded = await addImage(editor, Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF'), { altFr: 'Règlement fictif' });
+  assert.doesNotMatch(uploaded, /error=/);
+  const [files] = await pool.query<RowDataPacket[]>("SELECT id FROM site_media WHERE mime='application/pdf'");
+  const pdf = String(files[0]!.id);
+  assert.equal((await get('/site/media/' + pdf)).statusCode, 404);
+  await refused(editor, { action: 'post.save', titleFr: 'Image fictive', bodyFr: 'Texte.', mediaId: pdf }, 'NOT_FOUND');
+  const addBlock = async (type: string, content: Body) => {
+    await ok(editor, { action: 'layout.add', type });
+    const shown = (await get('/communication/blocks?lang=fr', editor)).body;
+    const blockId = [...shown.matchAll(/name="blockId" value="([0-9a-f-]{36})"/g)].map((found) => found[1]!).at(-1)!;
+    await ok(editor, { action: 'layout.edit', blockId, ...content });
+  };
+  await addBlock('documents', { files: [pdf] });
+  await addBlock('partners', { items: [{ titleFr: 'Partenaire fictif', url: 'https://example.invalid/partenaire' }] });
+  assert.equal((await get('/site/media/' + pdf)).statusCode, 404);
+  await ok(publisher, { action: 'layout.publish' });
+  assert.match((await get('/?lang=fr')).body, /Règlement fictif<\/span><\/a> · PDF[\s\S]*href="https:\/\/example.invalid\/partenaire"/);
+  const download = await get('/site/media/' + pdf);
+  assert.equal(download.statusCode, 200);
+  assert.match(String(download.headers['content-disposition']), /^attachment/);
+  await refused(publisher, { action: 'media.remove', mediaId: pdf }, 'MEDIA_IN_USE');
+
+  // The presentation is prepared as a draft; visitors keep the published one until it is published.
+  await ok(editor, { action: 'settings.draft', enabled: true, heroTitleFr: 'Titre préparé', secondTarget: 'contact' });
+  assert.doesNotMatch((await get('/?lang=fr')).body, /Titre préparé/);
+  await refused(editor, { action: 'settings.publish' }, 'IDENTITY_ACCESS_DENIED');
+  assert.match((await get('/communication?lang=fr', editor)).body, /Brouillon enregistré/);
+  await ok(publisher, { action: 'settings.publish' });
+  assert.match((await get('/?lang=fr')).body, /<h1>Titre préparé<\/h1>/);
+  await refused(publisher, { action: 'settings.publish' }, 'REQUEST_STATE_CONFLICT');
+  await ok(publisher, { action: 'settings.save', enabled: true, heroTitleFr: 'Bienvenue chez nous', secondTarget: 'contact' });
+
+  // From the record itself, and in Arabic alone.
+  assert.match((await get('/communication/agenda?lang=fr&source=' + sessionId, publisher)).body,
+    new RegExp('id="s-' + sessionId + '" open'));
+  await ok(publisher, { action: 'listing.save', sourceId: sessionId, kind: 'session', titleAr: 'حصة مفتوحة' });
+  assert.match((await get('/site/agenda/' + sessionId)).body, /حصة مفتوحة/);
+  await ok(publisher, listing);
 
   // A published question stays for the browser audit below.
   await ok(editor, { action: 'layout.add', type: 'faq' });

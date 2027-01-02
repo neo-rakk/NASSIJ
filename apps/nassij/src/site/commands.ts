@@ -5,7 +5,7 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql
 import type { z } from 'zod';
 import { transaction } from '../../../../packages/shared/src/database.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
-import { scanUploads } from '../activities/public.ts';
+import { scanUploads, sniff } from '../activities/public.ts';
 import type { AssociationConfig } from '../config.ts';
 import { quotaBytes } from '../configuration/settings.ts';
 import { individualActor, liveGrants, sqlTime } from '../identity/access.ts';
@@ -42,11 +42,20 @@ async function currentState(operation: Operation, table: 'site_page' | 'site_pos
   return rows[0].state;
 }
 
-async function assertMedia(operation: Operation, id: string | undefined) {
+// A picture where a picture is shown, a PDF where a document is offered.
+async function assertMedia(operation: Operation, id: string | undefined, kind: 'image/%' | 'application/pdf' = 'image/%') {
   if (!id) return;
   const [rows] = await operation.db.execute<RowDataPacket[]>(
-    'SELECT id FROM site_media WHERE id=? AND organisation_id=? AND removed_at IS NULL', [id, operation.context.organisationId]);
+    'SELECT id FROM site_media WHERE id=? AND organisation_id=? AND removed_at IS NULL AND mime LIKE ?',
+    [id, operation.context.organisationId, kind]);
   if (!rows.length) throw missing();
+}
+async function assertBlockMedia(operation: Operation, block: { mediaId?: string | undefined; images?: string[] | undefined;
+  files?: string[] | undefined; items?: { mediaId?: string | undefined }[] | undefined }) {
+  for (const media of [block.mediaId, ...block.images ?? [], ...(block.items ?? []).map((entry) => entry.mediaId)]) {
+    await assertMedia(operation, media);
+  }
+  for (const file of block.files ?? []) await assertMedia(operation, file, 'application/pdf');
 }
 
 // White text is drawn on both colours of the charter.
@@ -80,6 +89,37 @@ async function saveSettings(operation: Operation, command: Extract<Command, { ac
     'SELECT COALESCE(MAX(version),0) AS version FROM site_setting WHERE organisation_id=?', [operation.context.organisationId]);
   await operation.db.execute('INSERT INTO site_setting (organisation_id,version,settings,account_id) VALUES (?,?,?,?)',
     [operation.context.organisationId, Number(versions[0]!.version) + 1, JSON.stringify(settings), operation.account]);
+  // What is published now replaces any draft prepared before.
+  await operation.db.execute('DELETE FROM site_settings_draft WHERE organisation_id=?', [operation.context.organisationId]);
+  return operation.context.organisationId;
+}
+
+async function draftSettings(operation: Operation, command: Extract<Command, { action: 'settings.draft' }>) {
+  operation.demand('edit');
+  const settings: Partial<typeof command> = { ...command };
+  delete settings.action;
+  assertReadable(settings);
+  for (const media of [settings.logoId, settings.logoArId, settings.heroId]) await assertMedia(operation, media);
+  await operation.db.execute(`INSERT INTO site_settings_draft (organisation_id,settings,account_id) VALUES (?,?,?)
+    ON DUPLICATE KEY UPDATE settings=VALUES(settings),account_id=VALUES(account_id),updated_at=UTC_TIMESTAMP(3)`,
+    [operation.context.organisationId, JSON.stringify(settings), operation.account]);
+  return operation.context.organisationId;
+}
+
+async function publishDraft(operation: Operation) {
+  operation.demand('publish');
+  const [rows] = await operation.db.execute<(RowDataPacket & { settings: unknown })[]>(
+    'SELECT settings FROM site_settings_draft WHERE organisation_id=? FOR UPDATE', [operation.context.organisationId]);
+  const held = rows[0]?.settings;
+  if (!held) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
+  const draft = siteSettings.parse(typeof held === 'string' ? JSON.parse(held) : held);
+  delete draft.blocks;
+  return saveSettings(operation, { ...draft, action: 'settings.save' });
+}
+
+async function discardDraft(operation: Operation) {
+  operation.demand('edit');
+  await operation.db.execute('DELETE FROM site_settings_draft WHERE organisation_id=?', [operation.context.organisationId]);
   return operation.context.organisationId;
 }
 
@@ -106,9 +146,7 @@ async function changeLayout(operation: Operation, command: BlockCommand) {
   }
   if (command.action === 'layout.publish') {
     if (!draft) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
-    for (const block of draft) {
-      for (const media of [block.mediaId, ...block.images ?? []]) await assertMedia(operation, media);
-    }
+    for (const block of draft) await assertBlockMedia(operation, block);
     const [versions] = await db.execute<(RowDataPacket & { version: number })[]>(
       'SELECT COALESCE(MAX(version),0) AS version FROM site_setting WHERE organisation_id=?', [organisation]);
     await db.execute('INSERT INTO site_setting (organisation_id,version,settings,account_id) VALUES (?,?,?,?)',
@@ -116,9 +154,7 @@ async function changeLayout(operation: Operation, command: BlockCommand) {
     await db.execute('DELETE FROM site_draft WHERE organisation_id=?', [organisation]);
     return organisation;
   }
-  if (command.action === 'layout.edit') {
-    for (const media of [command.mediaId, ...command.images ?? []]) await assertMedia(operation, media);
-  }
+  if (command.action === 'layout.edit') await assertBlockMedia(operation, command);
   const next = changeBlocks(draft ?? settings.blocks ?? blocksFrom(settings.home, organisation), command);
   if (!next) throw new RequestError(409, 'REQUEST_STATE_CONFLICT');
   await db.execute(`INSERT INTO site_draft (organisation_id,blocks,account_id) VALUES (?,?,?)
@@ -187,6 +223,9 @@ async function saveListing(operation: Operation, command: Extract<Command, { act
   const organisation = operation.context.organisationId;
   if (!await listingExists(operation.db, organisation, command.kind, command.sourceId)) throw missing();
   await assertMedia(operation, command.mediaId);
+  // One language is enough: an association working in Arabic is not asked for a French title.
+  const titleFr = command.titleFr || command.titleAr;
+  if (!titleFr) throw new RequestError(422, 'INVALID_INPUT');
   await operation.db.execute(`INSERT INTO site_listing (source_id,organisation_id,kind,title_fr,title_ar,summary_fr,summary_ar,
     audience,publish_at,media_id,video_url,featured,postponed,account_id)
     VALUES (?,?,?,?,?,?,?,?,COALESCE(?,UTC_TIMESTAMP(3)),?,?,?,?,?)
@@ -194,7 +233,7 @@ async function saveListing(operation: Operation, command: Extract<Command, { act
     summary_ar=VALUES(summary_ar),audience=VALUES(audience),publish_at=VALUES(publish_at),media_id=VALUES(media_id),
     video_url=VALUES(video_url),featured=VALUES(featured),postponed=VALUES(postponed),account_id=VALUES(account_id),
     updated_at=UTC_TIMESTAMP(3)`,
-    [command.sourceId, organisation, command.kind, command.titleFr, command.titleAr || null, command.summaryFr || null,
+    [command.sourceId, organisation, command.kind, titleFr, command.titleAr || null, command.summaryFr || null,
       command.summaryAr || null, command.audience, command.publishAt ? sqlTime(command.publishAt) : null,
       command.mediaId ?? null, command.videoUrl ?? null, command.featured, command.postponed, operation.account]);
   return command.sourceId;
@@ -237,13 +276,10 @@ async function removeMedia(operation: Operation, id: string) {
      SELECT source_id FROM site_listing WHERE media_id=? UNION ALL
      SELECT organisation_id FROM site_setting s WHERE organisation_id=? AND version=
        (SELECT MAX(version) FROM site_setting WHERE organisation_id=s.organisation_id)
-       AND (JSON_VALUE(settings,'$.logoId')=? OR JSON_VALUE(settings,'$.logoArId')=? OR JSON_VALUE(settings,'$.heroId')=?
-         OR JSON_SEARCH(settings,'one',?,NULL,'$.blocks[*].mediaId') IS NOT NULL
-         OR JSON_SEARCH(settings,'one',?,NULL,'$.blocks[*].images') IS NOT NULL)
-     UNION ALL SELECT organisation_id FROM site_draft WHERE organisation_id=?
-       AND (JSON_SEARCH(blocks,'one',?,NULL,'$[*].mediaId') IS NOT NULL
-         OR JSON_SEARCH(blocks,'one',?,NULL,'$[*].images') IS NOT NULL)`,
-    [id, id, operation.context.organisationId, id, id, id, id, id, operation.context.organisationId, id, id]);
+       AND JSON_SEARCH(settings,'one',?) IS NOT NULL
+     UNION ALL SELECT organisation_id FROM site_draft WHERE organisation_id=? AND JSON_SEARCH(blocks,'one',?) IS NOT NULL
+     UNION ALL SELECT organisation_id FROM site_settings_draft WHERE organisation_id=? AND JSON_SEARCH(settings,'one',?) IS NOT NULL`,
+    [id, id, operation.context.organisationId, id, operation.context.organisationId, id, operation.context.organisationId, id]);
   if (used.length) throw new RequestError(409, 'MEDIA_IN_USE');
   const [result] = await operation.db.execute<ResultSetHeader>(
     'UPDATE site_media SET content=NULL,thumbnail=NULL,removed_at=UTC_TIMESTAMP(3) WHERE id=? AND organisation_id=? AND removed_at IS NULL',
@@ -255,6 +291,9 @@ async function removeMedia(operation: Operation, id: string) {
 async function apply(operation: Operation, command: Command) {
   switch (command.action) {
     case 'settings.save': return saveSettings(operation, command);
+    case 'settings.draft': return draftSettings(operation, command);
+    case 'settings.publish': return publishDraft(operation);
+    case 'settings.discard': return discardDraft(operation);
     case 'page.save': return requireColumns(operation, command), savePage(operation, command);
     case 'page.template': {
       operation.demand('edit');
@@ -304,7 +343,9 @@ export async function addMedia(
   // Rights are checked before the file is examined.
   await siteRights(pool, session);
   await scanUploads(config, [{ code: 'site', data }]);
-  const image = await webImage(cleanImage(data));
+  // A document is kept as sent, once its content is checked; a picture is redrawn without its hidden data.
+  const image = data.subarray(0, 5).toString('latin1') === '%PDF-'
+    ? { mime: sniff(data), content: data, thumbnail: null } : await webImage(cleanImage(data));
   const size = image.content.length + (image.thumbnail?.length ?? 0);
   return transaction(pool, async (db) => {
     const operation = await operationFor(db, config, session);

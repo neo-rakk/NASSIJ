@@ -62,6 +62,7 @@ const activityRecords = [
   ['site_draft', 'SELECT * FROM site_draft ORDER BY organisation_id'],
   ['site_setting', 'SELECT * FROM site_setting ORDER BY organisation_id,version'],
   table('site_page'), table('site_post'), table('site_section', 'section_id'),
+  ['site_settings_draft', `SELECT organisation_id,settings,account_id,updated_at FROM site_settings_draft`],
   ['site_media', `SELECT id,mime,size,sha256,alt_fr,alt_ar,consent_reference,account_id,created_at,removed_at
      FROM site_media ORDER BY id`],
   table('communication_message'), table('communication_campaign'), table('data_request'), table('communication_delivery', 'message_id,account_id'), table('contact_request'),

@@ -191,7 +191,7 @@ export function eventsPage(shell: Shell, events: AgendaEntry[], kept: readonly s
     '<p class="empty">' + t(lang, ['Aucun événement annoncé pour le moment.', 'لا توجد أحداث معلنة حالياً.']) + '</p>'));
 }
 
-type Landing = { captions: Map<string, { alt_fr: string; alt_ar: string | null }>; events: AgendaEntry[]; posts: PostRow[]; sections: SectionRow[]; offers: PublicOffer[] };
+type Landing = { captions: Map<string, { alt_fr: string; alt_ar: string | null; size: number }>; events: AgendaEntry[]; posts: PostRow[]; sections: SectionRow[]; offers: PublicOffer[] };
 const block = (id: string, title: string, content: string) =>
   content ? `<section class="block block-${id}" aria-labelledby="h-${id}"><h2 id="h-${id}">${title}</h2>${content}</section>` : '';
 
@@ -235,8 +235,12 @@ function blockBody(shell: Shell, data: Landing, item: Block) {
   }
   const list = item.items ?? [];
   const intro = prose(lang, item.textFr, item.textAr);
-  const cards = (kind: string) => list.length ? `<ul class="cards ${kind}">` + list.map((entry) =>
-    `<li class="card">${tag(lang, 'h3', entry.titleFr, entry.titleAr)}${prose(lang, entry.textFr, entry.textAr)}</li>`).join('') + '</ul>' : '';
+  const cards = (kind: string) => list.length ? `<ul class="cards ${kind}">` + list.map((entry) => {
+    const name = localised(lang, entry.titleFr, entry.titleAr);
+    const picture = entry.mediaId && data.captions.has(entry.mediaId) ? image(entry.mediaId, '', ' loading="lazy"') : '';
+    const heading = entry.url ? `<a href="${esc(entry.url)}" rel="noopener noreferrer" target="_blank">${esc(name.text)}</a>` : esc(name.text);
+    return `<li class="card">${picture}<h3${name.attrs}>${heading}</h3>${prose(lang, entry.textFr, entry.textAr)}</li>`;
+  }).join('') + '</ul>' : '';
   const questions = list.map((entry) => {
     const question = localised(lang, entry.titleFr, entry.titleAr);
     return `<details class="faq"><summary${question.attrs}>${esc(question.text)}</summary>${prose(lang, entry.textFr, entry.textAr)}</details>`;
@@ -248,12 +252,23 @@ function blockBody(shell: Shell, data: Landing, item: Block) {
     : item.type === 'steps' || item.type === 'proof' || item.type === 'team' || item.type === 'partners' ||
       item.type === 'practical' ? intro + cards(item.type)
     : item.type === 'faq' ? intro + questions
-    : item.type === 'gallery' ? gallery(lang, data.captions, item.images ?? [], intro) : intro + link;
+    : item.type === 'gallery' ? gallery(lang, data.captions, item.images ?? [], intro)
+    : item.type === 'documents' ? downloads(lang, data.captions, item.files ?? [], intro) : intro + link;
   // An empty block shows nothing at all.
   if (!body) return '';
   const heading = title.text ? `<h2 id="h-${item.id}"${title.attrs}>${esc(title.text)}</h2>`
     : `<h2 id="h-${item.id}">${t(lang, blockNames[item.type])}</h2>`;
   return `<section class="block block-${item.type}" aria-labelledby="h-${item.id}">${heading}${body}</section>`;
+}
+function downloads(lang: Language, captions: Landing['captions'], ids: string[], intro: string) {
+  const links = ids.flatMap((id) => {
+    const found = captions.get(id);
+    if (!found) return [];
+    const name = localised(lang, found.alt_fr, found.alt_ar);
+    return [`<li><a href="/site/media/${esc(id)}" download><span${name.attrs}>${esc(name.text)}</span></a> · PDF · ${
+      Math.ceil(found.size / 1024)} ${t(lang, ['Ko', 'كيلوبايت'])}</li>`];
+  }).join('');
+  return links ? intro + `<ul class="downloads">${links}</ul>` : '';
 }
 // Small copies in the page, the full picture on demand. A picture removed from the library is left out.
 function gallery(lang: Language, captions: Landing['captions'], ids: string[], intro: string) {

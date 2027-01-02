@@ -12,7 +12,7 @@ export const blockNames: Record<BlockType, Text> = {
   contact: ['Contact', 'الاتصال'], text: ['Texte et image', 'نص وصورة'], steps: ['Bénéfices et fonctionnement', 'المزايا وطريقة العمل'],
   proof: ['Réalisations vérifiées', 'إنجازات موثقة'], team: ['Encadrement et équipe', 'التأطير والفريق'],
   partners: ['Partenaires', 'الشركاء'], practical: ['Lieux et horaires', 'الأماكن والمواقيت'], faq: ['Questions fréquentes', 'أسئلة متكررة'],
-  gallery: ['Galerie de photos', 'معرض الصور'], cta: ['Appel à l’action', 'دعوة إلى المشاركة'],
+  gallery: ['Galerie de photos', 'معرض الصور'], documents: ['Documents à télécharger', 'وثائق للتحميل'], cta: ['Appel à l’action', 'دعوة إلى المشاركة'],
 };
 const targetNames: Record<typeof linkTargets[number], Text> = {
   offers: ['Les inscriptions', 'التسجيلات'], contact: ['Le contact', 'الاتصال'], events: ['Le calendrier', 'الرزنامة'],
@@ -33,7 +33,11 @@ const select = (lang: Language, name: string, label: Text, options: [string, str
 const command = (lang: Language, name: string, content: string, submit: Text) =>
   action(lang, '/communication/command', hidden('action', name) + content + button(lang, submit));
 
-function items(lang: Language, block: Block) {
+const isPicture = (item: MediaRow) => item.mime.startsWith('image/');
+const choices = (media: MediaRow[], pictures: boolean) => media.filter((item) => isPicture(item) === pictures)
+  .map((item) => [item.id, item.alt_fr] as [string, string]);
+
+function items(lang: Language, block: Block, media: MediaRow[]) {
   return Array.from({ length: maxItems }, (_, index) => {
     const item = block.items?.[index];
     const name = (field: string) => 'item' + index + field;
@@ -41,7 +45,12 @@ function items(lang: Language, block: Block) {
       input(lang, name('titleFr'), ['Titre (français)', 'العنوان (بالفرنسية)'], item?.titleFr, 'maxlength="120"') +
       input(lang, name('titleAr'), ['Titre (arabe)', 'العنوان (بالعربية)'], item?.titleAr, `maxlength="120" ${arabic}`) +
       area(lang, name('textFr'), ['Texte (français)', 'النص (بالفرنسية)'], item?.textFr, 'maxlength="600"') +
-      area(lang, name('textAr'), ['Texte (arabe)', 'النص (بالعربية)'], item?.textAr, `maxlength="600" ${arabic}`) + '</fieldset>';
+      area(lang, name('textAr'), ['Texte (arabe)', 'النص (بالعربية)'], item?.textAr, `maxlength="600" ${arabic}`) +
+      (block.type === 'team' || block.type === 'partners' ? select(lang, name('mediaId'),
+        block.type === 'team' ? ['Photo (avec accord)', 'الصورة (بموافقة)'] : ['Logo (avec accord)', 'الشعار (بموافقة)'],
+        choices(media, true), item?.mediaId, ['Aucune', 'بدون']) : '') +
+      (block.type === 'partners' ? input(lang, name('url'), ['Site du partenaire (https)', 'موقع الشريك (https)'], item?.url,
+        'type="url" maxlength="200" dir="ltr"') : '') + '</fieldset>';
   }).join('');
 }
 
@@ -52,12 +61,15 @@ function editForm(lang: Language, block: Block, media: MediaRow[]) {
     input(lang, 'titleAr', ['Titre affiché (arabe)', 'العنوان الظاهر (بالعربية)'], block.titleAr, `maxlength="80" ${arabic}`) +
     (free ? area(lang, 'textFr', ['Texte d’introduction (français)', 'نص تمهيدي (بالفرنسية)'], block.textFr, 'maxlength="2000"') +
       area(lang, 'textAr', ['Texte d’introduction (arabe)', 'نص تمهيدي (بالعربية)'], block.textAr, `maxlength="2000" ${arabic}`) : '') +
-    (itemBlocks.includes(block.type) ? items(lang, block) : '') +
-    (block.type === 'text' ? select(lang, 'mediaId', ['Image', 'الصورة'], media.map((item) => [item.id, item.alt_fr]), block.mediaId,
+    (itemBlocks.includes(block.type) ? items(lang, block, media) : '') +
+    (block.type === 'documents' ? '<p>' + t(lang, ['Ajoutez d’abord le fichier PDF dans « Images et documents », avec l’accord de publication. Tout le monde pourra le télécharger.',
+      'أضيفوا أولا ملف PDF في « الصور والوثائق » مع الإذن بالنشر. يمكن للجميع تحميله.']) + '</p>' + Array.from({ length: maxItems }, (_, index) =>
+      select(lang, 'file' + index, ['Document', 'وثيقة'], choices(media, false), block.files?.[index], ['Aucun', 'بدون'])).join('') : '') +
+    (block.type === 'text' ? select(lang, 'mediaId', ['Image', 'الصورة'], choices(media, true), block.mediaId,
       ['Aucune', 'بدون']) : '') +
     (block.type === 'gallery' ? '<p>' + t(lang, ['Les légendes sont les descriptions saisies dans la bibliothèque d’images.',
       'التعليقات هي الأوصاف المدخلة في مكتبة الصور.']) + '</p>' + Array.from({ length: maxPictures }, (_, index) =>
-      select(lang, 'image' + index, ['Photo', 'صورة'], media.map((item) => [item.id, item.alt_fr]), block.images?.[index],
+      select(lang, 'image' + index, ['Photo', 'صورة'], choices(media, true), block.images?.[index],
         ['Aucune', 'بدون'])).join('') : '') +
     (block.type === 'cta' ? select(lang, 'target', ['Le bouton mène vers', 'الزر يؤدي إلى'],
       linkTargets.map((name) => [name, t(lang, targetNames[name])]), block.target, ['Aucun bouton', 'بدون زر']) +

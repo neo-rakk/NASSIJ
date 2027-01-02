@@ -5,7 +5,7 @@ import { z } from 'zod';
 // Blocks fed by the business records: one of each at most.
 export const dataBlocks = ['about', 'news', 'events', 'offers', 'sections', 'contact'] as const;
 // Blocks the association writes itself.
-export const freeBlocks = ['text', 'steps', 'proof', 'team', 'partners', 'practical', 'faq', 'gallery', 'cta'] as const;
+export const freeBlocks = ['text', 'steps', 'proof', 'team', 'partners', 'practical', 'faq', 'gallery', 'documents', 'cta'] as const;
 const blockTypes = [...dataBlocks, ...freeBlocks] as const;
 export const itemBlocks: readonly string[] = ['steps', 'proof', 'team', 'partners', 'practical', 'faq'];
 export const variants = ['plain', 'framed', 'accent'] as const;
@@ -19,9 +19,10 @@ const blockContent = {
   variant: z.enum(variants).optional(),
   titleFr: optional(80), titleAr: optional(80), textFr: optional(2000), textAr: optional(2000),
   items: z.array(z.strictObject({ titleFr: z.string().trim().min(1).max(120), titleAr: optional(120),
-    textFr: optional(600), textAr: optional(600) })).max(maxItems).optional(),
+    textFr: optional(600), textAr: optional(600), mediaId: z.uuid().optional(),
+    url: z.url({ protocol: /^https$/ }).max(200).optional() })).max(maxItems).optional(),
   target: z.enum(linkTargets).optional(), buttonFr: optional(40), buttonAr: optional(40), mediaId: z.uuid().optional(),
-  images: z.array(z.uuid()).max(maxPictures).optional(),
+  images: z.array(z.uuid()).max(maxPictures).optional(), files: z.array(z.uuid()).max(maxItems).optional(),
 };
 const block = z.strictObject({ id: z.uuid(), type: z.enum(blockTypes), hidden: z.boolean().default(false), ...blockContent });
 export const blockList = z.array(block).max(maxBlocks);
