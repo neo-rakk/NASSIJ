@@ -129,7 +129,8 @@ const eventStates: Record<NonNullable<AgendaEntry['state']>, Text> = {
 const stateLine = (lang: Language, state: AgendaEntry['state']) =>
   state ? `<p class="state state-${state}">${t(lang, eventStates[state])}</p>` : '';
 
-function eventList(lang: Language, events: AgendaEntry[], level: 'h2' | 'h3', heading: 'h3' | 'h4') {
+// With a selection given, each entry can be added to it or taken out.
+function eventList(lang: Language, events: AgendaEntry[], level: 'h2' | 'h3', heading: 'h3' | 'h4', kept?: readonly string[]) {
   const locale = lang === 'ar' ? 'ar-DZ' : 'fr-DZ';
   const zone = 'Africa/Algiers';
   const month = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: zone });
@@ -142,7 +143,7 @@ function eventList(lang: Language, events: AgendaEntry[], level: 'h2' | 'h3', he
     const item = `<li class="card event${event.featured ? ' featured' : ''}"><p class="meta">${day(lang, event.starts)}${
       event.allDay ? '' : ` · <bdi>${esc(hour.format(starts))}</bdi>`}${event.featured ? ' · ' + t(lang, ['À la une', 'مميز']) : ''}</p>
 <${heading}><a href="${esc(event.href)}?lang=${lang}"${title.attrs}>${esc(title.text)}</a></${heading}>${stateLine(lang, event.state)}
-${place.text ? `<p class="meta"${place.attrs}>${esc(place.text)}</p>` : ''}</li>`;
+${place.text ? `<p class="meta"${place.attrs}>${esc(place.text)}</p>` : ''}${kept ? favouriteForm(lang, event, kept) : ''}</li>`;
     const key = month.format(starts);
     months.set(key, [...months.get(key) ?? [], item]);
   }
@@ -168,10 +169,25 @@ ${listing.open && !state ? `<p><a class="cta" href="/inscriptions/${esc(listing.
 <p><a href="/site/events?lang=${lang}">${t(lang, ['Tout le calendrier', 'كل الرزنامة'])}</a></p></article>`);
 }
 
-export function eventsPage(shell: Shell, events: AgendaEntry[]) {
+const entryId = (event: AgendaEntry) => event.href.slice(event.href.lastIndexOf('/') + 1);
+function favouriteForm(lang: Language, event: AgendaEntry, kept: readonly string[]) {
+  const id = entryId(event);
+  const on = kept.includes(id);
+  return `<form method="post" action="/site/favourite?lang=${lang}"><input type="hidden" name="id" value="${esc(id)}">
+<button class="secondary favourite" aria-pressed="${on}">${on ? '★ ' + t(lang, ['Dans mes favoris', 'ضمن المفضلة'])
+    : '☆ ' + t(lang, ['Ajouter à mes favoris', 'إضافة إلى المفضلة'])}</button></form>`;
+}
+
+export function eventsPage(shell: Shell, events: AgendaEntry[], kept: readonly string[]) {
   const { lang } = shell;
   const title = t(lang, ['Événements', 'الأحداث']);
-  return layout(shell, '/site/events', title, `<h1>${title}</h1>` + (eventList(lang, events, 'h2', 'h3') ||
+  const mine = events.filter((event) => kept.includes(entryId(event)));
+  const own = mine.length ? `<section class="block mine" aria-labelledby="h-mine"><h2 id="h-mine">${t(lang, ['Mes favoris', 'مفضلتي'])}</h2><ul>` +
+    mine.map((event) => {
+      const name = localised(lang, event.title_fr, event.title_ar);
+      return `<li><a href="${esc(event.href)}?lang=${lang}"${name.attrs}>${esc(name.text)}</a> · ${day(lang, event.starts)}</li>`;
+    }).join('') + '</ul></section>' : '';
+  return layout(shell, '/site/events', title, `<h1>${title}</h1>${own}` + (eventList(lang, events, 'h2', 'h3', kept) ||
     '<p class="empty">' + t(lang, ['Aucun événement annoncé pour le moment.', 'لا توجد أحداث معلنة حالياً.']) + '</p>'));
 }
 
