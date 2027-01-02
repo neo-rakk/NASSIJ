@@ -395,7 +395,9 @@ export function groupPage(lang: Language, recette: boolean, data: Data<typeof gr
         </select></div>`;
     });
     const batches=Array.from({length:Math.ceil(choices.length/500)},(_,i)=>choices.slice(i*500,(i+1)*500).join(''));
-    return line + binding + ((data.actor.manage || data.coach || data.substituting.includes(id)) && present.length ? `<details><summary>${t(lang, ['Faire l’appel', 'تسجيل الحضور'])} · ${local(session.starts_at)}</summary>` +
+    const shown = data.publisher ? '<p>' + link(lang, '/communication/agenda?source=' + id,
+      t(lang, ['Afficher sur le site', 'إظهار في الموقع'])) + '</p>' : '';
+    return line + shown + binding + ((data.actor.manage || data.coach || data.substituting.includes(id)) && present.length ? `<details><summary>${t(lang, ['Faire l’appel', 'تسجيل الحضور'])} · ${local(session.starts_at)}</summary>` +
       batches.map(batch=>command(lang, 'attendance.record', back, hidden('sessionId', id) + batch, ['Enregistrer les présences', 'حفظ الحضور'])).join('') +
       '</details>' : '');
   }), empty(lang));
@@ -449,6 +451,8 @@ export function offersAdminPage(lang: Language, recette: boolean, data: Data<typ
       `${dateLine(String(offer.opens_on))} – ${dateLine(String(offer.closes_on))} · ${t(lang, ['dossiers', 'الملفات'])} ${offer.applications}` +
       (offer.audience_kind === 'invited' && offer.state === 'published' && data.activityRegistration
         ? ' · ' + link(lang, '/inscriptions/' + id, t(lang, ['Lien de la campagne à transmettre', 'رابط الحملة للإرسال'])) : '') +
+      (data.publisher && offer.state !== 'draft' && offer.kind !== 'membership'
+        ? ' · ' + link(lang, '/communication/agenda?source=' + id, t(lang, ['Afficher sur le site', 'إظهار في الموقع'])) : '') +
       (next ? command(lang, next[0], back, hidden('offerId', id) + reference(lang, 'state-' + id), [next[1], next[2]]) : '');
   }), empty(lang));
   const choices = Object.entries(kinds).filter(([kind]) => kind === 'membership' || data.activityRegistration && (data.club || kind !== 'grade-exam'))

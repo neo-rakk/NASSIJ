@@ -55,6 +55,9 @@ const pageSlug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(60);
 const state = z.enum(['draft', 'published', 'archived']);
 export const siteCommands = z.discriminatedUnion('action', [
   siteSettings.omit({ blocks: true }).extend({ action: z.literal('settings.save') }),
+  siteSettings.omit({ blocks: true }).extend({ action: z.literal('settings.draft') }),
+  z.strictObject({ action: z.literal('settings.publish') }),
+  z.strictObject({ action: z.literal('settings.discard') }),
   ...blockCommands,
   ...listingCommands,
   z.strictObject({ action: z.literal('page.save'), pageId: id.optional(),

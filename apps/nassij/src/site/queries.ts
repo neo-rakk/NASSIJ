@@ -23,7 +23,9 @@ export type PageRow = RowDataPacket & {
 export type SectionRow = RowDataPacket & {
   id: string; label: string; discipline: string | null; summary_fr: string | null; summary_ar: string | null; visible: number | null;
 };
-export type MediaRow = RowDataPacket & { id: string; alt_fr: string; alt_ar: string | null; size: number; consent_reference: string };
+export type MediaRow = RowDataPacket & {
+  id: string; mime: string; alt_fr: string; alt_ar: string | null; size: number; consent_reference: string;
+};
 
 export async function currentSettings(pool: Pool) {
   const [rows] = await pool.query<(RowDataPacket & { settings: unknown; legal_name: string; organisation_id: string; accent: string | null })[]>(
@@ -120,7 +122,7 @@ export async function landing(pool: Pool, config: AssociationConfig, reader: Vie
   const [sections] = await pool.query<SectionRow[]>(
     `SELECT a.id,a.label,a.discipline,s.summary_fr,s.summary_ar FROM activity_section a JOIN site_section s ON s.section_id=a.id
      WHERE s.visible AND a.archived_at IS NULL ORDER BY a.label LIMIT 50`);
-  const [pictures] = await pool.query<MediaRow[]>('SELECT id,alt_fr,alt_ar FROM site_media WHERE removed_at IS NULL');
+  const [pictures] = await pool.query<MediaRow[]>('SELECT id,mime,size,alt_fr,alt_ar FROM site_media WHERE removed_at IS NULL');
   return { captions: new Map(pictures.map((picture) => [picture.id, picture])), posts: await visiblePosts(pool, reader, 4), events: await upcomingEvents(pool, reader, 4), sections, offers: await publicOffers(pool, config) };
 }
 
@@ -134,7 +136,8 @@ export async function mediaFile(pool: Pool, reader: Viewer, token: string | unde
   if (!site || !file) throw new RequestError(404, 'NOT_FOUND');
   if (site.settings.enabled) {
     if ([site.settings.logoId, site.settings.logoArId, site.settings.heroId].includes(id) ||
-      site.settings.blocks?.some((block) => !block.hidden && (block.mediaId === id || block.images?.includes(id)))) return file;
+      site.settings.blocks?.some((block) => !block.hidden && (block.mediaId === id || block.images?.includes(id) ||
+        block.files?.includes(id) || block.items?.some((entry) => entry.mediaId === id)))) return file;
     const [posts] = await pool.query<RowDataPacket[]>(
       `SELECT id FROM site_post WHERE media_id=? AND ${visiblePost} LIMIT 1`, [id, reader.member]);
     if (posts.length) return file;
@@ -160,7 +163,7 @@ export async function layoutRegister(pool: Pool, token: string | undefined) {
     'SELECT blocks FROM site_draft WHERE organisation_id=?', [site.organisationId]);
   const stored = drafts[0]?.blocks;
   const [media] = await pool.query<MediaRow[]>(
-    'SELECT id,alt_fr,alt_ar,size,consent_reference FROM site_media WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 100');
+    'SELECT id,mime,alt_fr,alt_ar,size,consent_reference FROM site_media WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 100');
   return { publish: rights.publish, site, media, drafted: drafts.length > 0,
     blocks: drafts.length ? blockList.parse(typeof stored === 'string' ? JSON.parse(stored) : stored)
       : site.settings.blocks ?? blocksFrom(site.settings.home, site.organisationId) };
@@ -174,7 +177,7 @@ export async function agendaRegister(pool: Pool, token: string | undefined) {
   const listings = new Map<string, Listing>();
   for (const source of sources.filter((item) => item.listed)) listings.set(source.id, await readListing(pool, true, source.id, true));
   const [media] = await pool.query<MediaRow[]>(
-    'SELECT id,alt_fr,alt_ar,size,consent_reference FROM site_media WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 100');
+    'SELECT id,mime,alt_fr,alt_ar,size,consent_reference FROM site_media WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 100');
   return { publish: rights.publish, sources, listings, media };
 }
 
@@ -188,7 +191,11 @@ export async function editorRegister(pool: Pool, token: string | undefined, sele
     `SELECT a.id,a.label,a.discipline,s.summary_fr,s.summary_ar,s.visible FROM activity_section a
      LEFT JOIN site_section s ON s.section_id=a.id WHERE a.archived_at IS NULL ORDER BY a.label`);
   const [media] = await pool.query<MediaRow[]>(
-    'SELECT id,alt_fr,alt_ar,size,consent_reference FROM site_media WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 100');
-  return { rights, site, pages, posts, sections, media };
+    'SELECT id,mime,alt_fr,alt_ar,size,consent_reference FROM site_media WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 100');
+  const [drafts] = await pool.execute<(RowDataPacket & { settings: unknown })[]>(
+    'SELECT settings FROM site_settings_draft WHERE organisation_id=?', [site.organisationId]);
+  const held = drafts[0]?.settings;
+  const draft = held ? siteSettings.parse(typeof held === 'string' ? JSON.parse(held) : held) : undefined;
+  return { rights, site, pages, posts, sections, media, draft };
 }
 export type Register = Awaited<ReturnType<typeof editorRegister>>;

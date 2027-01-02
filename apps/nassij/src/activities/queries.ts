@@ -127,6 +127,10 @@ export async function batchDesk(pool: Pool, session: string | undefined, config:
   });
 }
 
+// Who may put a record on the public site sees the way to it on the record.
+const isPublisher = async (db: PoolConnection, person: string) =>
+  (await liveGrants(db, person)).some((grant) => grant.permission === 'site.publish' && !grant.family_id && !grant.organ_id);
+
 export async function groupDetail(pool: Pool, session: string | undefined, group: string, config: AssociationConfig) {
   return transaction(pool, async (db) => {
     const actor = await staff(db, session);
@@ -181,7 +185,7 @@ export async function groupDetail(pool: Pool, session: string | undefined, group
     const campaignParticipants=(actor.manage||coach)&&linked.length?await rows(db,`SELECT DISTINCT a.offer_id,a.person_id,p.name
       FROM registration_application a JOIN identity_person p ON p.id=a.person_id
       WHERE a.state='confirmed' AND p.organisation_id=? AND a.offer_id IN (${linked.map(()=>'?').join(',')}) ORDER BY p.name`,[org.id,...linked]):[];
-    return { actor, coach, club, edition, campaignBinding,campaigns,campaignParticipants,advancedPlanning: hasFeature(rights, 'ED-026'), group: detail, conditions: conditionList(detail.required_conditions), unmet, qualifications,
+    return { publisher: await isPublisher(db, actor.personId), actor, coach, club, edition, campaignBinding,campaigns,campaignParticipants,advancedPlanning: hasFeature(rights, 'ED-026'), group: detail, conditions: conditionList(detail.required_conditions), unmet, qualifications,
       assignments, sessions, substituting,
       attendance: actor.manage || coach ? attendance : attendance.filter((row) => substituting.includes(String(row.session_id))), persons: persons as unknown as Named[], groups };
   });
@@ -199,7 +203,7 @@ export async function offerAdmin(pool: Pool, config: AssociationConfig, session:
     const groups = await rows(db, groupList + ' WHERE s.organisation_id=? AND g.archived_at IS NULL ORDER BY s.label,g.label', [org.id]);
     const { rights, edition } = await installedEdition(db, config);
     const sections = await rows(db, 'SELECT id,label FROM activity_section WHERE organisation_id=? AND archived_at IS NULL ORDER BY label', [org.id]);
-    return { club: org.club, offers, groups, sections, edition, activityRegistration: hasFeature(rights, 'ED-053') };
+    return { publisher: await isPublisher(db, actor.personId), club: org.club, offers, groups, sections, edition, activityRegistration: hasFeature(rights, 'ED-053') };
   });
 }
 
