@@ -27,6 +27,7 @@ import {
   reverseExpense,
 } from './spending.ts';
 import { chartModel, loadChart } from './chart.ts';
+import { expenseNatures } from './club.ts';
 import { planReceivable } from './plans.ts';
 import { decideTariff, proposeTariff } from './tariffs.ts';
 
@@ -46,7 +47,9 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('fund.create'), label, restriction: text, reference }),
   z.strictObject({ action: z.literal('funding.record'), kind: z.enum(['donation', 'grant', 'contract']), origin: label,
     purpose: text, amount: amount.optional(), decidedOn: z.iso.date(), reportDueOn: z.iso.date().optional(),
-    fundId: id.optional(), reference }),
+    fundId: id.optional(), reference,
+    category: z.enum(['member-dues', 'public-subsidy', 'sponsoring', 'donation', 'own-activity', 'foreign', 'other']).optional(),
+    currency: z.string().regex(/^[A-Z]{3}$/).optional(), foreignAmount: amount.optional() }),
   z.strictObject({ action: z.literal('funding.report'), fundingId: id, reference }),
   z.strictObject({ action: z.literal('fund.cover.request'), fundId: id, bankAccountId: id, amount, reason: text, reference }),
   z.strictObject({ action: z.literal('fund.cover.approve'), transferId: id, reference }),
@@ -85,7 +88,8 @@ const commands = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('payment.reverse'), paymentId: id, reference }),
   z.strictObject({ action: z.literal('expense.request'), label, payee: label, payeePersonId: id.optional(), amount,
     offerId: id.optional(),
-    expenseAccountId: id, sectionId: id.optional(), fundId: id.optional(), proofReference: reference, reference }),
+    expenseAccountId: id, sectionId: id.optional(), fundId: id.optional(), proofReference: reference, reference,
+    nature: z.enum(expenseNatures).optional(), natureNote: z.string().trim().min(1).max(300).optional() }),
   z.strictObject({ action: z.literal('refund.request'), receivableId: id, payee: label, payeePersonId: id.optional(), amount,
     proofReference: reference, reference }),
   z.strictObject({ action: z.literal('expense.approve'), expenseId: id, reference }),
@@ -187,13 +191,17 @@ async function run(
         throw new RequestError(422, 'INVALID_DATE_RANGE');
       }
       await owned(operation, 'finance_fund', command.fundId);
+      // A resource in another currency keeps its original amount; the books stay in dinars.
+      const foreign = command.currency !== undefined && command.currency !== 'DZD';
+      if (foreign !== (command.foreignAmount !== undefined)) throw new RequestError(422, 'INVALID_AMOUNT');
       const funding = randomUUID();
       await db.execute(
-        `INSERT INTO finance_funding (id,organisation_id,kind,origin,purpose,amount,decided_on,report_due_on,fund_id,reference)
-         VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO finance_funding (id,organisation_id,kind,origin,purpose,amount,decided_on,report_due_on,fund_id,reference,
+           category,currency,foreign_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [funding, organisation, command.kind, command.origin, command.purpose,
           command.amount === undefined ? null : centimes(command.amount), command.decidedOn, command.reportDueOn ?? null,
-          command.fundId ?? null, command.reference]);
+          command.fundId ?? null, command.reference, command.category ?? null, command.currency ?? 'DZD',
+          command.foreignAmount === undefined ? null : centimes(command.foreignAmount)]);
       return funding;
     }
     case 'funding.report': {

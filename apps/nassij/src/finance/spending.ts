@@ -5,6 +5,8 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import { requirePerson } from '../identity/access.ts';
 import { civilToday } from '../profile.ts';
 import { fundBalance, fundInDeficit, receivableBalance } from './balances.ts';
+import { assertSubsidyUse } from './club.ts';
+import type { ExpenseNature } from './club.ts';
 import { assertDisinterested, assertSecondPerson } from './conflicts.ts';
 import { ledger, owned, post, reverse } from './ledger.ts';
 import type { Operation } from './ledger.ts';
@@ -14,6 +16,7 @@ import { requireReceivable } from './receivables.ts';
 type Spending = {
   label: string; payee: string; payeePersonId?: string; amount: string; expenseAccountId: string; sectionId?: string;
   fundId?: string; offerId?: string | undefined; proofReference: string; reference: string;
+  nature?: ExpenseNature | undefined; natureNote?: string | undefined;
 };
 export async function requestExpense(operation: Operation, command: Spending) {
   if (command.payeePersonId) {
@@ -21,14 +24,16 @@ export async function requestExpense(operation: Operation, command: Spending) {
   }
   const fund = await owned(operation, 'finance_fund', command.fundId);
   if (fund && await fundInDeficit(operation.db, fund)) throw new RequestError(409, 'FUND_DEFICIT');
+  await assertSubsidyUse(operation.db, fund, command.nature, command.natureNote);
   const expense = randomUUID();
   await operation.db.execute(
     `INSERT INTO finance_expense (id,organisation_id,label,payee,payee_person_id,amount,expense_id,section_id,fund_id,
-       proof_reference,requested_account,reference,offer_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       proof_reference,requested_account,reference,offer_id,nature,nature_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [expense, operation.context.organisationId, command.label, command.payee, command.payeePersonId ?? null,
       centimes(command.amount), await ledger(operation, command.expenseAccountId, 'expense'),
       await owned(operation, 'activity_section', command.sectionId), fund, command.proofReference, operation.accountId,
-      command.reference, await owned(operation, 'activity_offer', command.offerId)]);
+      command.reference, await owned(operation, 'activity_offer', command.offerId), command.nature ?? null,
+      command.natureNote ?? null]);
   return expense;
 }
 
