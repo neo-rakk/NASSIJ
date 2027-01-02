@@ -104,23 +104,39 @@ export function workspacePage(lang: Language, recette: boolean, data: Workspace,
     t(lang, [`réunions tenues sur ${item.months} mois (indicateur)`, `اجتماعات خلال ${item.months} أشهر (مؤشر)`]));
   const framework = data.framework ? '<p>' + t(lang, ['Référentiel statutaire', 'المرجع القانوني الأساسي']) + ' · <bdi>' +
     esc(data.framework.reference) + '</bdi> · v' + data.framework.version + '</p>'
-    : '<p class="notice">' + t(lang, ['Aucun référentiel statutaire enregistré.', 'لم يسجل أي مرجع قانوني أساسي.']) + '</p>';
+    : '<p class="notice">' + t(lang, ['Aucun référentiel statutaire enregistré. Tant qu’il manque, les organes, les réunions et les mandats ne peuvent pas être gérés. La personne qui administre l’installation l’enregistre à partir des statuts de votre organisation.',
+      'لم يسجل أي مرجع قانوني أساسي. وما دام غائباً، لا يمكن تسيير الأجهزة والاجتماعات والعهدات. يسجله المكلف بإدارة التثبيت انطلاقاً من القانون الأساسي لمنظمتكم.']) + '</p>';
+  const part = (title: Text, items: string[], about?: Text) => items.length
+    ? heading(lang, title) + (about ? '<p>' + t(lang, about) + '</p>' : '') + list(items, '') : '';
+  // What waits for this person comes first; a heading with nothing under it is not shown.
+  const waiting = part(['Prises d’effet à vérifier', 'سريان العهدات المطلوب التحقق منه'], awaiting,
+      ['La personne désignée n’obtient ses accès qu’après cette vérification.', 'لا يحصل المعين على صلاحياته إلا بعد هذا التحقق.']) +
+    part(['Obligations et décisions à exécuter', 'الالتزامات والقرارات الواجب تنفيذها'], obligations) +
+    part(['Documents et validations attendus', 'الوثائق والمصادقات المنتظرة'], documents) +
+    part(['Conditions de fonction à examiner', 'شروط الوظيفة المطلوب فحصها'], reviews) +
+    part(['Actes dépendant d’un mandat non vérifié', 'أعمال مرتبطة بعهدة لم يتم التحقق منها'], dependencies) +
+    part(['Réunions à venir', 'الاجتماعات القادمة'], meetings);
+  const entry = (href: string, label: Text, about: Text, extra = '') =>
+    '<li>' + link(lang, href, t(lang, label) + extra) + '<br>' + t(lang, about) + '</li>';
+  const entries = '<ul>' +
+    entry('/governance/agenda', ['Échéances et alertes', 'الآجال والتنبيهات'],
+      ['Les dates à ne pas manquer.', 'المواعيد التي لا يجب تفويتها.'], alerts ? ' (' + alerts + ')' : '') +
+    entry('/governance/organs', ['Organes', 'الأجهزة'],
+      ['Assemblée, bureau, commissions : leurs membres, leurs mandats et leurs réunions.', 'الجمعية العامة والمكتب واللجان: أعضاؤها وعهداتها واجتماعاتها.']) +
+    entry('/governance/rules', ['Règles et paramètres', 'القواعد والمعلمات'],
+      ['Ce que disent vos statuts : délais, quorum, durée des mandats.', 'ما ينص عليه قانونكم الأساسي: الآجال والنصاب ومدة العهدات.']) +
+    entry('/governance/templates', ['Modèles statutaires et formalités', 'النماذج الأساسية والإجراءات'],
+      ['Les documents à préparer et les démarches à suivre.', 'الوثائق المطلوب تحضيرها والإجراءات الواجب اتباعها.']) +
+    entry('/requests', ['Demandes et circuits de validation', 'الطلبات ومسارات المصادقة'],
+      ['Déposer une demande et suivre qui doit la valider.', 'إيداع طلب ومتابعة من يجب أن يصادق عليه.']) + '</ul>';
   return page(lang, ['Mon espace de responsable', 'فضاء المسؤول'], sections(lang, notice(lang, error) + framework +
-    '<p' + (alerts ? ' class="notice"' : '') + '>' + link(lang, '/governance/agenda',
-      t(lang, ['Échéances et alertes', 'الآجال والتنبيهات']) + (alerts ? ' (' + alerts + ')' : '')) + '</p>' +
-    '<p>' + link(lang, '/governance/organs', t(lang, ['Organes', 'الأجهزة'])) + '</p>' +
-    '<p>' + link(lang, '/governance/rules', t(lang, ['Règles et paramètres', 'القواعد والمعلمات'])) + '</p>' +
-    '<p>' + link(lang, '/governance/templates', t(lang, ['Modèles statutaires et formalités', 'النماذج الأساسية والإجراءات'])) + '</p>' +
-    '<p>' + link(lang, '/requests', t(lang, ['Demandes et circuits de validation', 'الطلبات ومسارات المصادقة'])) + '</p>' +
-    heading(lang, ['Mes fonctions', 'وظائفي']) + list(offices, none(lang)) +
-    heading(lang, ['Obligations et décisions à exécuter', 'الالتزامات والقرارات الواجب تنفيذها']) + list(obligations, none(lang)) +
-    (awaiting.length ? heading(lang, ['Prises d’effet à vérifier', 'سريان العهدات المطلوب التحقق منه']) + list(awaiting, '') : '') +
-    (dependencies.length ? heading(lang, ['Actes dépendant d’un mandat non vérifié', 'أعمال مرتبطة بعهدة لم يتم التحقق منها']) + list(dependencies, '') : '') +
-    (reviews.length ? heading(lang, ['Conditions de fonction à examiner', 'شروط الوظيفة المطلوب فحصها']) + list(reviews, '') : '') +
-    heading(lang, ['Réunions à venir', 'الاجتماعات القادمة']) + list(meetings, none(lang)) +
-    heading(lang, ['Documents et validations attendus', 'الوثائق والمصادقات المنتظرة']) + list(documents, none(lang)) +
-    heading(lang, ['Passations', 'تسليم المهام']) + list(handover, none(lang)) +
-    (cadence.length ? heading(lang, ['Fréquence des réunions', 'وتيرة الاجتماعات']) + list(cadence, '') : '')), recette, '/governance');
+    (waiting || '<p>' + t(lang, ['Rien ne vous attend pour le moment.', 'لا شيء ينتظرك حالياً.']) + '</p>') +
+    part(['Mes fonctions', 'وظائفي'], offices) +
+    part(['Transmission des dossiers entre titulaires', 'تسليم الملفات بين أصحاب العهدات'], handover,
+      ['Cette transmission garde la trace des dossiers remis. La prise de fonction du successeur n’en dépend pas.',
+        'يوثق هذا التسليم الملفات المسلمة. ولا يتوقف تولي الخلف لمهامه عليه.']) +
+    part(['Fréquence des réunions', 'وتيرة الاجتماعات'], cadence) +
+    heading(lang, ['Consulter et préparer', 'الاطلاع والتحضير']) + entries), recette, '/governance');
 }
 
 export function organsPage(lang: Language, recette: boolean, data: Directory, error?: string) {
