@@ -2,7 +2,7 @@
 import { action, button, hidden } from '../identity/view.ts';
 import { esc, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
-import { corners, densities, fonts, homeBlocks, socialNetworks, templates } from './content.ts';
+import { corners, densities, fonts, heroTargets, homeBlocks, socialNetworks, templates } from './content.ts';
 import type { PageRow, PostRow, Register } from './queries.ts';
 import { pageTemplateIds, pageTemplates } from './page-templates.ts';
 
@@ -16,6 +16,10 @@ const templateNames: Record<typeof templates[number], Text> = {
   classic: ['Classique : titre et image côte à côte', 'كلاسيكي: العنوان والصورة جنباً إلى جنب'],
   banner: ['Bannière : grande image au-dessus', 'لافتة: صورة كبيرة في الأعلى'],
   columns: ['Colonnes : blocs sur deux colonnes', 'أعمدة: الأقسام في عمودين'],
+};
+const targetNames: Record<typeof heroTargets[number], Text> = {
+  offers: ['S’inscrire (si des inscriptions sont ouvertes)', 'التسجيل (عند فتح التسجيلات)'], contact: ['Nous écrire', 'مراسلتنا'],
+  events: ['Le calendrier', 'الرزنامة'], news: ['Les actualités', 'الأخبار'],
 };
 const cornerNames: Record<typeof corners[number], Text> = {
   soft: ['Adoucis', 'ملطفة'], square: ['Droits', 'مستقيمة'], round: ['Très arrondis', 'مستديرة جداً'],
@@ -75,6 +79,12 @@ function settingsForm(lang: Language, register: Register, optionalSignature: boo
     website: ['Autre site (https)', 'موقع آخر (https)'] };
   return command(lang, 'settings.save',
     check(lang, 'enabled', ['Le site public est en ligne', 'الموقع العمومي متاح'], s.enabled) +
+    choose(lang, 'defaultLang', ['Première langue du site', 'اللغة الأولى للموقع'],
+      [['ar', 'العربية'], ['fr', 'Français']], s.defaultLang) +
+    choose(lang, 'ctaTarget', ['Bouton principal de l’accueil', 'الزر الرئيسي في الصفحة الأولى'],
+      heroTargets.map((name) => [name, t(lang, targetNames[name])]), s.ctaTarget) +
+    input(lang, 'ctaLabelFr', ['Texte du bouton (français, facultatif)', 'نص الزر (بالفرنسية، اختياري)'], s.ctaLabelFr, 'maxlength="40"') +
+    input(lang, 'ctaLabelAr', ['Texte du bouton (arabe, facultatif)', 'نص الزر (بالعربية، اختياري)'], s.ctaLabelAr, `maxlength="40" ${arabic}`) +
     input(lang, 'taglineFr', ['Devise (français)', 'الشعار النصي (بالفرنسية)'], s.taglineFr, 'maxlength="160"') +
     input(lang, 'taglineAr', ['Devise (arabe)', 'الشعار النصي (بالعربية)'], s.taglineAr, `maxlength="160" ${arabic}`) +
     area(lang, 'aboutFr', ['Présentation (français)', 'التعريف (بالفرنسية)'], s.aboutFr, 'maxlength="4000"') +

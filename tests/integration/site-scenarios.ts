@@ -126,7 +126,11 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   assert.equal((await get('/site/pages/charte')).statusCode, 404);
   await ok(publisher, { action: 'page.state', pageId: charter, state: 'published' });
   assert.match((await get('/site/pages/charte')).body, /<h2>Engagements<\/h2><ul><li>Respect/);
-  assert.match((await get('/')).body, /href="\/site\/pages\/charte\?lang=fr"/);
+  // Arabic is the first language of a new site, and the visitor may ask for French.
+  assert.match((await get('/')).body, /<html lang="ar" dir="rtl">/);
+  assert.match((await get('/')).body, /href="\/site\/pages\/charte\?lang=ar"/);
+  assert.match((await get('/?lang=fr')).body, /<html lang="fr" dir="ltr">/);
+  assert.match((await get('/')).body, /hreflang="x-default" href="[^"]*lang=ar"/);
 
 
   // ED-045: the side by side layout is a Pro writing option.

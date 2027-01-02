@@ -25,8 +25,13 @@ export function contrastWithWhite(hex: string) {
   return 1.05 / (0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05);
 }
 
+export const heroTargets = ['offers', 'contact', 'events', 'news'] as const;
+
 export const siteSettings = z.strictObject({
   enabled: z.boolean().default(false),
+  // Arabic comes first unless the association chooses otherwise (porteur decision, 2 January 2027).
+  defaultLang: z.enum(['ar', 'fr']).default('ar'),
+  ctaTarget: z.enum(heroTargets).default('offers'), ctaLabelFr: optional(40), ctaLabelAr: optional(40),
   taglineFr: optional(160), taglineAr: optional(160),
   aboutFr: optional(4000), aboutAr: optional(4000),
   newsLabelFr: optional(40), newsLabelAr: optional(40),
