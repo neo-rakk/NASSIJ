@@ -124,15 +124,25 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
     ordersPage(language(request), owner, await customerHistory(pool, customer), sale, notice(request)));
   space('/compte/commandes/:id', async (request, customer, owner) =>
     orderPage(language(request), owner, await customerOrder(pool, customer, itemId(request)), Boolean(payment), notice(request)));
+  const returnUrl = (request: FastifyRequest, orderId: string) =>
+    site.origin + (site.basePath ?? '') + '/compte/commandes/' + orderId + '?lang=' + language(request);
+  // The invoice is prepared as soon as a paid order exists. The payer then follows a link: a form may not be
+  // redirected to another site, and a provider that does not answer must not lose the order.
+  const invoiced = async (request: FastifyRequest, reply: FastifyReply, provider: SlickPay, customer: string, orderId: string) => {
+    const path = '/compte/commandes/' + orderId;
+    return attempt(request, reply, path, async () => {
+      await startSlickPay(pool, provider, { orderId, customer, returnUrl: returnUrl(request, orderId) });
+      return to(reply, request, path);
+    });
+  };
   if (payment) {
     app.post('/compte/commandes/:id/paiement', submit, async (request, reply) => {
       const orderId = itemId(request);
       const path = '/compte/commandes/' + orderId;
       return attempt(request, reply, path, async () => {
         const customer = await commercialCustomer(pool, accounts, await signedIn(request));
-        const returnUrl = site.origin + (site.basePath ?? '') + path + '?lang=' + language(request);
-        const url = await startSlickPay(pool, payment, { orderId, customer, returnUrl });
-        return reply.redirect(url, 303);
+        await startSlickPay(pool, payment, { orderId, customer, returnUrl: returnUrl(request, orderId) });
+        return to(reply, request, path);
       });
     });
     app.post('/compte/commandes/:id/rapprochement', submit, async (request, reply) => {
@@ -155,7 +165,7 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   app.post('/compte/commandes', submit, async (request, reply) => attempt(request, reply, '/compte/commandes', async () => {
     const customer = await commercialCustomer(pool, accounts, await signedIn(request));
     const ordered = await orderOffer(pool, customer, { acceptedTerms: 'none', ...form(request) }, sale);
-    if (payment && ordered.state === 'pending-payment') return to(reply, request, '/compte/commandes/' + ordered.orderId);
+    if (payment && ordered.state === 'pending-payment') return invoiced(request, reply, payment, customer, ordered.orderId!);
     return to(reply, request, '/compte/commandes', { info: ordered.state === 'pending-review' ? 'examen' : 'commande' });
   }));
   app.post('/compte/titres/:titleId/cle', submit, async (request, reply) => attempt(request, reply, '/compte/licences', async () => {
@@ -166,10 +176,11 @@ export function registerPortal(app: FastifyInstance, pool: Pool,
   }));
   app.post('/compte/titres/:titleId/renouvellement', submit, async (request, reply) =>
     attempt(request, reply, '/compte/licences', async () => {
-      const renewed = await renewTitle(pool, await protectedCustomer(request), titleId(request),
+      const customer = await protectedCustomer(request);
+      const renewed = await renewTitle(pool, customer, titleId(request),
         { acceptedTerms: 'none', ...form(request) }, sale);
       // A paid renewal is an order until the publisher has reconciled the payment.
-      if (payment && renewed.state === 'pending-payment') return to(reply, request, '/compte/commandes/' + renewed.orderId);
+      if (payment && renewed.state === 'pending-payment') return invoiced(request, reply, payment, customer, renewed.orderId!);
       return 'orderId' in renewed ? to(reply, request, '/compte/commandes', {
         info: renewed.state === 'pending-review' ? 'examen' : 'commande' })
         : to(reply, request, '/compte/licences', { info: 'renouvellement' });

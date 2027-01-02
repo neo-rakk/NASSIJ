@@ -1,3 +1,6 @@
+import { calculateJwkThumbprint, exportJWK, SignJWT } from 'jose';
+import { confirmActivation, startActivation } from '../../apps/licence-server/src/activation.ts';
+import { issueKey } from '../../apps/licence-server/src/register.ts';
 // Customer pages of the licence portal, in a real browser on real MariaDB. Every account and domain is fictive.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -772,7 +775,8 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
       assert.equal(reads, 0);
       const start = await sandbox.inject({ method: 'POST', url: path + '/paiement', headers: { origin, cookie } });
       assert.equal(start.statusCode, 303);
-      assert.equal(start.headers.location, checkout);
+      assert.match(String(start.headers.location), new RegExp(path));
+      assert.ok((await sandbox.inject({ url: path, headers: { cookie } })).body.includes('href="' + checkout + '"'));
       await sandbox.inject({ url: path + '?payment_status=paid&completed=1', headers: { cookie } });
       assert.equal(reads, 0, 'le retour du navigateur ne demande ni ne confirme un encaissement');
       assert.equal((await sandbox.inject({ method: 'POST', url: path + '/rapprochement',
@@ -782,6 +786,73 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
       assert.equal(reads, 1);
       const [titles] = await pool.execute<RowDataPacket[]>('SELECT id FROM title WHERE order_id=?', [requested.orderId!]);
       assert.equal(titles.length, 0, 'un statut sans preuves concordantes ne délivre aucun titre');
+    } finally {
+      await sandbox.close();
+    }
+  });
+
+  await t.test('achat définitif de bout en bout : facture automatique, preuves, titre unique, activation', async () => {
+    const cookie = (await context.cookies()).map((value) => value.name + '=' + value.value).join('; ');
+    const account = randomUUID();
+    const checkout = 'https://devapi.slick-pay.com/api/v2/users/invoices/satim/payment/PERMANENT-FICTIF';
+    let created = 0;
+    let order = '';
+    let answer: 'unpaid' | 'timeout' | 'mismatch' | 'paid' = 'unpaid';
+    const sandbox = await createLicenceApp(pool, { ...config, slickPay: { bearer: 'transport-fictif', account, contact: randomUUID() } },
+      licenceMigrations, { slickPayTransport: async (_url, init) => {
+        if (init?.method === 'POST') {
+          created++;
+          order = String((JSON.parse(String(init.body)) as { note: string }).note);
+          assert.equal((JSON.parse(String(init.body)) as { amount: number }).amount, 250000);
+          return Response.json({ success: 1, id: 900, url: checkout });
+        }
+        if (answer === 'timeout') throw new Error('Délai fictif');
+        if (answer === 'unpaid') return Response.json({ success: 1, completed: 0 });
+        return Response.json({ success: 1, completed: 1, data: { id: 900, account, note: order, currency: 'DZD',
+          amount: 250000, paid_amount: answer === 'paid' ? 250000 : 1000, payment_status: 'paid' } });
+      } });
+    try {
+      const post = (url: string, payload?: string) => sandbox.inject({ method: 'POST', url, payload,
+        headers: { origin, cookie, ...(payload && { 'content-type': 'application/x-www-form-urlencoded' }) } });
+      const ordered = await post('/compte/commandes', 'offer=pro-perpetual&acceptedTerms=recette-1');
+      assert.equal(ordered.statusCode, 303, ordered.body);
+      const path = '/compte/commandes/' + order;
+      assert.equal(created, 1, 'la facture est créée avec la commande');
+      assert.match(String(ordered.headers.location), new RegExp(path));
+      assert.ok((await sandbox.inject({ url: path, headers: { cookie } })).body.includes('href="' + checkout + '"'));
+      await post(path + '/paiement');
+      assert.equal(created, 1, 'un double clic ne crée pas de seconde facture');
+      const titles = async () => (await pool.execute<RowDataPacket[]>('SELECT id,term FROM title WHERE order_id=?', [order]))[0];
+      // A forged return, a forged notification and unsettled readings deliver nothing.
+      await sandbox.inject({ url: path + '?payment_status=paid&completed=1&amount=250000', headers: { cookie } });
+      assert.equal((await post(path + '/notification', 'payment_status=paid')).statusCode, 404);
+      for (const [reading, info] of [['unpaid', /paiement-attente/], ['timeout', /erreur|error/], ['mismatch', /paiement-examen/]] as const) {
+        answer = reading;
+        assert.match(String((await post(path + '/rapprochement')).headers.location), info);
+        assert.equal((await titles()).length, 0);
+      }
+      answer = 'paid';
+      assert.match(String((await post(path + '/rapprochement')).headers.location), /paiement-confirme/);
+      await post(path + '/rapprochement');
+      const delivered = await titles();
+      assert.equal(delivered.length, 1);
+      assert.equal(delivered[0]!.term, 'perpetual');
+      const title = String(delivered[0]!.id);
+      const [owners] = await pool.execute<(RowDataPacket & { id: string })[]>('SELECT customer_id AS id FROM title WHERE id=?', [title]);
+      const { licenceKey } = await issueKey(pool, title, { customer: owners[0]!.id }, config.operatorKey!);
+      const instance = await generateKeyPair('EdDSA', { extractable: true });
+      const instanceKey = await exportJWK(instance.publicKey);
+      const pending = await startActivation(pool, { licenceKey, installationId: randomUUID(), domain: 'permanent.example.dz', instanceKey });
+      const signer = await generateKeyPair('EdDSA');
+      const request = await new SignJWT({ activationId: pending.activationId, profileBinding: false })
+        .setProtectedHeader({ alg: 'EdDSA', typ: 'nassij-instance-request+jwt' })
+        .setAudience('confirm').setJti(randomUUID()).setIssuedAt().sign(instance.privateKey);
+      const thumbprint = await calculateJwkThumbprint(instanceKey);
+      const lease = await confirmActivation(pool, { privateKey: signer.privateKey, keyId: 'recette-permanente',
+        leaseSeconds: 86400, verifyDomain: async () => thumbprint }, { request });
+      assert.ok(lease.token);
+      assert.match((await sandbox.inject({ url: '/compte/licences', headers: { cookie } })).body, /usage permanent|Usage permanent/);
+      assert.equal((await sandbox.inject({ url: '/compte/telechargements', headers: { cookie } })).statusCode, 200);
     } finally {
       await sandbox.close();
     }
