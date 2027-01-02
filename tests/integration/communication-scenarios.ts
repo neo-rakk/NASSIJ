@@ -261,7 +261,7 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
   await pool.execute('UPDATE installation SET licence_token=? WHERE singleton=1', [expired]);
   await refused(secretary, message, 'LICENCE_MUTATIONS_UNAVAILABLE');
   await denied({ ...notice, occurrenceKey: 'expire' }, 'LICENCE_MUTATIONS_UNAVAILABLE');
-  assert.match((await get('/notifications', member)).body, /Assemblée fictive/);
+  assert.match((await get('/notifications', member)).body, /Second message/);
 }
 
 // The link is written directly: the request and approval circuit is covered by the identity tests.
