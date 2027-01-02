@@ -563,6 +563,20 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   assert.match(String(download.headers['content-disposition']), /^attachment/);
   assert.equal((await h.call('/finance/documents/' + attached, 'GET', undefined, payer.cookie)).statusCode, 403);
 
+  // ED-034: the annual statements agree with each other and carry the earlier exercise.
+  const accountsUrl = '/finance/accounts/' + current;
+  const annual = await h.call(accountsUrl, 'GET', undefined, auditor.cookie);
+  assert.equal(annual.statusCode, 200, annual.body);
+  for (const title of [/Contrôles automatiques/, /Total de l’actif/, /Compte de résultat par nature/, /Flux de trésorerie/,
+    /Variation des fonds propres/, /Annexe/, /Balance des comptes/, /Centralisation mensuelle/]) assert.match(annual.body, title);
+  assert.doesNotMatch(annual.body, /à examiner/);
+  assert.equal((await h.call(accountsUrl, 'GET', undefined, payer.cookie)).statusCode, 403);
+  assert.match((await h.call(accountsUrl + '?lang=ar', 'GET', undefined, auditor.cookie)).body, /القوائم المالية/);
+  const journalFile = await h.call(accountsUrl + '/journal.csv', 'GET', undefined, auditor.cookie);
+  assert.match(String(journalFile.headers['content-disposition']), /journal-/);
+  assert.match(journalFile.body, /"numero";"date"/);
+  assert.equal((await h.call('/finance/accounts/' + randomUUID(), 'GET', undefined, auditor.cookie)).statusCode, 404);
+
   // A closed exercise accepts nothing more.
   await refused(president, { action: 'exercise.close', exerciseId: current }, 'PAYMENTS_PENDING');
   await ok(president, { action: 'exercise.close', exerciseId: previous });
