@@ -44,7 +44,7 @@ export const siteCss = `
 @media(min-width:48rem){.hero .wrap:has(img){grid-template-columns:1fr 1fr}}
 .tpl-banner .hero .wrap{grid-template-columns:1fr;text-align:center}.tpl-banner .hero img{order:-1;max-height:28rem}
 .body{padding-block:2.5rem}.block{margin-block-end:var(--site-space,2.75rem)}.block>h2{font-size:1.6rem;margin-block:0 1rem;padding-block-end:.4rem;border-block-end:3px solid var(--accent);display:inline-block}
-@media(min-width:60rem){.tpl-columns .home-main{display:grid;grid-template-columns:1fr 1fr;gap:0 2.5rem;align-items:start;align-content:start}.tpl-columns .block-news{grid-column:1/-1}
+@media(min-width:60rem){.tpl-columns .home-main{display:flex;flex-wrap:wrap;column-gap:2.5rem;align-items:flex-start;align-content:flex-start}.tpl-columns .home-main>.block{flex:1 1 22rem;min-width:0}.tpl-columns .home-main>.block-news{flex-basis:100%}
 .home.has-side{display:grid;grid-template-columns:minmax(0,1fr) 19rem;gap:2.5rem;align-items:start}}
 .side{min-width:0}.side .cards{grid-template-columns:1fr}.side .month{font-size:1rem;color:var(--nj-muted)}
 .side .block{background:#fff;border:1px solid var(--nj-line);border-radius:var(--site-radius,.8rem);padding:1.15rem;border-block-start:4px solid var(--accent)}

@@ -99,6 +99,7 @@ border:1px solid var(--nj-field);background:var(--nj-surface);font-size:.85rem}
 .nj-steps li[aria-current=step]::before{background:var(--nj-green-900);border-color:var(--nj-green-900);color:#fff}
 .nj-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:var(--nj-space-3)}.nj-toolbar label{margin:0}
 .nj-pagination{display:flex;gap:var(--nj-space-3);margin-block:var(--nj-space-4)}
+.nj-inline{display:inline-block;margin:0}
 .nj-chips{display:flex;flex-wrap:wrap;gap:var(--nj-space-2);list-style:none;padding:0}
 .nj-chips a{display:inline-flex;align-items:center;min-height:2.75rem;padding-inline:var(--nj-space-4);border:1px solid var(--nj-line);
 border-radius:99rem;background:var(--nj-surface);text-decoration:none;font-weight:600}
