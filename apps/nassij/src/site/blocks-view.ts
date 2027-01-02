@@ -66,11 +66,12 @@ export function blocksPage(
   lang: Language, recette: boolean, data: { blocks: Block[]; drafted: boolean; publish: boolean; media: MediaRow[] }, error?: string,
 ) {
   const step = (block: Block, name: string, label: Text, extra = '') =>
-    command(lang, name, hidden('blockId', block.id) + extra, label);
+    `<form class="nj-inline" method="post" action="/communication/command?lang=${lang}">${hidden('action', name) + hidden('blockId', block.id) + extra}`+
+    `<button class="secondary">${t(lang, label)}</button></form>`;
   const list = data.blocks.map((block, index) => {
     const single = (dataBlocks as readonly string[]).includes(block.type);
-    return `<li><details class="panel"><summary>${index + 1}. ${t(lang, blockNames[block.type])}${block.titleFr ? ' · <bdi>' + esc(block.titleFr) + '</bdi>' : ''}${block.hidden ? ' · ' + t(lang, ['masqué', 'مخفي']) : ''}</summary>` +
-      editForm(lang, block, data.media) + '<div class="actions">' +
+    return `<li><details class="panel"><summary>${t(lang, blockNames[block.type])}${block.titleFr ? ' · <bdi>' + esc(block.titleFr) + '</bdi>' : ''}${block.hidden ? ' · ' + t(lang, ['masqué', 'مخفي']) : ''}</summary>` +
+      editForm(lang, block, data.media) + '<div class="nj-actions">' +
       (index ? step(block, 'layout.move', ['Monter', 'إلى الأعلى'], hidden('direction', 'up')) : '') +
       (index < data.blocks.length - 1 ? step(block, 'layout.move', ['Descendre', 'إلى الأسفل'], hidden('direction', 'down')) : '') +
       step(block, 'layout.toggle', block.hidden ? ['Afficher', 'إظهار'] : ['Masquer', 'إخفاء']) +

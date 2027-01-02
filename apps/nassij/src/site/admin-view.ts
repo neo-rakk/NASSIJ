@@ -68,7 +68,10 @@ function stateForms(lang: Language, name: string, key: string, id: string, state
   const next: [string, Text][] = state === 'published'
     ? [['draft', ['Retirer de la publication', 'سحب من النشر']], ['archived', ['Archiver', 'أرشفة']]]
     : [['published', ['Publier', 'نشر']], ...state === 'draft' ? [['archived', ['Archiver', 'أرشفة']] as [string, Text]] : []];
-  return next.map(([to, label]) => command(lang, name, hidden(key, id) + hidden('state', to), label)).join('');
+  // Small buttons beside the title, not one boxed form each.
+  return '<div class="nj-actions">' + next.map(([to, label]) => 
+    `<form class="nj-inline" method="post" action="/communication/command?lang=${lang}">${hidden('action', name) + hidden(key, id) + hidden('state', to)}`+
+    `<button class="secondary">${t(lang, label)}</button></form>`).join('') + '</div>';
 }
 
 function settingsForm(lang: Language, register: Register, optionalSignature: boolean) {
@@ -212,7 +215,7 @@ ${button(lang, ['Ajouter l’image', 'إضافة الصورة'])}</form>`;
     `<a href="/identity?lang=${lang}">${t(lang, ['Mon dossier', 'ملفي'])}</a>${register.site.settings.enabled
       ? ` · <a href="/?lang=${lang}">${t(lang, ['Voir le site', 'عرض الموقع'])}</a>` : ''}</p>` +
     block(lang, ['Articles', 'المقالات'], '<ul>' + register.posts.map((row) => entry('post', row)).join('') + '</ul>' +
-      postForm(lang, register, post), !current) +
+      block(lang, post ? ['Modifier l’article', 'تعديل المقال'] : ['Rédiger un article', 'كتابة مقال'], postForm(lang, register, post), Boolean(post)), !current) +
     block(lang, ['Pages du site', 'صفحات الموقع'], '<ul>' + register.pages.map((row) => entry('page', row)).join('') + '</ul>' +
       pageForm(lang, current), Boolean(current)) +
     (register.rights.edit ? block(lang, ['Modèles de pages · Pro', 'نماذج الصفحات · Pro'], templateForm(lang, advancedTemplates)) : '') +
