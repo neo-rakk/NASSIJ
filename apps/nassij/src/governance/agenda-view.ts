@@ -12,6 +12,7 @@ const kinds: Record<AgendaKind, Text> = {
   'proposal-undecided': ['Proposition sans décision', 'اقتراح لم يبت فيه'],
   'proposal-not-applied': ['Approuvée, en attente de l’opérateur', 'مصادق عليها، في انتظار المشغل'],
   'proposal-lapsed': ['Date dépassée : à annuler ou reproposer', 'انقضى التاريخ: يجب الإلغاء أو إعادة الاقتراح'],
+  beneficial: ['Bénéficiaires effectifs', 'المستفيدون الحقيقيون'],
   obligation: ['Obligation à exécuter', 'التزام يجب تنفيذه'],
   'office-ending': ['Fin de mandat', 'نهاية العهدة'],
   'office-effect': ['Prise d’effet à vérifier', 'سريان عهدة يجب التحقق منه'],

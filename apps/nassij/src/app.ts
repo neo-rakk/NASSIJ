@@ -23,6 +23,7 @@ import { registerIdentity } from './identity/http.ts';
 import { initialEnrolmentAccount } from './identity/enrol.ts';
 import { initialSecurityCookie, registerInitialSecurity } from './initial-security.ts';
 import { registerGovernance } from './governance/http.ts';
+import { registerBeneficiaries } from './governance/beneficiaries-http.ts';
 import { registerFinance } from './finance/http.ts';
 import { registerConfiguration } from './configuration/http.ts';
 import { registerActivities } from './activities/http.ts';
@@ -350,6 +351,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
   registerInitialSecurity(app, pool, config, requireOrigin);
   registerIdentity(app, pool, config, token, requireOrigin);
   registerGovernance(app, pool, config, token, requireOrigin);
+  await registerBeneficiaries(app, pool, config, token, requireOrigin);
   await registerFinance(app, pool, config, token, requireOrigin);
   registerConfiguration(app, pool, config, token, requireOrigin);
   await registerActivities(app, pool, config, token, requireOrigin);

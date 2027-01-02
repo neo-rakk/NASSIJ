@@ -548,3 +548,12 @@ Le porteur a validé un compte de scan en Gratuit, sans plafond commercial en Pr
 ## D-137 — Clôture logicielle des trois derniers chantiers V1.1
 
 2 janvier 2027. ED-002, ED-034 et ED-042 sont recettés logiciellement. La facture de test de l'éditeur est créée avec la commande et le payeur suit un lien : un navigateur n'est jamais une preuve de paiement. Les états comptables sont un modèle de travail et leur plan de comptes reste provisoire. L'acceptation du président et du trésorier est interne, distincte d'une signature. Un club ne peut pas payer la rémunération d'un athlète ni un transfert à un club professionnel sur une subvention publique ; les autres cas particuliers relèvent d'un contrôle humain écrit. Aucune vente, transaction réelle, certification ni signature n'en découle ([#86](https://github.com/neo-rakk/NASSIJ/issues/86)).
+
+## D-138 — Registre des bénéficiaires effectifs au socle commun
+
+Décision du porteur (2027-01-02) : le registre annoncé au comparateur entre dans ED-016, Gratuit et Pro. Sources lues : loi 05-01 art. 8 bis (rédaction de la loi 25-10, JO 48/2025) et décret exécutif 26-163 du 20/04/2026 (JO 32/2026), art. 8, 10, 12, 13, 15, 17, 19 et modèle « associations ».
+
+- Critères dans l’ordre de l’art. 15 : 20 % du capital ou des droits de vote, sinon contrôle effectif, sinon représentant légal. Une personne décide et motive ; le logiciel ne désigne personne.
+- Registre en ajout seul ; identités chiffrées avec les clés locales des numéros nationaux, donc obligatoires pour ouvrir le registre ; lectures journalisées (art. 13) ; aucune suppression (art. 17 et 19).
+- Délais : 30 jours après enregistrement, agrément ou modification ; confirmation avant le 31 décembre (échéance fixée au 30). Rappels à l’agenda ; rien n’est envoyé au CNRC.
+- Limites à qualifier dans #86 : canal électronique réel du CNRC, arrêtés d’application éventuels, traduction arabe du modèle, durée de conservation applicable à chaque pièce.

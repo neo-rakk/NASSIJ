@@ -5,13 +5,14 @@ import type { AssociationConfig } from '../config.ts';
 import { readSetting } from '../configuration/settings.ts';
 import { coversOrgan, individualActor, liveGrants } from '../identity/access.ts';
 import { civilToday } from '../profile.ts';
+import { beneficialDeadlines } from './beneficiaries.ts';
 import { personRecords } from './persons.ts';
 import { suspension } from './recount.ts';
 import { fromSql } from './rules.ts';
 import { officerWorkspace, ruleRegister } from './workspace.ts';
 
 export type AgendaKind = 'rule-due' | 'rule-scheduled' | 'proposal-undecided' | 'proposal-not-applied' | 'proposal-lapsed'
-  | 'obligation' | 'office-ending' | 'office-effect' | 'minutes' | 'dependency' | 'eligibility' | 'suspended';
+  | 'beneficial' | 'obligation' | 'office-ending' | 'office-effect' | 'minutes' | 'dependency' | 'eligibility' | 'suspended';
 // Overdue: a date has passed. Action: a person can act now. Soon: within the reminder delay. Planned: later.
 export type AgendaState = 'overdue' | 'action' | 'soon' | 'planned';
 export type AgendaItem = {
@@ -24,6 +25,7 @@ type AgendaInput = {
   proposals: readonly { organ: Bilingual | string; parameter: string; state: string; effective_from: string;
     proposedDay: string; decidedDay: string | null }[];
   obligations: readonly { title: Bilingual; holder: string | null; state: string; dueDay: string }[];
+  beneficial?: readonly { kind: string; day: string }[];
   offices: readonly { organ: string; person: string; endDay: string }[];
   effects: readonly { organ: string; person: string; startDay: string }[];
   minutes: readonly { organ: string; meetingId: string; day: string }[];
@@ -62,6 +64,13 @@ export function agendaItems(input: AgendaInput, language: 'fr' | 'ar'): AgendaIt
   }
   for (const item of input.obligations.filter((entry) => entry.state === 'pending')) {
     add('obligation', deadline(item.dueDay), item.dueDay, item.title[language], item.holder, '/governance');
+  }
+  // Legal deadlines of the beneficial owner register: announced thirty days ahead, whatever the chosen reminder delay.
+  for (const item of input.beneficial ?? []) {
+    add('beneficial', item.day < today ? 'overdue' : daysBetween(today, item.day) <= 30 ? 'soon' : 'planned', item.day,
+      item.kind === 'confirmation' ? { fr: 'Confirmation annuelle des bénéficiaires effectifs', ar: 'التأكيد السنوي للمستفيدين الحقيقيين' }[language]
+        : { fr: 'Déclaration des bénéficiaires effectifs au CNRC', ar: 'التصريح بالمستفيدين الحقيقيين لدى المركز' }[language],
+      null, '/governance/beneficiaries');
   }
   for (const item of input.offices) {
     if (daysBetween(today, item.endDay) <= lead) add('office-ending', deadline(item.endDay), item.endDay, item.organ, item.person,
@@ -110,12 +119,14 @@ export async function governanceAgenda(
 ) {
   // The workspace already limits every list to what this person may see; the register needs a right of its own.
   const workspace = loaded ?? await officerWorkspace(pool, session);
-  const { settings, register, suspended } = await transaction(pool, async (db) => {
+  const { settings, register, suspended, beneficial } = await transaction(pool, async (db) => {
     const actor = await individualActor(db, session);
     const grants = await liveGrants(db, actor.personId);
     const [rows] = await db.query('SELECT id FROM organisation');
     const organisation = (rows as { id: string }[])[0]!.id;
     return {
+      beneficial: coversOrgan(grants, 'governance.manage')
+        ? await beneficialDeadlines(db, organisation, civilToday()) : [],
       suspended: await suspendedDecisions(db, organisation, (organ) =>
         coversOrgan(grants, 'meeting.certify', organ) || coversOrgan(grants, 'meeting.manage', organ)),
       register: coversOrgan(grants, 'governance.read') || coversOrgan(grants, 'governance.manage'),
@@ -128,7 +139,7 @@ export async function governanceAgenda(
   const rules = register ? await ruleRegister(pool, config, session) : undefined;
   const organs = new Map(rules?.framework?.rules.organs.map((organ) => [organ.code, organ.label]));
   const items = agendaItems({
-    today: civilToday(), ...settings,
+    today: civilToday(), ...settings, beneficial,
     proposals: (rules?.proposals ?? []).map((item) => ({
       organ: organs.get(item.organ_code) ?? item.organ_code, parameter: item.parameter, state: item.state,
       effective_from: item.effective_from, proposedDay: civil(item.proposed_at),
