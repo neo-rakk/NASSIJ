@@ -86,6 +86,10 @@ function settingsForm(lang: Language, register: Register, optionalSignature: boo
       [['ar', 'العربية'], ['fr', 'Français']], s.defaultLang) +
     choose(lang, 'ctaTarget', ['Bouton principal de l’accueil', 'الزر الرئيسي في الصفحة الأولى'],
       heroTargets.map((name) => [name, t(lang, targetNames[name])]), s.ctaTarget) +
+    choose(lang, 'secondTarget', ['Second bouton de l’accueil (facultatif)', 'زر ثان في الصفحة الأولى (اختياري)'],
+      heroTargets.map((name) => [name, t(lang, targetNames[name])]), s.secondTarget, ['Aucun', 'بدون']) +
+    input(lang, 'heroTitleFr', ['Grand titre de l’accueil (français, sinon le nom)', 'العنوان الكبير (بالفرنسية، وإلا الاسم)'], s.heroTitleFr, 'maxlength="100"') +
+    input(lang, 'heroTitleAr', ['Grand titre de l’accueil (arabe)', 'العنوان الكبير (بالعربية)'], s.heroTitleAr, `maxlength="100" ${arabic}`) +
     input(lang, 'ctaLabelFr', ['Texte du bouton (français, facultatif)', 'نص الزر (بالفرنسية، اختياري)'], s.ctaLabelFr, 'maxlength="40"') +
     input(lang, 'ctaLabelAr', ['Texte du bouton (arabe, facultatif)', 'نص الزر (بالعربية، اختياري)'], s.ctaLabelAr, `maxlength="40" ${arabic}`) +
     input(lang, 'taglineFr', ['Devise (français)', 'الشعار النصي (بالفرنسية)'], s.taglineFr, 'maxlength="160"') +
@@ -191,7 +195,7 @@ export function communicationPage(
   const current = register.pages.find((item) => item.id === editing.page);
   const { publish } = register.rights;
   const entry = (kind: 'post' | 'page', row: PostRow | PageRow) =>
-    `<li><a href="/communication?lang=${lang}&amp;${kind}=${esc(row.id)}">${esc(row.title_fr)}</a> · ${t(lang, states[row.state]!)}
+    `<li><a href="/communication?lang=${lang}&amp;${kind}=${esc(row.id)}"><bdi>${esc(row.title_fr)}</bdi></a> · ${t(lang, states[row.state]!)}
 ${publish ? stateForms(lang, kind + '.state', kind + 'Id', row.id, row.state) : ''}</li>`;
   const sections = register.sections.map((section) => command(lang, 'section.present', hidden('sectionId', section.id) +
     `<h3><bdi>${esc(section.label)}</bdi></h3>` +

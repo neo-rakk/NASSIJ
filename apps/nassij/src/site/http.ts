@@ -46,7 +46,7 @@ export async function registerSite(
     return parsed.data.id;
   };
   const shell = async (request: FastifyRequest, site: Site, reader?: Viewer): Promise<Shell> => ({
-    lang: visitorLanguage(request.query, site), recette, site, origin: config.origin,
+    lang: visitorLanguage(request, site), recette, site, origin: config.origin,
     reader: reader ?? await viewer(pool, session(request)), pages: await menuPages(pool), branding: await publicBranding(pool, config),
   });
 
@@ -85,7 +85,7 @@ export async function registerSite(
       'SELECT alt_fr,alt_ar FROM site_media WHERE id=? AND removed_at IS NULL', [post.media_id ?? '']);
     if (!media.length) post.media_id = null;
     return show(reply, postPage(await shell(request, site, reader), post,
-      localised(visitorLanguage(request.query, site), media[0]?.alt_fr, media[0]?.alt_ar).text));
+      localised(visitorLanguage(request, site), media[0]?.alt_fr, media[0]?.alt_ar).text));
   });
   app.get('/site/pages/:slug', async (request, reply) => {
     const site = await publishedSite(pool);
@@ -128,6 +128,15 @@ export async function registerSite(
     reply.header('Set-Cookie', toggleFavourite(request.headers.cookie, id.data.id, config.origin.startsWith('https:')));
     return reply.redirect('/site/events?lang=' + language(request.query), 303);
   });
+  // A language chosen on the public pages is remembered in the visitor's browser only.
+  app.addHook('onRequest', async (request, reply) => {
+    const chosen = chosenLanguage(request.query);
+    const path = request.url.split('?')[0]!;
+    if (chosen && request.method === 'GET' && (path === '/' || path.startsWith('/site/'))) {
+      reply.header('Set-Cookie', 'nassij-langue=' + chosen + '; Path=/; SameSite=Lax; Max-Age=15552000' +
+        (config.origin.startsWith('https:') ? '; Secure' : ''));
+    }
+  });
   app.get('/site/agenda/:id', async (request, reply) => {
     const id = z.uuid().safeParse((request.params as { id: string }).id);
     if (!id.success) throw new RequestError(404, 'NOT_FOUND');
@@ -156,7 +165,7 @@ export async function registerSite(
     const register = await layoutRegister(pool, session(request));
     const site: Site = { ...register.site, settings: { ...register.site.settings, blocks: register.blocks } };
     const reader = { signedIn: false, member: false };
-    return show(reply, landingPage({ lang: visitorLanguage(request.query, site), recette, site, reader,
+    return show(reply, landingPage({ lang: visitorLanguage(request, site), recette, site, reader,
       pages: await menuPages(pool), branding: await publicBranding(pool, config), preview: { theme: '/communication/theme.css?' +
         esc(new URLSearchParams({ accent: site.accent, font: site.settings.font }).toString()) } },
     await landing(pool, config, reader)));
@@ -248,9 +257,13 @@ export async function registerSite(
 }
 
 // A visitor keeps the language carried by the links; without one, the association's own default applies.
-const visitorLanguage = (query: unknown, site: Site) =>
+const chosenLanguage = (query: unknown) =>
   typeof query === 'object' && query !== null && 'lang' in query && (query.lang === 'fr' || query.lang === 'ar')
-    ? query.lang : site.settings.defaultLang;
+    ? query.lang : undefined;
+const rememberedLanguage = (cookie: string | undefined) => /(?:^|;\s*)nassij-langue=(fr|ar)(?:;|$)/.exec(cookie ?? '')?.[1] as
+  'fr' | 'ar' | undefined;
+const visitorLanguage = (request: { query: unknown; headers: { cookie?: string | undefined } }, site: Site) =>
+  chosenLanguage(request.query) ?? rememberedLanguage(request.headers.cookie) ?? site.settings.defaultLang;
 
 export async function publicBranding(pool: Pool, config: AssociationConfig) {
   const { edition, rights } = await installedEdition(pool, config);
@@ -273,14 +286,14 @@ export async function publicFrame(pool: Pool, config: AssociationConfig, token: 
 
 // "/" belongs to the public site once it is switched on; until then it stays the sign-in page.
 export async function homePage(
-  pool: Pool, config: AssociationConfig, token: string | undefined, query: unknown,
+  pool: Pool, config: AssociationConfig, token: string | undefined, query: unknown, cookie?: string,
 ) {
   const site = await currentSettings(pool);
   if (!site?.settings.enabled) return undefined;
   const reader = await viewer(pool, token);
   return {
     csp: withImages,
-    html: landingPage({ lang: visitorLanguage(query, site), recette: config.mode === 'recette', site, reader, origin: config.origin,
+    html: landingPage({ lang: visitorLanguage({ query, headers: { cookie } }, site), recette: config.mode === 'recette', site, reader, origin: config.origin,
       pages: await menuPages(pool),
       branding: await publicBranding(pool, config) },
       await landing(pool, config, reader)),

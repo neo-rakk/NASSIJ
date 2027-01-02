@@ -34,6 +34,7 @@ export const siteSettings = z.strictObject({
   // Arabic comes first unless the association chooses otherwise (porteur decision, 2 January 2027).
   defaultLang: z.enum(['ar', 'fr']).default('ar'),
   ctaTarget: z.enum(heroTargets).default('offers'), ctaLabelFr: optional(40), ctaLabelAr: optional(40),
+  heroTitleFr: optional(100), heroTitleAr: optional(100), secondTarget: z.enum(heroTargets).optional(),
   taglineFr: optional(160), taglineAr: optional(160),
   aboutFr: optional(4000), aboutAr: optional(4000),
   newsLabelFr: optional(40), newsLabelAr: optional(40),

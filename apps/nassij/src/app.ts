@@ -159,7 +159,7 @@ export async function createAssociationApp(pool: Pool, config: Config, options: 
       if (initialMfa && await initialEnrolmentAccount(pool, config.installationId)) {
         return reply.redirect(langPath('/install/security', request));
       }
-      const home = await homePage(pool, config, token(request), request.query);
+      const home = await homePage(pool, config, token(request), request.query, request.headers.cookie);
       if (home) return reply.header('content-security-policy', home.csp).type('text/html; charset=utf-8').send(home.html);
       if (token(request)) return reply.redirect(langPath('/private', request));
       return reply.type('text/html; charset=utf-8').send(loginPage(lang, recette, undefined, Boolean(config.identityKey)));
