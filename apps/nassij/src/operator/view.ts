@@ -40,8 +40,9 @@ export function operatorPage(lang: Language, recette: boolean,
       field(lang, 'email', ['Adresse électronique', 'البريد الإلكتروني'], 'required type="email" maxlength="254"') +
       ref(lang).replace('name="reference"', 'name="evidence"') + secretField(lang) +
       button(lang, ['Créer l’invitation', 'إنشاء دعوة'])) + '</details>' +
-    (invited.length ? propose('framework', dateField(lang, 'effectiveFrom', ['Date d’effet', 'تاريخ السريان']) +
-      `<div class="field"><label for="framework-file">${t(lang, ['Fichier du référentiel préparé à partir des statuts', 'ملف المرجع المعد انطلاقاً من القانون الأساسي'])}</label><input id="framework-file" type="file" name="rules" accept="application/json,.json" required></div>`, true) +
+    (invited.length ? `<p><a href="/operator/framework?lang=${lang}">${t(lang, ['Préparer le référentiel à partir des statuts', 'إعداد المرجع انطلاقاً من القانون الأساسي'])}</a></p>` +
+      propose('framework', dateField(lang, 'effectiveFrom', ['Date d’effet', 'تاريخ السريان']) +
+      `<div class="field"><label for="framework-file">${t(lang, ['Ou joindre un fichier déjà préparé (facultatif)', 'أو إرفاق ملف جاهز (اختياري)'])}</label><input id="framework-file" type="file" name="rules" accept="application/json,.json" required></div>`, true) +
       propose('mandate', select(lang, 'personId', ['Bénéficiaire', 'المستفيد'], everyone) +
         field(lang, 'functionLabel', ['Fonction', 'الوظيفة'], 'required maxlength="100"') +
         select(lang, 'permission', ['Habilitation', 'الصلاحية'], permission.options.map((id) => ({ id, label: t(lang, permissionNames[id]) }))) +

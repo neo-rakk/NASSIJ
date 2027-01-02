@@ -6,6 +6,7 @@ import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 import type { AssociationConfig } from '../config.ts';
 import { language } from '../view.ts';
 import { countersignQueue, decideOperation, inviteVerifier, operatorWorkspace, proposeOperation } from './requests.ts';
+import { frameworkFormPage, frameworkFromForm } from './framework-form.ts';
 import { countersignPage, operatorPage } from './view.ts';
 
 export function registerOperator(
@@ -53,6 +54,29 @@ export function registerOperator(
         return back(request, reply, '/operator', refusal);
       }
     });
+  });
+  const framework = async (request: FastifyRequest, reply: FastifyReply, values?: Record<string, string>, refusal?: string) => {
+    const { persons } = await operatorWorkspace(pool, config, session(request));
+    return reply.header('Cache-Control', 'no-store').type(html).send(frameworkFormPage(language(request.query), recette,
+      persons.filter((person) => person.invited).map((person) => ({ id: person.id, label: person.name })), values, refusal));
+  };
+  app.get('/operator/framework', (request, reply) => framework(request, reply));
+  // A refused framework comes back filled in: nobody types it twice.
+  app.post('/operator/framework', submit, async (request, reply) => {
+    const values = z.record(z.string().max(60), z.string().max(300)).safeParse(request.body);
+    if (!values.success) throw new RequestError(422, 'INVALID_INPUT');
+    const { secret, ...kept } = values.data;
+    const rules = frameworkFromForm(kept);
+    try {
+      if (!rules) throw new RequestError(422, 'GOVERNANCE_FRAMEWORK_INVALID');
+      await proposeOperation(pool, config, session(request), { kind: 'framework', secret, evidence: kept.evidence,
+        verifierPersonId: kept.verifierPersonId, effectiveFrom: kept.effectiveFrom, rules: JSON.stringify(rules) });
+      return reply.redirect('/operator?lang=' + language(request.query), 303);
+    } catch (refusal) {
+      if (!(refusal instanceof RequestError) || refusal.status === 401 || refusal.status === 403 &&
+        !['SETUP_ACCESS_DENIED', 'DECIDER_CONFLICT'].includes(refusal.code)) throw refusal;
+      return framework(request, reply.code(refusal.status), kept, refusal.code);
+    }
   });
   app.get('/countersign', async (request, reply) => reply.header('Cache-Control', 'no-store').type(html)
     .send(countersignPage(language(request.query), recette, await countersignQueue(pool, session(request)), error(request))));

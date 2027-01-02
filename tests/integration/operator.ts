@@ -105,6 +105,31 @@ export async function operatorScenarios(app: FastifyInstance, pool: Pool, config
     'REQUEST_STATE_CONFLICT');
   assert.equal(await count('identity_grant'), grants + 1);
 
+  // The same framework typed from the statutes, without any file: refused values come back, then another person checks.
+  const typed: Record<string, string> = { ...proof, verifierPersonId, effectiveFrom: '2025-06-01', nature: 'association',
+    statutes: 'Statuts fictifs saisis', law: 'Loi 12-06', bureau_fn1_way: 'election', bureau_fn1_seats: '1',
+    bureau_fn1_term: '48', 'bureau_fn1_governance-manage': 'yes', 'bureau_fn1_meeting-manage': 'yes',
+    bureau_fn1_fr: 'Président', bureau_fn1_ar: 'الرئيس' };
+  for (const [key, fr, ar] of [['ag', 'Assemblée générale', 'الجمعية العامة'], ['bureau', 'Bureau', 'المكتب']] as const) {
+    Object.assign(typed, { [key + '_fr']: fr, [key + '_ar']: ar, [key + '_article']: '9', [key + '_ordinary']: '15',
+      [key + '_extraordinary']: '8', [key + '_num']: '1', [key + '_den']: '2', [key + '_majority']: 'votes-cast',
+      [key + '_proxies']: '1' });
+  }
+  const blank = await get('/operator/framework', admin);
+  assert.equal(blank.statusCode, 200, blank.body);
+  assert.doesNotMatch(blank.body, /type="file"|value="15"/);
+  assert.equal((await get('/operator/framework', verifier)).statusCode, 403);
+  const incomplete = await post('/operator/framework', { ...typed, bureau_num: '' }, admin);
+  assert.equal(incomplete.statusCode, 422, incomplete.body);
+  assert.match(incomplete.body, /value="Statuts fictifs saisis"/);
+  assert.equal(incomplete.body.includes(config.setupSecret), false);
+  const sent = await post('/operator/framework', typed, admin);
+  assert.equal(sent.statusCode, 303, sent.body);
+  const [written] = await ids();
+  assert.match((await get('/countersign', verifier)).body, /Président[\s\S]*Statuts fictifs saisis/);
+  assert.equal(reason(await post('/countersign', { id: written!.id, verdict: 'apply', checked: 'yes' }, verifier)), undefined);
+  assert.equal(await count('governance_framework'), frameworks + 2);
+
   // Succession without handover and without any reachable holder: the operator proposes, someone else countersigns,
   // and the former holder's rights, delegations and sessions end.
   const record = async (command: Record<string, unknown>) => {
