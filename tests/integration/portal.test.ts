@@ -771,7 +771,7 @@ test('portail client FR/AR : inscription, commandes, clé, libération', { timeo
       } });
     try {
       const recap = await sandbox.inject({ url: path + '?lang=ar', headers: { cookie } });
-      assert.match(recap.body, /فتح الدفع التجريبي/);
+      assert.match(recap.body, /تحضير الدفع التجريبي/);
       assert.equal(reads, 0);
       const start = await sandbox.inject({ method: 'POST', url: path + '/paiement', headers: { origin, cookie } });
       assert.equal(start.statusCode, 303);
