@@ -1,5 +1,6 @@
 // What the site editors write: validation of each command. Text only, never markup or script.
 import { z } from 'zod';
+import { listingCommands } from './agenda.ts';
 import { blockCommands, blockList } from './blocks.ts';
 import { pageTemplateIds } from './page-templates.ts';
 
@@ -54,6 +55,7 @@ const state = z.enum(['draft', 'published', 'archived']);
 export const siteCommands = z.discriminatedUnion('action', [
   siteSettings.omit({ blocks: true }).extend({ action: z.literal('settings.save') }),
   ...blockCommands,
+  ...listingCommands,
   z.strictObject({ action: z.literal('page.save'), pageId: id.optional(),
     slug: pageSlug,
     titleFr: line(160), titleAr: optional(160), bodyFr: body, bodyAr: body.optional(),

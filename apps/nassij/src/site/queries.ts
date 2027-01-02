@@ -4,6 +4,8 @@ import type { AssociationConfig } from '../config.ts';
 import { publicOffers } from '../activities/queries.ts';
 import { requireSession } from '../session.ts';
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
+import { listingSources, readListing, upcomingListings } from './agenda.ts';
+import type { Listing } from './agenda.ts';
 import { blockList, blocksFrom } from './blocks.ts';
 import { siteRights } from './commands.ts';
 import { siteSettings } from './content.ts';
@@ -71,12 +73,29 @@ export async function visiblePosts(pool: Pool, reader: Viewer, limit: number, of
   return rows;
 }
 
-// Events that have not ended, soonest first.
-export async function upcomingEvents(pool: Pool, reader: Viewer, limit: number) {
-  const [rows] = await pool.query<PostRow[]>(
+export type AgendaEntry = {
+  href: string; title_fr: string; title_ar: string | null; place_fr: string | null; place_ar: string | null;
+  starts: string; allDay: boolean; featured: boolean; state: 'cancelled' | 'postponed' | 'full' | 'ended' | undefined;
+};
+export const eventEntry = (post: PostRow): AgendaEntry => ({ href: '/site/news/' + post.id, title_fr: post.title_fr, title_ar: post.title_ar,
+  place_fr: post.place_fr, place_ar: post.place_ar, starts: post.event_starts_at!, allDay: false, featured: false, state: undefined });
+export const listingState = (listing: Listing): AgendaEntry['state'] => listing.cancelled ? 'cancelled'
+  : Date.parse(listing.ends_at.replace(' ', 'T') + 'Z') < Date.now() ? 'ended'
+    : listing.postponed ? 'postponed' : listing.full ? 'full' : undefined;
+
+// Announced events and listed records that have not ended: those put forward first, then the soonest.
+export async function upcomingEvents(pool: Pool, reader: Viewer, limit: number): Promise<AgendaEntry[]> {
+  const [posts] = await pool.query<PostRow[]>(
     `SELECT * FROM site_post WHERE ${visiblePost} AND COALESCE(event_ends_at,event_starts_at)>=UTC_TIMESTAMP(3)
      ORDER BY event_starts_at,id LIMIT ?`, [reader.member, limit]);
-  return rows;
+  const listings = await upcomingListings(pool, reader.member, limit);
+  const entries: AgendaEntry[] = [
+    ...posts.map(eventEntry),
+    ...listings.map((listing) => ({ href: '/site/agenda/' + listing.source_id, title_fr: listing.title_fr,
+      title_ar: listing.title_ar, place_fr: listing.place_fr, place_ar: listing.place_ar, starts: listing.starts_at,
+      allDay: listing.kind === 'campaign', featured: Boolean(listing.featured), state: listingState(listing) })),
+  ];
+  return entries.sort((a, b) => a.starts.localeCompare(b.starts) || a.href.localeCompare(b.href)).slice(0, limit);
 }
 
 export async function readPost(pool: Pool, reader: Viewer, id: string) {
@@ -117,6 +136,10 @@ export async function mediaFile(pool: Pool, reader: Viewer, token: string | unde
     const [posts] = await pool.query<RowDataPacket[]>(
       `SELECT id FROM site_post WHERE media_id=? AND ${visiblePost} LIMIT 1`, [id, reader.member]);
     if (posts.length) return file;
+    const [listed] = await pool.query<RowDataPacket[]>(
+      'SELECT source_id FROM site_listing WHERE media_id=? AND publish_at<=UTC_TIMESTAMP(3) AND (audience=\'public\' OR ?) LIMIT 1',
+      [id, reader.member]);
+    if (listed.length) return file;
   }
   try {
     await siteRights(pool, token);
@@ -139,6 +162,18 @@ export async function layoutRegister(pool: Pool, token: string | undefined) {
   return { publish: rights.publish, site, media, drafted: drafts.length > 0,
     blocks: drafts.length ? blockList.parse(typeof stored === 'string' ? JSON.parse(stored) : stored)
       : site.settings.blocks ?? blocksFrom(site.settings.home, site.organisationId) };
+}
+
+// The records that could be listed, with what is already shown for each.
+export async function agendaRegister(pool: Pool, token: string | undefined) {
+  const rights = await siteRights(pool, token);
+  const site = (await currentSettings(pool))!;
+  const sources = await listingSources(pool, site.organisationId);
+  const listings = new Map<string, Listing>();
+  for (const source of sources.filter((item) => item.listed)) listings.set(source.id, await readListing(pool, true, source.id, true));
+  const [media] = await pool.query<MediaRow[]>(
+    'SELECT id,alt_fr,alt_ar,size,consent_reference FROM site_media WHERE removed_at IS NULL ORDER BY created_at DESC LIMIT 100');
+  return { publish: rights.publish, sources, listings, media };
 }
 
 export async function editorRegister(pool: Pool, token: string | undefined, selectedPage?: string) {

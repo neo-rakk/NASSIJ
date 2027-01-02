@@ -11,6 +11,7 @@ import { quotaBytes } from '../configuration/settings.ts';
 import { individualActor, liveGrants, sqlTime } from '../identity/access.ts';
 import { hasFeature, journalIdentity, requireFeature, requireMutationContext } from '../identity/context.ts';
 import type { Context, Rights } from '../identity/context.ts';
+import { listingExists } from './agenda.ts';
 import { blockList, blocksFrom, changeBlocks } from './blocks.ts';
 import type { Block, BlockCommand } from './blocks.ts';
 import { contrastWithWhite, mediaDetails, siteCommands, siteSettings } from './content.ts';
@@ -177,6 +178,32 @@ async function savePost(operation: Operation, command: Extract<Command, { action
   return id;
 }
 
+async function saveListing(operation: Operation, command: Extract<Command, { action: 'listing.save' }>) {
+  operation.demand('publish');
+  const organisation = operation.context.organisationId;
+  if (!await listingExists(operation.db, organisation, command.kind, command.sourceId)) throw missing();
+  await assertMedia(operation, command.mediaId);
+  await operation.db.execute(`INSERT INTO site_listing (source_id,organisation_id,kind,title_fr,title_ar,summary_fr,summary_ar,
+    audience,publish_at,media_id,video_url,featured,postponed,account_id)
+    VALUES (?,?,?,?,?,?,?,?,COALESCE(?,UTC_TIMESTAMP(3)),?,?,?,?,?)
+    ON DUPLICATE KEY UPDATE title_fr=VALUES(title_fr),title_ar=VALUES(title_ar),summary_fr=VALUES(summary_fr),
+    summary_ar=VALUES(summary_ar),audience=VALUES(audience),publish_at=VALUES(publish_at),media_id=VALUES(media_id),
+    video_url=VALUES(video_url),featured=VALUES(featured),postponed=VALUES(postponed),account_id=VALUES(account_id),
+    updated_at=UTC_TIMESTAMP(3)`,
+    [command.sourceId, organisation, command.kind, command.titleFr, command.titleAr || null, command.summaryFr || null,
+      command.summaryAr || null, command.audience, command.publishAt ? sqlTime(command.publishAt) : null,
+      command.mediaId ?? null, command.videoUrl ?? null, command.featured, command.postponed, operation.account]);
+  return command.sourceId;
+}
+
+async function removeListing(operation: Operation, id: string) {
+  operation.demand('publish');
+  const [result] = await operation.db.execute<ResultSetHeader>(
+    'DELETE FROM site_listing WHERE source_id=? AND organisation_id=?', [id, operation.context.organisationId]);
+  if (!result.affectedRows) throw missing();
+  return id;
+}
+
 async function setState(operation: Operation, table: 'site_page' | 'site_post', id: string, state: string) {
   operation.demand('publish');
   await currentState(operation, table, id);
@@ -203,13 +230,14 @@ async function removeMedia(operation: Operation, id: string) {
   operation.demand('publish');
   const [used] = await operation.db.execute<RowDataPacket[]>(
     `SELECT id FROM site_post WHERE media_id=? AND state<>'archived' UNION ALL
+     SELECT source_id FROM site_listing WHERE media_id=? UNION ALL
      SELECT organisation_id FROM site_setting s WHERE organisation_id=? AND version=
        (SELECT MAX(version) FROM site_setting WHERE organisation_id=s.organisation_id)
        AND (JSON_VALUE(settings,'$.logoId')=? OR JSON_VALUE(settings,'$.logoArId')=? OR JSON_VALUE(settings,'$.heroId')=?
          OR JSON_SEARCH(settings,'one',?,NULL,'$.blocks[*].mediaId') IS NOT NULL)
      UNION ALL SELECT organisation_id FROM site_draft WHERE organisation_id=?
        AND JSON_SEARCH(blocks,'one',?,NULL,'$[*].mediaId') IS NOT NULL`,
-    [id, operation.context.organisationId, id, id, id, id, operation.context.organisationId, id]);
+    [id, id, operation.context.organisationId, id, id, id, id, operation.context.organisationId, id]);
   if (used.length) throw new RequestError(409, 'MEDIA_IN_USE');
   const [result] = await operation.db.execute<ResultSetHeader>(
     'UPDATE site_media SET content=NULL,removed_at=UTC_TIMESTAMP(3) WHERE id=? AND organisation_id=? AND removed_at IS NULL',
@@ -234,6 +262,8 @@ async function apply(operation: Operation, command: Command) {
     case 'post.state': return setState(operation, 'site_post', command.postId, command.state);
     case 'section.present': return presentSection(operation, command);
     case 'media.remove': return removeMedia(operation, command.mediaId);
+    case 'listing.save': return saveListing(operation, command);
+    case 'listing.remove': return removeListing(operation, command.sourceId);
     default: return changeLayout(operation, command);
   }
 }

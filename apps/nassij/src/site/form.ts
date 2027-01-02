@@ -1,7 +1,7 @@
 // HTML forms send text: it is turned into the typed command before validation.
 import { RequestError } from '../../../../packages/shared/src/runtime.ts';
 
-const booleans = ['enabled', 'inMenu', 'pinned', 'visible', 'hideNewsMenu', 'hideEventsMenu', 'hideOffersMenu', 'hideNassijSignature'];
+const booleans = ['enabled', 'inMenu', 'pinned', 'visible', 'hideNewsMenu', 'hideEventsMenu', 'hideOffersMenu', 'hideNassijSignature', 'featured', 'postponed'];
 const dates = ['publishAt', 'eventStart', 'eventEnd'];
 const shown = /^show_(\w+)$/;
 
