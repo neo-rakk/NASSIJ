@@ -10,6 +10,8 @@ import { language } from '../view.ts';
 import { maxFileBytes } from '../activities/limits.ts';
 import { operateFinance } from './commands.ts';
 import { importStatement } from './bank-statement.ts';
+import { clubPage } from './club-view.ts';
+import { clubFile, operateClub } from './club.ts';
 import { attachDocument, readDocument } from './documents.ts';
 import { annualPage, editionPage, editionsPage } from './reports-view.ts';
 import { editionDetail, editionList, operateEdition } from './editions.ts';
@@ -116,6 +118,29 @@ export async function registerFinance(
     return reply.redirect(back + '?lang=' + language(request.query) + suffix, 303);
   });
   app.post('/api/v1/finance/editions', submit, async (request) => operateEdition(pool, config, request.body, session(request)));
+  app.get('/finance/club/:id', async (request, reply) => {
+    const data = await clubFile(pool, session(request), identifier(request));
+    return reply.header('Cache-Control', 'no-store').type(html)
+      .send(clubPage(language(request.query), recette, data, failure(request)));
+  });
+  app.post('/finance/club/command', submit, async (request, reply) => {
+    const parsed = record.safeParse(request.body);
+    if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
+    const body = Object.fromEntries(Object.entries(parsed.data).filter(([, value]) => value.trim()));
+    let suffix = '';
+    try {
+      await operateClub(pool, config, body, session(request));
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      suffix = '&error=' + error.code;
+    }
+    // A destination change comes from the same page: go back to the exercise being read.
+    const referred = /\/finance\/club\/([0-9a-f-]{36})/.exec(String(request.headers.referer))?.[1];
+    const back = body.exerciseId ?? referred;
+    return reply.redirect((back && z.uuid().safeParse(back).success ? '/finance/club/' + back : '/finance') +
+      '?lang=' + language(request.query) + suffix, 303);
+  });
+  app.post('/api/v1/finance/club', submit, async (request) => operateClub(pool, config, request.body, session(request)));
   app.get('/finance/accounts/:id/journal.csv', async (request, reply) => {
     const id = identifier(request);
     const { journal } = await annualReport(pool, session(request), id);

@@ -794,4 +794,46 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   } finally {
     await browser.close();
   }
+  // ED-042: a club's public subsidy keeps its destination; adoption precedes transmission.
+  const clubSend = (who: User, command: Body) => h.call('/api/v1/finance/club', 'POST', { reference, ...command }, who.cookie);
+  if (club) {
+    const subsidy = await ok(treasurer, { action: 'fund.create', label: 'Subvention fictive', restriction: 'Matériel sportif' });
+    await ok(treasurer, { action: 'funding.record', kind: 'grant', origin: 'Collectivité fictive', purpose: 'Matériel',
+      decidedOn: today, fundId: subsidy, category: 'public-subsidy' });
+    await refused(treasurer, { action: 'funding.record', kind: 'donation', origin: 'Donateur fictif', purpose: 'Don', decidedOn: today,
+      category: 'foreign', currency: 'EUR' }, 'INVALID_AMOUNT');
+    const spend = { action: 'expense.request', label: 'Dépense fictive', payee: 'Bénéficiaire fictif', amount: '10',
+      expenseAccountId: charges, fundId: subsidy, proofReference: reference };
+    await refused(treasurer, spend, 'EXPENSE_NATURE_REQUIRED');
+    await refused(treasurer, { ...spend, nature: 'athlete-remuneration' }, 'SUBSIDY_USE_FORBIDDEN');
+    await refused(treasurer, { ...spend, nature: 'pro-club-transfer' }, 'SUBSIDY_USE_FORBIDDEN');
+    await refused(treasurer, { ...spend, nature: 'athlete-allowance' }, 'EXPENSE_NATURE_REQUIRED');
+    await ok(treasurer, { ...spend, nature: 'athlete-allowance', natureNote: 'Barème vérifié, cas fictif' });
+    const redirect = { action: 'fund.redirect', fundId: subsidy, restriction: 'Formation', decidedOn: today };
+    assert.equal((await clubSend(president, redirect)).json().error, 'SUBSIDY_AGREEMENT_REQUIRED');
+    assert.equal((await clubSend(president, { ...redirect, agreementReference: 'Accord fictif' })).statusCode, 200);
+    assert.equal((await clubSend(treasurer, redirect)).statusCode, 403);
+    const filing = (kind: string, extra: Body = {}) => clubSend(treasurer, { action: 'filing.record', exerciseId: previous, kind,
+      decidedOn: today, ...extra });
+    assert.equal((await filing('accounts-transmitted', { recipient: 'Fédération fictive' })).json().error, 'FILING_NOT_READY');
+    // The refused edition does not allow the adoption; a new one accepted by both does.
+    assert.equal((await filing('accounts-adopted')).json().error, 'FILING_NOT_READY');
+    const again = (await edit(treasurer, { action: 'edition.prepare', exerciseId: previous })).json() as { id: string };
+    for (const [who, role] of [[president, 'president'], [treasurer, 'treasurer']] as const) {
+      assert.equal((await edit(who, { action: 'edition.decide', editionId: again.id, role, decision: 'accepted' })).statusCode, 200);
+    }
+    const adopted = await filing('accounts-adopted');
+    assert.equal(adopted.statusCode, 200, adopted.body);
+    assert.equal((await filing('accounts-transmitted')).json().error, 'INVALID_INPUT');
+    assert.equal((await filing('accounts-transmitted', { recipient: 'Fédération fictive' })).statusCode, 200);
+    assert.equal((await upload(treasurer, (adopted.json() as { id: string }).id, Buffer.from('%PDF-1.4 pv fictif'))).statusCode, 303);
+    const file = await h.call('/finance/club/' + previous, 'GET', undefined, auditor.cookie);
+    assert.equal(file.statusCode, 200, file.body);
+    for (const title of [/Budget consolidé par section/, /Ressources par nature/, /Emploi des subventions publiques/,
+      /Destination des fonds/, /Accord fictif/, /Fédération fictive/]) assert.match(file.body, title);
+    assert.match((await h.call('/finance/club/' + previous + '?lang=ar', 'GET', undefined, auditor.cookie)).body, /الملف المالي للنادي/);
+    assert.equal((await h.call('/finance/club/' + previous, 'GET', undefined, payer.cookie)).statusCode, 403);
+  } else {
+    assert.equal((await h.call('/finance/club/' + previous, 'GET', undefined, auditor.cookie)).statusCode, 404);
+  }
 }

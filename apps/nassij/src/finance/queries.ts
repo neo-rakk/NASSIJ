@@ -156,7 +156,7 @@ export async function financeWorkspace(pool: Pool, session: string | undefined) 
       `SELECT f.receivable_id,f.kind,f.note,f.recorded_at FROM finance_followup f
        JOIN finance_receivable r ON r.id=f.receivable_id JOIN identity_person p ON p.id=r.person_id
        WHERE p.organisation_id=? ORDER BY f.recorded_at DESC LIMIT 500`, org);
-    return { rights, today: civilToday(), accounts, exercises, funds: balances, funding, sections, persons, debts, payments, statement,
+    return { rights, club: isSportsClub(String(organisation!.profile_code)), today: civilToday(), accounts, exercises, funds: balances, funding, sections, persons, debts, payments, statement,
       expenses, trial, analytic, journal, manual, covers, budgets, results, installments, reminderRules, documents, followups, tariffs, offers,
       alerts: await alerts(db, org),
       invoicing: await toInvoice(db, org,

@@ -44,3 +44,22 @@ Projet à compléter, vérifier et signer par une personne habilitée avant tout
 - Description des traitements, contrôles, éditions, sauvegardes et exports : le présent document et `ARCHITECTURE.md`.
 - Limites connues : ci-dessus.
 - Nom, qualité, date et signature : à compléter.
+
+## Finances des clubs sportifs (ED-042)
+
+Références : [loi 13-05, art. 182 à 187](https://www.joradp.dz/FTP/JO-FRANCAIS/2013/F2013039.pdf#page=21),
+[ordonnance 23-01](https://www.joradp.dz/FTP/JO-FRANCAIS/2023/F2023052.pdf#page=11),
+[décret 15-74](https://www.joradp.dz/FTP/jo-francais/2015/F2015011.pdf) et sa modification par le
+[décret 16-241](https://www.joradp.dz/FTP/jo-francais/2016/F2016055.pdf#page=5).
+
+| Exigence | Logiciel | À confirmer au pilote (Q09) |
+|---|---|---|
+| Cosignature président et trésorier | Deux mandats en cours, deux personnes, édition figée et exemplaire joint | Statuts, délégations, signatures réelles |
+| Budget global des sections | Enveloppes approuvées consolidées par section | Présentation attendue par l'assemblée |
+| Adoption puis transmission | Étapes ordonnées avec preuve jointe | Procès-verbaux, destinataires et délais |
+| Ressources identifiées | Catégorie, fonds, section, activité, compte, devise d'origine | Classement des ressources réelles |
+| Affectation des subventions | Nature obligatoire ; rémunération d'athlète et transfert à un club professionnel refusés ; primes et indemnités avec contrôle écrit | Barèmes et cas particuliers |
+| Changement de destination | Accord de l'administration exigé pour une subvention publique, historique | Forme de l'accord |
+
+Les champs de preuve à valider par le pilote sont la référence, la date, le destinataire et la pièce jointe. Aucun document officiel
+n'est fabriqué par le logiciel.

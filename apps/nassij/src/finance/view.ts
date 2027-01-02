@@ -2,6 +2,7 @@ import { sections } from '../../../../packages/ui/src/kit.ts';
 import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { action, button, dateLine, hidden, ref, select } from '../identity/view.ts';
+import { categoryNames, natureNames } from './club-view.ts';
 import { manualKinds } from './entries.ts';
 import { dinars, dinarsBigInt } from './money.ts';
 import type { financeProjection } from './projection.ts';
@@ -139,7 +140,11 @@ function fundingSection(lang: Language, data: Data, record: boolean) {
       amount(lang, 'amount', ['Montant, si fixé (DZD)', 'المبلغ إن كان محددا (دج)'], false) +
       input(lang, 'decidedOn', ['Date de l’acceptation ou de la signature', 'تاريخ القبول أو التوقيع'], 'type="date" required') +
       input(lang, 'reportDueOn', ['Compte rendu attendu le, si prévu', 'تاريخ التقرير المنتظر إن وجد'], 'type="date"') +
-      optional(lang, 'fundId', ['Fonds affecté', 'أموال مخصصة'], data.funds), ['Enregistrer', 'تسجيل']));
+      optional(lang, 'fundId', ['Fonds affecté', 'أموال مخصصة'], data.funds) + (data.club
+        ? optional(lang, 'category', ['Catégorie de ressource', 'صنف المورد'], Object.entries(categoryNames).map(([id, label]) => ({ id, label: t(lang, label) })) as unknown as typeof data.funds) +
+          input(lang, 'currency', ['Devise si autre que DZD (code)', 'العملة إن لم تكن دج (الرمز)'], 'maxlength="3" pattern="[A-Z]{3}" dir="ltr"') +
+          amount(lang, 'foreignAmount', ['Montant en devise', 'المبلغ بالعملة الأجنبية'], false)
+        : ''), ['Enregistrer', 'تسجيل']));
 }
 
 function campaignForm(lang: Language) {
@@ -318,7 +323,11 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     persons(lang, data, 'payeePersonId', ['Fiche du bénéficiaire', 'بطاقة المستفيد']) + amount(lang, 'amount', ['Montant (DZD)', 'المبلغ (دج)']) +
     choices(lang, data, 'expenseAccountId', ['Compte de charge', 'حساب العبء'], 'expense') +
     optional(lang, 'sectionId', ['Section', 'الفرع'], data.sections) + optional(lang, 'fundId', ['Fonds affecté', 'أموال مخصصة'], data.funds) +
-    optional(lang, 'offerId', ['Activité', 'النشاط'], data.offers) +
+    optional(lang, 'offerId', ['Activité', 'النشاط'], data.offers) + (data.club
+      ? optional(lang, 'nature', ['Nature (obligatoire sur une subvention publique)', 'الطبيعة (إلزامية على إعانة عمومية)'],
+        Object.entries(natureNames).map(([id, label]) => ({ id, label: t(lang, label) })) as unknown as typeof data.funds) +
+        input(lang, 'natureNote', ['Contrôle effectué pour une prime, une indemnité ou un cas particulier', 'المراقبة المنجزة لمنحة أو تعويض أو حالة خاصة'], 'maxlength="300"')
+      : '') +
     input(lang, 'proofReference', ['Référence du justificatif', 'مرجع الوثيقة'], 'required maxlength="120"'), ['Soumettre', 'إرسال'])) : '';
   const setup = (record ? details(t(lang, ['Plan comptable de départ (provisoire)', 'مخطط محاسبي أولي (مؤقت)']),
     '<p>' + t(lang, ['Modèle selon les classes du système comptable financier, à confirmer par le comptable. Seuls les numéros absents sont ajoutés.',
@@ -337,6 +346,7 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
       input(lang, 'endsOn', ['Fin', 'النهاية'], 'type="date" required'), ['Ouvrir', 'فتح'])) : '');
   const exercises = list(lang, data.exercises.map((item) => dateLine(String(item.starts_on)) + ' – ' + dateLine(String(item.ends_on)) +
     ' · ' + (item.closed_at ? t(lang, ['Clôturé', 'مقفلة']) : t(lang, ['Ouvert', 'مفتوحة'])) +
+    (data.club ? ` · <a href="/finance/club/${esc(String(item.id))}?lang=${lang}">${t(lang, ['Dossier du club', 'ملف النادي'])}</a>` : '') +
     (approve && !item.closed_at && String(item.ends_on) < data.today ? details(t(lang, ['Clôturer', 'إقفال']),
       command(lang, 'exercise.close', '', ['Confirmer la clôture', 'تأكيد الإقفال'], hidden('exerciseId', String(item.id)))) : '')));
   const entryLine = (index: number) => '<fieldset><legend>' + t(lang, ['Ligne', 'سطر']) + ' ' + (index + 1) + '</legend>' +
