@@ -1,0 +1,33 @@
+// Rights as people name them; the codes stay between the server and the database.
+import type { Permission } from './access.ts';
+
+export const permissionNames: Record<Permission, [string, string]> = {
+  'people.manage': ['Gérer les dossiers des personnes', 'تسيير ملفات الأشخاص'],
+  'membership.manage': ['Gérer les adhésions', 'تسيير العضويات'],
+  'cards.verify': ['Vérifier les cartes', 'التحقق من البطاقات'],
+  'cards.access.manage': ['Gérer les accès par carte', 'تسيير الدخول بالبطاقة'],
+  'cards.access.check': ['Contrôler les entrées par carte', 'مراقبة الدخول بالبطاقة'],
+  'family.manage': ['Gérer les familles', 'تسيير الأسر'],
+  'family.request': ['Déposer des demandes familiales', 'إيداع طلبات أسرية'],
+  'family.decide': ['Décider des demandes familiales', 'البت في الطلبات الأسرية'],
+  'access.delegate': ['Déléguer des accès', 'تفويض الصلاحيات'],
+  'archives.read': ['Consulter les archives', 'الاطلاع على الأرشيف'],
+  'activities.manage': ['Gérer les activités', 'تسيير النشاطات'],
+  'registration.decide': ['Décider des inscriptions', 'البت في التسجيلات'],
+  'finance.read': ['Consulter les finances', 'الاطلاع على المالية'],
+  'finance.record': ['Saisir les opérations financières', 'تسجيل العمليات المالية'],
+  'finance.approve': ['Approuver les opérations financières', 'المصادقة على العمليات المالية'],
+  'governance.read': ['Consulter la gouvernance', 'الاطلاع على الحوكمة'],
+  'governance.manage': ['Gérer la gouvernance', 'تسيير الحوكمة'],
+  'meeting.manage': ['Organiser les réunions', 'تنظيم الاجتماعات'],
+  'meeting.record': ['Rédiger les procès-verbaux', 'تحرير المحاضر'],
+  'meeting.certify': ['Certifier les procès-verbaux', 'الإشهاد على المحاضر'],
+  'site.edit': ['Préparer le site public', 'تحضير الموقع العمومي'],
+  'site.publish': ['Publier sur le site public', 'النشر في الموقع العمومي'],
+  'communication.send': ['Envoyer des messages', 'إرسال الرسائل'],
+  'members.read': ['Consulter les adhérents', 'الاطلاع على المنخرطين'],
+  'activities.read': ['Consulter les activités', 'الاطلاع على النشاطات'],
+  'members.stats': ['Voir les chiffres des adhérents', 'الاطلاع على إحصائيات المنخرطين'],
+  'finance.stats': ['Voir les chiffres financiers', 'الاطلاع على الإحصائيات المالية'],
+  'activities.stats': ['Voir les chiffres des activités', 'الاطلاع على إحصائيات النشاطات'],
+};

@@ -2,6 +2,7 @@ import { esc, field, notice, page, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
 import { action, button, hidden, ref, select } from '../identity/view.ts';
 import { permission } from '../identity/access.ts';
+import { permissionNames } from '../identity/permission-names.ts';
 import type { countersignQueue, operatorWorkspace } from './requests.ts';
 
 const kinds: Record<string, Text> = {
@@ -20,9 +21,13 @@ export function operatorPage(lang: Language, recette: boolean,
   data: Awaited<ReturnType<typeof operatorWorkspace>>, error?: string, invitation?: string) {
   const invited = data.persons.filter((person) => person.invited).map((person) => ({ id: person.id, label: person.name }));
   const verifier = select(lang, 'verifierPersonId', ['Personne chargée de vérifier', 'الشخص المكلف بالتحقق'], invited);
-  const propose = (kind: string, content: string) => `<details><summary>${t(lang, kinds[kind]!)}</summary>` +
-    action(lang, '/operator/propose', hidden('kind', kind) + content + ref(lang) .replace('name="reference"', 'name="evidence"') +
-      verifier + secretField(lang) + button(lang, ['Proposer', 'اقتراح'])) + '</details>';
+  // A proposal that carries a file is sent as a multipart form.
+  const propose = (kind: string, content: string, upload = false) => {
+    const form = action(lang, '/operator/propose', hidden('kind', kind) + content +
+      ref(lang).replace('name="reference"', 'name="evidence"') + verifier + secretField(lang) + button(lang, ['Proposer', 'اقتراح']));
+    return `<details><summary>${t(lang, kinds[kind]!)}</summary>` +
+      (upload ? form.replace('<form ', '<form enctype="multipart/form-data" ') : form) + '</details>';
+  };
   const everyone = data.persons.map((person) => ({ id: person.id, label: person.name }));
   const content = notice(lang, error) +
     `<p>${t(lang, ['Ces actes restaient réservés à une commande sur le serveur. Ici, vous les proposez avec le secret d’installation ; ils ne prennent effet qu’après validation par la personne désignée, qui ne peut pas en être bénéficiaire.',
@@ -35,13 +40,13 @@ export function operatorPage(lang: Language, recette: boolean,
       ref(lang).replace('name="reference"', 'name="evidence"') + secretField(lang) +
       button(lang, ['Créer l’invitation', 'إنشاء دعوة'])) + '</details>' +
     (invited.length ? propose('framework', dateField(lang, 'effectiveFrom', ['Date d’effet', 'تاريخ السريان']) +
-      `<label>${t(lang, ['Référentiel statutaire préparé (JSON)', 'المرجع الأساسي المعد (JSON)'])}<textarea name="rules" required maxlength="200000" dir="ltr"></textarea></label>`) +
+      `<div class="field"><label for="framework-file">${t(lang, ['Fichier du référentiel préparé à partir des statuts', 'ملف المرجع المعد انطلاقاً من القانون الأساسي'])}</label><input id="framework-file" type="file" name="rules" accept="application/json,.json" required></div>`, true) +
       propose('mandate', select(lang, 'personId', ['Bénéficiaire', 'المستفيد'], everyone) +
         field(lang, 'functionLabel', ['Fonction', 'الوظيفة'], 'required maxlength="100"') +
-        select(lang, 'permission', ['Habilitation', 'الصلاحية'], permission.options.map((id) => ({ id, label: id }))) +
+        select(lang, 'permission', ['Habilitation', 'الصلاحية'], permission.options.map((id) => ({ id, label: t(lang, permissionNames[id]) }))) +
         dateField(lang, 'startsOn', ['Début', 'البداية']) + dateField(lang, 'endsOn', ['Fin', 'النهاية'])) +
       (data.records.length ? propose('takeover', select(lang, 'recordId', ['Mandat vérifié', 'العهدة المتحقق منها'], data.records) +
-        select(lang, 'permissions', ['Habilitation demandée', 'الصلاحية المطلوبة'], permission.options.map((id) => ({ id, label: id })))) : '')
+        select(lang, 'permissions', ['Habilitation demandée', 'الصلاحية المطلوبة'], permission.options.map((id) => ({ id, label: t(lang, permissionNames[id]) })))) : '')
       : `<p>${t(lang, ['Invitez d’abord la personne chargée de vérifier.', 'ادعوا أولا الشخص المكلف بالتحقق.'])}</p>`) +
     `<h2>${t(lang, ['Propositions', 'الاقتراحات'])}</h2><ul>${data.requests.map((request) =>
       `<li>${t(lang, kinds[request.kind]!)} · ${esc(request.verifier)} · ${t(lang, states[request.state]!)}</li>`).join('')}</ul>` +

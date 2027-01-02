@@ -129,7 +129,7 @@ export function sportDossierPage(lang:Language,recette:boolean,data:Desk,error?:
       link('/activities/sport/examens?'+new URLSearchParams({lang,personId:scope.personId}),t(lang,['Examens de cette personne','امتحانات هذا الشخص'])):''}</p>
     ${!data.canWrite?`<p>${t(lang,['Consultation uniquement : aucune modification autorisée.','للاطلاع فقط: لا يسمح بأي تعديل.'])}</p>`:''}
     ${!data.canMedical?`<p>${t(lang,['L’accès aux justificatifs d’aptitude est réservé aux personnes habilitées.','يقتصر الوصول إلى إثباتات الأهلية على الأشخاص المخولين.'])}</p>`:''}
-    ${filters}<p>${link(scoped('/api/v1'+path+'/export',lang,scope),t(lang,['Exporter les dossiers filtrés (JSON)','تصدير الملفات المصفاة (JSON)']))}</p>
+    ${filters}<p>${link(scoped('/api/v1'+path+'/export',lang,scope),t(lang,['Télécharger les dossiers filtrés','تنزيل الملفات المصفاة']))}</p>
     <section><h2>${t(lang,['Justificatifs et historique','الإثباتات والسجل'])}</h2>${recordList(lang,data.records,scope)}${pagination}</section>
     ${requirements(lang,data)}${recordForm(lang,data,false)}${recordForm(lang,data,true)}
     ${data.canWrite&&!data.persons.length?`<p>${t(lang,['Recherchez un titulaire existant pour enregistrer son justificatif individuel.','ابحث عن صاحب ملف موجود لتسجيل إثباته الفردي.'])}</p>`:''}`;
