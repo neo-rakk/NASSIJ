@@ -205,7 +205,23 @@ export async function annualReport(pool: Pool, session: string | undefined, exer
        LEFT JOIN finance_entry e ON e.id=n.entry_id LEFT JOIN finance_account l ON l.id=n.ledger_id
        WHERE f.organisation_id=? AND (e.entry_date IS NULL OR e.entry_date<=?) GROUP BY f.id,f.label,f.restriction_text
        ORDER BY f.label`, [String(periods[index]!.organisation_id), period.endsOn]);
-    return { period, previous, organisation: String(periods[index]!.legal_name),
+    // Auxiliary balance of the debtors, set against the third-party accounts of the general ledger.
+    const [debtors] = await db.execute<RowDataPacket[]>(
+      `SELECT p.name,CAST(SUM(CAST(r.amount AS SIGNED)-CAST(r.credited AS SIGNED)) AS CHAR) AS due,
+         CAST(SUM(COALESCE((SELECT SUM(a.amount) FROM finance_allocation a JOIN finance_payment y ON y.id=a.payment_id
+           WHERE a.receivable_id=r.id AND y.state='reconciled' AND y.received_on<=?),0)) AS CHAR) AS paid
+       FROM finance_receivable r JOIN identity_person p ON p.id=r.person_id JOIN finance_entry e ON e.id=r.entry_id
+       JOIN finance_exercise x ON x.id=e.exercise_id
+       WHERE x.organisation_id=? AND e.entry_date<=? AND r.cancelled_at IS NULL
+       GROUP BY p.id,p.name ORDER BY p.name`,
+      [period.endsOn, String(periods[index]!.organisation_id), period.endsOn]);
+    const [third] = await db.execute<RowDataPacket[]>(
+      `SELECT COALESCE(SUM(CAST(n.debit AS SIGNED)-CAST(n.credit AS SIGNED)),0) AS balance FROM finance_line n
+       JOIN finance_entry e ON e.id=n.entry_id JOIN finance_account l ON l.id=n.ledger_id
+       WHERE l.organisation_id=? AND l.kind='receivable' AND e.entry_date<=?`,
+      [String(periods[index]!.organisation_id), period.endsOn]);
+    return { period, previous, organisation: String(periods[index]!.legal_name), thirdParty: Number(third[0]!.balance),
+      debtors: debtors.map((row) => ({ name: String(row.name), due: Number(row.due), paid: Number(row.paid) })),
       budgets: budgets.map((row) => ({ account: row.code + ' · ' + row.label, section: row.section === null ? null : String(row.section),
         amount: Number(row.amount) })),
       funds: funds.map((row) => ({ label: String(row.label), restriction: String(row.restriction_text),

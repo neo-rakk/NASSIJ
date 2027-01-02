@@ -35,6 +35,7 @@ export function annualPage(lang: Language, recette: boolean, data: Data, frozen?
       .map((item) => [t(lang, item.part) + ' · ' + t(lang, item.label), money(item.amount), money(item.previous)]),
     ...extra]);
   const totals = data.totals;
+  const owed = data.debtors.reduce((sum, item) => sum + item.due - item.paid, 0);
   const revenue = data.income.slice(0, 5);
   const charges = data.income.slice(5);
   const add = (items: typeof revenue, key: 'amount' | 'previous') => items.reduce((sum, item) => sum + item[key], 0);
@@ -95,6 +96,15 @@ export function annualPage(lang: Language, recette: boolean, data: Data, frozen?
       [['Compte', 'الحساب'], ['Ouverture', 'الافتتاح'], ['Débit', 'مدين'], ['Crédit', 'دائن'], ['Solde', 'الرصيد']],
       data.balance.map((item) => [bdi(item.code + ' · ' + item.label), money(item.opening), money(item.debit), money(item.credit),
         money(item.closing)])) +
+    heading(lang, ['Balance auxiliaire des débiteurs', 'الميزان المساعد للمدينين']) +
+    table(lang, ['Créances par personne', 'الديون حسب الشخص'],
+      [['Personne', 'الشخص'], ['Dû', 'المستحق'], ['Réglé', 'المسدد'], ['Solde', 'الرصيد']],
+      data.debtors.map((item) => [bdi(item.name), money(item.due), money(item.paid), money(item.due - item.paid)])) +
+    table(lang, ['Rapprochement avec le grand livre', 'المقاربة مع دفتر الأستاذ'], [['Élément', 'العنصر'], ['Montant', 'المبلغ']], [
+      [t(lang, ['Total auxiliaire', 'مجموع الميزان المساعد']), money(owed)],
+      [t(lang, ['Comptes de tiers du grand livre', 'حسابات الغير في دفتر الأستاذ']), money(data.thirdParty)],
+      [t(lang, ['Écart à justifier (trop-perçus, autres écritures)', 'فارق يجب تبريره (مبالغ زائدة وقيود أخرى)']), money(data.thirdParty - owed)],
+    ]) +
     heading(lang, ['Centralisation mensuelle', 'التركيز الشهري']) +
     table(lang, ['Totaux par mois et par journal', 'المجاميع حسب الشهر واليومية'],
       [['Mois', 'الشهر'], ['Journal', 'اليومية'], ['Débit', 'مدين'], ['Crédit', 'دائن']],
