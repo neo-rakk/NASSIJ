@@ -56,22 +56,27 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
       ? action(lang, '/identity/family', hidden('action', 'resubmit') + hidden('requestId', item.id) +
         ref(lang) + button(lang, ['Soumettre le complément', 'إرسال الاستكمال'])) : '') + '</li>';
   }).join('');
-  const links = [
-    `<a href="/dashboard?lang=${lang}">${t(lang, ['Tableau de bord', 'لوحة المتابعة'])}</a>`,
-    `<a href="/governance?lang=${lang}">${t(lang, ['Gouvernance : mon espace', 'الحوكمة: فضائي'])}</a>`,
-    `<a href="/family?lang=${lang}">${t(lang, ['Espace famille', 'فضاء الأسرة'])}</a>`,
-    `<a href="/activities/mine?lang=${lang}">${t(lang, ['Mes activités', 'نشاطاتي'])}</a>`,
-    `<a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a>`,
-    permissions.finance ? `<a href="/finance?lang=${lang}">${t(lang, ['Finances', 'المالية'])}</a>` : '',
-    permissions.activities ? `<a href="/activities?lang=${lang}">${t(lang, ['Activités et inscriptions', 'النشاطات والتسجيلات'])}</a>` : '',
-    permissions.activities ? `<a href="/configuration?lang=${lang}">${t(lang, ['Configuration', 'الإعدادات'])}</a>` : '',
-    `<a href="/notifications?lang=${lang}">${t(lang, ['Mes messages', 'رسائلي'])}</a>`,
-    permissions.messages ? `<a href="/communication/messages?lang=${lang}">${t(lang, ['Messages et contacts', 'الرسائل والاتصالات'])}</a>` : '',
-    permissions.site ? `<a href="/communication?lang=${lang}">${t(lang, ['Site public et publications', 'الموقع العمومي والمنشورات'])}</a>` : '',
-    permissions.review ? `<a href="/identity/review?lang=${lang}">${t(lang, ['Demandes à examiner', 'طلبات للمراجعة'])}</a>` : '',
-    `<a href="/identity/identifiers?lang=${lang}">${t(lang, ['Numéro d’identification national', 'رقم التعريف الوطني'])}</a>`,
-    permissions.manage ? `<a href="/identity/management?lang=${lang}">${t(lang, ['Gestion des dossiers', 'إدارة الملفات'])}</a>` : '',
-  ].filter(Boolean).map((link) => '<li>' + link + '</li>').join('');
+  // What concerns the person first, then what they are responsible for; each entry once.
+  const entries = (items: [boolean, string, Text][]) => items.filter(([shown]) => shown)
+    .map(([, path, label]) => `<li><a href="${path}?lang=${lang}">${t(lang, label)}</a></li>`).join('');
+  const own = entries([
+    [true, '/family', ['Espace famille', 'فضاء الأسرة']],
+    [true, '/activities/mine', ['Mes activités', 'نشاطاتي']],
+    [true, '/finance/mine', ['Mes cotisations', 'اشتراكاتي']],
+    [true, '/notifications', ['Mes messages', 'رسائلي']],
+    [true, '/identity/identifiers', ['Numéro d’identification national', 'رقم التعريف الوطني']],
+  ]);
+  const duties = entries([
+    [true, '/dashboard', ['Tableau de bord', 'لوحة المتابعة']],
+    [true, '/governance', ['Gouvernance : mon espace', 'الحوكمة: فضائي']],
+    [permissions.manage, '/identity/management', ['Gérer les dossiers des personnes', 'تسيير ملفات الأشخاص']],
+    [permissions.review, '/identity/review', ['Demandes à examiner', 'طلبات للمراجعة']],
+    [permissions.activities, '/activities', ['Gérer les activités et les inscriptions', 'تسيير النشاطات والتسجيلات']],
+    [permissions.finance, '/finance', ['Finances', 'المالية']],
+    [permissions.site, '/communication', ['Site public et publications', 'الموقع العمومي والمنشورات']],
+    [permissions.messages, '/communication/messages', ['Messages et contacts', 'الرسائل والاتصالات']],
+    [permissions.activities, '/configuration', ['Configuration', 'الإعدادات']],
+  ]);
   const choices = data.person ? [{ id: data.person.id, label: data.person.name }, ...represented.map((person) =>
     ({ id: person.id, label: person.name }))] : [];
   const linked = Boolean(data.family || represented.length);
@@ -86,11 +91,12 @@ export function memberPage(lang: Language, recette: boolean, data: Awaited<Retur
   const consulted = data.members.filter((person) => person.canConsult);
   return page(lang, ['Mon dossier', 'ملفي'], notice(lang, error) +
     (data.person ? '<p><bdi>' + esc(data.person.name) + '</bdi></p>' : '') + '<div class="nj-grid">' +
-    block(['Accès', 'الوصول'], links ? '<ul>' + links + '</ul>' : '') +
+    block(['Ce qui me concerne', 'ما يخصني'], '<ul>' + own + '</ul>') +
+    block(['Mes responsabilités', 'مسؤولياتي'], '<ul>' + duties + '</ul>') +
     block(['Données personnelles', 'البيانات الشخصية'],
       '<p>' + t(lang, ['Téléchargez vos données d’identité et d’adhésion, sans les données des autres personnes.',
         'نزّلوا بيانات هويتكم وعضويتكم دون بيانات الأشخاص الآخرين.']) + '</p>' +
-      '<p><a href="/api/v1/identity/me/export">' + t(lang, ['Exporter mon identité (JSON)', 'تصدير بيانات هويتي (JSON)']) + '</a></p>' +
+      '<p><a href="/api/v1/identity/me/export">' + t(lang, ['Télécharger mes données d’identité', 'تنزيل بيانات هويتي']) + '</a></p>' +
       '<p>' + t(lang, ['Pour les autres données, pièces ou demandes de rectification, contactez votre organisation.',
         'لبقية البيانات أو الوثائق أو طلبات التصحيح، اتصلوا بهيئتكم.']) + '</p>') +
     block(['Adhésions', 'العضويات'], enrolments ? '<ul>' + enrolments + '</ul>' : '') +

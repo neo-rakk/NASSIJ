@@ -1,3 +1,4 @@
+import multipart from '@fastify/multipart';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'mysql2/promise';
 import { z } from 'zod';
@@ -33,13 +34,25 @@ export function registerOperator(
       return back(request, reply, '/operator', refusal);
     }
   });
-  app.post('/operator/propose', submit, async (request, reply) => {
-    try {
-      await proposeOperation(pool, config, session(request), request.body);
-      return reply.redirect('/operator?lang=' + language(request.query), 303);
-    } catch (refusal) {
-      return back(request, reply, '/operator', refusal);
+  // The statutory framework arrives as a file; every other proposal stays an ordinary form.
+  const proposal = async (request: FastifyRequest) => {
+    if (!request.isMultipart()) return request.body;
+    const fields: Record<string, string> = {};
+    for await (const part of request.parts()) {
+      fields[part.fieldname] = part.type === 'file' ? (await part.toBuffer()).toString('utf8') : String(part.value);
     }
+    return fields;
+  };
+  void app.register(async (scope) => {
+    await scope.register(multipart, { limits: { fileSize: 200_000, files: 1, fields: 20, fieldSize: 4096, parts: 21 } });
+    scope.post('/operator/propose', submit, async (request, reply) => {
+      try {
+        await proposeOperation(pool, config, session(request), await proposal(request));
+        return reply.redirect('/operator?lang=' + language(request.query), 303);
+      } catch (refusal) {
+        return back(request, reply, '/operator', refusal);
+      }
+    });
   });
   app.get('/countersign', async (request, reply) => reply.header('Cache-Control', 'no-store').type(html)
     .send(countersignPage(language(request.query), recette, await countersignQueue(pool, session(request)), error(request))));

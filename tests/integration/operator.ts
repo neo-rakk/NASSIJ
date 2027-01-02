@@ -69,8 +69,18 @@ export async function operatorScenarios(app: FastifyInstance, pool: Pool, config
   assert.equal(reason(await post('/operator/propose', { ...mandate, secret: '' }, admin)), 'SETUP_ACCESS_DENIED');
   const framework = { ...proof, kind: 'framework', verifierPersonId, effectiveFrom: '2025-01-01',
     rules: JSON.stringify(recetteFramework('association')) };
-  for (const fields of [mandate, framework]) {
-    const proposed = await post('/operator/propose', fields, admin);
+  // The statutory framework is chosen as a file: nothing is typed or pasted.
+  const withFile = () => {
+    const { rules, ...fields } = framework;
+    const body = Object.entries(fields).map(([name, value]) =>
+      '--recette\r\nContent-Disposition: form-data; name="' + name + '"\r\n\r\n' + value + '\r\n').join('') +
+      '--recette\r\nContent-Disposition: form-data; name="rules"; filename="referentiel.json"\r\n' +
+      'Content-Type: application/json\r\n\r\n' + rules + '\r\n--recette--\r\n';
+    return app.inject({ method: 'POST', url: '/operator/propose', payload: body,
+      headers: { origin: config.origin, cookie: admin, 'content-type': 'multipart/form-data; boundary=recette' } });
+  };
+  for (const send of [() => post('/operator/propose', mandate, admin), withFile]) {
+    const proposed = await send();
     assert.equal(proposed.statusCode, 303, proposed.body);
     assert.equal(reason(proposed), undefined);
   }
