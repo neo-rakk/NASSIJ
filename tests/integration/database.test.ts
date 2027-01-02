@@ -829,7 +829,7 @@ test('Recettes métier sur MariaDB : gouvernance, activités, finance, imports e
   const { provision, storage } = await testDatabase(t);
   const { privateKey, publicKey } = await generateKeyPair('EdDSA');
   const keys = new Map([[keyId, publicKey]]);
-  for (const [scenario, kind] of [...[scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const)), [scenarios[4]!, 'gov'] as const, [scenarios[4]!, 'audit'] as const, [scenarios[4]!, 'sport'] as const, [scenarios[4]!, 'sport-dossiers'] as const, [scenarios[4]!, 'sport-exams'] as const, [scenarios[4]!, 'sport-competitions'] as const, [scenarios[2]!, 'ben'] as const, [scenarios[4]!, 'ben'] as const]) {
+  for (const [scenario, kind] of [...[scenarios[2]!, scenarios[0]!].flatMap((item) => (['gov', 'audit', 'act', 'fin', 'imp', 'imp-pro', 'fin-pro'] as const).filter(kind=>(kind!=='imp-pro'&&kind!=='fin-pro')||!('profile' in item)).map((kind) => [item, kind] as const)), [scenarios[4]!, 'gov'] as const, [scenarios[4]!, 'audit'] as const, [scenarios[4]!, 'sport'] as const, [scenarios[4]!, 'sport-dossiers'] as const, [scenarios[4]!, 'sport-exams'] as const, [scenarios[4]!, 'sport-competitions'] as const, [scenarios[0]!, 'ben'] as const, [scenarios[4]!, 'ben'] as const]) {
     const sport = 'profile' in scenario;
     const omnisport = 'profile' in scenario && scenario.profile === 'csa-omnisports';
     const title = { ben: 'ED-016 — bénéficiaires effectifs — ', gov: 'Lot 2 — gouvernance — ', audit: 'Lot 2 — audit N2-04 à N2-09 — ', act: 'Lot 3 — activités et inscriptions — ', fin: 'Lot 4 — finance — ',

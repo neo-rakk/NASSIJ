@@ -23,7 +23,8 @@ export async function beneficiaryScenarios(app: FastifyInstance, pool: Pool, con
   const today = civilToday();
   const url = '/api/v1/governance/beneficiaries';
   const send = (command: Body, who: string = cookie) =>
-    h.call(url + '/commands', 'POST', { reference: 'RECETTE-BE', ...command }, who);
+    h.call(url + '/commands', 'POST',
+      /filed|confirm/.test(String(command.action)) ? command : { reference: 'RECETTE-BE', ...command }, who);
   const refused = async (command: Body, error: string) =>
     assert.equal((await send(command)).json().error, error, JSON.stringify(command));
   const register = async () => {
