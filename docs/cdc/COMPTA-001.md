@@ -19,6 +19,7 @@ les signatures restent à obtenir (Q09, [issue #86](https://github.com/neo-rakk/
 | Numérotation, date | Numéro continu par exercice, date d'écriture et de saisie | `finance-reports.test.ts` | Format des numéros de pièces |
 | Plan de comptes | Comptes paramétrables ; modèle provisoire `SCF-ASSOCIATION-PROVISOIRE-1` | `finance.ts` | Plan et sous-comptes retenus |
 | Journal, grand livre, balance | Écran, CSV, contrôle de concordance | `finance.ts`, `finance-reports.test.ts` | Présentation des éditions |
+| Comptes auxiliaires | Balance des débiteurs par personne, rapprochée des comptes de tiers, écart affiché | `finance.ts` | Justification des écarts |
 | Centralisation mensuelle | Totaux par mois et par journal | `finance.ts` | Journaux auxiliaires attendus |
 | Bilan, résultat, flux, fonds, annexe | États de l'exercice avec N-1 | `finance-reports.test.ts` | Rubriques, méthode des flux, contenu de l'annexe |
 | Reprise des soldes | Soldes d'ouverture calculés depuis les exercices antérieurs ; reprise initiale par écriture validée | `finance-reports.test.ts` | Soldes d'ouverture réels |
@@ -35,6 +36,18 @@ comptabilité simplifiée, signature électronique qualifiée.
 
 Pour un exercice : « États financiers » puis « Imprimer » ; joindre le CSV du journal et du grand livre, une édition définitive figée et
 les décisions de revue. L'exemple complet fictif est celui des recettes (`tests/integration/finance.ts`).
+
+## Exemple fictif déroulé
+
+| Écriture | Débit | Crédit | Montant (DZD) |
+|---|---|---|---|
+| Cotisation appelée à un adhérent fictif | Compte de tiers | Produits | 1 000 |
+| Règlement rapproché de 600 | Banque | Compte de tiers | 600 |
+| Achat de matériel payé | Charges | Banque | 200 |
+
+Balance : tiers débiteur 400, banque débitrice 400, produits créditeurs 1 000, charges débitrices 200. Bilan : actif 800
+(créances 400, trésorerie 400) ; résultat 800. Flux opérationnel : +400. Balance auxiliaire : dû 1 000, réglé 600, solde 400,
+écart nul avec le compte de tiers.
 
 ## Engagement documentaire de l'éditeur (décret 09-110, art. 9)
 
