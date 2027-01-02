@@ -208,6 +208,7 @@ ${input(lang, 'consentReference', ['Référence de l’accord de publication (dr
 ${button(lang, ['Ajouter l’image', 'إضافة الصورة'])}</form>`;
   return page(lang, ['Site public et publications', 'الموقع العمومي والمنشورات'], notice(lang, error) +
     `<p><a href="/communication/blocks?lang=${lang}">${t(lang, ['Composer la page d’accueil avec des blocs', 'تركيب الصفحة الرئيسية بالأقسام'])}</a> · ` +
+    `<a href="/communication/agenda?lang=${lang}">${t(lang, ['Agenda public', 'الرزنامة العمومية'])}</a> · ` +
     `<a href="/identity?lang=${lang}">${t(lang, ['Mon dossier', 'ملفي'])}</a>${register.site.settings.enabled
       ? ` · <a href="/?lang=${lang}">${t(lang, ['Voir le site', 'عرض الموقع'])}</a>` : ''}</p>` +
     block(lang, ['Articles', 'المقالات'], '<ul>' + register.posts.map((row) => entry('post', row)).join('') + '</ul>' +

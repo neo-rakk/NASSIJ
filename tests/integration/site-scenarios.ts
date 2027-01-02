@@ -214,6 +214,35 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   await ok(publisher, { ...event, postId: announced, eventStart: at(-48), eventEnd: at(-47) });
   assert.doesNotMatch((await get('/site/events?lang=fr')).body, /Tournoi fictif/);
 
+  // A session reaches the public agenda only by choice, and its cancellation follows it there.
+  const business = async (payload: Record<string, unknown>) => {
+    const done = await h.call('/api/v1/activities/commands', 'POST', { reference: 'RECETTE', ...payload }, publisher.cookie);
+    assert.equal(done.statusCode, 200, done.body);
+    return (done.json() as { id: string }).id;
+  };
+  const group = await business({ action: 'group.create', sectionId: (section.json() as { id: string }).id,
+    label: 'Groupe vitrine', season: '2026-2027' });
+  await business({ action: 'session.plan', groupId: group, startsAt: at(72), endsAt: at(74), place: 'Salle fictive', weeks: 1 });
+  const [planned] = await pool.execute<RowDataPacket[]>('SELECT id FROM activity_session WHERE group_id=?', [group]);
+  const sessionId = String(planned[0]!.id);
+  assert.doesNotMatch((await get('/site/events?lang=fr')).body, /Entraînement ouvert fictif/);
+  assert.equal((await get('/site/agenda/' + sessionId)).statusCode, 404);
+  const listing = { action: 'listing.save', sourceId: sessionId, kind: 'session', titleFr: 'Entraînement ouvert fictif' };
+  await refused(editor, listing, 'IDENTITY_ACCESS_DENIED');
+  await refused(publisher, { ...listing, videoUrl: 'https://example.invalid/film' }, 'INVALID_INPUT');
+  await ok(publisher, listing);
+  assert.match((await get('/site/events?lang=fr')).body, /Entraînement ouvert fictif[\s\S]*Salle fictive/);
+  assert.match((await get('/site/agenda/' + sessionId + '?lang=fr')).body, /<h1>Entraînement ouvert fictif<\/h1>/);
+  await ok(publisher, { ...listing, audience: 'members' });
+  assert.equal((await get('/site/agenda/' + sessionId)).statusCode, 404);
+  assert.equal((await get('/site/agenda/' + sessionId, member)).statusCode, 200);
+  await ok(publisher, listing);
+  await business({ action: 'session.cancel', sessionId });
+  assert.match((await get('/site/agenda/' + sessionId + '?lang=fr')).body, /state-cancelled">Annulé/);
+  assert.equal((await get('/communication/agenda?lang=ar', publisher)).statusCode, 200);
+  await ok(publisher, { action: 'listing.remove', sourceId: sessionId });
+  assert.equal((await get('/site/agenda/' + sessionId)).statusCode, 404);
+
   // A preview shows the settings of the form and records nothing.
   const versions = async () => Number((await pool.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM site_setting'))[0][0]!.n);
   const before = await versions();

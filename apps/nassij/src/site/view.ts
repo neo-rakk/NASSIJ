@@ -2,7 +2,10 @@
 import type { PublicOffer } from '../activities/queries.ts';
 import { esc, t } from '../view.ts';
 import type { Language, Text } from '../view.ts';
+import type { Listing } from './agenda.ts';
 import { blockNames } from './blocks-view.ts';
+import { eventEntry, listingState } from './queries.ts';
+import type { AgendaEntry } from './queries.ts';
 import { blocksFrom, dataBlocks } from './blocks.ts';
 import type { Block } from './blocks.ts';
 import { homeBlocks } from './content.ts';
@@ -120,18 +123,25 @@ ${tag(lang, 'p', post.summary_fr, post.summary_ar)}</li>`;
 }
 
 // The public calendar: announced events grouped by month, each with its day, time and place.
-function eventList(lang: Language, events: PostRow[], level: 'h2' | 'h3', heading: 'h3' | 'h4') {
+const eventStates: Record<NonNullable<AgendaEntry['state']>, Text> = {
+  cancelled: ['Annulé', 'ملغى'], postponed: ['Reporté', 'مؤجل'], full: ['Complet', 'مكتمل'], ended: ['Terminé', 'منتهٍ'],
+};
+const stateLine = (lang: Language, state: AgendaEntry['state']) =>
+  state ? `<p class="state state-${state}">${t(lang, eventStates[state])}</p>` : '';
+
+function eventList(lang: Language, events: AgendaEntry[], level: 'h2' | 'h3', heading: 'h3' | 'h4') {
   const locale = lang === 'ar' ? 'ar-DZ' : 'fr-DZ';
   const zone = 'Africa/Algiers';
   const month = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: zone });
   const hour = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone });
   const months = new Map<string, string[]>();
   for (const event of events) {
-    const starts = new Date(event.event_starts_at!.replace(' ', 'T') + 'Z');
+    const starts = new Date(event.starts.replace(' ', 'T') + 'Z');
     const title = localised(lang, event.title_fr, event.title_ar);
     const place = localised(lang, event.place_fr, event.place_ar);
-    const item = `<li class="card event"><p class="meta">${day(lang, event.event_starts_at)} · <bdi>${esc(hour.format(starts))}</bdi></p>
-<${heading}><a href="/site/news/${esc(event.id)}?lang=${lang}"${title.attrs}>${esc(title.text)}</a></${heading}>
+    const item = `<li class="card event${event.featured ? ' featured' : ''}"><p class="meta">${day(lang, event.starts)}${
+      event.allDay ? '' : ` · <bdi>${esc(hour.format(starts))}</bdi>`}${event.featured ? ' · ' + t(lang, ['À la une', 'مميز']) : ''}</p>
+<${heading}><a href="${esc(event.href)}?lang=${lang}"${title.attrs}>${esc(title.text)}</a></${heading}>${stateLine(lang, event.state)}
 ${place.text ? `<p class="meta"${place.attrs}>${esc(place.text)}</p>` : ''}</li>`;
     const key = month.format(starts);
     months.set(key, [...months.get(key) ?? [], item]);
@@ -139,14 +149,33 @@ ${place.text ? `<p class="meta"${place.attrs}>${esc(place.text)}</p>` : ''}</li>
   return [...months].map(([name, items]) => `<${level} class="month">${esc(name)}</${level}><ul class="cards">${items.join('')}</ul>`).join('');
 }
 
-export function eventsPage(shell: Shell, events: PostRow[]) {
+export function listingPage(shell: Shell, listing: Listing) {
+  const { lang } = shell;
+  const title = localised(lang, listing.title_fr, listing.title_ar);
+  const place = localised(lang, listing.place_fr, listing.place_ar);
+  const time = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-DZ' : 'fr-DZ',
+    { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Africa/Algiers' });
+  const at = (instant: string) => day(lang, instant) + (listing.kind === 'campaign' ? ''
+    : ` · <bdi>${esc(time.format(new Date(instant.replace(' ', 'T') + 'Z')))}</bdi>`);
+  const state = listingState(listing);
+  return layout(shell, '/site/agenda/' + listing.source_id, title.text,
+    `<article><h1${title.attrs}>${esc(title.text)}</h1>${stateLine(lang, state)}
+<p class="meta">${at(listing.starts_at)} — ${at(listing.ends_at)}</p>
+${place.text ? `<p class="meta"${place.attrs}>${esc(place.text)}</p>` : ''}${image(listing.media_id, '')}
+${prose(lang, listing.summary_fr, listing.summary_ar)}
+${listing.video_url ? `<p><a href="${esc(listing.video_url)}" rel="noopener noreferrer">${t(lang, ['Voir la vidéo (site externe)', 'مشاهدة الفيديو (موقع خارجي)'])}</a></p>` : ''}
+${listing.open && !state ? `<p><a class="cta" href="/inscriptions/${esc(listing.source_id)}?lang=${lang}">${t(lang, ['S’inscrire', 'سجّل الآن'])}</a></p>` : ''}
+<p><a href="/site/events?lang=${lang}">${t(lang, ['Tout le calendrier', 'كل الرزنامة'])}</a></p></article>`);
+}
+
+export function eventsPage(shell: Shell, events: AgendaEntry[]) {
   const { lang } = shell;
   const title = t(lang, ['Événements', 'الأحداث']);
   return layout(shell, '/site/events', title, `<h1>${title}</h1>` + (eventList(lang, events, 'h2', 'h3') ||
     '<p class="empty">' + t(lang, ['Aucun événement annoncé pour le moment.', 'لا توجد أحداث معلنة حالياً.']) + '</p>'));
 }
 
-type Landing = { events: PostRow[]; posts: PostRow[]; sections: SectionRow[]; offers: PublicOffer[] };
+type Landing = { events: AgendaEntry[]; posts: PostRow[]; sections: SectionRow[]; offers: PublicOffer[] };
 const block = (id: string, title: string, content: string) =>
   content ? `<section class="block block-${id}" aria-labelledby="h-${id}"><h2 id="h-${id}">${title}</h2>${content}</section>` : '';
 
@@ -240,7 +269,7 @@ export function postPage(shell: Shell, post: PostRow, alt: string) {
   const title = localised(lang, post.title_fr, post.title_ar);
   return layout(shell, '/site/news/' + post.id, title.text, `<article><h1${title.attrs}>${esc(title.text)}</h1>
 <p class="meta">${day(lang, post.publish_at)}${post.category ? ' · <bdi>' + esc(post.category) + '</bdi>' : ''}</p>
-${post.event_starts_at ? eventList(lang, [post], 'h2', 'h3') : ''}${image(post.media_id, alt)}
+${post.event_starts_at ? eventList(lang, [eventEntry(post)], 'h2', 'h3') : ''}${image(post.media_id, alt)}
 ${prose(lang, post.body_fr, post.body_ar)}</article>`);
 }
 

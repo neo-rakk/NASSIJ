@@ -8,19 +8,21 @@ import { hasFeature, installedEdition } from '../identity/context.ts';
 import { esc, language, t } from '../view.ts';
 import type { Text } from '../view.ts';
 import { communicationPage } from './admin-view.ts';
+import { agendaPage } from './agenda-view.ts';
+import { readListing } from './agenda.ts';
 import { blocksPage } from './blocks-view.ts';
 import { addMedia, assertReadable, operateSite, siteRights } from './commands.ts';
 import { corners, densities, fonts, siteCommands } from './content.ts';
 import { siteCommand } from './form.ts';
 import { maxImageBytes } from './image.ts';
 import {
-  currentSettings, editorRegister, landing, layoutRegister, mediaFile, menuPages, publishedPage, publishedSite, readPost, upcomingEvents, viewer,
+  agendaRegister, currentSettings, editorRegister, landing, layoutRegister, mediaFile, menuPages, publishedPage, publishedSite, readPost, upcomingEvents, viewer,
   visiblePosts,
 } from './queries.ts';
 import type { Site, Viewer } from './queries.ts';
 import { richText } from './text.ts';
 import { siteCss, themeCss } from './theme.ts';
-import { contentPage, eventsPage, landingPage, layout, localised, newsPage, postPage } from './view.ts';
+import { contentPage, eventsPage, landingPage, layout, listingPage, localised, newsPage, postPage } from './view.ts';
 import type { Shell } from './view.ts';
 
 const record = z.record(z.string(), z.string());
@@ -116,6 +118,26 @@ export async function registerSite(
   };
   // Two long texts, percent-encoded Arabic included.
   const submit = { preHandler: origin, bodyLimit: 256 * 1024, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
+  app.get('/site/agenda/:id', async (request, reply) => {
+    const id = z.uuid().safeParse((request.params as { id: string }).id);
+    if (!id.success) throw new RequestError(404, 'NOT_FOUND');
+    const site = await publishedSite(pool);
+    const reader = await viewer(pool, session(request));
+    const listing = await readListing(pool, reader.member, id.data);
+    return show(reply, listingPage(await shell(request, site, reader), listing));
+  });
+  app.get('/communication/agenda', async (request, reply) => {
+    const error = z.object({ error: z.string().max(50) }).safeParse(request.query).data?.error;
+    return show(reply, agendaPage(language(request.query), recette, await agendaRegister(pool, session(request)), error));
+  });
+  app.get('/communication/agenda/preview/:id', async (request, reply) => {
+    await agendaRegister(pool, session(request));
+    const id = z.uuid().safeParse((request.params as { id: string }).id);
+    if (!id.success) throw new RequestError(404, 'NOT_FOUND');
+    const site = (await currentSettings(pool))!;
+    const listing = await readListing(pool, true, id.data, true);
+    return show(reply, listingPage({ ...await shell(request, site), preview: { theme: '/site/theme.css' } }, listing));
+  });
   app.get('/communication/blocks', async (request, reply) => {
     const error = z.object({ error: z.string().max(50) }).safeParse(request.query).data?.error;
     return show(reply, blocksPage(language(request.query), recette, await layoutRegister(pool, session(request)), error));
@@ -131,7 +153,8 @@ export async function registerSite(
   });
   app.post('/communication/command', submit, async (request, reply) => {
     const action = record.safeParse(request.body).data?.action ?? '';
-    const target = action.startsWith('layout.') ? '/communication/blocks' : '/communication';
+    const target = action.startsWith('layout.') ? '/communication/blocks'
+      : action.startsWith('listing.') ? '/communication/agenda' : '/communication';
     return back(request, reply, async () => {
       const parsed = record.safeParse(request.body);
       if (!parsed.success) throw new RequestError(422, 'INVALID_INPUT');
