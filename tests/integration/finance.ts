@@ -620,6 +620,21 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
     assert.match(closedProjection.body,/Exercice clos/);
   }
   await refused(treasurer, { ...fees, entryDate: past + '-03-01' }, 'PERIOD_CLOSED');
+  const final = (await edit(treasurer, { action: 'edition.prepare', exerciseId: previous })).json() as { id: string };
+  const decide = async (who: User, role: string, decision: string, extra: Body = {}) =>
+    (await edit(who, { action: 'edition.decide', editionId: final.id, role, decision, ...extra })).json() as { error?: string };
+  // The expired mandate of the treasurer opens nothing, and one person never signs twice.
+  assert.equal((await decide(treasurer, 'treasurer', 'accepted')).error, 'IDENTITY_ACCESS_DENIED');
+  assert.equal((await decide(president, 'president', 'accepted')).error, undefined);
+  assert.equal((await decide(president, 'treasurer', 'accepted')).error, 'DECIDER_CONFLICT');
+  await hold(treasurer, 'tresorier', '2099-01-01');
+  assert.equal((await decide(treasurer, 'treasurer', 'refused')).error, 'INVALID_INPUT');
+  assert.equal((await decide(treasurer, 'treasurer', 'refused', { reason: 'Rectification fictive' })).error, undefined);
+  const review = await h.call('/finance/editions/' + final.id, 'GET', undefined, auditor.cookie);
+  assert.match(review.body, /Rectification fictive/);
+  assert.equal((await upload(treasurer, final.id, Buffer.from('%PDF-1.4 signature fictive'))).statusCode, 303);
+  assert.equal((await rows('SELECT id FROM finance_document WHERE subject_id=?', final.id)).length, 1);
+
   // ED-042: a club's public subsidy keeps its destination; adoption precedes transmission.
   const clubSend = (who: User, command: Body) => h.call('/api/v1/finance/club', 'POST', { reference, ...command }, who.cookie);
   if (club) {
@@ -662,21 +677,6 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   } else {
     assert.equal((await h.call('/finance/club/' + previous, 'GET', undefined, auditor.cookie)).statusCode, 404);
   }
-  const final = (await edit(treasurer, { action: 'edition.prepare', exerciseId: previous })).json() as { id: string };
-  const decide = async (who: User, role: string, decision: string, extra: Body = {}) =>
-    (await edit(who, { action: 'edition.decide', editionId: final.id, role, decision, ...extra })).json() as { error?: string };
-  // The expired mandate of the treasurer opens nothing, and one person never signs twice.
-  assert.equal((await decide(treasurer, 'treasurer', 'accepted')).error, 'IDENTITY_ACCESS_DENIED');
-  assert.equal((await decide(president, 'president', 'accepted')).error, undefined);
-  assert.equal((await decide(president, 'treasurer', 'accepted')).error, 'DECIDER_CONFLICT');
-  await hold(treasurer, 'tresorier', '2099-01-01');
-  assert.equal((await decide(treasurer, 'treasurer', 'refused')).error, 'INVALID_INPUT');
-  assert.equal((await decide(treasurer, 'treasurer', 'refused', { reason: 'Rectification fictive' })).error, undefined);
-  const review = await h.call('/finance/editions/' + final.id, 'GET', undefined, auditor.cookie);
-  assert.match(review.body, /Rectification fictive/);
-  assert.equal((await upload(treasurer, final.id, Buffer.from('%PDF-1.4 signature fictive'))).statusCode, 303);
-  assert.equal((await rows('SELECT id FROM finance_document WHERE subject_id=?', final.id)).length, 1);
-
   // A family payer sees only the persons they are authorised for.
   const family = await h.create('family.create', 'Famille payeuse');
   const linkRequest = randomUUID();
