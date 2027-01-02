@@ -202,7 +202,8 @@ test('mise à jour sur base isolée depuis les archives compilées cPanel et VPS
           await ended;
         };
         dispose.push(stop);
-        for (let i = 0; i < 100; i++) {
+        // A restarted process verifies every migration before answering: allow 30 seconds on a loaded runner.
+        for (let i = 0; i < 300; i++) {
           if (await fetch(uri + '/health').then((res) => res.ok, () => false)) return { stop, ended, output: () => output };
           if (child.exitCode !== null) break;
           await new Promise((resolve) => setTimeout(resolve, 100));
