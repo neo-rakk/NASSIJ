@@ -251,6 +251,33 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
       await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
       for (const lang of ['fr', 'ar']) await audit(path + '?lang=' + lang);
     }
+
+    // ED-006: every page the menu offers to a person holding all mandates, in both languages, on a narrow screen.
+    const everything = await user('tous-mandats-ecrans', 'people.manage', 'membership.manage', 'members.read',
+      'governance.read', 'governance.manage', 'activities.manage', 'activities.read', 'registration.decide', 'finance.read',
+      'finance.record', 'finance.approve', 'site.edit', 'site.publish', 'communication.send');
+    const [name, value] = everything.cookie.split('=');
+    await context.clearCookies();
+    await context.addCookies([{ name: name!, value: value!, url: config.origin }]);
+    const menu = (await get('/dashboard', everything)).body;
+    const paths = [...new Set([...menu.matchAll(/href="(\/[a-z][a-z/-]*)\?lang=fr"/g)].map((match) => match[1]!))];
+    assert.ok(paths.length > 15, paths.join(' '));
+    const problems: string[] = [];
+    for (const path of paths) {
+      for (const lang of ['fr', 'ar']) {
+        const response = await screen.goto(config.origin + path + '?lang=' + lang);
+        // A page the edition does not include answers with a refusal, which is read like any other page.
+        if (response && response.status() >= 500) problems.push(path + ' ' + lang + ' ' + response.status());
+        if (!await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth)) {
+          problems.push(path + ' ' + lang + ' débordement');
+        }
+        const report = await new AxeBuilder({ page: screen }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+        for (const violation of report.violations) {
+          problems.push(path + ' ' + lang + ' ' + violation.id + ' ' + violation.nodes[0]!.html.slice(0, 160));
+        }
+      }
+    }
+    assert.deepEqual(problems, []);
   } finally {
     await browser.close();
     await rm(command, { force: true });
