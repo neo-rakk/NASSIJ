@@ -157,6 +157,18 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
     assert.equal((await rows("SELECT id FROM communication_message WHERE subject_fr='Avis retiré'")).length, 0);
   }
 
+  // Retention: the chosen date and decision erase older messages only, and the trace stays.
+  await pool.query("UPDATE communication_message SET created_at=created_at-INTERVAL 40 DAY WHERE subject_fr='Assemblée fictive'");
+  const cut = new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10);
+  const erasure = { action: 'message.purge', before: cut, reference: 'Décision fictive de conservation', confirm: 'yes' };
+  await refused(stranger, erasure, 'IDENTITY_ACCESS_DENIED');
+  await refused(secretary, { ...erasure, before: '2099-01-01' }, 'INVALID_DATE_RANGE');
+  await refused(secretary, { ...erasure, confirm: 'no' }, 'INVALID_INPUT');
+  assert.equal((await send(secretary, erasure)).statusCode, 200);
+  assert.equal((await rows("SELECT id FROM communication_message WHERE subject_fr='Assemblée fictive'")).length, 0);
+  assert.equal((await rows("SELECT id FROM communication_message WHERE subject_fr='Second message'")).length, 1);
+  assert.doesNotMatch((await get('/notifications', member)).body, /Assemblée fictive/);
+
   // Business producers have a separate internal contract; there is no API for arbitrary accounts or business text.
   const notice: BusinessNoticeInput = { kind: 'finance.reminder', sourceId: randomUUID(),
     occurrenceKey: 'regle-fictive:2026-12-27', authorAccountId: treasurer.accountId,
