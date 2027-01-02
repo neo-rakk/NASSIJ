@@ -138,7 +138,7 @@ export async function operatorScenarios(app: FastifyInstance, pool: Pool, config
   const review = (await get('/countersign', verifier)).body;
   assert.match(review, /Ancien trésorier injoignable/);
   assert.doesNotMatch(review, /access\.revoke|personId&quot;|<pre/);
-  assert.equal((await post('/countersign', { id: pending!.id, verdict: 'apply', checked: 'yes' }, oldCookie)).statusCode, 404);
+  assert.equal(reason(await post('/countersign', { id: pending!.id, verdict: 'apply', checked: 'yes' }, oldCookie)), 'NOT_FOUND');
   assert.equal(reason(await post('/countersign', { id: pending!.id, verdict: 'apply', checked: 'yes' }, verifier)), undefined);
   assert.equal(await live(), 0);
   assert.equal((await get('/identity', oldCookie)).statusCode, 401);
