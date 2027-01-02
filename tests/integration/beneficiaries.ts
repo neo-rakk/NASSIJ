@@ -95,7 +95,7 @@ export async function beneficiaryScenarios(app: FastifyInstance, pool: Pool, con
     action: 'beneficial.cease', personId: manager.personId, ceasedOn: today, reason: 'Fin fictive du contrôle exercé',
   })).statusCode, 200);
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.NASSIJ_TEST_CHROME });
   try {
     for (const [lang, width] of [['fr', 1280], ['ar', 390]] as const) {
       const context = await browser.newContext({ viewport: { width, height: 900 } });
