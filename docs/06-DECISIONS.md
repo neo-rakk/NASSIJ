@@ -544,3 +544,7 @@ Le porteur a validé un compte de scan en Gratuit, sans plafond commercial en Pr
 ## D-136 — Documents internes numérotés et rédaction du site sans code
 
 1er janvier 2027. Les modèles de documents n'acceptent qu'une liste fermée de champs ; chaque version et chaque document établi sont conservés tels quels ; un numéro annulé n'est jamais réattribué. Ces documents ne valent ni signature électronique qualifiée ni dépôt officiel, et les modèles réellement utilisés restent à valider par la structure ([#86](https://github.com/neo-rakk/NASSIJ/issues/86)). La rédaction du site se fait par repères de texte, boutons d'insertion et aperçu : aucun balisage ni script saisi n'est publié. L'édition par glisser-déposer n'est pas retenue en V1.1.
+
+## D-137 — Clôture logicielle des trois derniers chantiers V1.1
+
+2 janvier 2027. ED-002, ED-034 et ED-042 sont recettés logiciellement. La facture de test de l'éditeur est créée avec la commande et le payeur suit un lien : un navigateur n'est jamais une preuve de paiement. Les états comptables sont un modèle de travail et leur plan de comptes reste provisoire. L'acceptation du président et du trésorier est interne, distincte d'une signature. Un club ne peut pas payer la rémunération d'un athlète ni un transfert à un club professionnel sur une subvention publique ; les autres cas particuliers relèvent d'un contrôle humain écrit. Aucune vente, transaction réelle, certification ni signature n'en découle ([#86](https://github.com/neo-rakk/NASSIJ/issues/86)).
