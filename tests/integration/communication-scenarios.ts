@@ -229,6 +229,24 @@ export async function communicationScenarios(app: FastifyInstance, pool: Pool, c
   assert.equal((await send(secretary, { action: 'contact.erase', requestId: first!.id })).statusCode, 200);
   assert.equal((await rows('SELECT id FROM contact_request')).length, 2);
 
+  // ED-004: a person asks about their data, someone responsible for the files answers, and the export covers it.
+  const registrar = await user('responsable-donnees', 'people.manage');
+  const post = (url: string, who: User, body: Body) => h.call(url, 'POST', body, who.cookie);
+  const ask = { kind: 'rectification', details: 'Nom fictif à corriger' };
+  assert.equal((await post('/identity/privacy', member, ask)).statusCode, 303);
+  assert.match((await post('/identity/privacy', member, ask)).headers.location as string, /REQUEST_STATE_CONFLICT/);
+  assert.equal((await get('/identity/privacy/requests', stranger)).statusCode, 403);
+  const [asked] = await rows('SELECT id FROM data_request');
+  const given = { requestId: asked!.id, outcome: 'accepted', answer: 'Correction fictive faite' };
+  assert.match((await post('/identity/privacy/requests', stranger, given)).headers.location as string, /IDENTITY_ACCESS_DENIED/);
+  assert.equal((await post('/identity/privacy/requests', registrar, given)).statusCode, 303);
+  assert.match((await get('/identity/privacy', member)).body, /Correction fictive faite/);
+  assert.doesNotMatch((await get('/identity/privacy', parent)).body, /Nom fictif à corriger/);
+  const exported = (await get('/api/v1/identity/me/export', member)).json();
+  assert.equal(exported.dataRequests[0].answer, 'Correction fictive faite');
+  assert.ok(exported.messages.length > 0);
+  assert.equal((await get('/api/v1/identity/me/export', parent)).json().dataRequests.length, 0);
+
   const address = new URL(config.origin);
   await app.listen({ host: address.hostname, port: Number(address.port) });
   const executablePath = process.env.NASSIJ_TEST_CHROME;
