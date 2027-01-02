@@ -182,6 +182,8 @@ jobs:
           export NASSIJ_TEST_DB_PORT=33306
           export NASSIJ_TEST_CHROME="$(command -v google-chrome || command -v chromium)"
           export MARIADB_ROOT_PASSWORD="$NASSIJ_TEST_DB_PASSWORD"
+          export NASSIJ_SHOTS="$RUNNER_TEMP/nassij-captures"
+          mkdir -p "$NASSIJ_SHOTS"
           trap 'docker rm -f nassij-ci-db >/dev/null 2>&1 || true' EXIT
           docker run -d --name nassij-ci-db -p "127.0.0.1:$NASSIJ_TEST_DB_PORT:3306" \
             -e MARIADB_ROOT_PASSWORD "$MARIADB_IMAGE"
@@ -194,6 +196,12 @@ jobs:
           done
           echo 'MariaDB did not become ready.'
           exit 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: captures-avant-${{ github.sha }}
+          path: ${{ runner.temp }}/nassij-captures/
+          retention-days: 30
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:

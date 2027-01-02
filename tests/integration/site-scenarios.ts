@@ -307,6 +307,24 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
     const [chairCookie, chairToken] = chair.cookie.split('=');
     await context.addCookies([{ name: chairCookie!, value: chairToken!, url: config.origin }]);
     for (const lang of ['fr', 'ar']) await audit('/edition?lang=' + lang);
+    const shots = process.env.NASSIJ_SHOTS;
+    if (shots) {
+      const profile = free ? 'association-gratuit' : 'csa-pro';
+      const pages = { accueil: '/', calendrier: '/site/events', 'tableau-de-bord': '/dashboard', dossier: '/identity',
+        famille: '/family', gouvernance: '/governance', publications: '/communication' };
+      const [token, session] = publisher.cookie.split('=');
+      for (const [width, device] of [[375, 'mobile'], [1280, 'ordinateur']] as const) {
+        await screen.setViewportSize({ width, height: 800 });
+        for (const lang of ['fr', 'ar']) {
+          for (const [name, path] of Object.entries(pages)) {
+            await context.clearCookies();
+            if (!['accueil', 'calendrier'].includes(name)) await context.addCookies([{ name: token!, value: session!, url: config.origin }]);
+            await screen.goto(config.origin + path + '?lang=' + lang);
+            await screen.screenshot({ path: `${shots}/${profile}-${name}-${device}-${lang}.png`, fullPage: true });
+          }
+        }
+      }
+    }
   } finally {
     await browser.close();
   }
