@@ -320,7 +320,11 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     optional(lang, 'sectionId', ['Section', 'الفرع'], data.sections) + optional(lang, 'fundId', ['Fonds affecté', 'أموال مخصصة'], data.funds) +
     optional(lang, 'offerId', ['Activité', 'النشاط'], data.offers) +
     input(lang, 'proofReference', ['Référence du justificatif', 'مرجع الوثيقة'], 'required maxlength="120"'), ['Soumettre', 'إرسال'])) : '';
-  const setup = (record ? details(t(lang, ['Ajouter un compte', 'إضافة حساب']), command(lang, 'account.create',
+  const setup = (record ? details(t(lang, ['Plan comptable de départ (provisoire)', 'مخطط محاسبي أولي (مؤقت)']),
+    '<p>' + t(lang, ['Modèle selon les classes du système comptable financier, à confirmer par le comptable. Seuls les numéros absents sont ajoutés.',
+      'نموذج حسب أصناف النظام المحاسبي المالي، يؤكده المحاسب. تضاف الأرقام الناقصة فقط.']) + '</p>' +
+    command(lang, 'chart.load', '', ['Ajouter les comptes du modèle', 'إضافة حسابات النموذج'], hidden('model', 'SCF-ASSOCIATION-PROVISOIRE-1'))) +
+    details(t(lang, ['Ajouter un compte', 'إضافة حساب']), command(lang, 'account.create',
     input(lang, 'code', ['Numéro du plan comptable', 'رقم الحساب'], 'required inputmode="numeric" maxlength="20" dir="ltr"') +
     input(lang, 'label', ['Intitulé', 'التسمية'], 'required maxlength="160"') +
     select(lang, 'kind', ['Usage', 'الاستعمال'], ['bank', 'receivable', 'revenue', 'expense', 'other'].map((id) => ({ id, label: word(lang, id) }))),
