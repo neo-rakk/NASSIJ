@@ -51,6 +51,8 @@ const groups: { label: NavGroup['label']; items: Entry[] }[] = [
     { href: '/identity/review', label: ['Demandes familiales', 'طلبات الأسر'], icon: 'people',
       when: (rights) => rights.any.has('family.decide') },
     { href: '/governance', label: ['Gouvernance', 'الحوكمة'], icon: 'governance', when: governance },
+    { href: '/governance/beneficiaries', label: ['Bénéficiaires effectifs', 'المستفيدون الحقيقيون'], icon: 'shield',
+      when: broad('governance.manage') },
     { href: '/governance/agenda', label: ['Échéances', 'الآجال'], icon: 'calendar', when: governance },
   ] },
   { label: ['Activités', 'النشاطات'], items: [

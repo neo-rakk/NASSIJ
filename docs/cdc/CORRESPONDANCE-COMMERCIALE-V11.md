@@ -26,7 +26,7 @@ Source : comparateur du porteur `nassij-local/features-matrix.js`, lu sans modif
 | 11 | Réunions et AG : convocations, preuves de transmission, présence, procurations et quorum | Gratuit (associations) et Pro (tous profils) | ED-014 | T | `governance-audit.ts`, `governance-consolidation.ts` | — |
 | 12 | Scrutins, résolutions, procès-verbaux (PV) avec empreinte d’intégrité et suivi des décisions | Gratuit (associations) et Pro (tous profils) | ED-014 | T | `governance-audit.ts` | — |
 | 13 | Assistant statutaire par fonction (Président, SG, Trésorier), échéances et dossier de passation | Gratuit (associations) et Pro (tous profils) | ED-015 | T | `governance-audit.ts` | — |
-| 14 | Registres officiels, correspondances, rapports moraux/financiers et bénéficiaires effectifs | Gratuit (associations) et Pro (tous profils) | ED-016 | T | `governance-audit.ts` | E4 |
+| 14 | Registres officiels, correspondances, rapports moraux/financiers et bénéficiaires effectifs | Gratuit (associations) et Pro (tous profils) | ED-016 | T | `governance-audit.ts`, `beneficiaries.ts`, `tests/beneficiaries.test.ts` | E4 |
 | 15 | Moteur transversal de demandes et circuits de validation multi-étapes | Gratuit (associations) et Pro (tous profils) | ED-017 | T | `governance-audit.ts` | — |
 | 16 | Gouvernance spécialisée CSA (quorum 2/3, 2e convocation 8 j, mandats 4 ans, sections omnisports, délais 15 j) | Pro, profils CSA | ED-019 | T | `governance-audit.ts` | E2 |
 
@@ -108,14 +108,14 @@ Source : comparateur du porteur `nassij-local/features-matrix.js`, lu sans modif
 
 Aucun écart n'est résolu en retirant une fonction au socle Gratuit.
 
-| Réf. | Constat | Traitement |
-|---|---|---|
-| E1 | « Profils juridiques algériens intégrés » : les profils livrés sont fictifs ; aucun profil réel n'est qualifié. | Formulation commerciale à revoir, ou qualification Q04 avant la vente. |
-| E2 | La ligne CSA annonce des valeurs précises (deux tiers, 8 jours, 4 ans, 15 jours). La recette porte sur des statuts fictifs paramétrés. | Faire confirmer les valeurs et leur source (Q04) avant de les publier. |
-| E3 | « Habilitations à 3 niveaux » : le cahier des charges ne définit pas ce nombre. | Formulation à préciser. |
-| E4 | « Registre des bénéficiaires effectifs » annoncé dans le socle : aucun registre dédié n'existe et ED-016 ne le nomme pas. | **Manque logiciel à livrer dans le socle commun.** Les champs et l'obligation restent à qualifier. |
-| E5 | « SCF classes 1 à 7 » : le plan comptable livré est provisoire. | Qualification Q09. |
-| E6 | « Cosignature CSA » : la revue par le président et le trésorier existe ; elle n'est pas une signature légalement qualifiée. | Conserver cette réserve dans le texte commercial. |
+| Écart | Constat | Affirmation commerciale à préciser | Obligation réelle à qualifier |
+|---|---|---|---|
+| E1 | « Profils juridiques algériens intégrés » : les profils livrés sont fictifs. | Préciser le texte : le logiciel accueille des profils publiés et signés ; aucun profil réel n’est encore fourni. | Qualifier le profil réel de chaque type et ressort avant usage (Q04, #86). |
+| E2 | La ligne CSA annonce deux tiers, 8 jours, 4 ans et 15 jours ; la recette porte sur des statuts fictifs paramétrés. | Préciser : ces valeurs se règlent dans le référentiel de la structure. | Confirmer chaque valeur, sa source officielle et sa version (Q04, #86). |
+| E3 | « Habilitations à 3 niveaux » : ce nombre n’est défini nulle part au cahier des charges. | Préciser ce que désignent les niveaux (rôles statutaires, mandats et délégations, permissions par périmètre). | Aucune obligation identifiée ; ne pas en présenter une. |
+| E4 | « Registre des bénéficiaires effectifs » annoncé au socle : ajouté au socle V1.1 sur décision du porteur (ED-016). | Préciser : le logiciel tient le registre et prépare le dossier ; il ne dépose rien au CNRC. | Loi 05-01 art. 8 bis et décret 26-163 ; critères, modèle, délais et canal réel à confirmer (Q08-04/05, #86). |
+| E5 | « SCF classes 1 à 7 » : le plan comptable livré est provisoire. | Préciser : plan paramétrable, à valider par un comptable. | Qualifier le plan applicable (Q09, #86). |
+| E6 | « Cosignature CSA » : la revue par le président et le trésorier existe ; ce n’est pas une signature légalement qualifiée. | Écrire « double validation » avec cette réserve. | Vérifier les conditions d’une signature qualifiée avant tout usage de ce terme (loi 26-02, #86). |
 
 ## Exigences sans ligne dans le comparateur
 

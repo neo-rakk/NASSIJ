@@ -182,7 +182,7 @@ padding:var(--nj-space-3) max(4vw,1rem);background:var(--nj-surface);border-bloc
 .bar nav{display:flex;gap:var(--nj-space-3)}
 .brand{display:inline-flex;align-items:center;gap:var(--nj-space-2);font-weight:600;text-decoration:none;color:var(--nj-green-900)}
 body.nj-plain>main{max-width:46rem}
-@media print{.nj-side,.nj-top,button{display:none!important}}`;
+@media print{.nj-side,.nj-top,button{display:none!important}.nj-sheet+.nj-sheet{break-before:page}}`;
 
 // Public presentation pages and record sheets.
 const site = `
