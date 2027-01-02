@@ -240,12 +240,12 @@ export async function siteScenarios(app: FastifyInstance, pool: Pool, config: As
   // A favourite lives in the visitor's browser only, and can be taken out again.
   const favour = (cookie?: string) => app.inject({ method: 'POST', url: '/site/favourite?lang=fr', payload: 'id=' + sessionId,
     headers: { origin: config.origin, 'content-type': 'application/x-www-form-urlencoded', ...cookie ? { cookie } : {} } });
-  const added = await favour();
-  assert.equal(added.statusCode, 303, added.body);
-  const kept = String(added.headers['set-cookie']).split(';')[0]!;
-  const mine = await app.inject({ method: 'GET', url: '/site/events?lang=fr', headers: { cookie: kept } });
+  const starred = await favour();
+  assert.equal(starred.statusCode, 303, starred.body);
+  const chosen = String(starred.headers['set-cookie']).split(';')[0]!;
+  const mine = await app.inject({ method: 'GET', url: '/site/events?lang=fr', headers: { cookie: chosen } });
   assert.match(mine.body, /Mes favoris[\s\S]*Entraînement ouvert fictif[\s\S]*aria-pressed="true"/);
-  assert.match(String((await favour(kept)).headers['set-cookie']), /Max-Age=0/);
+  assert.match(String((await favour(chosen)).headers['set-cookie']), /Max-Age=0/);
   await business({ action: 'session.cancel', sessionId });
   assert.match((await get('/site/agenda/' + sessionId + '?lang=fr')).body, /state-cancelled">Annulé/);
   assert.equal((await get('/communication/agenda?lang=ar', publisher)).statusCode, 200);
