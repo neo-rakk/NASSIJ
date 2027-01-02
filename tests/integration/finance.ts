@@ -230,6 +230,8 @@ export async function financeScenarios(app: FastifyInstance, pool: Pool, config:
   await refused(president, { action: 'expense.approve', expenseId: second250 }, 'FUND_DEFICIT');
   const workspace = await h.call('/finance', 'GET', undefined, president.cookie);
   assert.match(workspace.body, /Fonds en déficit/);
+  // Every part says what it is for, and a supporting piece is explained where it is attached.
+  assert.match(workspace.body, /demande, approbation, puis paiement[\s\S]*La pièce justifie l’opération/);
   const cover = (amount: string) => ({ action: 'fund.cover.request', fundId: fund, bankAccountId: bank, amount,
     reason: 'Décision fictive du bureau' });
   await refused(treasurer, cover('251'), 'REQUEST_STATE_CONFLICT');

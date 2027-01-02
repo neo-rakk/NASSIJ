@@ -18,7 +18,7 @@ export const hidden = (name: string, value: string) => `<input type="hidden" nam
 export const action = (lang: Language, route: string, content: string) =>
   `<form class="panel" method="post" action="${route}?lang=${lang}">${content}</form>`;
 export const dateLine = (value: string) => '<bdi dir="ltr">' + esc(value) + '</bdi>';
-export const ref = (lang: Language) => field(lang, 'reference', ['Référence de la preuve', 'مرجع الإثبات'], 'required maxlength="120"');
+export const ref = (lang: Language) => field(lang, 'reference', ['Référence de la preuve (PV, facture, reçu…)', 'مرجع الإثبات (محضر، فاتورة، وصل…)'], 'required maxlength="120"');
 const otp = (lang: Language) =>
   field(lang, 'otp', ['Code de l’application d’authentification', 'رمز تطبيق المصادقة'],
     'required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"');

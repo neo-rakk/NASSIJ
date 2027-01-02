@@ -30,7 +30,8 @@ const words: Record<string, Text> = {
 };
 const word = (lang: Language, key: unknown) => words[String(key)] ? t(lang, words[String(key)]!) : esc(String(key));
 const money = (value: unknown) => `<bdi dir="ltr">${dinars(Number(value ?? 0))}</bdi>`;
-const heading = (lang: Language, text: Text) => '<h2>' + t(lang, text) + '</h2>';
+const heading = (lang: Language, text: Text, about?: Text) => '<h2>' + t(lang, text) + '</h2>' +
+  (about ? '<p>' + t(lang, about) + '</p>' : '');
 const list = (lang: Language, items: string[]) => items.length ? '<ul>' + items.map((item) => '<li>' + item + '</li>').join('') + '</ul>'
   : '<p>' + t(lang, ['Aucun élément pour le moment.', 'لا يوجد أي عنصر حالياً.']) + '</p>';
 const table = (lang: Language, caption: Text, head: Text[], body: string[][]) => body.length
@@ -59,6 +60,8 @@ function proofs(lang: Language, data: Data, subject: string, about: string) {
   const unique = 'd' + (sequence = (sequence + 1) % 1_000_000);
   const add = data.rights.record || data.rights.approve ? details(t(lang, ['Joindre une pièce', 'إرفاق وثيقة']) + ' · ' + about,
     `<form class="panel" method="post" enctype="multipart/form-data" action="/finance/documents/${esc(subject)}?lang=${lang}">` +
+    '<p>' + t(lang, ['La pièce justifie l’opération : facture, reçu, décision, convention. Elle reste attachée à la ligne et n’est lisible que par les personnes habilitées aux finances.',
+      'الوثيقة تبرر العملية: فاتورة أو وصل أو قرار أو اتفاقية. تبقى مرفقة بالسطر ولا يطلع عليها إلا المخولون بالمالية.']) + '</p>' +
     `<div class="field"><label for="${unique}">${t(lang, ['PDF, PNG ou JPEG (2 Mo)', 'PDF أو PNG أو JPEG (2 ميغا)'])}</label>` +
     `<input id="${unique}" type="file" name="file" accept=".pdf,.png,.jpg,.jpeg" required></div>` +
     button(lang, ['Joindre', 'إرفاق']) + '</form>') : '';
@@ -448,20 +451,22 @@ export function financePage(lang: Language, recette: boolean, data: Data, error?
     `<p><a href="/finance/mine?lang=${lang}">${t(lang, ['Mes créances', 'ديوني'])}</a></p><p>` +
     t(lang, ['Aucun encaissement en espèces ni en ligne. Un règlement n’est acquis qu’après rapprochement par une autre personne. Le plan de comptes et la fiscalité restent à valider par un professionnel.',
       'لا قبض نقدي ولا دفع إلكتروني. لا يعتبر التسديد نهائياً إلا بعد مطابقته من شخص آخر. يبقى المخطط المحاسبي والجباية للتحقق من طرف مختص.']) + '</p>' +
-    alertList + invoicing + heading(lang, ['Créances', 'الديون']) +
+    (data.exercises.length ? '' : '<p class="notice">' + t(lang, ['Aucun exercice comptable n’est ouvert. Commencez par la rubrique « Comptes et exercices » : les comptes, puis l’année.',
+      'لا توجد سنة مالية مفتوحة. ابدأوا بقسم «الحسابات والسنوات المالية»: الحسابات ثم السنة.']) + '</p>') +
+    alertList + invoicing + heading(lang, ['Créances', 'الديون'], ['Les sommes que les membres et les tiers doivent à l’organisation.', 'المبالغ المستحقة للمنظمة على المنخرطين والغير.']) +
     (advancedRecovery ? `<p><a href="/finance/recovery?lang=${lang}">${t(lang, ['Tableau de recouvrement Pro', 'لوحة تحصيل الديون برو'])}</a> · <a href="/finance/cash?lang=${lang}">${t(lang,
       ['Trésorerie prévisible et rapprochement assisté', 'الخزينة المتوقعة والمطابقة المساعدة'])}</a></p>` +
       (record ? campaignForm(lang) : '') + reminderRules(lang, data, data.rights.approve) :
       `<p>🔒 ${t(lang, ['Pro : tableau de recouvrement par nature et ancienneté', 'برو: لوحة تحصيل الديون حسب النوع والمدة'])}</p>`) + debts + receivableForm +
-    heading(lang, ['Tarifs', 'التعريفات']) + tariffs + tariffForm +
-    heading(lang, ['Règlements et produits', 'التسديدات والإيرادات']) + payments + paymentForms + statementSection(lang, data) +
-    heading(lang, ['Dépenses', 'النفقات']) + expenses + expenseForm +
-    heading(lang, ['Fonds affectés', 'الأموال المخصصة']) + covers + coverForms +
-    heading(lang, ['Origine des ressources', 'مصدر الموارد']) + fundingSection(lang, data, record) +
-    heading(lang, ['Budget', 'الميزانية']) + budgets + budgetForm +
-    heading(lang, ['Écritures manuelles', 'القيود اليدوية']) + manual + manualForm +
-    heading(lang, ['Comptes et exercices', 'الحسابات والسنوات المالية']) + exercises + setup +
-    heading(lang, ['États', 'القوائم']) + statementLinks + reports + journal), recette, '/finance');
+    heading(lang, ['Tarifs', 'التعريفات'], ['Le prix de chaque cotisation ou inscription.', 'سعر كل اشتراك أو تسجيل.']) + tariffs + tariffForm +
+    heading(lang, ['Règlements et produits', 'التسديدات والإيرادات'], ['L’argent reçu : à enregistrer, puis à faire confirmer par une autre personne.', 'الأموال المستلمة: تسجل ثم يؤكدها شخص آخر.']) + payments + paymentForms + statementSection(lang, data) +
+    heading(lang, ['Dépenses', 'النفقات'], ['L’argent à payer : demande, approbation, puis paiement.', 'الأموال الواجب دفعها: طلب ثم مصادقة ثم دفع.']) + expenses + expenseForm +
+    heading(lang, ['Fonds affectés', 'الأموال المخصصة'], ['L’argent réservé à un usage précis, qui ne sert à rien d’autre.', 'أموال محجوزة لغرض محدد ولا تصرف في غيره.']) + covers + coverForms +
+    heading(lang, ['Origine des ressources', 'مصدر الموارد'], ['Les subventions, dons et conventions, avec leurs pièces.', 'الإعانات والتبرعات والاتفاقيات مع وثائقها.']) + fundingSection(lang, data, record) +
+    heading(lang, ['Budget', 'الميزانية'], ['Ce qui est prévu pour l’année, comparé à ce qui est réalisé.', 'المتوقع للسنة مقارنة بالمنجز.']) + budgets + budgetForm +
+    heading(lang, ['Écritures manuelles', 'القيود اليدوية'], ['Corrections et opérations que les autres rubriques ne couvrent pas.', 'التصحيحات والعمليات التي لا تغطيها الأقسام الأخرى.']) + manual + manualForm +
+    heading(lang, ['Comptes et exercices', 'الحسابات والسنوات المالية'], ['À préparer en premier : les comptes et l’année comptable.', 'يحضر أولاً: الحسابات والسنة المالية.']) + exercises + setup +
+    heading(lang, ['États', 'القوائم'], ['Les documents de fin d’année et le journal des opérations.', 'وثائق نهاية السنة ويومية العمليات.']) + statementLinks + reports + journal), recette, '/finance');
 }
 
 export function myAccountPage(lang: Language, recette: boolean, data: Awaited<ReturnType<typeof myAccount>>) {
