@@ -147,15 +147,25 @@ export function familyPage(lang: Language, recette: boolean, data: Space, offers
   const open = list(offers.map((offer) =>
     `<a href="/family/register/${offer.id}?lang=${lang}">${esc(lang === 'ar' ? offer.title_ar : offer.title_fr)}</a>`));
   return page(lang, ['Espace famille', 'فضاء الأسرة'], notice(lang, error) +
-    `<p><a href="/identity?lang=${lang}">${t(lang, ['Mon dossier et changement de famille', 'ملفي وتغيير الأسرة'])}</a> · ` +
-    `<a href="/identity/identifiers?lang=${lang}">${t(lang, ['Numéro d’identification national', 'رقم التعريف الوطني'])}</a> · <a href="/activities/claims?lang=${lang}">${t(lang,['Rattacher un dossier d’activité (Pro)','ربط ملف نشاط (المحترف)'])}</a></p>` +
+    '<p>' + t(lang, ['Suivez ici les dossiers, inscriptions et paiements de votre famille.',
+      'تابعوا هنا ملفات أسرتكم وتسجيلاتها وتسديداتها.']) + '</p>' +
     '<div class="nj-grid">' + pending(lang, data) + '</div>' +
     '<div class="nj-grid">' + data.people.map((person) => summary(lang, data, person)).join('') + '</div>' +
     paying.map((account) => `<section class="panel"><h2>${esc(account.name)}</h2><p>${t(lang, ['Paiement pour cette personne',
       'الدفع عن هذا الشخص'])}</p><p><a href="/finance/mine?lang=${lang}">${t(lang, ['Créances et reçus', 'الديون والوصولات'])}</a></p></section>`)
       .join('') +
     '<h2>' + t(lang, ['Inscrire un membre', 'تسجيل فرد']) + '</h2>' +
-    (open || '<p>' + t(lang, ['Aucune inscription ouverte.', 'لا توجد تسجيلات مفتوحة.']) + '</p>'), recette, '/family');
+    (open || '<p>' + t(lang, ['Aucune inscription n’est ouverte pour le moment. Les campagnes apparaissent ici dès leur ouverture.',
+      'لا توجد تسجيلات مفتوحة حالياً. تظهر الحملات هنا فور فتحها.']) + '</p>') +
+    '<h2>' + t(lang, ['Autres démarches', 'إجراءات أخرى']) + '</h2><ul>' +
+    ([['/identity', ['Mon dossier et changement de famille', 'ملفي وتغيير الأسرة'],
+      ['Vos informations, et la demande pour rejoindre ou quitter une famille.', 'معلوماتكم وطلب الانضمام إلى أسرة أو مغادرتها.']],
+    ['/identity/identifiers', ['Numéro d’identification national', 'رقم التعريف الوطني'],
+      ['Le renseigner et voir à quoi il sert.', 'إدخاله والاطلاع على الغرض منه.']],
+    ['/activities/claims', ['Rattacher un dossier d’activité (Pro)', 'ربط ملف نشاط (المحترف)'],
+      ['Relier à votre famille un dossier déposé sans compte.', 'ربط ملف أودع بدون حساب بأسرتكم.']]] as [string, Text, Text][])
+      .map(([path, label, about]) => `<li><a href="${path}?lang=${lang}">${t(lang, label)}</a><br>${t(lang, about)}</li>`).join('') +
+    '</ul>', recette, '/family');
 }
 
 export function registerPage(lang: Language, recette: boolean, offer: PublicOffer,
@@ -176,7 +186,8 @@ export function registerPage(lang: Language, recette: boolean, offer: PublicOffe
     ${field(lang, 'representativeRelation', ['Personne mineure : votre lien avec elle', 'القاصر: صلتكم به'], 'maxlength="60"')}
     ${offer.audience_kind === 'invited' ? field(lang, 'invitation', ['Code d’invitation', 'رمز الدعوة'],
       'required maxlength="80" autocomplete="off" dir="ltr"') : ''}
-    ${extra}${documents}
+    ${extra}${offer.documents.length ? '<p>' + t(lang, ['Les pièces ci-dessous sont demandées pour étudier le dossier. Seules les personnes chargées de son examen peuvent les lire.',
+      'الوثائق أدناه مطلوبة لدراسة الملف. لا يطلع عليها إلا المكلفون بفحصه.']) + '</p>' : ''}${documents}
     <p><label class="check"><input type="checkbox" name="consent" value="yes" required>
     ${t(lang, ['Je certifie l’exactitude des informations et j’accepte leur traitement pour examiner ce dossier.',
       'أشهد بصحة المعلومات وأوافق على معالجتها لدراسة هذا الملف.'])}</label></p>
