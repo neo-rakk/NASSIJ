@@ -51,7 +51,7 @@ export function registerPage(lang: Language, recette: boolean, data: Data, error
   const models = data.models.map((model) => '<details class="panel"><summary><bdi>' + esc(name(model)) + '</bdi> · ' +
     t(lang, ['version', 'النسخة']) + ' ' + model.version + '</summary>' +
     (data.manage ? issueForm(lang, data, model) + modelForm(lang, model, 'm-' + esc(model.id)) : '') + '</details>').join('');
-  const register = data.issued.length ? '<div class="table-scroll"><table><thead><tr>' + [['Numéro', 'الرقم'],
+  const register = data.issued.length ? '<div class="scroll" tabindex="0"><table><thead><tr>' + [['Numéro', 'الرقم'],
     ['Date', 'التاريخ'], ['Document', 'الوثيقة'], ['Personne', 'الشخص'], ['État', 'الحالة']]
     .map((head) => '<th scope="col">' + t(lang, head as unknown as Text) + '</th>').join('') + '</tr></thead><tbody>' +
     data.issued.map((item) => '<tr><td><a href="/documents/' + esc(item.id) + '?lang=' + lang + '"><bdi dir="ltr">' +

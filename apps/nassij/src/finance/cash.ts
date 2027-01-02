@@ -105,7 +105,7 @@ export function cashPage(lang: Language, recette: boolean, data: Data) {
       'فرضية مبنية على الديون غير المسددة حسب آجالها والنفقات المرخصة غير المدفوعة. ليست وعدا بالقبض ولا وثيقة محاسبية.']) +
     '</p>' + choice + '<p>' + t(lang, ['Solde bancaire comptabilisé', 'الرصيد البنكي المقيد']) + ' : ' + money(data.opening) +
     ' · ' + t(lang, ['Créances en retard', 'ديون متأخرة']) + ' : ' + money(data.late) + '</p>' + chart(lang, data.plan, data.series) +
-    '<div class="table-scroll"><table><thead><tr>' + head.map((title) => '<th scope="col">' + t(lang, title) + '</th>').join('') +
+    '<div class="scroll" tabindex="0"><table><thead><tr>' + head.map((title) => '<th scope="col">' + t(lang, title) + '</th>').join('') +
     '</tr></thead><tbody>' + data.plan.map((row) => '<tr><td><bdi dir="ltr">' + esc(row.month) + '</bdi></td><td>' +
       money(row.incoming) + '</td><td>' + money(row.outgoing) + '</td><td>' + money(row.balance) + '</td></tr>').join('') +
     '</tbody></table></div></section><section class="panel"><h2>' + t(lang, ['Rapprochement assisté', 'المطابقة المساعدة']) +

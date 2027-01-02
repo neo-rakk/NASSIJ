@@ -87,7 +87,10 @@ export class RequestError extends Error {
   }
 }
 
-export async function createHttpApp(proxyPeers?: ReadonlySet<string>, basePath = '') {
+// A person following a link gets a readable page for a refusal; programs keep the JSON answer.
+export async function createHttpApp(
+  proxyPeers?: ReadonlySet<string>, basePath = '', errorPage?: (url: string, code: string) => string,
+) {
   const app = Fastify({
     rewriteUrl: (request) => withoutBasePath(request.url ?? '/', basePath),
     bodyLimit: 24 * 1024, requestTimeout: 15_000,
@@ -121,6 +124,11 @@ export async function createHttpApp(proxyPeers?: ReadonlySet<string>, basePath =
       : status === 429 ? 'RATE_LIMITED'
       : status >= 500 ? 'INTERNAL_ERROR' : 'INVALID_REQUEST';
     if (status >= 500) console.error(JSON.stringify({ request: request.id, code }));
+    if (errorPage && request.method === 'GET' && !request.url.startsWith('/api/') &&
+      request.headers.accept?.includes('text/html')) {
+      void reply.code(status).type('text/html; charset=utf-8').send(errorPage(request.url, code));
+      return;
+    }
     void reply.code(status).send({ error: code, request: request.id });
   });
   return app;

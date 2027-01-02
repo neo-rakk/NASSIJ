@@ -64,7 +64,7 @@ export const usageCsv = (lang: Language, data: Data) => '\uFEFF' +
     .map((row) => row.map(cell).join(';')).join('\r\n') + '\r\n';
 
 export function usagePage(lang: Language, recette: boolean, data: Data) {
-  const figures = data.figures.length ? '<div class="table-scroll"><table><thead><tr>' +
+  const figures = data.figures.length ? '<div class="scroll" tabindex="0"><table><thead><tr>' +
     columns.map((title) => '<th scope="col">' + t(lang, title) + '</th>').join('') + '</tr></thead><tbody>' +
     data.figures.map((item) => '<tr>' + values(item).map((value) => '<td><bdi>' + esc(value) + '</bdi></td>').join('') +
       '</tr>').join('') + '</tbody></table></div>' : '<p>' + t(lang, ['Aucun bien inscrit.', 'لا يوجد أي ملك مسجل.']) + '</p>';
