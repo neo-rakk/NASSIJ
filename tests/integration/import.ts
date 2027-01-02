@@ -233,6 +233,12 @@ async function recording({ app, pool, config, club, freeLicence, record, finance
     assert.equal(recorded.statusCode,200,recorded.body);
     assert.equal((await call(mapPath,'POST',{action:'mapping.archive',mappingId:String(saved!.id),reference:'RECETTE'},treasurer)).statusCode,303);
     assert.equal((await send('assets',{mappingId:String(saved!.id)},content,treasurer)).statusCode,404);
+    // Saved mappings are read page by page.
+    for(let n=0;n<55;n++)await pool.execute(`INSERT INTO takeover_import_mapping(id,organisation_id,domain,label,columns_json,reference,account_id)
+      SELECT UUID(),organisation_id,domain,?,columns_json,reference,account_id FROM takeover_import_mapping WHERE id=?`,
+      ['Correspondance '+n,String(saved!.id)]);
+    assert.match((await call(mapPath,'GET',undefined,treasurer)).body,/page=2/);
+    assert.match((await call(mapPath+'?page=2','GET',undefined,treasurer)).body,/page=1/);
     assert.match((await call(mapPath+'?lang=ar','GET',undefined,treasurer)).body,/مطابقات الأعمدة/);
   }else{
     assert.equal((await call(mapPath,'POST',mapForm,treasurer)).statusCode,303);

@@ -29,7 +29,8 @@ function validateColumns(domain:Domain,columns:ColumnMapping) {
   if (names.some(x=>!x)||new Set(names).size!==names.length) throw new RequestError(422,'INVALID_INPUT');
   return Object.fromEntries(domain.columns.filter(c=>columns[c.key]).map(c=>[c.key,columns[c.key]!]));
 }
-export async function mappingWorkspace(pool:Pool,config:AssociationConfig,session:string|undefined,domain:Domain) {
+const pageSize=50;
+export async function mappingWorkspace(pool:Pool,config:AssociationConfig,session:string|undefined,domain:Domain,page=1) {
   return transaction(pool,async db=>{
     const context=await requireSecurityContext(db,config);
     const actor=await individualActor(db,session);
@@ -37,8 +38,10 @@ export async function mappingWorkspace(pool:Pool,config:AssociationConfig,sessio
     const {rights}=await installedEdition(db,config);
     if(!hasFeature(rights,'ED-012'))return {available:false,mappings:[] as Mapping[]};
     const [rows]=await db.execute<MappingRow[]>(`SELECT * FROM takeover_import_mapping WHERE organisation_id=? AND domain=?
-      ORDER BY archived_at IS NOT NULL,created_at DESC,id LIMIT 101`,[context.organisationId,domain.code]);
-    return {available:true,mappings:rows.slice(0,100).map(decode),more:rows.length>100};
+      ORDER BY archived_at IS NOT NULL,created_at DESC,id LIMIT ? OFFSET ?`,
+      // One more than a page tells whether another follows.
+      [context.organisationId,domain.code,String(pageSize+1),String((page-1)*pageSize)]);
+    return {available:true,mappings:rows.slice(0,pageSize).map(decode),more:rows.length>pageSize,page};
   });
 }
 export async function operateMapping(pool:Pool,config:AssociationConfig,session:string|undefined,domain:Domain,input:unknown) {

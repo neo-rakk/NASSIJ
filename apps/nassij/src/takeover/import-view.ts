@@ -130,7 +130,11 @@ export function reportPage(lang: Language, recette: boolean, report: Preview) {
   recette, '/takeover/import');
 }
 
-export function mappingPage(lang:Language,recette:boolean,domain:Domain,data:{available:boolean;mappings:Mapping[];more?:boolean},error?:string){
+export function mappingPage(lang:Language,recette:boolean,domain:Domain,data:{available:boolean;mappings:Mapping[];more?:boolean;page?:number},error?:string){
+  const current=data.page??1;
+  const turn=(to:number,fr:string,ar:string)=>`<a href="/takeover/import/${domain.code}/mappings?lang=${lang}&page=${to}">${t(lang,[fr,ar])}</a>`;
+  const pages=[current>1?turn(current-1,'Page précédente','الصفحة السابقة'):'',
+    data.more?turn(current+1,'Page suivante','الصفحة التالية'):''].filter(Boolean).join(' · ');
   const side=lang==='ar'?1:0;
   const base='/takeover/import/'+domain.code+'/mappings?lang='+lang;
   const form=data.available?`<form class="panel" method="post" action="${base}">
@@ -147,6 +151,6 @@ export function mappingPage(lang:Language,recette:boolean,domain:Domain,data:{av
       <button>${t(lang,['Archiver','أرشفة'])}</button></form>`:''}</li>`).join('');
   return page(lang,['Correspondances de colonnes','مطابقات الأعمدة'],notice(lang,error)+
     `<h2>${esc(domain.label[side])}</h2>${form}<section><h2>${t(lang,['Correspondances conservées','المطابقات المحفوظة'])}</h2>
-    ${list?`<ul>${list}</ul>`:''}${data.more?`<p>${t(lang,['100 correspondances affichées.','100 مطابقة معروضة.'])}</p>`:''}</section>
+    ${list?`<ul>${list}</ul>`:''}${pages?`<p>${pages}</p>`:''}</section>
     <p><a href="/takeover/import?lang=${lang}">${t(lang,['Retour aux imports','العودة إلى الاستيراد'])}</a></p>` ,recette,'/takeover/import');
 }

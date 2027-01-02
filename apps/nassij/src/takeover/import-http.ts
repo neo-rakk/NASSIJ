@@ -56,8 +56,9 @@ export async function registerImports(
   app.get('/takeover/import/:domain/mappings',async(request,reply)=>{
     const domain=domainOf(request);
     const error=z.object({error:z.string().max(50).optional()}).safeParse(request.query).data?.error;
+    const page=z.object({page:z.coerce.number().int().min(1).max(1000).catch(1)}).parse(request.query).page;
     return reply.header('Cache-Control','no-store').type(html).send(mappingPage(language(request.query),recette,domain,
-      await mappingWorkspace(pool,config,session(request),domain),error));
+      await mappingWorkspace(pool,config,session(request),domain,page),error));
   });
   app.post('/takeover/import/:domain/mappings',{preHandler:origin,config:{rateLimit:{max:40,timeWindow:'1 minute'}}},async(request,reply)=>{
     const domain=domainOf(request),parsed=z.record(z.string(),z.string()).safeParse(request.body);
